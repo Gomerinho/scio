@@ -1,0 +1,163 @@
+mod scenarios;
+
+use crate::state::{AppSnapshot, ItemSnapshot, MockScenarioId};
+
+#[derive(Debug, Default)]
+pub struct MockEngine {
+    snapshot: AppSnapshot,
+}
+
+impl MockEngine {
+    pub fn load_scenario(&mut self, scenario: MockScenarioId) -> AppSnapshot {
+        self.snapshot = match scenario {
+            MockScenarioId::Idle => AppSnapshot::default(),
+            MockScenarioId::ChampSelectRanked => scenarios::build_champ_select_ranked(),
+            MockScenarioId::InGameRift => scenarios::build_in_game_rift(),
+            MockScenarioId::InGameAram => scenarios::build_in_game_aram(),
+            MockScenarioId::InGameMayhem => scenarios::build_in_game_mayhem(),
+        };
+        self.snapshot.clone()
+    }
+
+    pub fn advance_time(&mut self, delta_sec: u32) -> AppSnapshot {
+        let Some(in_game) = self.snapshot.in_game.as_mut() else {
+            return self.snapshot.clone();
+        };
+
+        in_game.game_time_sec = in_game.game_time_sec.saturating_add(delta_sec);
+        let passive_gold = delta_sec.saturating_mul(6);
+        in_game.current_gold = in_game.current_gold.saturating_add(passive_gold);
+        in_game.at_fountain = false;
+
+        for objective in &mut in_game.objectives {
+            objective.seconds_until_spawn = objective.seconds_until_spawn.saturating_sub(delta_sec);
+            if objective.seconds_until_spawn == 0 {
+                objective.status = String::from("Disponible");
+            } else if objective.seconds_until_spawn <= 60 {
+                objective.status = String::from("Rappel imminent");
+            }
+        }
+
+        if self.snapshot.active_scenario == MockScenarioId::InGameRift
+            && in_game.game_time_sec >= 980
+            && let Some(kaisa) = in_game
+                .players
+                .iter_mut()
+                .find(|player| player.champion == "Kai'Sa")
+            && !kaisa.items.iter().any(|entry| entry.id == 3157)
+        {
+            kaisa.items.push(ItemSnapshot {
+                id: 3157,
+                name: String::from("Sablier de Zhonya"),
+                total_gold: 3250,
+            });
+            kaisa.equipped_gold = kaisa.items.iter().map(|entry| entry.total_gold).sum();
+            in_game.team_gold_diff = scenarios::compute_team_gold_diff(&in_game.players);
+        }
+
+        self.snapshot.last_event_note = Some(format!(
+            "Temps avancé de +{delta_sec}s ({}:{:02})",
+            in_game.game_time_sec / 60,
+            in_game.game_time_sec % 60
+        ));
+        self.snapshot.clone()
+    }
+
+    pub fn simulate_back(&mut self, gold: u32) -> AppSnapshot {
+        let Some(in_game) = self.snapshot.in_game.as_mut() else {
+            return self.snapshot.clone();
+        };
+
+        in_game.current_gold = gold;
+        in_game.at_fountain = true;
+        self.snapshot.last_event_note = Some(format!("Back simulé à la fontaine avec {gold}g"));
+        self.snapshot.clone()
+    }
+
+    pub fn simulate_rune_import(&mut self) -> AppSnapshot {
+        let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
+            return self.snapshot.clone();
+        };
+
+        champ_select.runes_imported = true;
+        self.snapshot.last_event_note = Some(format!(
+            "Runes importées (simulé) : {}",
+            champ_select.rune_page_name
+        ));
+        self.snapshot.clone()
+    }
+
+    pub fn simulate_mayhem_reroll(&mut self) -> AppSnapshot {
+        let Some(in_game) = self.snapshot.in_game.as_mut() else {
+            return self.snapshot.clone();
+        };
+        let Some(mayhem) = in_game.mayhem.as_mut() else {
+            return self.snapshot.clone();
+        };
+
+        if mayhem.rerolls_remaining == 0 {
+            self.snapshot.last_event_note = Some(String::from("Plus aucun reroll disponible"));
+            return self.snapshot.clone();
+        }
+
+        mayhem.rerolls_remaining -= 1;
+        mayhem.offered_augments = scenarios::reroll_pool(mayhem.rerolls_remaining);
+        self.snapshot.last_event_note = Some(format!(
+            "Reroll Mayhem effectué ({} restant)",
+            mayhem.rerolls_remaining
+        ));
+        self.snapshot.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MockEngine;
+    use crate::state::{AppPhase, GameMode, MockScenarioId};
+
+    #[test]
+    fn mock_scenarios_cover_all_modes_and_mutations() {
+        let mut engine = MockEngine::default();
+
+        let champ = engine.load_scenario(MockScenarioId::ChampSelectRanked);
+        assert_eq!(champ.phase, AppPhase::ChampSelect);
+        assert_eq!(champ.game_mode, Some(GameMode::RankedSolo));
+        let imported = engine.simulate_rune_import();
+        assert!(imported.champ_select.is_some_and(|cs| cs.runes_imported));
+
+        let rift = engine.load_scenario(MockScenarioId::InGameRift);
+        assert_eq!(rift.phase, AppPhase::InGame);
+        let initial_diff = rift.in_game.as_ref().map_or(0, |ig| ig.team_gold_diff);
+        let later = engine.advance_time(120);
+        let later_diff = later.in_game.as_ref().map_or(0, |ig| ig.team_gold_diff);
+        assert!(later_diff < initial_diff);
+        let backed = engine.simulate_back(2150);
+        assert!(
+            backed
+                .in_game
+                .is_some_and(|ig| ig.at_fountain && ig.current_gold == 2150)
+        );
+
+        let aram = engine.load_scenario(MockScenarioId::InGameAram);
+        assert!(
+            aram.in_game
+                .and_then(|ig| ig.aram_modifiers)
+                .is_some_and(|mods| mods.summoner_haste == 70)
+        );
+
+        let mayhem = engine.load_scenario(MockScenarioId::InGameMayhem);
+        assert!(
+            mayhem
+                .in_game
+                .and_then(|ig| ig.mayhem)
+                .is_some_and(|m| m.offered_augments.len() == 3 && m.rerolls_remaining == 2)
+        );
+        let rerolled = engine.simulate_mayhem_reroll();
+        assert!(
+            rerolled
+                .in_game
+                .and_then(|ig| ig.mayhem)
+                .is_some_and(|m| m.rerolls_remaining == 1)
+        );
+    }
+}
