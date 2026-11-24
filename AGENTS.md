@@ -15,4 +15,4 @@ Avant de considérer une tâche terminée, lancer `pnpm check` :
 3. `pnpm lint:ts` — ESLint strict type-checked + règles réactivité SolidJS + limites de complexité et taille de fonction.
 4. `pnpm lint:rust` — `cargo fmt --all --check` + `cargo clippy -q --workspace --all-targets -- -D warnings` (all + pedantic + nursery + restriction : zéro `unwrap`, `expect`, `panic`, `todo`, `dbg`, `println`, complexité cognitive ≤ 15, fonctions ≤ 60 lignes).
 5. `pnpm test:rust` — tests unitaires Rust essentiels (`--workspace`).
-6. `pnpm smoke:tauri` — démarrage réel du binaire GTK/WebKitGTK sous `mutter --headless` (vérifie le lancement sans crash, le log rotatif `"Scio démarré"` et le chargement WebView).
+6. `pnpm smoke:tauri` — démarrage réel du binaire GTK/WebKitGTK sous `Xvfb` (vérifie le lancement sans crash, le log rotatif `"Scio démarré"` et le rendu pixel effectif de la fenêtre WebView ; `SCIO_SMOKE_SHOT=/chemin.png pnpm smoke:tauri` sauve la capture).
