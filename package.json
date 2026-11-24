@@ -17,6 +17,7 @@
     "test:core": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test -q -p scio-core",
     "lint:rust": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo fmt --all --check && PATH=\"$HOME/.cargo/bin:$PATH\" cargo clippy -q --workspace --all-targets -- -D warnings",
     "test:rust": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test -q --workspace",
+    "smoke:tauri": "bash scripts/smoke-tauri.sh",
     "lint": "pnpm lint:policy && pnpm typecheck && pnpm lint:ts && pnpm lint:rust",
     "check": "pnpm lint && pnpm test:rust && pnpm build"
   },
