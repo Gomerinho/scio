@@ -8,8 +8,14 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    proxy: {
+      "/__mock": {
+        target: "http://127.0.0.1:1421",
+        rewrite: (path) => path.replace(/^\/__mock/, ""),
+      },
+    },
     watch: {
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/src-tauri/**", "**/crates/**", "**/target/**"],
     },
   },
   build: {
