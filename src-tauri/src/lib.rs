@@ -5,14 +5,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use scio_core::config::AppConfig;
+use scio_core::config::{AppConfig, EloBracket};
 use scio_core::data::types::PatchDatabase;
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
+use scio_core::engine::{MatchDecision, evaluate_match_for_target, meta_query_for_match};
 use scio_core::http::{HttpClient, ReqwestHttpClient};
 use scio_core::meta::MetaService;
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::MockEngine;
-use scio_core::state::{AppSnapshot, MockScenarioId, StateMachine};
+use scio_core::state::{AppSnapshot, GameMode, MockScenarioId, StateMachine};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -34,6 +35,7 @@ struct AppRuntime {
     config_path: PathBuf,
     patch_db: Option<Arc<PatchDatabase>>,
     patch_status: Option<DataSyncStatus>,
+    cached_meta: Option<(MetaQuery, MetaBuildData)>,
     _log_guard: Option<LogGuard>,
 }
 
@@ -65,6 +67,7 @@ impl AppController {
                 config_path,
                 patch_db: None,
                 patch_status: None,
+                cached_meta: None,
                 _log_guard: log_guard,
             }),
             sync_service,
@@ -149,6 +152,7 @@ async fn sync_patch_data(
         .with_runtime(|rt| {
             rt.patch_db = Some(Arc::new(db));
             rt.patch_status = Some(status.clone());
+            rt.cached_meta = None;
             Ok(())
         })
         .map_err(|err| err.to_string())?;
@@ -165,14 +169,9 @@ fn get_patch_status(
         .map_err(|err| err.to_string())
 }
 
-#[tauri::command]
-async fn get_champion_meta(
-    controller: State<'_, AppController>,
-    champion_id: u32,
-    champion_key: String,
-    role: LaneRole,
-    opponent_id: Option<u32>,
-) -> Result<MetaBuildData, String> {
+fn ensure_patch_db(
+    controller: &AppController,
+) -> Result<(EloBracket, String, Option<Arc<PatchDatabase>>), String> {
     let (elo, mut patch, mut db) = controller
         .with_runtime(|rt| {
             let patch = rt
@@ -203,6 +202,46 @@ async fn get_champion_meta(
         db = Some(arc_db);
     }
 
+    Ok((elo, patch, db))
+}
+
+async fn resolve_cached_meta(
+    controller: &AppController,
+    query: &MetaQuery,
+    db: Option<&PatchDatabase>,
+) -> Result<MetaBuildData, String> {
+    let hit = controller
+        .with_runtime(|rt| {
+            Ok(rt
+                .cached_meta
+                .as_ref()
+                .filter(|(cached_query, _)| cached_query == query)
+                .map(|(_, data)| data.clone()))
+        })
+        .map_err(|err| err.to_string())?;
+    if let Some(meta) = hit {
+        return Ok(meta);
+    }
+
+    let resolved = controller.meta_service.resolve_meta(query, db).await;
+    controller
+        .with_runtime(|rt| {
+            rt.cached_meta = Some((query.clone(), resolved.clone()));
+            Ok(())
+        })
+        .map_err(|err| err.to_string())?;
+    Ok(resolved)
+}
+
+#[tauri::command]
+async fn get_champion_meta(
+    controller: State<'_, AppController>,
+    champion_id: u32,
+    champion_key: String,
+    role: LaneRole,
+    opponent_id: Option<u32>,
+) -> Result<MetaBuildData, String> {
+    let (elo, patch, db) = ensure_patch_db(&controller)?;
     let query = MetaQuery {
         patch,
         champion_id,
@@ -211,10 +250,41 @@ async fn get_champion_meta(
         elo,
         opponent_id,
     };
-    Ok(controller
-        .meta_service
-        .resolve_meta(&query, db.as_deref())
-        .await)
+    resolve_cached_meta(&controller, &query, db.as_deref()).await
+}
+
+#[tauri::command]
+async fn get_match_decision(
+    controller: State<'_, AppController>,
+    target_item_id: Option<u32>,
+) -> Result<MatchDecision, String> {
+    let (in_game, mode) = controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            Ok((
+                snap.in_game.clone(),
+                snap.game_mode.unwrap_or(GameMode::RankedSolo),
+            ))
+        })
+        .map_err(|err| err.to_string())?;
+    let Some(in_game) = in_game else {
+        return Err(String::from("aucune partie active"));
+    };
+
+    let (elo, patch, db) = ensure_patch_db(&controller)?;
+    let Some(db) = db else {
+        return Err(String::from("base de données patch non synchronisée"));
+    };
+
+    let query = meta_query_for_match(&in_game, mode, patch, elo, &db);
+    let meta = resolve_cached_meta(&controller, &query, Some(&db)).await?;
+    Ok(evaluate_match_for_target(
+        &in_game,
+        mode,
+        &db,
+        &meta,
+        target_item_id,
+    ))
 }
 
 #[tauri::command]
@@ -374,6 +444,7 @@ pub fn run() {
             sync_patch_data,
             get_patch_status,
             get_champion_meta,
+            get_match_decision,
             mock_select_scenario,
             mock_advance_time,
             mock_simulate_back,
@@ -384,5 +455,88 @@ pub fn run() {
 
     if let Err(err) = result {
         error!(%err, "erreur fatale Tauri");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use scio_core::config::{AppConfig, EloBracket};
+    use scio_core::data::DataSyncService;
+    use scio_core::error::CoreError;
+    use scio_core::http::{BoxFuture, HttpClient};
+    use scio_core::meta::MetaService;
+    use scio_core::meta::types::{LaneRole, MetaQuery};
+    use scio_core::mock::MockEngine;
+    use scio_core::state::StateMachine;
+
+    use super::{AppController, AppRuntime, resolve_cached_meta};
+
+    #[derive(Debug, Default)]
+    struct FailingCountingHttp {
+        calls: AtomicUsize,
+    }
+
+    impl HttpClient for FailingCountingHttp {
+        fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
+            let _ = self.calls.fetch_add(1, Ordering::Relaxed);
+            let url_owned = url.to_owned();
+            Box::pin(async move {
+                Err(CoreError::Http {
+                    url: url_owned,
+                    message: String::from("hors-ligne"),
+                })
+            })
+        }
+    }
+
+    #[test]
+    fn resolve_cached_meta_hits_memory_on_repeated_offline_ticks() -> Result<(), String> {
+        let http = Arc::new(FailingCountingHttp::default());
+        let http_dyn: Arc<dyn HttpClient> = Arc::<FailingCountingHttp>::clone(&http);
+        let cache_dir = std::env::temp_dir().join("scio_test_meta_cache_mem");
+        let sync_service = DataSyncService::new(cache_dir.clone(), Arc::clone(&http_dyn))
+            .map_err(|e| e.to_string())?;
+        let controller = AppController {
+            runtime: Mutex::new(AppRuntime {
+                machine: StateMachine::default(),
+                mock: MockEngine::default(),
+                config: AppConfig::default(),
+                config_path: PathBuf::from("config.toml"),
+                patch_db: None,
+                patch_status: None,
+                cached_meta: None,
+                _log_guard: None,
+            }),
+            sync_service,
+            meta_service: MetaService::new(cache_dir, http_dyn),
+        };
+        let query = MetaQuery {
+            patch: String::from("16.23.1"),
+            champion_id: 103,
+            champion_key: String::from("Ahri"),
+            role: LaneRole::Mid,
+            elo: EloBracket::EmeraldPlus,
+            opponent_id: Some(134),
+        };
+
+        let mut next_query = query.clone();
+        next_query.opponent_id = Some(238);
+
+        tauri::async_runtime::block_on(async {
+            let _ = resolve_cached_meta(&controller, &query, None).await?;
+            let after_first = http.calls.load(Ordering::Relaxed);
+            assert!(after_first > 0);
+
+            let _ = resolve_cached_meta(&controller, &query, None).await?;
+            assert_eq!(http.calls.load(Ordering::Relaxed), after_first);
+
+            let _ = resolve_cached_meta(&controller, &next_query, None).await?;
+            assert!(http.calls.load(Ordering::Relaxed) > after_first);
+            Ok(())
+        })
     }
 }
