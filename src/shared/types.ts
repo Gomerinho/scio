@@ -16,6 +16,8 @@ export type MockScenarioId =
 
 export type EloBracket = "emeraldPlus" | "gold" | "allRanks";
 
+export type DataSourceMode = "live" | "mock";
+
 export type AiProvider = "off" | "geminiFlashLite" | "openAiCompatible" | "jev";
 
 export interface DraftPick {
@@ -26,8 +28,10 @@ export interface DraftPick {
 
 export interface ChampSelectState {
   readonly localChampion: string;
+  readonly localChampionId: number;
   readonly assignedRole: string;
   readonly detectedOpponent: string;
+  readonly detectedOpponentId: number | null;
   readonly runePageName: string;
   readonly runesImported: boolean;
   readonly allies: readonly DraftPick[];
@@ -54,6 +58,25 @@ export interface PlayerSnapshot {
   readonly items: readonly ItemSnapshot[];
   readonly equippedGold: number;
   readonly isLocalPlayer: boolean;
+  readonly keystoneRune: string | null;
+  readonly secondaryRuneTree: string | null;
+  readonly isDead: boolean;
+  readonly respawnTimerSec: number;
+}
+
+export interface MatchEventsSummary {
+  readonly allyKills: number;
+  readonly enemyKills: number;
+  readonly allyTurretsDestroyed: number;
+  readonly enemyTurretsDestroyed: number;
+  readonly allyDragons: number;
+  readonly enemyDragons: number;
+  readonly dragonSoul: string | null;
+  readonly voidgrubsKilled: number;
+  readonly heraldKilled: boolean;
+  readonly atakhanKilled: boolean;
+  readonly baronsKilled: number;
+  readonly lastEvent: string | null;
 }
 
 export interface ObjectiveTimerSnapshot {
@@ -90,9 +113,11 @@ export interface InGameState {
   readonly currentGold: number;
   readonly freeItemSlots: number;
   readonly atFountain: boolean;
+  readonly isDead: boolean;
   readonly teamGoldDiff: number;
   readonly players: readonly PlayerSnapshot[];
   readonly objectives: readonly ObjectiveTimerSnapshot[];
+  readonly eventsSummary: MatchEventsSummary;
   readonly aramModifiers: AramModifiersSnapshot | null;
   readonly mayhem: MayhemStateSnapshot | null;
 }
@@ -130,6 +155,8 @@ export interface AiConfig {
 export interface AppConfig {
   readonly eloBracket: EloBracket;
   readonly autostart: boolean;
+  readonly dataSource: DataSourceMode;
+  readonly lcuLockfilePath: string;
   readonly hotkeys: HotkeyConfig;
   readonly overlay: OverlayConfig;
   readonly ai: AiConfig;

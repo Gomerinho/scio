@@ -93,11 +93,23 @@ impl Default for AiConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DataSourceMode {
+    #[default]
+    Live,
+    Mock,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     pub elo_bracket: EloBracket,
     pub autostart: bool,
+    #[serde(default)]
+    pub data_source: DataSourceMode,
+    #[serde(default)]
+    pub lcu_lockfile_path: String,
     pub hotkeys: HotkeyConfig,
     pub overlay: OverlayConfig,
     pub ai: AiConfig,
@@ -108,6 +120,8 @@ impl Default for AppConfig {
         Self {
             elo_bracket: EloBracket::EmeraldPlus,
             autostart: false,
+            data_source: DataSourceMode::Live,
+            lcu_lockfile_path: String::new(),
             hotkeys: HotkeyConfig::default(),
             overlay: OverlayConfig::default(),
             ai: AiConfig::default(),
