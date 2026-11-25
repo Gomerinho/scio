@@ -1,0 +1,539 @@
+pub mod lockfile;
+pub mod types;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::de::DeserializeOwned;
+
+use crate::data::types::PatchDatabase;
+use crate::engine::gold::normalize_role;
+use crate::error::CoreError;
+use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
+use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
+use crate::lcu::types::{
+    LcuAction, LcuChampSelectSession, LcuCreatePerkPage, LcuGameflowSession, LcuPerkInventory,
+    LcuPerkPage, LcuTeamMember,
+};
+use crate::meta::types::RunePageRecommendation;
+use crate::state::{ChampSelectState, DraftPick, GameMode};
+
+const SCIO_PAGE_PREFIX: &str = "Scio";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LcuPollResult {
+    Disconnected,
+    Client {
+        game_mode: Option<GameMode>,
+        raw_phase: String,
+    },
+    ChampSelect {
+        game_mode: GameMode,
+        state: ChampSelectState,
+    },
+    InProgress {
+        game_mode: Option<GameMode>,
+    },
+}
+
+#[derive(Debug)]
+pub struct LcuClient {
+    http: Arc<dyn LocalApiClient>,
+    override_lockfile: Option<PathBuf>,
+    cached: Option<(PathBuf, Lockfile)>,
+}
+
+impl LcuClient {
+    #[must_use]
+    pub fn new(http: Arc<dyn LocalApiClient>, override_lockfile: Option<PathBuf>) -> Self {
+        Self {
+            http,
+            override_lockfile: override_lockfile.filter(|p| !p.as_os_str().is_empty()),
+            cached: None,
+        }
+    }
+
+    pub fn set_override_lockfile(&mut self, path: Option<PathBuf>) {
+        let normalized = path.filter(|p| !p.as_os_str().is_empty());
+        if self.override_lockfile != normalized {
+            self.override_lockfile = normalized;
+            self.cached = None;
+        }
+    }
+
+    fn refresh_lockfile(&mut self) -> Option<Lockfile> {
+        if let Some((path, existing)) = &self.cached {
+            if let Some(current) = read_lockfile(path) {
+                if current != *existing {
+                    self.cached = Some((path.clone(), current.clone()));
+                }
+                return Some(current);
+            }
+            self.cached = None;
+        }
+        let discovered = discover_lockfile(self.override_lockfile.as_deref())?;
+        let lockfile = discovered.1.clone();
+        self.cached = Some(discovered);
+        Some(lockfile)
+    }
+
+    async fn send_lcu(
+        &mut self,
+        lockfile: &Lockfile,
+        method: HttpMethod,
+        endpoint: &str,
+        json_body: Option<&str>,
+    ) -> Result<LocalResponse, CoreError> {
+        let url = format!("{}{endpoint}", lockfile.base_url());
+        let response = self
+            .http
+            .send(LocalRequest {
+                method,
+                url: &url,
+                basic_auth: Some(("riot", &lockfile.password)),
+                json_body,
+            })
+            .await;
+        match response {
+            Ok(resp) if matches!(resp.status, 401 | 403) => {
+                self.cached = None;
+                Err(CoreError::LcuUnavailable {
+                    reason: format!("authentification LCU refusée ({})", resp.status),
+                })
+            }
+            Ok(resp) => Ok(resp),
+            Err(err) => {
+                self.cached = None;
+                Err(err)
+            }
+        }
+    }
+
+    async fn get_optional_json<T: DeserializeOwned>(
+        &mut self,
+        lockfile: &Lockfile,
+        endpoint: &str,
+    ) -> Result<Option<T>, CoreError> {
+        let resp = self
+            .send_lcu(lockfile, HttpMethod::Get, endpoint, None)
+            .await?;
+        if resp.status == 404 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&resp.status) {
+            return Err(CoreError::Http {
+                url: endpoint.to_owned(),
+                message: format!("statut LCU {}", resp.status),
+            });
+        }
+        let parsed = serde_json::from_str::<T>(&resp.body)?;
+        Ok(Some(parsed))
+    }
+
+    async fn fetch_phase(&mut self) -> Option<(Lockfile, String)> {
+        let lockfile = self.refresh_lockfile()?;
+        match self
+            .get_optional_json::<String>(&lockfile, "/lol-gameflow/v1/gameflow-phase")
+            .await
+        {
+            Ok(Some(phase)) => Some((lockfile, phase)),
+            Ok(None) => Some((lockfile, String::from("None"))),
+            Err(_) => {
+                let retry_lf = self.refresh_lockfile()?;
+                if retry_lf == lockfile {
+                    return None;
+                }
+                let phase = self
+                    .get_optional_json::<String>(&retry_lf, "/lol-gameflow/v1/gameflow-phase")
+                    .await
+                    .ok()??;
+                Some((retry_lf, phase))
+            }
+        }
+    }
+
+    pub async fn poll(&mut self, db: Option<&PatchDatabase>) -> LcuPollResult {
+        let Some((lockfile, phase)) = self.fetch_phase().await else {
+            return LcuPollResult::Disconnected;
+        };
+
+        let session_mode = self
+            .get_optional_json::<LcuGameflowSession>(&lockfile, "/lol-gameflow/v1/session")
+            .await
+            .ok()
+            .flatten()
+            .and_then(|session| resolve_game_mode(&session));
+
+        match phase.as_str() {
+            "ChampSelect" => {
+                let game_mode = session_mode.unwrap_or(GameMode::NormalDraft);
+                match self
+                    .get_optional_json::<LcuChampSelectSession>(
+                        &lockfile,
+                        "/lol-champ-select/v1/session",
+                    )
+                    .await
+                {
+                    Ok(Some(cs)) => LcuPollResult::ChampSelect {
+                        game_mode,
+                        state: normalize_champ_select(&cs, game_mode, db),
+                    },
+                    _ => LcuPollResult::Client {
+                        game_mode: session_mode,
+                        raw_phase: phase,
+                    },
+                }
+            }
+            "GameStart" | "InProgress" | "Reconnect" => LcuPollResult::InProgress {
+                game_mode: session_mode,
+            },
+            _ => LcuPollResult::Client {
+                game_mode: session_mode,
+                raw_phase: phase,
+            },
+        }
+    }
+
+    pub async fn import_runes(
+        &mut self,
+        page: &RunePageRecommendation,
+    ) -> Result<String, CoreError> {
+        let perks = collect_valid_perks(page)?;
+        let lockfile = self
+            .refresh_lockfile()
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            })?;
+
+        let pages: Vec<LcuPerkPage> = self
+            .get_optional_json(&lockfile, "/lol-perks/v1/pages")
+            .await?
+            .unwrap_or_default();
+        let inventory: LcuPerkInventory = self
+            .get_optional_json(&lockfile, "/lol-perks/v1/inventory")
+            .await?
+            .unwrap_or_default();
+
+        if let Some(delete_id) = select_page_to_delete(&pages, inventory.owned_page_count)? {
+            let delete_endpoint = format!("/lol-perks/v1/pages/{delete_id}");
+            let del_resp = self
+                .send_lcu(&lockfile, HttpMethod::Delete, &delete_endpoint, None)
+                .await?;
+            if !(200..300).contains(&del_resp.status) && del_resp.status != 404 {
+                return Err(CoreError::Http {
+                    url: delete_endpoint,
+                    message: format!("suppression page de runes échouée ({})", del_resp.status),
+                });
+            }
+        }
+
+        let formatted_name = format_scio_page_name(&page.name);
+        let payload = LcuCreatePerkPage {
+            name: formatted_name.clone(),
+            primary_style_id: page.primary_style_id,
+            sub_style_id: page.sub_style_id,
+            selected_perk_ids: perks,
+            current: true,
+        };
+        let body = serde_json::to_string(&payload)?;
+        let resp = self
+            .send_lcu(
+                &lockfile,
+                HttpMethod::Post,
+                "/lol-perks/v1/pages",
+                Some(&body),
+            )
+            .await?;
+        if !(200..300).contains(&resp.status) {
+            return Err(CoreError::Http {
+                url: String::from("/lol-perks/v1/pages"),
+                message: format!("création page de runes refusée ({})", resp.status),
+            });
+        }
+        Ok(formatted_name)
+    }
+}
+
+#[must_use]
+pub fn resolve_game_mode(session: &LcuGameflowSession) -> Option<GameMode> {
+    let data = session.game_data.as_ref()?;
+    if let Some(queue) = &data.queue {
+        if let Some(mode) = mode_from_queue_id(queue.id) {
+            return Some(mode);
+        }
+        for label in [
+            queue.game_mode.as_deref(),
+            queue.queue_type.as_deref(),
+            queue.name.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(mode) = mode_from_label(label) {
+                return Some(mode);
+            }
+        }
+    }
+    data.game_mode.as_deref().and_then(mode_from_label)
+}
+
+const fn mode_from_queue_id(queue_id: i64) -> Option<GameMode> {
+    match queue_id {
+        420 => Some(GameMode::RankedSolo),
+        440 => Some(GameMode::RankedFlex),
+        400 | 430 | 480 | 490 => Some(GameMode::NormalDraft),
+        450 => Some(GameMode::Aram),
+        2400 => Some(GameMode::AramMayhem),
+        _ => None,
+    }
+}
+
+fn mode_from_label(raw: &str) -> Option<GameMode> {
+    let upper = raw.trim().to_ascii_uppercase();
+    if upper == "KIWI" || upper.contains("MAYHEM") {
+        return Some(GameMode::AramMayhem);
+    }
+    if upper.contains("ARAM") {
+        return Some(GameMode::Aram);
+    }
+    if upper.contains("FLEX") {
+        return Some(GameMode::RankedFlex);
+    }
+    if upper.contains("SOLO") {
+        return Some(GameMode::RankedSolo);
+    }
+    if upper == "CLASSIC" || upper.contains("DRAFT") {
+        return Some(GameMode::NormalDraft);
+    }
+    None
+}
+
+#[must_use]
+pub fn normalize_champ_select(
+    session: &LcuChampSelectSession,
+    mode: GameMode,
+    db: Option<&PatchDatabase>,
+) -> ChampSelectState {
+    let flat_actions: Vec<&LcuAction> = session.actions.iter().flatten().collect();
+    let default_role = default_role_for_mode(mode);
+
+    let local_member = session
+        .my_team
+        .iter()
+        .find(|m| m.cell_id == session.local_player_cell_id);
+    let local_champion_id =
+        local_member.map_or(0, |m| resolve_member_champion_id(m, &flat_actions, true));
+    let local_champion = resolve_champion_name(local_champion_id, db);
+    let assigned_role = local_member.map_or_else(
+        || String::from(default_role),
+        |m| map_assigned_role(&m.assigned_position, default_role),
+    );
+
+    let allies: Vec<DraftPick> = session
+        .my_team
+        .iter()
+        .map(|m| {
+            let champ_id = resolve_member_champion_id(m, &flat_actions, true);
+            DraftPick {
+                role: map_assigned_role(&m.assigned_position, default_role),
+                champion: resolve_champion_name(champ_id, db),
+                is_local_player: m.cell_id == session.local_player_cell_id,
+            }
+        })
+        .collect();
+
+    let enemies_with_ids: Vec<(u32, DraftPick)> = session
+        .their_team
+        .iter()
+        .filter_map(|m| {
+            let champ_id = resolve_member_champion_id(m, &flat_actions, false);
+            if champ_id == 0 {
+                return None;
+            }
+            Some((
+                champ_id,
+                DraftPick {
+                    role: map_assigned_role(&m.assigned_position, default_role),
+                    champion: resolve_champion_name(champ_id, db),
+                    is_local_player: false,
+                },
+            ))
+        })
+        .collect();
+
+    let (detected_opponent_id, detected_opponent) =
+        detect_opponent(&assigned_role, mode, &enemies_with_ids);
+    let enemies = enemies_with_ids.into_iter().map(|(_, pick)| pick).collect();
+    let bans = collect_bans(&flat_actions, db);
+    let rune_page_name = build_rune_page_label(&local_champion, &detected_opponent);
+
+    ChampSelectState {
+        local_champion,
+        local_champion_id,
+        assigned_role,
+        detected_opponent,
+        detected_opponent_id,
+        rune_page_name,
+        runes_imported: false,
+        allies,
+        enemies,
+        bans,
+    }
+}
+
+fn resolve_member_champion_id(
+    member: &LcuTeamMember,
+    actions: &[&LcuAction],
+    include_intent: bool,
+) -> u32 {
+    if member.champion_id > 0 {
+        return member.champion_id;
+    }
+    if let Some(action) = actions.iter().rev().find(|act| {
+        act.action_type.eq_ignore_ascii_case("pick")
+            && act.actor_cell_id == member.cell_id
+            && act.champion_id > 0
+            && (include_intent || act.completed || act.is_in_progress)
+    }) {
+        return action.champion_id;
+    }
+    if include_intent {
+        member.champion_pick_intent
+    } else {
+        0
+    }
+}
+
+const fn default_role_for_mode(mode: GameMode) -> &'static str {
+    match mode {
+        GameMode::Aram => "ARAM",
+        GameMode::AramMayhem => "MAYHEM",
+        GameMode::RankedSolo | GameMode::RankedFlex | GameMode::NormalDraft => "FLEX",
+    }
+}
+
+fn map_assigned_role(raw: &str, fallback: &str) -> String {
+    let norm = normalize_role(raw);
+    if norm.is_empty() {
+        String::from(fallback)
+    } else {
+        String::from(norm)
+    }
+}
+
+fn resolve_champion_name(champion_id: u32, db: Option<&PatchDatabase>) -> String {
+    if champion_id == 0 {
+        return String::from("En attente");
+    }
+    db.and_then(|database| database.champion_by_id(champion_id))
+        .map_or_else(|| format!("Champion #{champion_id}"), |c| c.name.clone())
+}
+
+fn detect_opponent(
+    assigned_role: &str,
+    mode: GameMode,
+    enemies: &[(u32, DraftPick)],
+) -> (Option<u32>, String) {
+    if matches!(mode, GameMode::Aram | GameMode::AramMayhem) {
+        return (None, String::from("Composition adverse"));
+    }
+    let norm_local = normalize_role(assigned_role);
+    if !norm_local.is_empty()
+        && let Some((id, pick)) = enemies
+            .iter()
+            .find(|(_, p)| normalize_role(&p.role) == norm_local)
+    {
+        return (Some(*id), pick.champion.clone());
+    }
+    enemies.first().map_or_else(
+        || (None, String::from("En attente")),
+        |(id, pick)| (Some(*id), pick.champion.clone()),
+    )
+}
+
+fn collect_bans(actions: &[&LcuAction], db: Option<&PatchDatabase>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut bans = Vec::new();
+    for action in actions {
+        if action.action_type.eq_ignore_ascii_case("ban")
+            && action.completed
+            && action.champion_id > 0
+            && seen.insert(action.champion_id)
+        {
+            bans.push(resolve_champion_name(action.champion_id, db));
+        }
+    }
+    bans
+}
+
+fn build_rune_page_label(local_champ: &str, opponent: &str) -> String {
+    if local_champ == "En attente" {
+        return String::from("Scio • En attente de champion");
+    }
+    if opponent == "En attente" || opponent == "Composition adverse" {
+        return format!("Scio • {local_champ}");
+    }
+    format!("Scio • {local_champ} vs {opponent}")
+}
+
+fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u32>, CoreError> {
+    if page.primary_style_id == 0 || page.sub_style_id == 0 {
+        return Err(CoreError::InvalidRunePage {
+            reason: String::from("arbres de runes principal ou secondaire manquants"),
+        });
+    }
+    let mut perks = page.selected_perk_ids.clone();
+    if perks.len() == 6 {
+        perks.extend_from_slice(&page.stat_shard_ids);
+    }
+    if perks.len() != 9 || perks.contains(&0) {
+        return Err(CoreError::InvalidRunePage {
+            reason: format!(
+                "9 runes attendues (6 runes + 3 éclats), reçu {}",
+                perks.len()
+            ),
+        });
+    }
+    Ok(perks)
+}
+
+fn select_page_to_delete(
+    pages: &[LcuPerkPage],
+    owned_page_count: usize,
+) -> Result<Option<u64>, CoreError> {
+    if let Some(scio_page) = pages
+        .iter()
+        .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX))
+    {
+        return Ok(Some(scio_page.id));
+    }
+
+    let editable_pages: Vec<&LcuPerkPage> = pages
+        .iter()
+        .filter(|p| p.is_editable && p.is_deletable)
+        .collect();
+    if owned_page_count > 0 && editable_pages.len() < owned_page_count {
+        return Ok(None);
+    }
+
+    editable_pages
+        .iter()
+        .find(|p| p.current)
+        .or_else(|| editable_pages.last())
+        .map(|p| Some(p.id))
+        .ok_or_else(|| CoreError::InvalidRunePage {
+            reason: String::from("aucune page de runes modifiable disponible dans le client LoL"),
+        })
+}
+
+fn format_scio_page_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::from("Scio • Runes");
+    }
+    if trimmed.starts_with(SCIO_PAGE_PREFIX) {
+        return trimmed.to_owned();
+    }
+    format!("{SCIO_PAGE_PREFIX} • {trimmed}")
+}

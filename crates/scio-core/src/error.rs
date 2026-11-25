@@ -21,4 +21,10 @@ pub enum CoreError {
     OfflineCacheUnavailable,
     #[error("transition d'état invalide : {from} -> {to}")]
     InvalidTransition { from: String, to: String },
+    #[error("URL locale refusée (loopback requis) : {url}")]
+    InvalidLoopbackUrl { url: String },
+    #[error("client LoL indisponible : {reason}")]
+    LcuUnavailable { reason: String },
+    #[error("page de runes invalide : {reason}")]
+    InvalidRunePage { reason: String },
 }

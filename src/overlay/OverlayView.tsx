@@ -20,7 +20,8 @@ interface OverlayViewProps {
 }
 
 function enemyPlayers(players: readonly PlayerSnapshot[]): readonly PlayerSnapshot[] {
-  return players.filter((player) => player.team === "CHAOS");
+  const allyTeam = players.find((player) => player.isLocalPlayer)?.team ?? "ORDER";
+  return players.filter((player) => player.team !== allyTeam);
 }
 
 function isWidgetEnabled(config: OverlayConfig, widget: OverlayWidget): boolean {
