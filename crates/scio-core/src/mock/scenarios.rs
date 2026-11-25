@@ -1,7 +1,7 @@
 use crate::state::{
     AppPhase, AppSnapshot, AramModifiersSnapshot, ChampSelectState, DraftPick, GameMode,
-    InGameState, ItemSnapshot, MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId,
-    ObjectiveTimerSnapshot, PlayerSnapshot,
+    InGameState, ItemSnapshot, MatchEventsSummary, MayhemAugmentSnapshot, MayhemStateSnapshot,
+    MockScenarioId, ObjectiveTimerSnapshot, PlayerSnapshot,
 };
 
 struct ItemFixture {
@@ -330,6 +330,10 @@ fn materialize_players(fixtures: &[PlayerFixture]) -> Vec<PlayerSnapshot> {
                 items,
                 equipped_gold,
                 is_local_player: entry.is_local_player,
+                keystone_rune: None,
+                secondary_rune_tree: None,
+                is_dead: false,
+                respawn_timer_sec: 0,
             }
         })
         .collect()
@@ -374,8 +378,10 @@ pub(super) fn build_champ_select_ranked() -> AppSnapshot {
         is_mock: true,
         champ_select: Some(ChampSelectState {
             local_champion: String::from("Ahri"),
+            local_champion_id: 103,
             assigned_role: String::from("MID"),
             detected_opponent: String::from("Syndra"),
+            detected_opponent_id: Some(134),
             rune_page_name: String::from("Scio • Ahri vs Syndra (Électrocution)"),
             runes_imported: false,
             allies: vec![
@@ -445,9 +451,11 @@ pub(super) fn build_in_game_rift() -> AppSnapshot {
             current_gold: 1420,
             free_item_slots: 3,
             at_fountain: false,
+            is_dead: false,
             team_gold_diff,
             players,
             objectives: rift_objectives(),
+            events_summary: MatchEventsSummary::default(),
             aram_modifiers: None,
             mayhem: None,
         }),
@@ -471,9 +479,11 @@ pub(super) fn build_in_game_aram() -> AppSnapshot {
             current_gold: 1150,
             free_item_slots: 3,
             at_fountain: true,
+            is_dead: false,
             team_gold_diff,
             players,
             objectives: Vec::new(),
+            events_summary: MatchEventsSummary::default(),
             aram_modifiers: Some(AramModifiersSnapshot {
                 dmg_dealt: 0.90,
                 dmg_taken: 1.05,
@@ -536,9 +546,11 @@ pub(super) fn build_in_game_mayhem() -> AppSnapshot {
             current_gold: 1650,
             free_item_slots: 3,
             at_fountain: true,
+            is_dead: false,
             team_gold_diff,
             players,
             objectives: Vec::new(),
+            events_summary: MatchEventsSummary::default(),
             aram_modifiers: Some(AramModifiersSnapshot {
                 dmg_dealt: 0.95,
                 dmg_taken: 1.05,

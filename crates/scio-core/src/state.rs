@@ -57,8 +57,12 @@ pub struct DraftPick {
 #[serde(rename_all = "camelCase")]
 pub struct ChampSelectState {
     pub local_champion: String,
+    #[serde(default)]
+    pub local_champion_id: u32,
     pub assigned_role: String,
     pub detected_opponent: String,
+    #[serde(default)]
+    pub detected_opponent_id: Option<u32>,
     pub rune_page_name: String,
     pub runes_imported: bool,
     pub allies: Vec<DraftPick>,
@@ -89,6 +93,31 @@ pub struct PlayerSnapshot {
     pub items: Vec<ItemSnapshot>,
     pub equipped_gold: u32,
     pub is_local_player: bool,
+    #[serde(default)]
+    pub keystone_rune: Option<String>,
+    #[serde(default)]
+    pub secondary_rune_tree: Option<String>,
+    #[serde(default)]
+    pub is_dead: bool,
+    #[serde(default)]
+    pub respawn_timer_sec: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchEventsSummary {
+    pub ally_kills: u16,
+    pub enemy_kills: u16,
+    pub ally_turrets_destroyed: u8,
+    pub enemy_turrets_destroyed: u8,
+    pub ally_dragons: u8,
+    pub enemy_dragons: u8,
+    pub dragon_soul: Option<String>,
+    pub voidgrubs_killed: u8,
+    pub herald_killed: bool,
+    pub atakhan_killed: bool,
+    pub barons_killed: u8,
+    pub last_event: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,9 +164,13 @@ pub struct InGameState {
     pub current_gold: u32,
     pub free_item_slots: u8,
     pub at_fountain: bool,
+    #[serde(default)]
+    pub is_dead: bool,
     pub team_gold_diff: i32,
     pub players: Vec<PlayerSnapshot>,
     pub objectives: Vec<ObjectiveTimerSnapshot>,
+    #[serde(default)]
+    pub events_summary: MatchEventsSummary,
     pub aram_modifiers: Option<AramModifiersSnapshot>,
     pub mayhem: Option<MayhemStateSnapshot>,
 }

@@ -146,7 +146,8 @@ pub fn meta_query_for_match(
     }
 }
 
-fn lane_role_from_mode(mode: GameMode, raw_role: &str) -> LaneRole {
+#[must_use]
+pub fn lane_role_from_mode(mode: GameMode, raw_role: &str) -> LaneRole {
     match mode {
         GameMode::Aram => LaneRole::Aram,
         GameMode::AramMayhem => LaneRole::AramMayhem,

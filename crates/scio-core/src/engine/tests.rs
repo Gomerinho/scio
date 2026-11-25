@@ -838,6 +838,10 @@ fn player(
             .collect(),
         equipped_gold: 0,
         is_local_player: local,
+        keystone_rune: None,
+        secondary_rune_tree: None,
+        is_dead: false,
+        respawn_timer_sec: 0,
     }
 }
 
@@ -972,9 +976,11 @@ fn make_in_game(
         current_gold: gold,
         free_item_slots: free_slots,
         at_fountain: true,
+        is_dead: false,
         team_gold_diff: 0,
         players,
         objectives: Vec::new(),
+        events_summary: crate::state::MatchEventsSummary::default(),
         aram_modifiers: None,
         mayhem: None,
     }
