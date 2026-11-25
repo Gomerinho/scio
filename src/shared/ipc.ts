@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { AppConfig, AppSnapshot, MockScenarioId } from "./types";
+import type { AppConfig, AppSnapshot, DataSourceMode, MockScenarioId } from "./types";
 
 const STATE_EVENT = "scio://state";
 const MOCK_BASE = "/__mock";
@@ -19,6 +19,8 @@ export const DEFAULT_SNAPSHOT: AppSnapshot = {
 export const DEFAULT_CONFIG: AppConfig = {
   eloBracket: "emeraldPlus",
   autostart: false,
+  dataSource: "live",
+  lcuLockfilePath: "",
   hotkeys: {
     toggleOverlay: "F8",
     editLayout: "Alt+Shift+E",
@@ -121,6 +123,13 @@ export function persistConfig(config: AppConfig): Promise<AppConfig> {
   return invoke<AppConfig>("save_config", { config });
 }
 
+export function setDataSourceMode(mode: DataSourceMode): Promise<AppSnapshot> {
+  if (!isTauriRuntime()) {
+    return Promise.resolve({ ...DEFAULT_SNAPSHOT, isMock: mode === "mock" });
+  }
+  return invoke<AppSnapshot>("set_data_source", { mode });
+}
+
 export function toggleOverlayWindow(): Promise<boolean> {
   if (!isTauriRuntime()) {
     return Promise.resolve(false);
@@ -167,7 +176,7 @@ export function simulateMockBack(gold: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>("mock_simulate_back", { gold });
 }
 
-export function importMockRunes(): Promise<AppSnapshot> {
+export function importRunes(): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
     return devMockRequest({
       path: "/mock/import-runes",
@@ -176,7 +185,7 @@ export function importMockRunes(): Promise<AppSnapshot> {
       guard: isAppSnapshot,
     });
   }
-  return invoke<AppSnapshot>("mock_import_runes");
+  return invoke<AppSnapshot>("import_runes");
 }
 
 export function rerollMockAugments(): Promise<AppSnapshot> {

@@ -18,6 +18,7 @@ function isOverlayWindow(): boolean {
 function AppHeader(props: {
   readonly phase: AppPhase;
   readonly gameMode: GameMode | null;
+  readonly isMock: boolean;
   readonly tab: ActiveTab;
   readonly onSelectTab: (tab: ActiveTab) => void;
 }): JSX.Element {
@@ -25,6 +26,15 @@ function AppHeader(props: {
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 bg-base-200 px-4 py-3">
       <div class="flex items-center gap-3">
         <span class="text-base font-bold tracking-tight">SCIO</span>
+        <span
+          class="badge badge-sm"
+          classList={{
+            "badge-warning": props.isMock,
+            "badge-success": !props.isMock,
+          }}
+        >
+          {props.isMock ? "MOCK" : "LIVE"}
+        </span>
         <span class="badge badge-primary badge-sm">{formatPhaseLabel(props.phase)}</span>
         <span class="badge badge-outline badge-sm">{formatModeLabel(props.gameMode)}</span>
       </div>
@@ -111,6 +121,7 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
       <AppHeader
         phase={props.store.snapshot().phase}
         gameMode={props.store.snapshot().gameMode}
+        isMock={props.store.snapshot().isMock}
         tab={tab()}
         onSelectTab={(next) => {
           setTab(next);
@@ -140,8 +151,10 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
       <Show when={import.meta.env.DEV}>
         <DebugBar
           activeScenario={props.store.snapshot().activeScenario}
+          isMock={props.store.snapshot().isMock}
           phase={props.store.snapshot().phase}
           onSelectScenario={(scenario) => void props.store.loadScenario(scenario)}
+          onSwitchToLive={() => void props.store.setDataSource("live")}
           onAdvanceTime={(delta) => void props.store.advanceTime(delta)}
           onSimulateBack={(gold) => void props.store.simulateBack(gold)}
           onToggleOverlay={() => void props.store.toggleOverlay()}

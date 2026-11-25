@@ -6,21 +6,23 @@ import {
   DEFAULT_SNAPSHOT,
   fetchConfig,
   fetchSnapshot,
-  importMockRunes,
+  importRunes,
   persistConfig,
   rerollMockAugments,
   selectMockScenario,
+  setDataSourceMode,
   simulateMockBack,
   subscribeState,
   toggleOverlayWindow,
 } from "./ipc";
-import type { AppConfig, AppSnapshot, MockScenarioId } from "./types";
+import type { AppConfig, AppSnapshot, DataSourceMode, MockScenarioId } from "./types";
 
 export interface ScioStore {
   readonly snapshot: Accessor<AppSnapshot>;
   readonly config: Accessor<AppConfig>;
   readonly error: Accessor<string | null>;
   readonly loadScenario: (scenario: MockScenarioId) => Promise<void>;
+  readonly setDataSource: (mode: DataSourceMode) => Promise<void>;
   readonly advanceTime: (deltaSec: number) => Promise<void>;
   readonly simulateBack: (gold: number) => Promise<void>;
   readonly importRunes: () => Promise<void>;
@@ -76,9 +78,10 @@ export function createScioStore(): ScioStore {
     config,
     error,
     loadScenario: (scenario) => runSnapshotAction(() => selectMockScenario(scenario)),
+    setDataSource: (mode) => runSnapshotAction(() => setDataSourceMode(mode)),
     advanceTime: (deltaSec) => runSnapshotAction(() => advanceMockTime(deltaSec)),
     simulateBack: (gold) => runSnapshotAction(() => simulateMockBack(gold)),
-    importRunes: () => runSnapshotAction(importMockRunes),
+    importRunes: () => runSnapshotAction(importRunes),
     rerollAugments: () => runSnapshotAction(rerollMockAugments),
     updateConfig: async (next) => {
       setError(null);

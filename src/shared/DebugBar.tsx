@@ -4,8 +4,10 @@ import type { AppPhase, MockScenarioId } from "./types";
 
 interface DebugBarProps {
   readonly activeScenario: MockScenarioId;
+  readonly isMock: boolean;
   readonly phase: AppPhase;
   readonly onSelectScenario: (scenario: MockScenarioId) => void;
+  readonly onSwitchToLive: () => void;
   readonly onAdvanceTime: (deltaSec: number) => void;
   readonly onSimulateBack: (gold: number) => void;
   readonly onToggleOverlay: () => void;
@@ -21,10 +23,25 @@ const SCENARIOS: readonly { readonly id: MockScenarioId; readonly label: string 
 
 function ScenarioButtons(props: {
   readonly activeScenario: MockScenarioId;
+  readonly isMock: boolean;
   readonly onSelectScenario: (scenario: MockScenarioId) => void;
+  readonly onSwitchToLive: () => void;
 }): JSX.Element {
   return (
     <div class="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        class="btn btn-xs"
+        classList={{
+          "btn-success": !props.isMock,
+          "btn-outline": props.isMock,
+        }}
+        onClick={() => {
+          props.onSwitchToLive();
+        }}
+      >
+        Live LoL
+      </button>
       <span class="badge badge-warning badge-xs font-semibold">MOCK DEV</span>
       <For each={SCENARIOS}>
         {(item) => (
@@ -32,8 +49,8 @@ function ScenarioButtons(props: {
             type="button"
             class="btn btn-xs"
             classList={{
-              "btn-primary": props.activeScenario === item.id,
-              "btn-ghost": props.activeScenario !== item.id,
+              "btn-primary": props.isMock && props.activeScenario === item.id,
+              "btn-ghost": !props.isMock || props.activeScenario !== item.id,
             }}
             onClick={() => {
               props.onSelectScenario(item.id);
@@ -121,10 +138,12 @@ export function DebugBar(props: DebugBarProps): JSX.Element {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <ScenarioButtons
           activeScenario={props.activeScenario}
+          isMock={props.isMock}
           onSelectScenario={props.onSelectScenario}
+          onSwitchToLive={props.onSwitchToLive}
         />
         <SimulationControls
-          disabled={props.phase !== "inGame"}
+          disabled={!props.isMock || props.phase !== "inGame"}
           onAdvanceTime={props.onAdvanceTime}
           onSimulateBack={props.onSimulateBack}
           onToggleOverlay={props.onToggleOverlay}

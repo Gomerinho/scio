@@ -1,10 +1,20 @@
 import { type JSX } from "solid-js";
 
-import type { AiProvider, AppConfig, EloBracket } from "../shared/types";
+import type { AiProvider, AppConfig, DataSourceMode, EloBracket } from "../shared/types";
 
 interface SettingsViewProps {
   readonly config: AppConfig;
   readonly onSave: (next: AppConfig) => void;
+}
+
+function parseDataSourceMode(value: string): DataSourceMode | null {
+  switch (value) {
+    case "live":
+    case "mock":
+      return value;
+    default:
+      return null;
+  }
 }
 
 function parseEloBracket(value: string): EloBracket | null {
@@ -28,6 +38,42 @@ function parseAiProvider(value: string): AiProvider | null {
     default:
       return null;
   }
+}
+
+function DataSourceFields(props: SettingsViewProps): JSX.Element {
+  return (
+    <>
+      <label class="flex flex-col gap-1.5">
+        <span class="text-xs text-base-content/70">Source de données LoL</span>
+        <select
+          class="select select-bordered select-sm"
+          value={props.config.dataSource}
+          onChange={(event) => {
+            const dataSource = parseDataSourceMode(event.currentTarget.value);
+            if (dataSource !== null) {
+              props.onSave({ ...props.config, dataSource });
+            }
+          }}
+        >
+          <option value="live">Client LoL natif (LCU + Live API)</option>
+          <option value="mock">Serveur Mock / Replay (dev)</option>
+        </select>
+      </label>
+
+      <label class="flex flex-col gap-1.5">
+        <span class="text-xs text-base-content/70">Chemin lockfile LCU (optionnel)</span>
+        <input
+          type="text"
+          class="input input-bordered input-sm"
+          placeholder="Auto-détection Windows"
+          value={props.config.lcuLockfilePath}
+          onChange={(event) => {
+            props.onSave({ ...props.config, lcuLockfilePath: event.currentTarget.value.trim() });
+          }}
+        />
+      </label>
+    </>
+  );
 }
 
 function OverlaySettingsCard(props: SettingsViewProps): JSX.Element {
@@ -78,6 +124,8 @@ function OverlaySettingsCard(props: SettingsViewProps): JSX.Element {
             <option value="allRanks">All Ranks</option>
           </select>
         </label>
+
+        <DataSourceFields config={props.config} onSave={props.onSave} />
 
         <label class="label cursor-pointer justify-start gap-3">
           <input
