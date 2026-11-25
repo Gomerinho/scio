@@ -2,12 +2,23 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CoreError {
-    #[error("erreur I/O configuration : {0}")]
+    #[error("erreur I/O : {0}")]
     ConfigIo(#[from] std::io::Error),
     #[error("configuration TOML invalide : {0}")]
     ConfigParse(#[from] toml::de::Error),
     #[error("sérialisation TOML impossible : {0}")]
     ConfigSerialize(#[from] toml::ser::Error),
+    #[error("sérialisation JSON impossible : {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("requête HTTP échouée ({url}) : {message}")]
+    Http { url: String, message: String },
+    #[error("données distantes invalides ({source_name}) : {reason}")]
+    InvalidPayload {
+        source_name: &'static str,
+        reason: String,
+    },
+    #[error("aucun cache disque disponible pour le mode hors-ligne")]
+    OfflineCacheUnavailable,
     #[error("transition d'état invalide : {from} -> {to}")]
     InvalidTransition { from: String, to: String },
 }
