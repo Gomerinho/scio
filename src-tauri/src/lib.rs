@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use scio_core::config::AppConfig;
 use scio_core::data::types::PatchDatabase;
-use scio_core::data::{DataSyncService, DataSyncStatus};
+use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
 use scio_core::http::{HttpClient, ReqwestHttpClient};
 use scio_core::meta::MetaService;
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
@@ -51,9 +51,12 @@ impl AppController {
         log_guard: Option<LogGuard>,
     ) -> Result<Self, AppError> {
         let config = AppConfig::load_or_default(&config_path)?;
-        let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new(Duration::from_secs(12))?);
-        let sync_service = DataSyncService::new(cache_dir.clone(), Arc::clone(&http))?;
-        let meta_service = MetaService::new(cache_dir, http);
+        let sync_http: Arc<dyn HttpClient> =
+            Arc::new(ReqwestHttpClient::new(Duration::from_secs(30))?);
+        let meta_http: Arc<dyn HttpClient> =
+            Arc::new(ReqwestHttpClient::new(Duration::from_secs(10))?);
+        let sync_service = DataSyncService::new(cache_dir.clone(), sync_http)?;
+        let meta_service = MetaService::new(cache_dir, meta_http);
         Ok(Self {
             runtime: Mutex::new(AppRuntime {
                 machine: StateMachine::default(),
@@ -170,7 +173,7 @@ async fn get_champion_meta(
     role: LaneRole,
     opponent_id: Option<u32>,
 ) -> Result<MetaBuildData, String> {
-    let (elo, patch, db) = controller
+    let (elo, mut patch, mut db) = controller
         .with_runtime(|rt| {
             let patch = rt
                 .patch_status
@@ -183,6 +186,22 @@ async fn get_champion_meta(
             ))
         })
         .map_err(|err| err.to_string())?;
+
+    if db.is_none()
+        && let Ok((cached_db, path)) = controller.sync_service.load_latest_cached()
+    {
+        patch.clone_from(&cached_db.patch);
+        let status = status_for(&cached_db, SyncSource::OfflineCacheFallback, &path);
+        let arc_db = Arc::new(cached_db);
+        let _ = controller.with_runtime(|rt| {
+            if rt.patch_db.is_none() {
+                rt.patch_db = Some(Arc::clone(&arc_db));
+                rt.patch_status = Some(status);
+            }
+            Ok(())
+        });
+        db = Some(arc_db);
+    }
 
     let query = MetaQuery {
         patch,

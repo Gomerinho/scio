@@ -192,10 +192,6 @@ impl OpGgProvider {
 }
 
 impl MetaProvider for OpGgProvider {
-    fn name(&self) -> &'static str {
-        "opgg"
-    }
-
     fn fetch_meta<'a>(
         &'a self,
         query: &'a MetaQuery,
