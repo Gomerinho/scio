@@ -7,7 +7,7 @@ const CHECKED_EXTS = new Set([".ts", ".tsx", ".css", ".rs"]);
 const ALLOWED_COMMENT = /^\/\/\s*shortcut:\s+\S+/;
 const FORBIDDEN_PATTERNS = [
   { regex: /\bbackdrop-filter\b|\bbackdrop-blur\b/, message: "backdrop-filter/backdrop-blur interdit (budget FPS overlay)" },
-  { regex: /eslint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error/, message: "contournement de lint interdit" },
+  { regex: /eslint-disable|oxlint-disable|@ts-ignore|@ts-nocheck|@ts-expect-error/, message: "contournement de lint interdit" },
   { regex: /#\[allow\(/, message: "#[allow(...)] interdit (corriger le lint à la source)" },
 ];
 

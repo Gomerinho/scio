@@ -11,7 +11,7 @@ export default defineConfig({
     proxy: {
       "/__mock": {
         target: "http://127.0.0.1:1421",
-        rewrite: (path) => path.replace(/^\/__mock/, ""),
+        rewrite: (path) => path.replace(/^\/__mock/u, ""),
       },
     },
     watch: {

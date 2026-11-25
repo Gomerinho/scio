@@ -112,7 +112,9 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
         phase={props.store.snapshot().phase}
         gameMode={props.store.snapshot().gameMode}
         tab={tab()}
-        onSelectTab={setTab}
+        onSelectTab={(next) => {
+          setTab(next);
+        }}
       />
 
       <main class="flex-1 space-y-3 p-4">
