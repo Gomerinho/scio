@@ -1,5 +1,20 @@
 import type { AppPhase, GameMode } from "./types";
 
+const PHASE_LABELS: Record<AppPhase, string> = {
+  idle: "Veille",
+  client: "Client LoL",
+  champSelect: "Champ Select",
+  inGame: "En partie",
+};
+
+const MODE_LABELS: Record<GameMode, string> = {
+  rankedSolo: "Ranked Solo/Duo",
+  rankedFlex: "Ranked Flex",
+  normalDraft: "Draft Normale",
+  aram: "ARAM",
+  aramMayhem: "ARAM: Mayhem",
+};
+
 export function formatGameTime(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -16,34 +31,14 @@ export function formatGoldDiff(diff: number): string {
 }
 
 export function formatPhaseLabel(phase: AppPhase): string {
-  switch (phase) {
-    case "idle":
-      return "Veille";
-    case "client":
-      return "Client LoL";
-    case "champSelect":
-      return "Champ Select";
-    case "inGame":
-      return "En partie";
-  }
+  return PHASE_LABELS[phase];
 }
 
 export function formatModeLabel(mode: GameMode | null): string {
   if (mode === null) {
     return "Aucun mode";
   }
-  switch (mode) {
-    case "rankedSolo":
-      return "Ranked Solo/Duo";
-    case "rankedFlex":
-      return "Ranked Flex";
-    case "normalDraft":
-      return "Draft Normale";
-    case "aram":
-      return "ARAM";
-    case "aramMayhem":
-      return "ARAM: Mayhem";
-  }
+  return MODE_LABELS[mode];
 }
 
 export function formatModifierPercent(multiplier: number): string {

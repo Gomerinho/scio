@@ -40,102 +40,162 @@ export function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
-async function devMockRequest<T>(
-  path: string,
-  method: "GET" | "POST",
-  fallback: T,
-  body?: unknown,
-): Promise<T> {
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isAppSnapshot(value: unknown): value is AppSnapshot {
+  return isObjectRecord(value) && typeof value["phase"] === "string" && "activeScenario" in value;
+}
+
+function isAppConfig(value: unknown): value is AppConfig {
+  return isObjectRecord(value) && typeof value["eloBracket"] === "string" && "overlay" in value;
+}
+
+interface MockRequest<T> {
+  readonly path: string;
+  readonly method: "GET" | "POST";
+  readonly fallback: T;
+  readonly guard: (value: unknown) => value is T;
+  readonly body?: unknown;
+}
+
+async function devMockRequest<T>(req: MockRequest<T>): Promise<T> {
   if (!import.meta.env.DEV) {
-    return fallback;
+    return req.fallback;
   }
   try {
     const init: RequestInit =
-      body === undefined
-        ? { method }
+      req.body === undefined
+        ? { method: req.method }
         : {
-            method,
+            method: req.method,
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
+            body: JSON.stringify(req.body),
           };
-    const response = await fetch(`${MOCK_BASE}${path}`, init);
+    const response = await fetch(`${MOCK_BASE}${req.path}`, init);
     if (!response.ok) {
-      return fallback;
+      return req.fallback;
     }
-    return (await response.json()) as T;
+    const parsed: unknown = await response.json();
+    return req.guard(parsed) ? parsed : req.fallback;
   } catch {
-    return fallback;
+    return req.fallback;
   }
 }
 
-export async function fetchSnapshot(): Promise<AppSnapshot> {
+export function fetchSnapshot(): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/snapshot", "GET", DEFAULT_SNAPSHOT);
+    return devMockRequest({
+      path: "/snapshot",
+      method: "GET",
+      fallback: DEFAULT_SNAPSHOT,
+      guard: isAppSnapshot,
+    });
   }
   return invoke<AppSnapshot>("get_snapshot");
 }
 
-export async function fetchConfig(): Promise<AppConfig> {
+export function fetchConfig(): Promise<AppConfig> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/config", "GET", DEFAULT_CONFIG);
+    return devMockRequest({
+      path: "/config",
+      method: "GET",
+      fallback: DEFAULT_CONFIG,
+      guard: isAppConfig,
+    });
   }
   return invoke<AppConfig>("get_config");
 }
 
-export async function persistConfig(config: AppConfig): Promise<AppConfig> {
+export function persistConfig(config: AppConfig): Promise<AppConfig> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/config", "POST", config, config);
+    return devMockRequest({
+      path: "/config",
+      method: "POST",
+      fallback: config,
+      guard: isAppConfig,
+      body: config,
+    });
   }
   return invoke<AppConfig>("save_config", { config });
 }
 
-export async function toggleOverlayWindow(): Promise<boolean> {
+export function toggleOverlayWindow(): Promise<boolean> {
   if (!isTauriRuntime()) {
-    return false;
+    return Promise.resolve(false);
   }
   return invoke<boolean>("toggle_overlay");
 }
 
-export async function selectMockScenario(scenario: MockScenarioId): Promise<AppSnapshot> {
+export function selectMockScenario(scenario: MockScenarioId): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/mock/scenario", "POST", DEFAULT_SNAPSHOT, { scenario });
+    return devMockRequest({
+      path: "/mock/scenario",
+      method: "POST",
+      fallback: DEFAULT_SNAPSHOT,
+      guard: isAppSnapshot,
+      body: { scenario },
+    });
   }
   return invoke<AppSnapshot>("mock_select_scenario", { scenario });
 }
 
-export async function advanceMockTime(deltaSec: number): Promise<AppSnapshot> {
+export function advanceMockTime(deltaSec: number): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/mock/advance", "POST", DEFAULT_SNAPSHOT, { deltaSec });
+    return devMockRequest({
+      path: "/mock/advance",
+      method: "POST",
+      fallback: DEFAULT_SNAPSHOT,
+      guard: isAppSnapshot,
+      body: { deltaSec },
+    });
   }
   return invoke<AppSnapshot>("mock_advance_time", { deltaSec });
 }
 
-export async function simulateMockBack(gold: number): Promise<AppSnapshot> {
+export function simulateMockBack(gold: number): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/mock/back", "POST", DEFAULT_SNAPSHOT, { gold });
+    return devMockRequest({
+      path: "/mock/back",
+      method: "POST",
+      fallback: DEFAULT_SNAPSHOT,
+      guard: isAppSnapshot,
+      body: { gold },
+    });
   }
   return invoke<AppSnapshot>("mock_simulate_back", { gold });
 }
 
-export async function importMockRunes(): Promise<AppSnapshot> {
+export function importMockRunes(): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/mock/import-runes", "POST", DEFAULT_SNAPSHOT);
+    return devMockRequest({
+      path: "/mock/import-runes",
+      method: "POST",
+      fallback: DEFAULT_SNAPSHOT,
+      guard: isAppSnapshot,
+    });
   }
   return invoke<AppSnapshot>("mock_import_runes");
 }
 
-export async function rerollMockAugments(): Promise<AppSnapshot> {
+export function rerollMockAugments(): Promise<AppSnapshot> {
   if (!isTauriRuntime()) {
-    return devMockRequest("/mock/reroll-augments", "POST", DEFAULT_SNAPSHOT);
+    return devMockRequest({
+      path: "/mock/reroll-augments",
+      method: "POST",
+      fallback: DEFAULT_SNAPSHOT,
+      guard: isAppSnapshot,
+    });
   }
   return invoke<AppSnapshot>("mock_reroll_augments");
 }
 
-export async function subscribeState(
+export function subscribeState(
   onSnapshot: (snapshot: AppSnapshot) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) {
-    return () => undefined;
+    return Promise.resolve(() => {});
   }
   return listen<AppSnapshot>(STATE_EVENT, (event) => {
     onSnapshot(event.payload);

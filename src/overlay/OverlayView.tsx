@@ -165,7 +165,7 @@ function AramMayhemWidget(props: {
     <section class="scio-surface rounded-box p-3 md:col-span-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs uppercase tracking-wider text-base-content/60">
-          Équilibrage ARAM {props.game.mayhem !== null ? "& Augments Mayhem" : ""}
+          Équilibrage ARAM {props.game.mayhem === null ? "" : "& Augments Mayhem"}
         </span>
         <Show when={props.game.aramModifiers}>
           {(mods) => (

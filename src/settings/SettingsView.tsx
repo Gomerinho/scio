@@ -7,6 +7,29 @@ interface SettingsViewProps {
   readonly onSave: (next: AppConfig) => void;
 }
 
+function parseEloBracket(value: string): EloBracket | null {
+  switch (value) {
+    case "emeraldPlus":
+    case "gold":
+    case "allRanks":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function parseAiProvider(value: string): AiProvider | null {
+  switch (value) {
+    case "off":
+    case "geminiFlashLite":
+    case "openAiCompatible":
+    case "jev":
+      return value;
+    default:
+      return null;
+  }
+}
+
 function OverlaySettingsCard(props: SettingsViewProps): JSX.Element {
   return (
     <div class="card bg-base-200 border border-base-300">
@@ -44,10 +67,10 @@ function OverlaySettingsCard(props: SettingsViewProps): JSX.Element {
             class="select select-bordered select-sm"
             value={props.config.eloBracket}
             onChange={(event) => {
-              props.onSave({
-                ...props.config,
-                eloBracket: event.currentTarget.value as EloBracket,
-              });
+              const eloBracket = parseEloBracket(event.currentTarget.value);
+              if (eloBracket !== null) {
+                props.onSave({ ...props.config, eloBracket });
+              }
             }}
           >
             <option value="emeraldPlus">Emerald+</option>
@@ -86,10 +109,10 @@ function AiSettingsCard(props: SettingsViewProps): JSX.Element {
             class="select select-bordered select-sm"
             value={props.config.ai.provider}
             onChange={(event) => {
-              props.onSave({
-                ...props.config,
-                ai: { ...props.config.ai, provider: event.currentTarget.value as AiProvider },
-              });
+              const provider = parseAiProvider(event.currentTarget.value);
+              if (provider !== null) {
+                props.onSave({ ...props.config, ai: { ...props.config.ai, provider } });
+              }
             }}
           >
             <option value="off">Désactivée (100 % Rust local)</option>

@@ -58,7 +58,9 @@ export function createScioStore(): ScioStore {
         ]);
         setSnapshot(initialSnapshot);
         setConfig(initialConfig);
-        unlisten = await subscribeState(setSnapshot);
+        unlisten = await subscribeState((next) => {
+          setSnapshot(next);
+        });
       } catch (err: unknown) {
         setError(errorMessage(err));
       }

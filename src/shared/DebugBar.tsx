@@ -86,7 +86,7 @@ function SimulationControls(props: {
         class="input input-bordered input-xs w-20 tabular-nums"
         disabled={props.disabled}
         onInput={(event) => {
-          const parsed = Number.parseInt(event.currentTarget.value, 10);
+          const parsed = Math.trunc(Number(event.currentTarget.value));
           if (!Number.isNaN(parsed) && parsed >= 0) {
             setCustomGold(parsed);
           }

@@ -10,9 +10,9 @@
 ## Qualité & Gates obligatoires
 Pendant l'itération rapide sur le cœur Rust : `pnpm lint:core && pnpm test:core`.
 Avant de considérer une tâche terminée, lancer `pnpm check` :
-1. `pnpm lint:policy` — interdit les commentaires (hors `// shortcut:`), `backdrop-filter`/`backdrop-blur` et les désactivations de lint (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `#[allow(...)]`).
-2. `pnpm typecheck` — `tsc --noEmit` en mode strict maximal (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly`, etc.).
-3. `pnpm lint:ts` — ESLint strict type-checked + règles réactivité SolidJS + limites de complexité et taille de fonction.
+1. `pnpm lint:policy` — interdit les commentaires (hors `// shortcut:`), `backdrop-filter`/`backdrop-blur` et les désactivations de lint (`eslint-disable`, `oxlint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `#[allow(...)]`).
+2. `pnpm typecheck` — `tsc --noEmit` (TypeScript 7 natif Go) en mode strict maximal (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly`, etc.).
+3. `pnpm lint:ts` — Oxlint (Rust) + `oxlint-tsgolint` (`--type-aware`, catégories `correctness`/`suspicious`/`perf`/`pedantic`) + `eslint-plugin-solid` + limites de complexité et taille de fonction.
 4. `pnpm lint:rust` — `cargo fmt --all --check` + `cargo clippy -q --workspace --all-targets -- -D warnings` (all + pedantic + nursery + restriction : zéro `unwrap`, `expect`, `panic`, `todo`, `dbg`, `println`, complexité cognitive ≤ 15, fonctions ≤ 60 lignes).
 5. `pnpm test:rust` — tests unitaires Rust essentiels (`--workspace`).
 6. `pnpm smoke:tauri` — démarrage réel du binaire GTK/WebKitGTK sous `Xvfb` (vérifie le lancement sans crash, le log rotatif `"Scio démarré"` et le rendu pixel effectif de la fenêtre WebView ; `SCIO_SMOKE_SHOT=/chemin.png pnpm smoke:tauri` sauve la capture).
