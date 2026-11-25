@@ -45,7 +45,10 @@
     "typescript/no-unsafe-call": "error",
     "typescript/no-unsafe-member-access": "error",
     "typescript/no-unsafe-return": "error",
-    "typescript/prefer-readonly-parameter-types": "off",
+    "typescript/prefer-readonly-parameter-types": [
+      "error",
+      { "ignoreInferredTypes": true, "treatMethodsAsReadonly": true }
+    ],
     "typescript/switch-exhaustiveness-check": "error",
     "solid/components-return-once": "error",
     "solid/event-handlers": "error",
