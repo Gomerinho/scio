@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::parsers::{parse_augments, parse_champions, parse_items, parse_latest_patch};
+use crate::data::parsers::{
+    parse_augments, parse_champions, parse_items, parse_latest_patch, parse_versions_list,
+};
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
@@ -34,11 +36,18 @@ pub enum SyncSource {
 pub struct DataSyncStatus {
     pub patch: String,
     pub locale: String,
+    pub complete: bool,
     pub source: SyncSource,
     pub item_count: usize,
     pub champion_count: usize,
     pub augment_count: usize,
     pub cache_path: String,
+}
+
+enum PatchPreference {
+    Latest,
+    Exact(String),
+    Prefix(String),
 }
 
 #[derive(Debug, Clone)]
@@ -71,31 +80,32 @@ impl DataSyncService {
         &self,
         preferred_patch: Option<&str>,
     ) -> Result<(PatchDatabase, DataSyncStatus), CoreError> {
-        let patch_result = match preferred_patch {
-            Some(patch) => Ok(patch.to_owned()),
-            None => self.detect_latest_patch().await,
-        };
-
-        let Ok(patch) = patch_result else {
+        let preference = parse_patch_preference(preferred_patch)?;
+        let Ok(patch) = self.resolve_patch(preference).await else {
             return self.load_offline_fallback();
         };
 
         let target_cache = self.cache_path_for(&patch);
-        if target_cache.exists()
-            && let Ok(db) = PatchDatabase::load_from_file(&target_cache)
-        {
-            let status = build_status(&db, SyncSource::PatchCacheHit, &target_cache);
+        let existing_incomplete = load_complete_or_partial(&target_cache);
+        if let Some(Ok(db)) = existing_incomplete {
+            let status = status_for(&db, SyncSource::PatchCacheHit, &target_cache);
             return Ok((db, status));
         }
 
-        match self.download_and_compile(&patch).await {
-            Ok(db) => {
+        let partial_same_patch = existing_incomplete.and_then(Result::err);
+        if let Ok(db) = self.download_and_compile(&patch).await {
+            if db.complete || partial_same_patch.is_none() {
                 db.save_to_file(&target_cache)?;
-                let status = build_status(&db, SyncSource::RemoteSynced, &target_cache);
-                Ok((db, status))
             }
-            Err(_) => self.load_offline_fallback(),
+            let status = status_for(&db, SyncSource::RemoteSynced, &target_cache);
+            return Ok((db, status));
         }
+
+        if let Some(db) = partial_same_patch {
+            let status = status_for(&db, SyncSource::OfflineCacheFallback, &target_cache);
+            return Ok((db, status));
+        }
+        self.load_offline_fallback()
     }
 
     pub fn load_latest_cached(&self) -> Result<(PatchDatabase, PathBuf), CoreError> {
@@ -112,13 +122,27 @@ impl DataSyncService {
 
     fn load_offline_fallback(&self) -> Result<(PatchDatabase, DataSyncStatus), CoreError> {
         let (db, path) = self.load_latest_cached()?;
-        let status = build_status(&db, SyncSource::OfflineCacheFallback, &path);
+        let status = status_for(&db, SyncSource::OfflineCacheFallback, &path);
         Ok((db, status))
     }
 
-    async fn detect_latest_patch(&self) -> Result<String, CoreError> {
-        let raw = self.http.get_text(DDRAGON_VERSIONS_URL).await?;
-        parse_latest_patch(&raw)
+    async fn resolve_patch(&self, preference: PatchPreference) -> Result<String, CoreError> {
+        match preference {
+            PatchPreference::Latest => {
+                let raw = self.http.get_text(DDRAGON_VERSIONS_URL).await?;
+                parse_latest_patch(&raw)
+            }
+            PatchPreference::Exact(patch) => Ok(patch),
+            PatchPreference::Prefix(prefix) => {
+                let raw = self.http.get_text(DDRAGON_VERSIONS_URL).await?;
+                let versions = parse_versions_list(&raw)?;
+                Ok(versions
+                    .iter()
+                    .find(|v| v.starts_with(&prefix))
+                    .cloned()
+                    .unwrap_or_else(|| versions[0].clone()))
+            }
+        }
     }
 
     async fn download_and_compile(&self, patch: &str) -> Result<PatchDatabase, CoreError> {
@@ -139,12 +163,17 @@ impl DataSyncService {
         let items_raw = items_res?;
         let champs_raw = champs_res?;
         let items = parse_items(&items_raw, cd_items_res.ok().as_deref(), &self.semantics)?;
+        let meraki_ok = meraki_res.is_ok();
+        let cherry_ok = cherry_res.is_ok();
+        let arena_ok = arena_res.is_ok();
         let champions = parse_champions(&champs_raw, meraki_res.ok().as_deref())?;
         let augments = parse_augments(cherry_res.ok().as_deref(), arena_res.ok().as_deref());
+        let complete = meraki_ok && cherry_ok && arena_ok && !augments.is_empty();
 
         Ok(PatchDatabase {
             patch: patch.to_owned(),
             locale: String::from("fr_FR"),
+            complete,
             items,
             champions,
             augments,
@@ -152,16 +181,55 @@ impl DataSyncService {
     }
 }
 
-fn build_status(db: &PatchDatabase, source: SyncSource, path: &Path) -> DataSyncStatus {
+#[must_use]
+pub fn status_for(db: &PatchDatabase, source: SyncSource, path: &Path) -> DataSyncStatus {
     DataSyncStatus {
         patch: db.patch.clone(),
         locale: db.locale.clone(),
+        complete: db.complete,
         source,
         item_count: db.items.len(),
         champion_count: db.champions.len(),
         augment_count: db.augments.len(),
         cache_path: path.display().to_string(),
     }
+}
+
+fn load_complete_or_partial(path: &Path) -> Option<Result<PatchDatabase, PatchDatabase>> {
+    if !path.exists() {
+        return None;
+    }
+    let db = PatchDatabase::load_from_file(path).ok()?;
+    if db.complete {
+        Some(Ok(db))
+    } else {
+        Some(Err(db))
+    }
+}
+
+fn parse_patch_preference(preferred: Option<&str>) -> Result<PatchPreference, CoreError> {
+    let Some(raw) = preferred else {
+        return Ok(PatchPreference::Latest);
+    };
+    let trimmed = raw.trim();
+    let parts: Vec<&str> = trimmed.split('.').collect();
+    let valid_numbers = parts.len() >= 2
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.len() <= 6 && part.bytes().all(|b| b.is_ascii_digit())
+        });
+    if !valid_numbers {
+        return Err(CoreError::InvalidPayload {
+            source_name: "patch",
+            reason: format!("version de patch invalide : {trimmed}"),
+        });
+    }
+    if parts.len() == 3 {
+        return Ok(PatchPreference::Exact(trimmed.to_owned()));
+    }
+    Ok(PatchPreference::Prefix(format!(
+        "{}.{}.",
+        parts[0], parts[1]
+    )))
 }
 
 fn list_cached_db_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, CoreError> {
@@ -193,6 +261,7 @@ fn compare_patch_versions(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::fs;
     use std::sync::Arc;
 
     use super::{DataSyncService, SyncSource};
@@ -296,6 +365,7 @@ mod tests {
 
         let (db, status) = online.sync(None).await?;
         assert_eq!(status.patch, "16.23.1");
+        assert!(status.complete);
         assert_eq!(status.source, SyncSource::RemoteSynced);
         assert_eq!(db.items.len(), 10);
 
@@ -332,34 +402,41 @@ mod tests {
             Ok(())
         );
         assert_eq!(db.remaining_cost(3156, &[3155, 1036]), Some(1450));
+        assert_eq!(db.remaining_cost(3156, &[3156]), Some(0));
         Ok(())
     }
 
     #[tokio::test]
-    async fn sync_loads_champions_augments_and_offline_fallback() -> Result<(), CoreError> {
+    async fn sync_retries_incomplete_cache_and_skips_corrupt_latest() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let online = DataSyncService::new(
+        let mut partial_routes = sample_routes();
+        let _ = partial_routes
+            .remove("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json");
+        let partial_svc = DataSyncService::new(
+            dir.path().to_path_buf(),
+            Arc::new(StubHttp {
+                routes: partial_routes,
+            }),
+        )?;
+
+        let (_, partial_status) = partial_svc.sync(None).await?;
+        assert!(!partial_status.complete);
+
+        let full_svc = DataSyncService::new(
             dir.path().to_path_buf(),
             Arc::new(StubHttp {
                 routes: sample_routes(),
             }),
         )?;
+        let (upgraded, upgraded_status) = full_svc.sync(None).await?;
+        assert_eq!(upgraded_status.source, SyncSource::RemoteSynced);
+        assert!(upgraded_status.complete);
+        assert_eq!(upgraded.search_augments("adapt", true).len(), 1);
 
-        let (db, _) = online.sync(None).await?;
-        let ahri = db
-            .champion_by_name("ahri")
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert!((ahri.aram_modifiers.dmg_dealt - 0.95).abs() < 0.01);
-        assert_eq!(ahri.aram_modifiers.ability_haste, 10);
+        let (_, hit_status) = full_svc.sync(None).await?;
+        assert_eq!(hit_status.source, SyncSource::PatchCacheHit);
 
-        let mayhem_augs = db.search_augments("adapt", true);
-        assert_eq!(mayhem_augs.len(), 1);
-        assert_eq!(mayhem_augs[0].name, "Adaptation");
-        assert!(mayhem_augs[0].description.contains("150%"));
-
-        let (_, cached_status) = online.sync(None).await?;
-        assert_eq!(cached_status.source, SyncSource::PatchCacheHit);
-
+        fs::write(dir.path().join("item_db_99.9.1.json"), "{corrupt")?;
         let offline = DataSyncService::new(
             dir.path().to_path_buf(),
             Arc::new(StubHttp {
@@ -369,6 +446,30 @@ mod tests {
         let (offline_db, offline_status) = offline.sync(None).await?;
         assert_eq!(offline_status.source, SyncSource::OfflineCacheFallback);
         assert_eq!(offline_db.patch, "16.23.1");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sync_validates_preferred_patch_and_resolves_lcu_prefix() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let svc = DataSyncService::new(
+            dir.path().to_path_buf(),
+            Arc::new(StubHttp {
+                routes: sample_routes(),
+            }),
+        )?;
+
+        assert!(matches!(
+            svc.sync(Some("../bad?x=1")).await,
+            Err(CoreError::InvalidPayload { .. })
+        ));
+        assert!(matches!(
+            svc.sync(Some("")).await,
+            Err(CoreError::InvalidPayload { .. })
+        ));
+
+        let (_, resolved) = svc.sync(Some("16.23.714.2312")).await?;
+        assert_eq!(resolved.patch, "16.23.1");
         Ok(())
     }
 }

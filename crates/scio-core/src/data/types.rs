@@ -271,6 +271,8 @@ pub enum PurchaseRejection {
 pub struct PatchDatabase {
     pub patch: String,
     pub locale: String,
+    #[serde(default)]
+    pub complete: bool,
     pub items: BTreeMap<u32, ItemEntry>,
     pub champions: BTreeMap<u32, ChampionProfile>,
     pub augments: BTreeMap<u32, AugmentEntry>,
@@ -367,23 +369,11 @@ impl PatchDatabase {
     }
 
     #[must_use]
-    pub fn missing_direct_components(&self, target_id: u32, owned_ids: &[u32]) -> Vec<u32> {
-        let Some(target) = self.items.get(&target_id) else {
-            return Vec::new();
-        };
-        let mut pool = owned_ids.to_vec();
-        let mut missing = Vec::new();
-        for &comp_id in &target.from {
-            if !consume_owned(&mut pool, comp_id) {
-                missing.push(comp_id);
-            }
-        }
-        missing
-    }
-
-    #[must_use]
     pub fn remaining_cost(&self, target_id: u32, owned_ids: &[u32]) -> Option<u32> {
         let target = self.items.get(&target_id)?;
+        if owned_ids.contains(&target_id) {
+            return Some(0);
+        }
         let mut pool = owned_ids.to_vec();
         let owned_credit = self.owned_recipe_credit(target_id, &mut pool, 0);
         Some(target.gold.total.saturating_sub(owned_credit))
@@ -423,14 +413,8 @@ impl PatchDatabase {
     }
 
     pub fn save_to_file(&self, path: &Path) -> Result<(), CoreError> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let serialized = serde_json::to_string(self)?;
-        let tmp_path = path.with_extension("json.tmp");
-        fs::write(&tmp_path, serialized)?;
-        fs::rename(tmp_path, path)?;
-        Ok(())
+        crate::write_atomic(path, &serialized)
     }
 
     pub fn load_from_file(path: &Path) -> Result<Self, CoreError> {

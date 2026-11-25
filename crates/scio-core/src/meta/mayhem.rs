@@ -1,92 +1,21 @@
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use serde::Deserialize;
-
 use crate::data::types::{
     AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile, PatchDatabase,
     normalize_lookup,
 };
-use crate::http::HttpClient;
 use crate::meta::types::AugmentSynergy;
 
-#[derive(Debug, Deserialize)]
-struct CommunityMayhemFeed {
-    #[serde(default)]
-    champions: BTreeMap<String, Vec<CommunityAugmentRecord>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CommunityAugmentRecord {
-    #[serde(default)]
-    augment_id: Option<u32>,
-    api_name: String,
-    name: String,
-    tier: String,
-    synergy_score: f32,
-    reason: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct MayhemSynergyProvider {
-    http: Arc<dyn HttpClient>,
-    feed_url: Option<String>,
-}
-
-impl MayhemSynergyProvider {
-    #[must_use]
-    pub const fn new(http: Arc<dyn HttpClient>, feed_url: Option<String>) -> Self {
-        Self { http, feed_url }
+#[must_use]
+pub fn synergies_for(champion_key: &str, db: Option<&PatchDatabase>) -> Vec<AugmentSynergy> {
+    if let Some(database) = db
+        && let Some(profile) = database.champion_by_name(champion_key)
+    {
+        let computed = compute_local_synergies(profile, database);
+        if !computed.is_empty() {
+            return computed;
+        }
     }
 
-    pub async fn synergies_for(
-        &self,
-        champion_key: &str,
-        db: Option<&PatchDatabase>,
-    ) -> Vec<AugmentSynergy> {
-        if let Some(url) = self.feed_url.as_deref()
-            && let Ok(raw) = self.http.get_text(url).await
-            && let Some(remote) = parse_community_feed(&raw, champion_key)
-        {
-            return remote;
-        }
-
-        if let Some(database) = db
-            && let Some(profile) = database.champion_by_name(champion_key)
-        {
-            let computed = compute_local_synergies(profile, database);
-            if !computed.is_empty() {
-                return computed;
-            }
-        }
-
-        curated_fallback_synergies(champion_key)
-    }
-}
-
-fn parse_community_feed(raw: &str, champion_key: &str) -> Option<Vec<AugmentSynergy>> {
-    let feed: CommunityMayhemFeed = serde_json::from_str(raw).ok()?;
-    let needle = normalize_lookup(champion_key);
-    let list = feed
-        .champions
-        .into_iter()
-        .find(|(key, _)| normalize_lookup(key) == needle)
-        .map(|(_, entries)| entries)?;
-
-    let mut out: Vec<AugmentSynergy> = list
-        .into_iter()
-        .map(|rec| AugmentSynergy {
-            augment_id: rec.augment_id,
-            api_name: rec.api_name,
-            name: rec.name,
-            tier: rec.tier,
-            synergy_score: rec.synergy_score.clamp(0.0, 10.0),
-            reason: rec.reason,
-        })
-        .collect();
-    out.sort_by(|a, b| b.synergy_score.total_cmp(&a.synergy_score));
-    Some(out)
+    curated_fallback_synergies(champion_key)
 }
 
 fn compute_local_synergies(profile: &ChampionProfile, db: &PatchDatabase) -> Vec<AugmentSynergy> {
@@ -140,57 +69,96 @@ fn score_augment_for_champion(profile: &ChampionProfile, aug: &AugmentEntry) -> 
     }
 }
 
+const MARKSMAN_TERMS: &[&str] = &[
+    "vitesse d'attaque",
+    "portée d'attaque",
+    "vos attaques",
+    "tempo mortel",
+    "à l'impact",
+    "onhit",
+    "tapdancer",
+    "dualwield",
+    "scoped",
+    "scopiest",
+    "typhoon",
+];
+const MAGE_TERMS: &[&str] = &[
+    "puissance",
+    "accélération de compétence",
+    "dégâts magiques",
+    "compétences peuvent infliger",
+    "compétences appliquent",
+    "brûlure",
+    "mana",
+    "eurêka",
+    "archimage",
+    "jeweled",
+];
+const TANK_TERMS: &[&str] = &[
+    "de pv",
+    "pv max",
+    "armure",
+    "résistance magique",
+    "immobilis",
+    "colosse",
+    "immol",
+    "goliath",
+];
+const SUPPORT_TERMS: &[&str] = &[
+    "soins et boucliers",
+    "sur un allié",
+    "accélération de compétence",
+    "vos soins",
+];
+const AD_TERMS: &[&str] = &[
+    "dégâts d'attaque",
+    "létalité",
+    "vol de vie",
+    "pénétration d'armure",
+    "conquérant",
+];
+
 fn archetype_synergy_bonus(profile: &ChampionProfile, text: &str) -> (f32, &'static str) {
     let is_marksman = profile.archetypes.contains(&ChampionArchetype::Marksman);
     let is_mage = profile.archetypes.contains(&ChampionArchetype::Mage)
         || profile.damage_profile.magic >= 0.6;
     let is_tank = profile.archetypes.contains(&ChampionArchetype::Tank);
     let is_support = profile.archetypes.contains(&ChampionArchetype::Support);
+    let spell_crit = text.contains("compétences peuvent infliger") || text.contains("jeweled");
 
-    if is_marksman
-        && contains_any(
-            text,
-            &["crit", "vitesse d'attaque", "portée", "impact", "tap"],
-        )
-    {
-        return (2.6, "Forte synergie DPS / portée carry");
-    }
-    if is_mage
-        && contains_any(
-            text,
-            &[
-                "puissance",
-                "ap",
-                "compétence",
-                "accélération",
-                "mana",
-                "brûl",
-            ],
-        )
-    {
-        return (2.5, "Synergie dégâts magiques et haste");
-    }
-    if is_tank
-        && contains_any(
-            text,
-            &["pv", "armure", "résistance", "bouclier", "coloss", "immol"],
-        )
-    {
-        return (2.4, "Synergie tankiness et frontline");
-    }
-    if is_support && contains_any(text, &["soin", "bouclier", "allié", "accélération"]) {
-        return (2.4, "Synergie utilitaire soins / boucliers");
-    }
-    if profile.damage_profile.physical >= 0.6
-        && contains_any(text, &["dégâts d'attaque", "ad", "létalité", "vol de vie"])
-    {
-        return (2.2, "Synergie scaling AD");
+    let rules: [(bool, f32, &str, &[&str]); 5] = [
+        (
+            is_marksman && !spell_crit,
+            2.6,
+            "Forte synergie DPS / portée carry",
+            MARKSMAN_TERMS,
+        ),
+        (
+            is_mage,
+            2.5,
+            "Synergie dégâts magiques et haste",
+            MAGE_TERMS,
+        ),
+        (is_tank, 2.4, "Synergie tankiness et frontline", TANK_TERMS),
+        (
+            is_support,
+            2.4,
+            "Synergie utilitaire soins / boucliers",
+            SUPPORT_TERMS,
+        ),
+        (
+            profile.damage_profile.physical >= 0.6,
+            2.2,
+            "Synergie scaling AD",
+            AD_TERMS,
+        ),
+    ];
+    for (enabled, bonus, reason, terms) in rules {
+        if enabled && terms.iter().any(|pat| text.contains(pat)) {
+            return (bonus, reason);
+        }
     }
     (0.6, "Synergie généraliste ARAM: Mayhem")
-}
-
-fn contains_any(text: &str, patterns: &[&str]) -> bool {
-    patterns.iter().any(|pat| text.contains(pat))
 }
 
 fn curated_fallback_synergies(champion_key: &str) -> Vec<AugmentSynergy> {
@@ -199,7 +167,7 @@ fn curated_fallback_synergies(champion_key: &str) -> Vec<AugmentSynergy> {
         "jinx" | "kaisa" | "caitlyn" | "kogmaw" => &[
             (
                 "ARAM_TapDancer",
-                "Claquettes",
+                "Danse effrénée",
                 "S+",
                 9.4,
                 "Vitesse d'attaque et kiting infinis",
@@ -213,7 +181,7 @@ fn curated_fallback_synergies(champion_key: &str) -> Vec<AugmentSynergy> {
             ),
             (
                 "ARAM_SymphonyOfWar",
-                "Symphonie de guerre",
+                "Symphonie martiale",
                 "A",
                 8.0,
                 "Tempo mortel + Conquérant cumulés",

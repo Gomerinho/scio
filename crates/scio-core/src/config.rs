@@ -127,16 +127,10 @@ impl AppConfig {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let mut sanitized = self.clone();
         sanitized.overlay.opacity = sanitized.overlay.opacity.clamp(0.35, 1.0);
         let serialized = toml::to_string_pretty(&sanitized)?;
-        let tmp_path = path.with_extension("toml.tmp");
-        fs::write(&tmp_path, serialized)?;
-        fs::rename(tmp_path, path)?;
-        Ok(())
+        crate::write_atomic(path, &serialized)
     }
 }
 

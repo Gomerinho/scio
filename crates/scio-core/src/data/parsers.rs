@@ -160,14 +160,24 @@ struct RawArenaAugment {
 }
 
 pub fn parse_latest_patch(raw: &str) -> Result<String, CoreError> {
-    let versions: Vec<String> = serde_json::from_str(raw)?;
-    versions
+    parse_versions_list(raw)?
         .into_iter()
         .next()
         .ok_or_else(|| CoreError::InvalidPayload {
             source_name: "Data Dragon versions",
             reason: String::from("liste de versions vide"),
         })
+}
+
+pub fn parse_versions_list(raw: &str) -> Result<Vec<String>, CoreError> {
+    let versions: Vec<String> = serde_json::from_str(raw)?;
+    if versions.is_empty() {
+        return Err(CoreError::InvalidPayload {
+            source_name: "Data Dragon versions",
+            reason: String::from("liste de versions vide"),
+        });
+    }
+    Ok(versions)
 }
 
 pub fn parse_items(
@@ -581,15 +591,10 @@ fn extract_aram_modifiers(meraki: Option<&RawMerakiChampion>) -> AramBalanceModi
             v.flat
         }
     });
-    let ability_haste = i16::try_from(
-        haste_f
-            .round()
-            .clamp(-100.0, 100.0)
-            .to_string()
-            .parse::<i32>()
-            .unwrap_or(0),
-    )
-    .unwrap_or(0);
+    let rounded = haste_f.round().clamp(-100.0, 100.0);
+    let ability_haste = (-100_i16..=100)
+        .find(|&n| (f32::from(n) - rounded).abs() < 0.5)
+        .unwrap_or(0);
 
     AramBalanceModifiers {
         dmg_dealt: mult(&stats.damage_dealt),
@@ -721,12 +726,11 @@ fn render_augment_description(
 }
 
 fn extract_arena_number(val: &Value) -> Option<f32> {
-    let raw = val.as_f64().or_else(|| {
-        val.as_array()
-            .and_then(|arr| arr.first())
-            .and_then(Value::as_f64)
-    })?;
-    format!("{raw:.3}").parse::<f32>().ok()
+    if let Ok(num) = serde_json::from_value::<f32>(val.clone()) {
+        return Some(num);
+    }
+    let first = val.as_array()?.first()?;
+    serde_json::from_value::<f32>(first.clone()).ok()
 }
 
 fn format_compact_float(value: f32) -> String {

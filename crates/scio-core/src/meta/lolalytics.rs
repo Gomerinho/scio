@@ -28,7 +28,11 @@ impl LolalyticsProvider {
 
     #[must_use]
     pub fn build_url(query: &MetaQuery) -> String {
-        let slug = normalize_lookup(&query.champion_key);
+        let normalized = normalize_lookup(&query.champion_key);
+        let slug = match normalized.as_str() {
+            "monkeyking" => "wukong",
+            other => other,
+        };
         if query.role.is_aram_like() {
             return format!("https://lolalytics.com/lol/{slug}/aram/build/");
         }
@@ -88,8 +92,7 @@ fn extract_build_slots(
 ) -> Result<(f32, BTreeMap<ItemSlot, Vec<SlotItemStat>>), CoreError> {
     let baseline_wr = build_obj
         .get("avgWr")
-        .and_then(|v| resolve_qwik_value(v, objs, 0))
-        .and_then(value_to_f32)
+        .and_then(|v| value_to_f32(resolve_qwik_value(v, objs, 0)))
         .map_or(0.5, |pct| {
             if pct > 1.0 { pct / 100.0 } else { pct }.clamp(0.3, 0.7)
         });
@@ -123,10 +126,6 @@ fn extract_build_slots(
 }
 
 impl MetaProvider for LolalyticsProvider {
-    fn name(&self) -> &'static str {
-        "lolalytics"
-    }
-
     fn fetch_meta<'a>(
         &'a self,
         query: &'a MetaQuery,
@@ -146,9 +145,9 @@ fn extract_qwik_script(html: &str) -> Option<&str> {
     Some(tail[..end].trim())
 }
 
-fn resolve_qwik_value<'a>(value: &'a Value, objs: &'a [Value], depth: u8) -> Option<&'a Value> {
+fn resolve_qwik_value<'a>(value: &'a Value, objs: &'a [Value], depth: u8) -> &'a Value {
     if depth >= 6 {
-        return Some(value);
+        return value;
     }
     if let Some(code) = value.as_str()
         && let Some(idx) = parse_base36_ref(code)
@@ -156,7 +155,7 @@ fn resolve_qwik_value<'a>(value: &'a Value, objs: &'a [Value], depth: u8) -> Opt
     {
         return resolve_qwik_value(target, objs, depth + 1);
     }
-    Some(value)
+    value
 }
 
 fn parse_base36_ref(code: &str) -> Option<usize> {
@@ -172,16 +171,13 @@ fn parse_base36_ref(code: &str) -> Option<usize> {
 }
 
 fn parse_slot_entries(raw: &Value, objs: &[Value], baseline_wr: f32) -> Vec<SlotItemStat> {
-    let Some(resolved) = resolve_qwik_value(raw, objs, 0) else {
-        return Vec::new();
-    };
-    let Some(rows) = resolved.as_array() else {
+    let Some(rows) = resolve_qwik_value(raw, objs, 0).as_array() else {
         return Vec::new();
     };
 
     let mut out = Vec::new();
     for row_ref in rows {
-        let Some(row) = resolve_qwik_value(row_ref, objs, 0).and_then(Value::as_array) else {
+        let Some(row) = resolve_qwik_value(row_ref, objs, 0).as_array() else {
             continue;
         };
         if let Some(stat) = parse_single_row(row, objs, baseline_wr) {
@@ -196,10 +192,10 @@ fn parse_single_row(row: &[Value], objs: &[Value], baseline_wr: f32) -> Option<S
     if row.len() < 4 {
         return None;
     }
-    let item_id = resolve_qwik_value(&row[0], objs, 0).and_then(value_to_u32)?;
-    let raw_wr_pct = resolve_qwik_value(&row[1], objs, 0).and_then(value_to_f32)?;
-    let pick_rate_pct = resolve_qwik_value(&row[2], objs, 0).and_then(value_to_f32)?;
-    let games = resolve_qwik_value(&row[3], objs, 0).and_then(value_to_u32)?;
+    let item_id = value_to_u32(resolve_qwik_value(&row[0], objs, 0))?;
+    let raw_wr_pct = value_to_f32(resolve_qwik_value(&row[1], objs, 0))?;
+    let pick_rate_pct = value_to_f32(resolve_qwik_value(&row[2], objs, 0))?;
+    let games = value_to_u32(resolve_qwik_value(&row[3], objs, 0))?;
 
     if item_id == 0 || games == 0 {
         return None;
@@ -244,7 +240,7 @@ fn value_to_u32(val: &Value) -> Option<u32> {
 }
 
 fn value_to_f32(val: &Value) -> Option<f32> {
-    val.as_f64()
-        .and_then(|n| format!("{n:.4}").parse::<f32>().ok())
+    serde_json::from_value::<f32>(val.clone())
+        .ok()
         .or_else(|| val.as_str().and_then(|s| s.parse::<f32>().ok()))
 }

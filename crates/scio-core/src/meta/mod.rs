@@ -14,12 +14,11 @@ use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::fallback::{LcuRuneProvider, NoopLcuRuneProvider, build_fallback_meta};
 use crate::meta::lolalytics::LolalyticsProvider;
-use crate::meta::mayhem::MayhemSynergyProvider;
+use crate::meta::mayhem::synergies_for;
 use crate::meta::opgg::OpGgProvider;
 use crate::meta::types::{MetaBuildData, MetaQuery, MetaSource, elo_tier_slug};
 
 pub trait MetaProvider: Send + Sync + fmt::Debug {
-    fn name(&self) -> &'static str;
     fn fetch_meta<'a>(
         &'a self,
         query: &'a MetaQuery,
@@ -31,7 +30,6 @@ pub struct MetaService {
     cache_dir: PathBuf,
     opgg: Arc<dyn MetaProvider>,
     lolalytics: Arc<dyn MetaProvider>,
-    mayhem: MayhemSynergyProvider,
     lcu_runes: Arc<dyn LcuRuneProvider>,
 }
 
@@ -39,15 +37,12 @@ impl MetaService {
     #[must_use]
     pub fn new(cache_dir: PathBuf, http: Arc<dyn HttpClient>) -> Self {
         let opgg: Arc<dyn MetaProvider> = Arc::new(OpGgProvider::new(Arc::clone(&http)));
-        let lolalytics: Arc<dyn MetaProvider> =
-            Arc::new(LolalyticsProvider::new(Arc::clone(&http)));
-        let mayhem = MayhemSynergyProvider::new(http, None);
+        let lolalytics: Arc<dyn MetaProvider> = Arc::new(LolalyticsProvider::new(http));
         let lcu_runes: Arc<dyn LcuRuneProvider> = Arc::new(NoopLcuRuneProvider);
         Self {
             cache_dir,
             opgg,
             lolalytics,
-            mayhem,
             lcu_runes,
         }
     }
@@ -55,12 +50,6 @@ impl MetaService {
     #[must_use]
     pub fn with_lcu_runes(mut self, lcu_runes: Arc<dyn LcuRuneProvider>) -> Self {
         self.lcu_runes = lcu_runes;
-        self
-    }
-
-    #[must_use]
-    pub fn with_mayhem_feed(mut self, http: Arc<dyn HttpClient>, feed_url: String) -> Self {
-        self.mayhem = MayhemSynergyProvider::new(http, Some(feed_url));
         self
     }
 
@@ -88,8 +77,9 @@ impl MetaService {
         query: &MetaQuery,
         db: Option<&PatchDatabase>,
     ) -> MetaBuildData {
+        let cacheable_query = can_disk_cache_query(query, db);
         let cache_path = self.cache_path_for(query);
-        if let Some(cached) = load_meta_cache(&cache_path) {
+        if cacheable_query && let Some(cached) = load_meta_cache(&cache_path) {
             return cached;
         }
 
@@ -108,19 +98,23 @@ impl MetaService {
         };
 
         if query.role.is_aram_like() {
-            resolved.augment_synergies = self.mayhem.synergies_for(&query.champion_key, db).await;
+            resolved.augment_synergies = synergies_for(&query.champion_key, db);
         }
 
-        let should_cache = matches!(
-            resolved.source,
-            MetaSource::Composite | MetaSource::OpGg | MetaSource::Lolalytics
-        );
-        if should_cache {
-            let _ = save_meta_cache(&cache_path, &resolved);
+        if cacheable_query && resolved.source == MetaSource::Composite {
+            let serialized_ok = serde_json::to_string(&resolved);
+            if let Ok(payload) = serialized_ok {
+                let _ = crate::write_atomic(&cache_path, &payload);
+            }
         }
 
         resolved
     }
+}
+
+fn can_disk_cache_query(query: &MetaQuery, db: Option<&PatchDatabase>) -> bool {
+    let concrete_patch = !query.patch.is_empty() && query.patch != "latest";
+    concrete_patch && (!query.role.is_aram_like() || db.is_some())
 }
 
 fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -> MetaBuildData {
@@ -165,17 +159,6 @@ fn load_meta_cache(path: &Path) -> Option<MetaBuildData> {
     serde_json::from_str(&raw).ok()
 }
 
-fn save_meta_cache(path: &Path, data: &MetaBuildData) -> Result<(), CoreError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let serialized = serde_json::to_string(data)?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serialized)?;
-    fs::rename(tmp, path)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -184,10 +167,15 @@ mod tests {
 
     use super::MetaService;
     use crate::config::EloBracket;
+    use crate::data::types::{
+        AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
+        DamageProfile, PatchDatabase, ScalingCurve,
+    };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
     use crate::meta::fallback::LcuRuneProvider;
     use crate::meta::lolalytics::LolalyticsProvider;
+    use crate::meta::mayhem::synergies_for;
     use crate::meta::opgg::OpGgProvider;
     use crate::meta::types::{
         DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole, MetaQuery, MetaSource,
@@ -310,6 +298,99 @@ mod tests {
         )
     }
 
+    fn champ_fix(
+        id: u32,
+        key: &str,
+        archetype: ChampionArchetype,
+        physical: f32,
+        magic: f32,
+    ) -> ChampionProfile {
+        ChampionProfile {
+            id,
+            key: String::from(key),
+            name: String::from(key),
+            archetypes: vec![archetype],
+            damage_profile: DamageProfile {
+                physical,
+                magic,
+                true_dmg: 0.02,
+            },
+            scaling: ScalingCurve::default(),
+            aram_modifiers: AramBalanceModifiers::default(),
+        }
+    }
+
+    fn aug_fix(
+        id: u32,
+        api_name: &str,
+        name: &str,
+        rarity: AugmentRarity,
+        desc: &str,
+    ) -> AugmentEntry {
+        AugmentEntry {
+            id,
+            api_name: String::from(api_name),
+            name: String::from(name),
+            rarity,
+            description: String::from(desc),
+            tags: Vec::new(),
+            is_aram_mayhem: true,
+        }
+    }
+
+    fn sample_mayhem_db() -> PatchDatabase {
+        let champions = BTreeMap::from([
+            (
+                222,
+                champ_fix(222, "Jinx", ChampionArchetype::Marksman, 0.88, 0.10),
+            ),
+            (
+                103,
+                champ_fix(103, "Ahri", ChampionArchetype::Mage, 0.15, 0.83),
+            ),
+        ]);
+        let augments = BTreeMap::from([
+            (
+                1,
+                aug_fix(
+                    1,
+                    "ARAM_JeweledGauntlet",
+                    "Gantelet précieux",
+                    AugmentRarity::Prismatic,
+                    "Vos compétences peuvent infliger des coups critiques. +25% chances de coup critique.",
+                ),
+            ),
+            (
+                2,
+                aug_fix(
+                    2,
+                    "ARAM_TapDancer",
+                    "Danse effrénée",
+                    AugmentRarity::Prismatic,
+                    "Vos attaques vous octroient vitesse de déplacement et vitesse d'attaque.",
+                ),
+            ),
+            (
+                3,
+                aug_fix(
+                    3,
+                    "ARAM_ADAPt",
+                    "Adaptation",
+                    AugmentRarity::Silver,
+                    "Convertit les dégâts d'attaque bonus en puissance bonus.",
+                ),
+            ),
+        ]);
+        PatchDatabase {
+            patch: String::from("16.23.1"),
+            locale: String::from("fr_FR"),
+            complete: true,
+            items: BTreeMap::new(),
+            champions,
+            augments,
+        }
+    }
+
     #[test]
     fn bayesian_smoothing_shrinks_small_samples_toward_prior() {
         let noisy_small = bayesian_smooth_win_rate(0.65, 12, 0.515, DEFAULT_BAYESIAN_PRIOR_WEIGHT);
@@ -318,6 +399,34 @@ mod tests {
         assert!(noisy_small < 0.525);
         assert!(solid_large > noisy_small);
         assert!((solid_large - 0.53).abs() < 0.002);
+    }
+
+    #[test]
+    fn lolalytics_url_maps_monkey_king_to_wukong() {
+        let mut wukong = sample_query(LaneRole::Jungle, None);
+        wukong.champion_id = 62;
+        wukong.champion_key = String::from("MonkeyKing");
+        assert_eq!(
+            LolalyticsProvider::build_url(&wukong),
+            "https://lolalytics.com/lol/wukong/build/?lane=jungle&tier=emerald_plus"
+        );
+    }
+
+    #[test]
+    fn mayhem_scoring_separates_spell_crit_from_marksman_augments() {
+        let db = sample_mayhem_db();
+        let jinx = synergies_for("Jinx", Some(&db));
+        assert_eq!(jinx[0].api_name, "ARAM_TapDancer");
+        let jinx_jg = jinx
+            .iter()
+            .find(|a| a.api_name == "ARAM_JeweledGauntlet")
+            .map(|a| a.synergy_score);
+        let ahri = synergies_for("Ahri", Some(&db));
+        let ahri_jg = ahri
+            .iter()
+            .find(|a| a.api_name == "ARAM_JeweledGauntlet")
+            .map(|a| a.synergy_score);
+        assert!(ahri_jg > jinx_jg);
     }
 
     #[tokio::test]
@@ -357,6 +466,30 @@ mod tests {
         let cached = service.resolve_meta(&query, None).await;
         assert_eq!(cached.core_items, meta.core_items);
         assert_eq!(http.calls.load(Ordering::Relaxed), calls_after_first);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn partial_and_latest_queries_do_not_poison_disk_cache() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert(
+            LolalyticsProvider::build_url(&query),
+            sample_lolalytics_html(),
+        );
+        let http = Arc::new(CountingStubHttp::new(routes));
+        let service = MetaService::new(dir.path().to_path_buf(), http);
+
+        let partial = service.resolve_meta(&query, None).await;
+        assert_eq!(partial.source, MetaSource::Lolalytics);
+        assert!(partial.rune_page.is_some());
+        assert!(!service.cache_path_for(&query).exists());
+
+        let mut latest_query = query;
+        latest_query.patch = String::from("latest");
+        let _ = service.resolve_meta(&latest_query, None).await;
+        assert!(!service.cache_path_for(&latest_query).exists());
         Ok(())
     }
 
