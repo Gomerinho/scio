@@ -2,9 +2,15 @@ pub mod error;
 pub mod logging;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use scio_core::config::AppConfig;
+use scio_core::data::types::PatchDatabase;
+use scio_core::data::{DataSyncService, DataSyncStatus};
+use scio_core::http::{HttpClient, ReqwestHttpClient};
+use scio_core::meta::MetaService;
+use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::MockEngine;
 use scio_core::state::{AppSnapshot, MockScenarioId, StateMachine};
 use tauri::menu::{Menu, MenuItem};
@@ -26,25 +32,40 @@ struct AppRuntime {
     mock: MockEngine,
     config: AppConfig,
     config_path: PathBuf,
+    patch_db: Option<Arc<PatchDatabase>>,
+    patch_status: Option<DataSyncStatus>,
     _log_guard: Option<LogGuard>,
 }
 
 #[derive(Debug)]
 pub struct AppController {
     runtime: Mutex<AppRuntime>,
+    sync_service: DataSyncService,
+    meta_service: MetaService,
 }
 
 impl AppController {
-    fn new(config_path: PathBuf, log_guard: Option<LogGuard>) -> Result<Self, AppError> {
+    fn new(
+        config_path: PathBuf,
+        cache_dir: PathBuf,
+        log_guard: Option<LogGuard>,
+    ) -> Result<Self, AppError> {
         let config = AppConfig::load_or_default(&config_path)?;
+        let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new(Duration::from_secs(12))?);
+        let sync_service = DataSyncService::new(cache_dir.clone(), Arc::clone(&http))?;
+        let meta_service = MetaService::new(cache_dir, http);
         Ok(Self {
             runtime: Mutex::new(AppRuntime {
                 machine: StateMachine::default(),
                 mock: MockEngine::default(),
                 config,
                 config_path,
+                patch_db: None,
+                patch_status: None,
                 _log_guard: log_guard,
             }),
+            sync_service,
+            meta_service,
         })
     }
 
@@ -109,6 +130,72 @@ fn save_config(
 #[tauri::command]
 fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
     toggle_window_visibility(&app, "overlay")
+}
+
+#[tauri::command]
+async fn sync_patch_data(
+    controller: State<'_, AppController>,
+    preferred_patch: Option<String>,
+) -> Result<DataSyncStatus, String> {
+    let (db, status) = controller
+        .sync_service
+        .sync(preferred_patch.as_deref())
+        .await
+        .map_err(|err| err.to_string())?;
+    controller
+        .with_runtime(|rt| {
+            rt.patch_db = Some(Arc::new(db));
+            rt.patch_status = Some(status.clone());
+            Ok(())
+        })
+        .map_err(|err| err.to_string())?;
+    info!(patch = %status.patch, items = status.item_count, "base patch synchronisée");
+    Ok(status)
+}
+
+#[tauri::command]
+fn get_patch_status(
+    controller: State<'_, AppController>,
+) -> Result<Option<DataSyncStatus>, String> {
+    controller
+        .with_runtime(|rt| Ok(rt.patch_status.clone()))
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn get_champion_meta(
+    controller: State<'_, AppController>,
+    champion_id: u32,
+    champion_key: String,
+    role: LaneRole,
+    opponent_id: Option<u32>,
+) -> Result<MetaBuildData, String> {
+    let (elo, patch, db) = controller
+        .with_runtime(|rt| {
+            let patch = rt
+                .patch_status
+                .as_ref()
+                .map_or_else(|| String::from("latest"), |st| st.patch.clone());
+            Ok((
+                rt.config.elo_bracket,
+                patch,
+                rt.patch_db.as_ref().map(Arc::clone),
+            ))
+        })
+        .map_err(|err| err.to_string())?;
+
+    let query = MetaQuery {
+        patch,
+        champion_id,
+        champion_key,
+        role,
+        elo,
+        opponent_id,
+    };
+    Ok(controller
+        .meta_service
+        .resolve_meta(&query, db.as_deref())
+        .await)
 }
 
 #[tauri::command]
@@ -249,10 +336,12 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle();
             let config_dir = app.path().app_config_dir()?;
+            let cache_dir = app.path().app_cache_dir()?;
             let log_dir = app.path().app_log_dir()?;
             let log_guard = logging::init(&log_dir).ok();
-            let controller = AppController::new(config_dir.join("config.toml"), log_guard)
-                .map_err(|err| std::io::Error::other(err.to_string()))?;
+            let controller =
+                AppController::new(config_dir.join("config.toml"), cache_dir, log_guard)
+                    .map_err(|err| std::io::Error::other(err.to_string()))?;
             let _ = app.manage(controller);
             setup_tray(app_handle)?;
             info!("Scio démarré");
@@ -263,6 +352,9 @@ pub fn run() {
             get_config,
             save_config,
             toggle_overlay,
+            sync_patch_data,
+            get_patch_status,
+            get_champion_meta,
             mock_select_scenario,
             mock_advance_time,
             mock_simulate_back,
