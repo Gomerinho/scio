@@ -1,0 +1,2128 @@
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use crate::config::EloBracket;
+use crate::data::semantics::ItemSemantics;
+use crate::data::types::{
+    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, FunctionalTag,
+    GameMap, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase, ScalingCurve,
+};
+use crate::engine::components::{
+    BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind,
+    prioritize_components, solve_back_basket,
+};
+use crate::engine::gold::compute_team_gold;
+use crate::engine::items::{
+    ItemizationContext, SittingComponentKind, SittingComponentRecommendation, recommend_items,
+};
+use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
+use crate::engine::{evaluate_match, evaluate_match_for_target, meta_query_for_match};
+use crate::error::CoreError;
+use crate::meta::types::{ItemSlot, LaneRole, MetaBuildData, MetaSource, SlotItemStat};
+use crate::state::{GameMode, InGameState, ItemSnapshot, PlayerSnapshot};
+
+struct ItemSpec {
+    id: u32,
+    name: &'static str,
+    tier: ItemTier,
+    gold: (u32, u32),
+    maps: (bool, bool),
+    from: &'static [u32],
+    stats: &'static [(&'static str, f32)],
+}
+
+struct ChampSpec {
+    id: u32,
+    key: &'static str,
+    archetypes: &'static [ChampionArchetype],
+    damage: (f32, f32, f32),
+    scaling: (f32, f32, f32),
+}
+
+const ITEM_FIXTURES: &[ItemSpec] = &[
+    ItemSpec {
+        id: 1001,
+        name: "Bottes",
+        tier: ItemTier::Boots,
+        gold: (300, 300),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ms", 25.0)],
+    },
+    ItemSpec {
+        id: 3173,
+        name: "Broyeurs enchaînés",
+        tier: ItemTier::Boots,
+        gold: (750, 2000),
+        maps: (true, true),
+        from: &[3111],
+        stats: &[("mr", 30.0), ("tenacity", 0.30), ("ms", 50.0)],
+    },
+    ItemSpec {
+        id: 2055,
+        name: "Balise de contrôle",
+        tier: ItemTier::Consumable,
+        gold: (75, 75),
+        maps: (true, false),
+        from: &[],
+        stats: &[],
+    },
+    ItemSpec {
+        id: 3340,
+        name: "Balise camouflée",
+        tier: ItemTier::Consumable,
+        gold: (0, 0),
+        maps: (true, false),
+        from: &[],
+        stats: &[],
+    },
+    ItemSpec {
+        id: 1026,
+        name: "Baguette explosive",
+        tier: ItemTier::Basic,
+        gold: (850, 850),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ap", 45.0)],
+    },
+    ItemSpec {
+        id: 1027,
+        name: "Cristal de saphir",
+        tier: ItemTier::Basic,
+        gold: (300, 300),
+        maps: (true, true),
+        from: &[],
+        stats: &[("mana", 300.0)],
+    },
+    ItemSpec {
+        id: 1028,
+        name: "Cristal de rubis",
+        tier: ItemTier::Basic,
+        gold: (400, 400),
+        maps: (true, true),
+        from: &[],
+        stats: &[("hp", 150.0)],
+    },
+    ItemSpec {
+        id: 1033,
+        name: "Cape de néant",
+        tier: ItemTier::Basic,
+        gold: (400, 400),
+        maps: (true, true),
+        from: &[],
+        stats: &[("mr", 20.0)],
+    },
+    ItemSpec {
+        id: 1036,
+        name: "Épée longue",
+        tier: ItemTier::Basic,
+        gold: (350, 350),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ad", 10.0)],
+    },
+    ItemSpec {
+        id: 1037,
+        name: "Pioche",
+        tier: ItemTier::Basic,
+        gold: (875, 875),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ad", 25.0)],
+    },
+    ItemSpec {
+        id: 1038,
+        name: "BF Glaive",
+        tier: ItemTier::Basic,
+        gold: (1300, 1300),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ad", 40.0)],
+    },
+    ItemSpec {
+        id: 1018,
+        name: "Cape d'agilité",
+        tier: ItemTier::Basic,
+        gold: (600, 600),
+        maps: (true, true),
+        from: &[],
+        stats: &[("crit", 0.15)],
+    },
+    ItemSpec {
+        id: 1052,
+        name: "Tome d'amplification",
+        tier: ItemTier::Basic,
+        gold: (400, 400),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ap", 20.0)],
+    },
+    ItemSpec {
+        id: 1058,
+        name: "Baguette trop grosse",
+        tier: ItemTier::Basic,
+        gold: (1200, 1200),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ap", 65.0)],
+    },
+    ItemSpec {
+        id: 2022,
+        name: "Particule brillante",
+        tier: ItemTier::Basic,
+        gold: (250, 250),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ah", 5.0)],
+    },
+    ItemSpec {
+        id: 2051,
+        name: "Corne du gardien",
+        tier: ItemTier::Starter,
+        gold: (950, 950),
+        maps: (false, true),
+        from: &[],
+        stats: &[("hp", 150.0)],
+    },
+    ItemSpec {
+        id: 3070,
+        name: "Larme de la déesse",
+        tier: ItemTier::Basic,
+        gold: (400, 400),
+        maps: (true, true),
+        from: &[],
+        stats: &[("mana", 240.0)],
+    },
+    ItemSpec {
+        id: 3802,
+        name: "Chapitre perdu",
+        tier: ItemTier::Epic,
+        gold: (250, 1200),
+        maps: (true, true),
+        from: &[1052, 1027, 2022],
+        stats: &[("ap", 40.0), ("mana", 300.0), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 3145,
+        name: "Alternateur Hextech",
+        tier: ItemTier::Epic,
+        gold: (300, 1100),
+        maps: (true, true),
+        from: &[1052, 1052],
+        stats: &[("ap", 45.0)],
+    },
+    ItemSpec {
+        id: 2420,
+        name: "Protège-bras du savant",
+        tier: ItemTier::Epic,
+        gold: (500, 1600),
+        maps: (true, true),
+        from: &[1052, 1052],
+        stats: &[("ap", 40.0), ("armor", 25.0)],
+    },
+    ItemSpec {
+        id: 3155,
+        name: "Hexterminateur",
+        tier: ItemTier::Epic,
+        gold: (200, 1300),
+        maps: (true, true),
+        from: &[1036, 1033, 1036],
+        stats: &[("ad", 25.0), ("mr", 25.0)],
+    },
+    ItemSpec {
+        id: 3133,
+        name: "Marteau de Caulfield",
+        tier: ItemTier::Epic,
+        gold: (350, 1050),
+        maps: (true, true),
+        from: &[1036, 1036],
+        stats: &[("ad", 20.0), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 3044,
+        name: "Phage",
+        tier: ItemTier::Epic,
+        gold: (350, 1100),
+        maps: (true, true),
+        from: &[1028, 1036],
+        stats: &[("ad", 15.0), ("hp", 200.0)],
+    },
+    ItemSpec {
+        id: 3067,
+        name: "Gemme exaltante",
+        tier: ItemTier::Epic,
+        gold: (150, 800),
+        maps: (true, true),
+        from: &[1028, 2022],
+        stats: &[("hp", 200.0), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 3916,
+        name: "Orbe de l'oubli",
+        tier: ItemTier::Epic,
+        gold: (400, 800),
+        maps: (true, true),
+        from: &[1052],
+        stats: &[("ap", 25.0)],
+    },
+    ItemSpec {
+        id: 3123,
+        name: "Marque du bourreau",
+        tier: ItemTier::Epic,
+        gold: (450, 800),
+        maps: (true, true),
+        from: &[1036],
+        stats: &[("ad", 15.0)],
+    },
+    ItemSpec {
+        id: 3076,
+        name: "Armure roncière",
+        tier: ItemTier::Epic,
+        gold: (200, 800),
+        maps: (true, true),
+        from: &[],
+        stats: &[("armor", 30.0)],
+    },
+    ItemSpec {
+        id: 3140,
+        name: "Ceinture de mercure",
+        tier: ItemTier::Epic,
+        gold: (900, 1300),
+        maps: (true, true),
+        from: &[1033],
+        stats: &[("mr", 30.0)],
+    },
+    ItemSpec {
+        id: 3020,
+        name: "Chaussures de sorcier",
+        tier: ItemTier::Boots,
+        gold: (800, 1100),
+        maps: (true, true),
+        from: &[1001],
+        stats: &[("mpen_flat", 12.0), ("ms", 45.0)],
+    },
+    ItemSpec {
+        id: 3111,
+        name: "Sandales de Mercure",
+        tier: ItemTier::Boots,
+        gold: (950, 1250),
+        maps: (true, true),
+        from: &[1001],
+        stats: &[("mr", 20.0), ("tenacity", 0.30), ("ms", 45.0)],
+    },
+    ItemSpec {
+        id: 3047,
+        name: "Coques en acier",
+        tier: ItemTier::Boots,
+        gold: (900, 1200),
+        maps: (true, true),
+        from: &[1001],
+        stats: &[("armor", 25.0), ("ms", 45.0)],
+    },
+    ItemSpec {
+        id: 3006,
+        name: "Jambières du berzerker",
+        tier: ItemTier::Boots,
+        gold: (800, 1100),
+        maps: (true, true),
+        from: &[1001],
+        stats: &[("as", 0.25), ("ms", 45.0)],
+    },
+    ItemSpec {
+        id: 3158,
+        name: "Bottes de lucidité",
+        tier: ItemTier::Boots,
+        gold: (600, 900),
+        maps: (true, true),
+        from: &[1001],
+        stats: &[("ah", 10.0), ("ms", 45.0)],
+    },
+    ItemSpec {
+        id: 3118,
+        name: "Malignité",
+        tier: ItemTier::Legendary,
+        gold: (650, 2700),
+        maps: (true, true),
+        from: &[3802],
+        stats: &[("ap", 85.0), ("mana", 600.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 6655,
+        name: "Compagnon de Luden",
+        tier: ItemTier::Legendary,
+        gold: (150, 2850),
+        maps: (true, true),
+        from: &[3802, 3145, 1052],
+        stats: &[("ap", 100.0), ("mana", 600.0), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 4645,
+        name: "Flamme-ombre",
+        tier: ItemTier::Legendary,
+        gold: (900, 3200),
+        maps: (true, true),
+        from: &[1058],
+        stats: &[("ap", 110.0), ("mpen_flat", 15.0)],
+    },
+    ItemSpec {
+        id: 3157,
+        name: "Sablier de Zhonya",
+        tier: ItemTier::Legendary,
+        gold: (450, 3250),
+        maps: (true, true),
+        from: &[2420, 1058],
+        stats: &[("ap", 105.0), ("armor", 50.0)],
+    },
+    ItemSpec {
+        id: 3102,
+        name: "Voile de la banshee",
+        tier: ItemTier::Legendary,
+        gold: (500, 3000),
+        maps: (true, true),
+        from: &[1058],
+        stats: &[("ap", 105.0), ("mr", 40.0)],
+    },
+    ItemSpec {
+        id: 6653,
+        name: "Tourment de Liandry",
+        tier: ItemTier::Legendary,
+        gold: (800, 3000),
+        maps: (true, true),
+        from: &[1026, 1028],
+        stats: &[("ap", 70.0), ("hp", 300.0)],
+    },
+    ItemSpec {
+        id: 3135,
+        name: "Bâton du vide",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[1026],
+        stats: &[("ap", 95.0), ("mpen_pct", 0.40)],
+    },
+    ItemSpec {
+        id: 3165,
+        name: "Morellonomicon",
+        tier: ItemTier::Legendary,
+        gold: (650, 2850),
+        maps: (true, true),
+        from: &[3916, 1026],
+        stats: &[("ap", 75.0), ("hp", 350.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 3089,
+        name: "Coiffe de Rabadon",
+        tier: ItemTier::Legendary,
+        gold: (1200, 3600),
+        maps: (true, true),
+        from: &[1058, 1058],
+        stats: &[("ap", 130.0)],
+    },
+    ItemSpec {
+        id: 3115,
+        name: "Dent de Nashor",
+        tier: ItemTier::Legendary,
+        gold: (700, 2900),
+        maps: (true, true),
+        from: &[1026],
+        stats: &[("ap", 80.0), ("as", 0.50), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 3087,
+        name: "Poignard de Statikk",
+        tier: ItemTier::Legendary,
+        gold: (600, 2700),
+        maps: (true, true),
+        from: &[1037],
+        stats: &[("ad", 50.0), ("as", 0.35)],
+    },
+    ItemSpec {
+        id: 3031,
+        name: "Lame d'infini",
+        tier: ItemTier::Legendary,
+        gold: (625, 3400),
+        maps: (true, true),
+        from: &[1038, 1037, 1018],
+        stats: &[("ad", 70.0), ("crit", 0.25)],
+    },
+    ItemSpec {
+        id: 3032,
+        name: "Flèches sauvages de Yun Tal",
+        tier: ItemTier::Legendary,
+        gold: (800, 3000),
+        maps: (true, true),
+        from: &[1038],
+        stats: &[("ad", 55.0), ("as", 0.35), ("crit", 0.25)],
+    },
+    ItemSpec {
+        id: 6672,
+        name: "Tueur de krakens",
+        tier: ItemTier::Legendary,
+        gold: (700, 3100),
+        maps: (true, true),
+        from: &[1037],
+        stats: &[("ad", 45.0), ("as", 0.40)],
+    },
+    ItemSpec {
+        id: 6676,
+        name: "Percepteur",
+        tier: ItemTier::Legendary,
+        gold: (625, 3000),
+        maps: (true, true),
+        from: &[1037, 1018],
+        stats: &[("ad", 50.0), ("crit", 0.25), ("leth", 10.0)],
+    },
+    ItemSpec {
+        id: 3036,
+        name: "Salutations de Dominik",
+        tier: ItemTier::Legendary,
+        gold: (700, 3100),
+        maps: (true, true),
+        from: &[1018],
+        stats: &[("ad", 35.0), ("crit", 0.25), ("apen", 0.35)],
+    },
+    ItemSpec {
+        id: 3033,
+        name: "Rappel mortel",
+        tier: ItemTier::Legendary,
+        gold: (600, 3300),
+        maps: (true, true),
+        from: &[3123, 1018],
+        stats: &[("ad", 35.0), ("crit", 0.25), ("apen", 0.30)],
+    },
+    ItemSpec {
+        id: 3071,
+        name: "Couperet noir",
+        tier: ItemTier::Legendary,
+        gold: (225, 3000),
+        maps: (true, true),
+        from: &[3044, 1037, 3067],
+        stats: &[("ad", 40.0), ("hp", 400.0), ("ah", 20.0)],
+    },
+    ItemSpec {
+        id: 3156,
+        name: "Gueule de Malmortius",
+        tier: ItemTier::Legendary,
+        gold: (750, 3100),
+        maps: (true, true),
+        from: &[3155, 3133],
+        stats: &[("ad", 60.0), ("mr", 40.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 3053,
+        name: "Gage de Sterak",
+        tier: ItemTier::Legendary,
+        gold: (800, 3200),
+        maps: (true, true),
+        from: &[1037, 1028],
+        stats: &[("ad", 45.0), ("hp", 400.0), ("tenacity", 0.20)],
+    },
+    ItemSpec {
+        id: 6673,
+        name: "Arc-bouclier immortel",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[1037, 1018],
+        stats: &[("ad", 55.0), ("crit", 0.25)],
+    },
+    ItemSpec {
+        id: 6692,
+        name: "Éclipse",
+        tier: ItemTier::Legendary,
+        gold: (800, 2900),
+        maps: (true, true),
+        from: &[3133, 1037],
+        stats: &[("ad", 60.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 6697,
+        name: "Hubris",
+        tier: ItemTier::Legendary,
+        gold: (800, 3000),
+        maps: (true, true),
+        from: &[3133],
+        stats: &[("ad", 60.0), ("leth", 18.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 3084,
+        name: "Cœuracier",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[1028],
+        stats: &[("hp", 900.0)],
+    },
+    ItemSpec {
+        id: 3083,
+        name: "Armure de Warmog",
+        tier: ItemTier::Legendary,
+        gold: (700, 3100),
+        maps: (true, true),
+        from: &[1028],
+        stats: &[("hp", 1000.0)],
+    },
+    ItemSpec {
+        id: 3068,
+        name: "Égide solaire",
+        tier: ItemTier::Legendary,
+        gold: (700, 2700),
+        maps: (true, true),
+        from: &[1028],
+        stats: &[("hp", 350.0), ("armor", 50.0)],
+    },
+    ItemSpec {
+        id: 3075,
+        name: "Cotte épineuse",
+        tier: ItemTier::Legendary,
+        gold: (700, 2450),
+        maps: (true, true),
+        from: &[3076],
+        stats: &[("hp", 150.0), ("armor", 75.0)],
+    },
+    ItemSpec {
+        id: 3065,
+        name: "Visage spirituel",
+        tier: ItemTier::Legendary,
+        gold: (700, 2700),
+        maps: (true, true),
+        from: &[3067],
+        stats: &[("hp", 400.0), ("mr", 50.0), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 6617,
+        name: "Régénérateur de pierre de lune",
+        tier: ItemTier::Legendary,
+        gold: (700, 2200),
+        maps: (true, true),
+        from: &[3067],
+        stats: &[("ap", 25.0), ("hp", 200.0), ("hsp", 0.12)],
+    },
+];
+
+const CHAMP_FIXTURES: &[ChampSpec] = &[
+    ChampSpec {
+        id: 103,
+        key: "Ahri",
+        archetypes: &[ChampionArchetype::Mage, ChampionArchetype::Assassin],
+        damage: (0.15, 0.82, 0.03),
+        scaling: (0.55, 0.72, 0.68),
+    },
+    ChampSpec {
+        id: 134,
+        key: "Syndra",
+        archetypes: &[ChampionArchetype::Mage],
+        damage: (0.10, 0.88, 0.02),
+        scaling: (0.55, 0.78, 0.76),
+    },
+    ChampSpec {
+        id: 145,
+        key: "Kai'Sa",
+        archetypes: &[ChampionArchetype::Marksman],
+        damage: (0.68, 0.30, 0.02),
+        scaling: (0.40, 0.75, 0.90),
+    },
+    ChampSpec {
+        id: 58,
+        key: "Renekton",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
+        damage: (0.86, 0.08, 0.06),
+        scaling: (0.92, 0.68, 0.40),
+    },
+    ChampSpec {
+        id: 10,
+        key: "Kayle",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Support],
+        damage: (0.45, 0.50, 0.05),
+        scaling: (0.25, 0.65, 0.98),
+    },
+    ChampSpec {
+        id: 222,
+        key: "Jinx",
+        archetypes: &[ChampionArchetype::Marksman],
+        damage: (0.90, 0.08, 0.02),
+        scaling: (0.25, 0.65, 0.98),
+    },
+    ChampSpec {
+        id: 238,
+        key: "Zed",
+        archetypes: &[ChampionArchetype::Assassin],
+        damage: (0.92, 0.06, 0.02),
+        scaling: (0.72, 0.85, 0.55),
+    },
+    ChampSpec {
+        id: 36,
+        key: "Dr. Mundo",
+        archetypes: &[ChampionArchetype::Tank, ChampionArchetype::Fighter],
+        damage: (0.65, 0.32, 0.03),
+        scaling: (0.45, 0.70, 0.85),
+    },
+    ChampSpec {
+        id: 223,
+        key: "Tahm Kench",
+        archetypes: &[ChampionArchetype::Tank, ChampionArchetype::Support],
+        damage: (0.35, 0.62, 0.03),
+        scaling: (0.60, 0.70, 0.68),
+    },
+    ChampSpec {
+        id: 16,
+        key: "Soraka",
+        archetypes: &[ChampionArchetype::Support, ChampionArchetype::Mage],
+        damage: (0.15, 0.83, 0.02),
+        scaling: (0.55, 0.72, 0.78),
+    },
+    ChampSpec {
+        id: 266,
+        key: "Aatrox",
+        archetypes: &[ChampionArchetype::Fighter],
+        damage: (0.90, 0.04, 0.06),
+        scaling: (0.60, 0.82, 0.62),
+    },
+    ChampSpec {
+        id: 90,
+        key: "Malzahar",
+        archetypes: &[ChampionArchetype::Mage],
+        damage: (0.10, 0.88, 0.02),
+        scaling: (0.48, 0.74, 0.78),
+    },
+    ChampSpec {
+        id: 111,
+        key: "Nautilus",
+        archetypes: &[ChampionArchetype::Tank, ChampionArchetype::Support],
+        damage: (0.30, 0.68, 0.02),
+        scaling: (0.65, 0.68, 0.55),
+    },
+    ChampSpec {
+        id: 8,
+        key: "Vladimir",
+        archetypes: &[ChampionArchetype::Mage],
+        damage: (0.08, 0.90, 0.02),
+        scaling: (0.25, 0.65, 0.98),
+    },
+];
+
+fn build_stats(entries: &[(&str, f32)]) -> NormalizedStats {
+    let mut s = NormalizedStats::default();
+    for &(key, val) in entries {
+        match key {
+            "ad" => s.ad = val,
+            "ap" => s.ap = val,
+            "hp" => s.hp = val,
+            "armor" => s.armor = val,
+            "mr" => s.mr = val,
+            "as" => s.attack_speed = val,
+            "crit" => s.crit_chance = val,
+            "ah" => s.ability_haste = val,
+            "leth" => s.lethality = val,
+            "apen" => s.armor_pen_pct = val,
+            "mpen_flat" => s.magic_pen_flat = val,
+            "mpen_pct" => s.magic_pen_pct = val,
+            "ms" => s.move_speed_flat = val,
+            "mana" => s.mana = val,
+            "tenacity" => s.tenacity = val,
+            "hsp" => s.heal_shield_power = val,
+            _ => {}
+        }
+    }
+    s
+}
+
+fn build_item_entry(spec: &ItemSpec, sem: &ItemSemantics) -> ItemEntry {
+    let stats = build_stats(spec.stats);
+    let exclusivity = sem.exclusivity_for(spec.id);
+    let mut tags = sem.tags_for(spec.id);
+    if stats.armor_pen_pct >= 0.15 && !tags.contains(&FunctionalTag::AntiArmor) {
+        tags.push(FunctionalTag::AntiArmor);
+    }
+    if stats.magic_pen_pct >= 0.15 && !tags.contains(&FunctionalTag::AntiMr) {
+        tags.push(FunctionalTag::AntiMr);
+    }
+    let spike = sem.spike_score_for(spec.id).unwrap_or(match spec.tier {
+        ItemTier::Legendary => 1.0,
+        ItemTier::Boots => 0.70,
+        ItemTier::Epic => 0.60,
+        ItemTier::Starter => 0.50,
+        ItemTier::Basic => 0.35,
+        ItemTier::Consumable => 0.25,
+    });
+    ItemEntry {
+        id: spec.id,
+        name: String::from(spec.name),
+        tier: spec.tier,
+        gold: ItemGold {
+            base: spec.gold.0,
+            total: spec.gold.1,
+            sell: spec.gold.1 * 70 / 100,
+            purchasable: true,
+        },
+        maps: MapMask {
+            summoners_rift: spec.maps.0,
+            howling_abyss: spec.maps.1,
+        },
+        from: spec.from.to_vec(),
+        into: Vec::new(),
+        stats,
+        exclusivity,
+        tags,
+        passive_summary: sem
+            .passive_override_for(spec.id)
+            .map_or_else(String::new, str::to_owned),
+        component_spike_score: spike,
+    }
+}
+
+fn fixture_db() -> Result<PatchDatabase, CoreError> {
+    let sem = ItemSemantics::embedded()?;
+    let items = ITEM_FIXTURES
+        .iter()
+        .map(|spec| (spec.id, build_item_entry(spec, &sem)))
+        .collect();
+    let champions = CHAMP_FIXTURES
+        .iter()
+        .map(|spec| {
+            let profile = ChampionProfile {
+                id: spec.id,
+                key: String::from(spec.key),
+                name: String::from(spec.key),
+                archetypes: spec.archetypes.to_vec(),
+                damage_profile: DamageProfile {
+                    physical: spec.damage.0,
+                    magic: spec.damage.1,
+                    true_dmg: spec.damage.2,
+                },
+                scaling: ScalingCurve {
+                    early: spec.scaling.0,
+                    mid: spec.scaling.1,
+                    late: spec.scaling.2,
+                },
+                aram_modifiers: AramBalanceModifiers::default(),
+            };
+            (spec.id, profile)
+        })
+        .collect();
+
+    Ok(PatchDatabase {
+        patch: String::from("16.23.1"),
+        locale: String::from("fr_FR"),
+        complete: true,
+        items,
+        champions,
+        augments: BTreeMap::new(),
+    })
+}
+
+fn player(
+    identity: (&str, &str, &str),
+    level: u8,
+    kda_cs: (u16, u16, u16, u16),
+    item_ids: &[u32],
+    local: bool,
+) -> PlayerSnapshot {
+    PlayerSnapshot {
+        champion: String::from(identity.0),
+        team: String::from(identity.1),
+        role: String::from(identity.2),
+        level,
+        kills: kda_cs.0,
+        deaths: kda_cs.1,
+        assists: kda_cs.2,
+        creep_score: kda_cs.3,
+        summoners: [String::from("Saut éclair"), String::from("Téléportation")],
+        items: item_ids
+            .iter()
+            .map(|&id| ItemSnapshot {
+                id,
+                name: String::new(),
+                total_gold: 0,
+            })
+            .collect(),
+        equipped_gold: 0,
+        is_local_player: local,
+    }
+}
+
+fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
+    SlotItemStat {
+        item_id,
+        raw_win_rate: wr,
+        smoothed_win_rate: wr,
+        pick_rate: pr,
+        games: 5000,
+    }
+}
+
+fn build_meta(
+    champion_id: u32,
+    role: LaneRole,
+    core_items: Vec<u32>,
+    priors: &[(ItemSlot, Vec<SlotItemStat>)],
+) -> MetaBuildData {
+    let slot_priors = priors.iter().cloned().collect();
+    MetaBuildData {
+        source: MetaSource::Composite,
+        patch: String::from("16.23.1"),
+        champion_id,
+        role,
+        elo: EloBracket::EmeraldPlus,
+        opponent_id: None,
+        baseline_win_rate: 0.515,
+        starter_items: Vec::new(),
+        core_items,
+        slot_priors,
+        rune_page: None,
+        skill_priority: Vec::new(),
+        skill_order: Vec::new(),
+        summoner_spells: None,
+        counters: Vec::new(),
+        augment_synergies: Vec::new(),
+    }
+}
+
+fn ahri_meta() -> MetaBuildData {
+    build_meta(
+        103,
+        LaneRole::Mid,
+        vec![3118, 4645, 3089],
+        &[
+            (
+                ItemSlot::Boots,
+                vec![
+                    stat(3020, 0.535, 0.62),
+                    stat(3111, 0.515, 0.14),
+                    stat(3047, 0.510, 0.10),
+                ],
+            ),
+            (
+                ItemSlot::Slot1,
+                vec![stat(3118, 0.535, 0.60), stat(6655, 0.525, 0.30)],
+            ),
+            (
+                ItemSlot::Slot2,
+                vec![stat(4645, 0.540, 0.45), stat(6653, 0.530, 0.25)],
+            ),
+            (
+                ItemSlot::Slot3,
+                vec![
+                    stat(3089, 0.560, 0.30),
+                    stat(3157, 0.545, 0.25),
+                    stat(6653, 0.540, 0.18),
+                    stat(3102, 0.538, 0.12),
+                    stat(3135, 0.535, 0.12),
+                    stat(3165, 0.525, 0.10),
+                ],
+            ),
+        ],
+    )
+}
+
+fn bruiser_meta() -> MetaBuildData {
+    build_meta(
+        58,
+        LaneRole::Top,
+        vec![6692, 3071, 3053],
+        &[
+            (
+                ItemSlot::Boots,
+                vec![stat(3047, 0.520, 0.48), stat(3111, 0.518, 0.40)],
+            ),
+            (ItemSlot::Slot1, vec![stat(6692, 0.525, 0.50)]),
+            (ItemSlot::Slot2, vec![stat(3071, 0.535, 0.55)]),
+            (
+                ItemSlot::Slot3,
+                vec![stat(3053, 0.540, 0.40), stat(3156, 0.538, 0.20)],
+            ),
+        ],
+    )
+}
+
+fn jinx_meta() -> MetaBuildData {
+    build_meta(
+        222,
+        LaneRole::Bottom,
+        vec![3032, 3031, 3036],
+        &[
+            (
+                ItemSlot::Boots,
+                vec![stat(3006, 0.530, 0.80), stat(3047, 0.515, 0.10)],
+            ),
+            (ItemSlot::Slot1, vec![stat(3032, 0.535, 0.65)]),
+            (ItemSlot::Slot2, vec![stat(3031, 0.545, 0.60)]),
+            (
+                ItemSlot::Slot3,
+                vec![
+                    stat(3036, 0.545, 0.35),
+                    stat(3033, 0.542, 0.25),
+                    stat(6673, 0.530, 0.15),
+                ],
+            ),
+        ],
+    )
+}
+
+fn make_in_game(
+    active: &str,
+    time: u32,
+    gold: u32,
+    free_slots: u8,
+    players: Vec<PlayerSnapshot>,
+) -> InGameState {
+    InGameState {
+        game_time_sec: time,
+        active_champion: String::from(active),
+        current_gold: gold,
+        free_item_slots: free_slots,
+        at_fountain: true,
+        team_gold_diff: 0,
+        players,
+        objectives: Vec::new(),
+        aram_modifiers: None,
+        mayhem: None,
+    }
+}
+
+fn basket_for(
+    db: &PatchDatabase,
+    target_item_id: u32,
+    gold_slots: (u32, u8),
+    owned_ids: &[u32],
+    champ_threat: (&str, &EnemyThreatProfile),
+) -> BackBasket {
+    solve_back_basket(
+        &BackBasketContext {
+            target_item_id,
+            sitting_components: &[],
+            current_gold: gold_slots.0,
+            free_item_slots: gold_slots.1,
+            map: GameMap::SummonersRift,
+            component_ctx: ComponentContext {
+                owned_ids,
+                champion: db.champion_by_name(champ_threat.0),
+                threat: champ_threat.1,
+                lane_diff: 0,
+                game_time_sec: 1100,
+            },
+        },
+        db,
+    )
+}
+
+fn step_ids(plan: &ComponentOrderPlan) -> Vec<u32> {
+    plan.steps.iter().map(|s| s.item_id).collect()
+}
+
+fn basket_ids(basket: &BackBasket) -> Vec<u32> {
+    basket.items.iter().map(|i| i.item_id).collect()
+}
+
+#[test]
+fn team_gold_diff_lane_diff_and_unspent_alert_are_exact() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let players = vec![
+        player(
+            ("Ahri", "CHAOS", "MID"),
+            11,
+            (3, 2, 3, 130),
+            &[3118, 3020, 3340],
+            true,
+        ),
+        player(
+            ("Syndra", "ORDER", "MID"),
+            12,
+            (6, 1, 2, 145),
+            &[6655, 3020],
+            false,
+        ),
+        player(
+            ("Jinx", "ORDER", "BOTTOM"),
+            11,
+            (5, 0, 3, 160),
+            &[3032],
+            false,
+        ),
+    ];
+    let game = make_in_game("Ahri", 960, 1420, 3, players);
+    let summary = compute_team_gold(&game, &db, GameMap::SummonersRift);
+    assert_eq!(summary.allies_equipped_gold, 3800);
+    assert_eq!(summary.enemies_equipped_gold, 6950);
+    assert_eq!(summary.team_gold_diff, -3150);
+
+    let lane = summary
+        .lane_diff
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(
+        (lane.opponent_champion.as_str(), lane.diff),
+        ("Syndra", -150)
+    );
+
+    let jinx = summary
+        .players
+        .iter()
+        .find(|p| p.champion == "Jinx")
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(jinx.unspent_alert);
+    assert!(jinx.estimated_unspent_gold >= 1300);
+
+    let aram = compute_team_gold(&game, &db, GameMap::HowlingAbyss);
+    assert!(aram.lane_diff.is_none());
+    Ok(())
+}
+
+#[test]
+fn hybrid_champion_damage_profile_adapts_to_real_items() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let magic_players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            12,
+            (3, 2, 3, 140),
+            &[3118, 3020],
+            true,
+        ),
+        player(
+            ("Kai'Sa", "CHAOS", "BOTTOM"),
+            13,
+            (6, 1, 4, 160),
+            &[3087, 3115, 3157],
+            false,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            13,
+            (7, 1, 3, 155),
+            &[6655, 4645, 3020],
+            false,
+        ),
+    ];
+    let magic_game = make_in_game("Ahri", 1100, 1400, 3, magic_players);
+    let magic_threat = compute_enemy_threat(&magic_game, &db, GameMap::SummonersRift);
+    let kaisa_magic = magic_threat
+        .enemies
+        .iter()
+        .find(|e| e.champion == "Kai'Sa")
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(kaisa_magic.damage_profile.magic > 0.55);
+    assert!(magic_threat.magic_share > 0.65);
+
+    let phys_players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            12,
+            (3, 2, 3, 140),
+            &[3118, 3020],
+            true,
+        ),
+        player(
+            ("Kai'Sa", "CHAOS", "BOTTOM"),
+            13,
+            (6, 1, 4, 160),
+            &[6672, 6676, 3031],
+            false,
+        ),
+    ];
+    let phys_game = make_in_game("Ahri", 1100, 1400, 3, phys_players);
+    let phys_threat = compute_enemy_threat(&phys_game, &db, GameMap::SummonersRift);
+    let kaisa_phys = phys_threat
+        .enemies
+        .first()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(kaisa_phys.damage_profile.physical > 0.85);
+    Ok(())
+}
+
+#[test]
+fn threat_scaling_shifts_from_early_bully_to_late_hypercarry() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let early_players = vec![
+        player(("Ahri", "ORDER", "MID"), 6, (1, 1, 0, 55), &[3802], true),
+        player(
+            ("Renekton", "CHAOS", "TOP"),
+            6,
+            (1, 1, 0, 55),
+            &[3044],
+            false,
+        ),
+        player(
+            ("Kayle", "CHAOS", "BOTTOM"),
+            6,
+            (1, 1, 0, 55),
+            &[3044],
+            false,
+        ),
+    ];
+    let late_players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            16,
+            (4, 4, 4, 220),
+            &[3118, 4645, 3089],
+            true,
+        ),
+        player(
+            ("Renekton", "CHAOS", "TOP"),
+            16,
+            (4, 4, 4, 220),
+            &[3071, 3053],
+            false,
+        ),
+        player(
+            ("Kayle", "CHAOS", "BOTTOM"),
+            16,
+            (4, 4, 4, 220),
+            &[3071, 3053],
+            false,
+        ),
+    ];
+    let early = compute_enemy_threat(
+        &make_in_game("Ahri", 420, 900, 4, early_players),
+        &db,
+        GameMap::SummonersRift,
+    );
+    let late = compute_enemy_threat(
+        &make_in_game("Ahri", 1920, 900, 2, late_players),
+        &db,
+        GameMap::SummonersRift,
+    );
+    assert_eq!(
+        early.primary_threat.as_ref().map(|e| e.champion.as_str()),
+        Some("Renekton")
+    );
+    assert_eq!(
+        late.primary_threat.as_ref().map(|e| e.champion.as_str()),
+        Some("Kayle")
+    );
+    Ok(())
+}
+
+#[test]
+fn slot1_preserves_core_while_boots_adapt_to_enemy_threat() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let players = vec![
+        player(("Ahri", "ORDER", "MID"), 8, (1, 1, 1, 75), &[1001], true),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            9,
+            (5, 0, 2, 85),
+            &[6655, 3020],
+            false,
+        ),
+        player(
+            ("Nautilus", "CHAOS", "UTILITY"),
+            7,
+            (0, 1, 6, 15),
+            &[3111],
+            false,
+        ),
+    ];
+    let dec = evaluate_match(
+        &make_in_game("Ahri", 600, 1300, 4, players),
+        GameMode::RankedSolo,
+        &db,
+        &ahri_meta(),
+    );
+    assert_eq!(dec.itemization.target_slot, ItemSlot::Slot1);
+    assert_eq!(
+        dec.itemization.recommended_items.first().map(|r| r.item_id),
+        Some(3118)
+    );
+    assert_eq!(
+        dec.itemization
+            .boots_recommendation
+            .as_ref()
+            .map(|b| b.item_id),
+        Some(3111)
+    );
+    Ok(())
+}
+
+#[test]
+fn slot3_pivots_to_liandry_for_double_hp_tanks() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let tank_players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            14,
+            (5, 2, 5, 190),
+            &[3118, 4645, 3020],
+            true,
+        ),
+        player(
+            ("Dr. Mundo", "CHAOS", "TOP"),
+            14,
+            (6, 2, 5, 180),
+            &[3084, 3083, 3065],
+            false,
+        ),
+        player(
+            ("Tahm Kench", "CHAOS", "UTILITY"),
+            13,
+            (2, 2, 12, 60),
+            &[3084, 3068],
+            false,
+        ),
+    ];
+    let tanks = evaluate_match(
+        &make_in_game("Ahri", 1500, 1600, 3, tank_players),
+        GameMode::RankedSolo,
+        &db,
+        &ahri_meta(),
+    );
+    assert_eq!(tanks.itemization.target_slot, ItemSlot::Slot3);
+    assert_eq!(
+        tanks
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(6653)
+    );
+    assert!(tanks.threat.alerts.iter().any(|a| a == "Double Tank HP"));
+    Ok(())
+}
+
+#[test]
+fn slot3_pivots_to_zhonya_and_seekers_for_fed_ad_assassin() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let zed_players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            13,
+            (3, 4, 4, 170),
+            &[3118, 4645, 3020],
+            true,
+        ),
+        player(
+            ("Zed", "CHAOS", "MID"),
+            15,
+            (11, 1, 3, 185),
+            &[6697, 6692, 3158],
+            false,
+        ),
+    ];
+    let zed = evaluate_match(
+        &make_in_game("Ahri", 1400, 1650, 3, zed_players),
+        GameMode::RankedSolo,
+        &db,
+        &ahri_meta(),
+    );
+    assert_eq!(
+        zed.itemization.recommended_items.first().map(|r| r.item_id),
+        Some(3157)
+    );
+    assert!(
+        zed.itemization
+            .sitting_components
+            .iter()
+            .any(|s| s.kind == SittingComponentKind::SeekersArmguard && s.item_id == 2420)
+    );
+    Ok(())
+}
+
+#[test]
+fn bruiser_pivots_to_maw_and_hexdrinker_against_heavy_ap() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let vs_ap = vec![
+        player(
+            ("Renekton", "ORDER", "TOP"),
+            13,
+            (3, 3, 3, 175),
+            &[6692, 3071, 3111],
+            true,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            15,
+            (8, 1, 4, 195),
+            &[6655, 4645, 3020],
+            false,
+        ),
+        player(
+            ("Kai'Sa", "CHAOS", "BOTTOM"),
+            13,
+            (5, 2, 5, 170),
+            &[3087, 3115, 3157],
+            false,
+        ),
+    ];
+    let maw = evaluate_match(
+        &make_in_game("Renekton", 1450, 1420, 3, vs_ap),
+        GameMode::RankedSolo,
+        &db,
+        &bruiser_meta(),
+    );
+    assert_eq!(
+        maw.itemization.recommended_items.first().map(|r| r.item_id),
+        Some(3156)
+    );
+    assert!(
+        maw.itemization
+            .sitting_components
+            .iter()
+            .any(|s| s.kind == SittingComponentKind::Hexdrinker && s.item_id == 3155)
+    );
+    Ok(())
+}
+
+#[test]
+fn itemization_enforces_lifeline_and_map_exclusivity() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let with_sterak = vec![
+        player(
+            ("Renekton", "ORDER", "TOP"),
+            15,
+            (4, 3, 4, 210),
+            &[6692, 3071, 3053, 3111],
+            true,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            15,
+            (8, 1, 4, 195),
+            &[6655, 4645, 3020],
+            false,
+        ),
+    ];
+    let sterak = evaluate_match(
+        &make_in_game("Renekton", 1750, 1420, 2, with_sterak),
+        GameMode::RankedSolo,
+        &db,
+        &bruiser_meta(),
+    );
+    assert!(
+        sterak
+            .itemization
+            .recommended_items
+            .iter()
+            .all(|r| r.item_id != 3156 && r.item_id != 2051)
+    );
+    assert!(
+        sterak
+            .itemization
+            .sitting_components
+            .iter()
+            .all(|s| s.item_id != 3155)
+    );
+    Ok(())
+}
+
+#[test]
+fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let players = vec![
+        player(
+            ("Jinx", "ORDER", "BOTTOM"),
+            13,
+            (5, 2, 4, 190),
+            &[3032, 3031, 3006],
+            true,
+        ),
+        player(
+            ("Aatrox", "CHAOS", "TOP"),
+            14,
+            (6, 2, 4, 180),
+            &[3068, 3075, 3047],
+            false,
+        ),
+        player(
+            ("Soraka", "CHAOS", "UTILITY"),
+            12,
+            (1, 1, 14, 20),
+            &[6617, 3083],
+            false,
+        ),
+        player(
+            ("Malzahar", "CHAOS", "MID"),
+            13,
+            (4, 2, 6, 170),
+            &[6653, 3020],
+            false,
+        ),
+    ];
+    let dec = evaluate_match(
+        &make_in_game("Jinx", 1500, 1400, 3, players),
+        GameMode::RankedSolo,
+        &db,
+        &jinx_meta(),
+    );
+    assert_eq!(
+        dec.itemization.recommended_items.first().map(|r| r.item_id),
+        Some(3033)
+    );
+    assert!(dec.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
+    assert!(
+        dec.itemization
+            .sitting_components
+            .iter()
+            .any(|s| s.kind == SittingComponentKind::QuicksilverSash && s.item_id == 3140)
+    );
+    assert!(
+        dec.itemization
+            .sitting_components
+            .iter()
+            .any(|s| s.kind == SittingComponentKind::AntiHeal && s.item_id == 3123)
+    );
+    Ok(())
+}
+
+#[test]
+fn component_order_prioritizes_spikes_and_lane_state() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let neutral = EnemyThreatProfile::default();
+    let plan = |champ: &str, target: u32, lane_diff: i32| -> Option<ComponentOrderPlan> {
+        let ctx = ComponentContext {
+            owned_ids: &[],
+            champion: db.champion_by_name(champ),
+            threat: &neutral,
+            lane_diff,
+            game_time_sec: 720,
+        };
+        prioritize_components(&ctx, &db, target)
+    };
+
+    let luden = plan("Ahri", 6655, 0).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(step_ids(&luden), vec![3802, 3145, 1052]);
+
+    let ahead_bc = plan("Renekton", 3071, 250).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(step_ids(&ahead_bc), vec![3044, 1037, 3067]);
+
+    let behind_bc = plan("Renekton", 3071, -600).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(step_ids(&behind_bc), vec![3044, 3067, 1037]);
+
+    let ie = plan("Jinx", 3031, 0).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(step_ids(&ie), vec![1038, 1037, 1018]);
+    Ok(())
+}
+
+#[test]
+fn component_order_prioritizes_defensive_spikes_and_subtracts_owned() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let phys_burst = EnemyThreatProfile {
+        burst_ad: 0.85,
+        physical_share: 0.75,
+        ..EnemyThreatProfile::default()
+    };
+    let zhonya_ctx = ComponentContext {
+        owned_ids: &[],
+        champion: db.champion_by_name("Ahri"),
+        threat: &phys_burst,
+        lane_diff: -200,
+        game_time_sec: 1200,
+    };
+    let zhonya =
+        prioritize_components(&zhonya_ctx, &db, 3157).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(step_ids(&zhonya), vec![2420, 1058]);
+
+    let magic_burst = EnemyThreatProfile {
+        burst_ap: 0.85,
+        magic_share: 0.72,
+        ..EnemyThreatProfile::default()
+    };
+    let maw_ctx = ComponentContext {
+        owned_ids: &[3155],
+        champion: db.champion_by_name("Renekton"),
+        threat: &magic_burst,
+        lane_diff: 0,
+        game_time_sec: 1200,
+    };
+    let maw =
+        prioritize_components(&maw_ctx, &db, 3156).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(maw.total_remaining_cost, 1800);
+    assert_eq!(step_ids(&maw), vec![3133]);
+    Ok(())
+}
+
+#[test]
+fn back_basket_solves_varied_gold_budgets() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let magic_threat = EnemyThreatProfile {
+        burst_ap: 0.80,
+        magic_share: 0.68,
+        ..EnemyThreatProfile::default()
+    };
+    let neutral = EnemyThreatProfile::default();
+
+    let b450 = basket_for(&db, 3156, (450, 3), &[3111], ("Renekton", &magic_threat));
+    assert_eq!(basket_ids(&b450), vec![1033]);
+    assert_eq!((b450.spent_gold, b450.remaining_gold), (400, 50));
+
+    let b875 = basket_for(&db, 3031, (875, 3), &[3006], ("Jinx", &neutral));
+    assert_eq!((basket_ids(&b875), b875.spent_gold), (vec![1037], 875));
+
+    let b1350 = basket_for(&db, 6655, (1350, 3), &[3020], ("Ahri", &neutral));
+    assert_eq!(
+        (basket_ids(&b1350), b1350.spent_gold),
+        (vec![3802, 2055], 1275)
+    );
+
+    let b1420 = basket_for(&db, 3156, (1420, 3), &[3111], ("Renekton", &magic_threat));
+    assert_eq!(basket_ids(&b1420), vec![3155, 2055]);
+    assert_eq!((b1420.spent_gold, b1420.remaining_gold), (1375, 45));
+    Ok(())
+}
+
+#[test]
+fn back_basket_enforces_tight_and_full_inventory_slots() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let magic_threat = EnemyThreatProfile {
+        burst_ap: 0.80,
+        magic_share: 0.68,
+        ..EnemyThreatProfile::default()
+    };
+
+    let b2100 = basket_for(
+        &db,
+        3156,
+        (2100, 1),
+        &[3111, 1036],
+        ("Renekton", &magic_threat),
+    );
+    assert_eq!(basket_ids(&b2100), vec![3155, 3133]);
+    assert_eq!((b2100.spent_gold, b2100.free_slots_after), (2000, 0));
+
+    let tight = basket_for(&db, 3156, (900, 1), &[3111], ("Renekton", &magic_threat));
+    assert_eq!((tight.items.len(), tight.free_slots_after), (1, 0));
+
+    let zero_slot = basket_for(
+        &db,
+        3156,
+        (850, 0),
+        &[3111, 3155, 3133],
+        ("Renekton", &magic_threat),
+    );
+    assert_eq!(
+        zero_slot.items.first().map(|i| i.kind),
+        Some(PurchaseKind::ItemCompletion)
+    );
+    assert_eq!(basket_ids(&zero_slot), vec![3156, 2055]);
+    assert_eq!(zero_slot.free_slots_after, 0);
+    Ok(())
+}
+
+#[test]
+fn back_basket_prioritizes_sitting_component_and_map_fillers() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let neutral = EnemyThreatProfile::default();
+    let ahri = db.champion_by_name("Ahri");
+
+    let boots_filler = basket_for(&db, 6655, (1575, 3), &[], ("Ahri", &neutral));
+    assert_eq!(basket_ids(&boots_filler), vec![3802, 1001, 2055]);
+
+    let sitting = SittingComponentRecommendation {
+        kind: SittingComponentKind::AntiHeal,
+        item_id: 3916,
+        name: String::from("Orbe de l'oubli"),
+        remaining_cost: 800,
+        priority: 0.85,
+        short_reason: String::from("Anti-heal 800g"),
+        upgrades_into: Some(3165),
+    };
+    let base_comp = ComponentContext {
+        owned_ids: &[3020],
+        champion: ahri,
+        threat: &neutral,
+        lane_diff: 0,
+        game_time_sec: 720,
+    };
+    let with_sitting = solve_back_basket(
+        &BackBasketContext {
+            target_item_id: 6655,
+            sitting_components: &[sitting],
+            current_gold: 1250,
+            free_item_slots: 3,
+            map: GameMap::SummonersRift,
+            component_ctx: base_comp,
+        },
+        &db,
+    );
+    assert_eq!(basket_ids(&with_sitting), vec![3916, 1052]);
+
+    let aram = solve_back_basket(
+        &BackBasketContext {
+            target_item_id: 6655,
+            sitting_components: &[],
+            current_gold: 1350,
+            free_item_slots: 3,
+            map: GameMap::HowlingAbyss,
+            component_ctx: base_comp,
+        },
+        &db,
+    );
+    assert_eq!(basket_ids(&aram), vec![3802]);
+    Ok(())
+}
+
+struct PlayerRow {
+    id: (&'static str, &'static str, &'static str),
+    lvl: u8,
+    kda: (u16, u16, u16, u16),
+    items: &'static [u32],
+    local: bool,
+}
+
+const BENCH_ROSTER: &[PlayerRow] = &[
+    PlayerRow {
+        id: ("Renekton", "ORDER", "TOP"),
+        lvl: 12,
+        kda: (2, 2, 3, 130),
+        items: &[3071, 3047],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Ahri", "ORDER", "MID"),
+        lvl: 13,
+        kda: (4, 2, 4, 150),
+        items: &[3118, 4645, 3020],
+        local: true,
+    },
+    PlayerRow {
+        id: ("Jinx", "ORDER", "BOTTOM"),
+        lvl: 12,
+        kda: (3, 3, 2, 145),
+        items: &[3032, 3006],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Aatrox", "CHAOS", "TOP"),
+        lvl: 13,
+        kda: (4, 1, 2, 140),
+        items: &[6692, 3047],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Syndra", "CHAOS", "MID"),
+        lvl: 14,
+        kda: (6, 1, 3, 160),
+        items: &[6655, 4645, 3020],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Kai'Sa", "CHAOS", "BOTTOM"),
+        lvl: 12,
+        kda: (3, 2, 4, 150),
+        items: &[3087, 3115, 1052],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Dr. Mundo", "CHAOS", "JUNGLE"),
+        lvl: 12,
+        kda: (2, 2, 5, 120),
+        items: &[3084, 3065],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Nautilus", "CHAOS", "UTILITY"),
+        lvl: 10,
+        kda: (0, 4, 9, 24),
+        items: &[3111],
+        local: false,
+    },
+];
+
+fn bench_players() -> Vec<PlayerSnapshot> {
+    BENCH_ROSTER
+        .iter()
+        .map(|row| player(row.id, row.lvl, row.kda, row.items, row.local))
+        .collect()
+}
+
+#[test]
+fn full_engine_pipeline_completes_under_one_millisecond() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = ahri_meta();
+    let game = make_in_game("Ahri", 1300, 1420, 3, bench_players());
+    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
+    let advice = recommend_items(
+        &ItemizationContext {
+            in_game: &game,
+            map: GameMap::SummonersRift,
+            threat: &threat,
+            lane_diff: -650,
+            meta: &meta,
+        },
+        &db,
+    );
+    assert_ne!(advice.recommended_items.len(), 0);
+
+    let start = Instant::now();
+    for _ in 0..100 {
+        let decision = evaluate_match(&game, GameMode::RankedSolo, &db, &meta);
+        assert!(decision.back_basket.is_some());
+    }
+    let avg_micros = start.elapsed().as_micros() / 100;
+    assert!(
+        avg_micros < 1000,
+        "latence moyenne trop élevée : {avg_micros} µs"
+    );
+    Ok(())
+}
+
+const LATE_GAME_ROSTER: &[PlayerRow] = &[
+    PlayerRow {
+        id: ("Ahri", "ORDER", "MID"),
+        lvl: 17,
+        kda: (6, 4, 7, 260),
+        items: &[3118, 4645, 3089, 3157, 3020],
+        local: true,
+    },
+    PlayerRow {
+        id: ("Renekton", "ORDER", "TOP"),
+        lvl: 17,
+        kda: (5, 4, 6, 250),
+        items: &[6692, 3071, 3053, 3156, 3047],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Jinx", "ORDER", "BOTTOM"),
+        lvl: 17,
+        kda: (8, 4, 6, 290),
+        items: &[3032, 3031, 3036, 6673, 3006],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Kayle", "ORDER", "JUNGLE"),
+        lvl: 17,
+        kda: (5, 4, 7, 240),
+        items: &[3115, 3089, 3157, 3135, 3006],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Nautilus", "ORDER", "UTILITY"),
+        lvl: 15,
+        kda: (1, 5, 16, 40),
+        items: &[3084, 3068, 3075, 3111],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Syndra", "CHAOS", "MID"),
+        lvl: 18,
+        kda: (5, 4, 5, 290),
+        items: &[6655, 4645, 3089, 3157, 3135, 3020],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Malzahar", "CHAOS", "TOP"),
+        lvl: 18,
+        kda: (5, 4, 5, 220),
+        items: &[6653, 3157, 3020],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Kai'Sa", "CHAOS", "BOTTOM"),
+        lvl: 17,
+        kda: (5, 4, 6, 260),
+        items: &[3087, 3115, 3157, 3089, 3006],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Aatrox", "CHAOS", "JUNGLE"),
+        lvl: 17,
+        kda: (5, 4, 6, 250),
+        items: &[6692, 3071, 3053, 3047],
+        local: false,
+    },
+    PlayerRow {
+        id: ("Soraka", "CHAOS", "UTILITY"),
+        lvl: 15,
+        kda: (1, 5, 16, 30),
+        items: &[6617, 3083, 3065, 3111],
+        local: false,
+    },
+];
+
+#[test]
+fn threat_averages_do_not_overflow_u16_in_late_game() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let players: Vec<PlayerSnapshot> = LATE_GAME_ROSTER
+        .iter()
+        .map(|row| player(row.id, row.lvl, row.kda, row.items, row.local))
+        .collect();
+    let game = make_in_game("Ahri", 2200, 1500, 1, players);
+    let gold = compute_team_gold(&game, &db, GameMap::SummonersRift);
+    assert!(gold.allies_equipped_gold + gold.enemies_equipped_gold > u32::from(u16::MAX));
+
+    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
+    let syndra = threat
+        .enemies
+        .iter()
+        .find(|e| e.champion == "Syndra")
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    let malzahar = threat
+        .enemies
+        .iter()
+        .find(|e| e.champion == "Malzahar")
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(syndra.equipped_gold > malzahar.equipped_gold + 6000);
+    assert!(syndra.threat_score > malzahar.threat_score + 0.15);
+    Ok(())
+}
+
+#[test]
+fn owned_basic_component_upgrades_epic_and_avoids_duplicate_leaves() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let neutral = EnemyThreatProfile::default();
+    let luden_ctx = ComponentContext {
+        owned_ids: &[3020, 1052],
+        champion: db.champion_by_name("Ahri"),
+        threat: &neutral,
+        lane_diff: 0,
+        game_time_sec: 540,
+    };
+    let plan =
+        prioritize_components(&luden_ctx, &db, 6655).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(
+        plan.steps.first().map(|s| (s.item_id, s.remaining_cost)),
+        Some((3802, 800))
+    );
+
+    let basket = basket_for(&db, 6655, (850, 3), &[3020, 1052], ("Ahri", &neutral));
+    assert_eq!(basket_ids(&basket), vec![3802]);
+    assert_eq!(basket.spent_gold, 800);
+
+    let rabadon = basket_for(&db, 3089, (2500, 3), &[3020, 1058], ("Ahri", &neutral));
+    assert_eq!(basket_ids(&rabadon), vec![3089, 2055]);
+    let rabadon_part = basket_for(&db, 3089, (1300, 3), &[3020, 1058], ("Ahri", &neutral));
+    assert_eq!(basket_ids(&rabadon_part), vec![1058, 2055]);
+
+    let cleaver = basket_for(&db, 3071, (900, 3), &[3047, 1037], ("Renekton", &neutral));
+    assert!(cleaver.items.iter().all(|i| i.item_id != 1037));
+    Ok(())
+}
+
+#[test]
+fn tier3_boots_excluded_and_manaless_mage_gets_no_mana_sitting() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let vlad_meta = build_meta(
+        8,
+        LaneRole::Mid,
+        vec![4645, 3089, 3157],
+        &[
+            (
+                ItemSlot::Boots,
+                vec![stat(3020, 0.525, 0.50), stat(3111, 0.515, 0.25)],
+            ),
+            (ItemSlot::Slot1, vec![stat(4645, 0.530, 0.45)]),
+        ],
+    );
+    let players = vec![
+        player(
+            ("Vladimir", "ORDER", "MID"),
+            8,
+            (2, 1, 1, 78),
+            &[1001],
+            true,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            9,
+            (5, 0, 2, 88),
+            &[6655, 3020],
+            false,
+        ),
+        player(
+            ("Nautilus", "CHAOS", "UTILITY"),
+            7,
+            (0, 1, 6, 18),
+            &[3111],
+            false,
+        ),
+    ];
+    let item = evaluate_match(
+        &make_in_game("Vladimir", 600, 1300, 4, players),
+        GameMode::RankedSolo,
+        &db,
+        &vlad_meta,
+    )
+    .itemization;
+    assert!(item.boots_candidates.iter().all(|b| b.item_id != 3173));
+    assert_eq!(
+        item.boots_recommendation.as_ref().map(|b| b.item_id),
+        Some(3111)
+    );
+    assert!(
+        item.sitting_components
+            .iter()
+            .all(|s| s.kind != SittingComponentKind::EarlyMana)
+    );
+    Ok(())
+}
+
+#[test]
+fn illegal_target_override_is_rejected_without_dead_components() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let players = vec![
+        player(
+            ("Renekton", "ORDER", "TOP"),
+            15,
+            (4, 3, 4, 210),
+            &[6692, 3071, 3053, 3111],
+            true,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            15,
+            (8, 1, 4, 195),
+            &[6655, 4645, 3020],
+            false,
+        ),
+    ];
+    let game = make_in_game("Renekton", 1750, 1400, 2, players);
+    let dec = evaluate_match_for_target(
+        &game,
+        GameMode::RankedSolo,
+        &db,
+        &bruiser_meta(),
+        Some(3156),
+    );
+    assert_ne!(
+        dec.back_basket.as_ref().map(|b| b.target_item_id),
+        Some(3156)
+    );
+
+    let direct = basket_for(
+        &db,
+        3156,
+        (1400, 2),
+        &[3053, 3111],
+        ("Renekton", &EnemyThreatProfile::default()),
+    );
+    assert!(
+        direct.items.iter().all(
+            |i| i.kind != PurchaseKind::EpicComponent && i.kind != PurchaseKind::BasicComponent
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn basket_falls_back_to_affordable_sitting_and_stacks_second_ward() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let neutral = EnemyThreatProfile::default();
+    let sittings = [
+        SittingComponentRecommendation {
+            kind: SittingComponentKind::QuicksilverSash,
+            item_id: 3140,
+            name: String::from("Ceinture de mercure"),
+            remaining_cost: 1300,
+            priority: 0.92,
+            short_reason: String::from("Purge suppression / CC"),
+            upgrades_into: Some(3139),
+        },
+        SittingComponentRecommendation {
+            kind: SittingComponentKind::AntiHeal,
+            item_id: 3123,
+            name: String::from("Marque du bourreau"),
+            remaining_cost: 800,
+            priority: 0.88,
+            short_reason: String::from("Anti-heal 800g"),
+            upgrades_into: Some(3033),
+        },
+    ];
+    let basket = solve_back_basket(
+        &BackBasketContext {
+            target_item_id: 3031,
+            sitting_components: &sittings,
+            current_gold: 900,
+            free_item_slots: 3,
+            map: GameMap::SummonersRift,
+            component_ctx: ComponentContext {
+                owned_ids: &[3006],
+                champion: db.champion_by_name("Jinx"),
+                threat: &neutral,
+                lane_diff: 0,
+                game_time_sec: 1100,
+            },
+        },
+        &db,
+    );
+    assert_eq!(basket_ids(&basket), vec![3123, 2055]);
+
+    let ward_stack = basket_for(&db, 3031, (100, 0), &[3006, 2055], ("Jinx", &neutral));
+    assert_eq!(basket_ids(&ward_stack), vec![2055]);
+    assert_eq!(ward_stack.items.first().map(|i| i.slot_delta), Some(0));
+    assert_eq!(ward_stack.free_slots_after, 0);
+    Ok(())
+}
+
+#[test]
+fn meta_query_resolves_role_and_opponent_by_mode() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let game = make_in_game("Ahri", 1200, 1400, 3, bench_players());
+    let rift_q = meta_query_for_match(
+        &game,
+        GameMode::RankedSolo,
+        String::from("16.23.1"),
+        EloBracket::EmeraldPlus,
+        &db,
+    );
+    assert_eq!(
+        (rift_q.champion_id, rift_q.role, rift_q.opponent_id),
+        (103, LaneRole::Mid, Some(134))
+    );
+
+    let aram_q = meta_query_for_match(
+        &game,
+        GameMode::Aram,
+        String::from("16.23.1"),
+        EloBracket::EmeraldPlus,
+        &db,
+    );
+    assert_eq!((aram_q.role, aram_q.opponent_id), (LaneRole::Aram, None));
+    Ok(())
+}
+
+#[test]
+fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let low_vol = SlotItemStat {
+        item_id: 3157,
+        raw_win_rate: 0.49,
+        smoothed_win_rate: 0.49,
+        pick_rate: 0.02,
+        games: 80,
+    };
+    let high_vol = SlotItemStat {
+        item_id: 3157,
+        raw_win_rate: 0.56,
+        smoothed_win_rate: 0.56,
+        pick_rate: 0.28,
+        games: 25_000,
+    };
+    let meta = build_meta(
+        103,
+        LaneRole::Mid,
+        vec![3118, 4645, 3089],
+        &[
+            (ItemSlot::Slot2, vec![low_vol]),
+            (ItemSlot::Slot3, vec![high_vol]),
+        ],
+    );
+    let slot4_players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            15,
+            (5, 2, 5, 210),
+            &[3118, 4645, 3089, 3020],
+            true,
+        ),
+        player(
+            ("Zed", "CHAOS", "MID"),
+            15,
+            (9, 2, 4, 200),
+            &[6697, 6692, 3158],
+            false,
+        ),
+    ];
+    let slot4 = evaluate_match(
+        &make_in_game("Ahri", 1800, 1600, 2, slot4_players),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+    );
+    let zhonya = slot4
+        .itemization
+        .recommended_items
+        .iter()
+        .find(|r| r.item_id == 3157)
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(zhonya.slot_win_rate, Some(0.56));
+    Ok(())
+}
