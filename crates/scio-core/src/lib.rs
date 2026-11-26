@@ -8,6 +8,7 @@ pub mod lcu;
 pub mod live_client;
 pub mod meta;
 pub mod mock;
+pub mod secrets;
 pub mod state;
 
 use std::fs;
@@ -19,6 +20,14 @@ use crate::error::CoreError;
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn write_atomic(path: &Path, content: &str) -> Result<(), CoreError> {
+    write_atomic_inner(path, content, false)
+}
+
+pub(crate) fn write_atomic_restricted(path: &Path, content: &str) -> Result<(), CoreError> {
+    write_atomic_inner(path, content, true)
+}
+
+fn write_atomic_inner(path: &Path, content: &str, restricted: bool) -> Result<(), CoreError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -26,13 +35,31 @@ pub(crate) fn write_atomic(path: &Path, content: &str) -> Result<(), CoreError> 
     let pid = std::process::id();
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("scio");
     let tmp_path = path.with_file_name(format!(".{file_name}.{pid}.{seq}.tmp"));
-    if let Err(err) = fs::write(&tmp_path, content) {
+    if let Err(err) = write_temp_file(&tmp_path, content, restricted) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(err.into());
+        return Err(err);
     }
     if let Err(err) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(err.into());
     }
+    Ok(())
+}
+
+fn write_temp_file(path: &Path, content: &str, restricted: bool) -> Result<(), CoreError> {
+    #[cfg(unix)]
+    if restricted {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(content.as_bytes())?;
+        return Ok(());
+    }
+    let _ = restricted;
+    fs::write(path, content)?;
     Ok(())
 }

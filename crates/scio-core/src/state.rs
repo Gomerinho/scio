@@ -35,6 +35,15 @@ pub enum GameMode {
     AramMayhem,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayInteractionMode {
+    #[default]
+    Locked,
+    Interactive,
+    Edit,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MockScenarioId {

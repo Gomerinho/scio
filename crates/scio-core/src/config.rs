@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -33,6 +33,120 @@ pub enum OverlayWidget {
     Mayhem,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetLayout {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub opacity: f32,
+}
+
+impl WidgetLayout {
+    #[must_use]
+    pub const fn sanitized(self) -> Self {
+        Self {
+            x: self.x.clamp(0.0, 92.0),
+            y: self.y.clamp(0.0, 92.0),
+            width: self.width.clamp(14.0, 65.0),
+            opacity: self.opacity.clamp(0.35, 1.0),
+        }
+    }
+}
+
+#[must_use]
+pub fn default_widget_layouts() -> BTreeMap<OverlayWidget, WidgetLayout> {
+    BTreeMap::from([
+        (
+            OverlayWidget::GoldDiff,
+            WidgetLayout {
+                x: 1.5,
+                y: 2.0,
+                width: 24.0,
+                opacity: 0.90,
+            },
+        ),
+        (
+            OverlayWidget::Objectives,
+            WidgetLayout {
+                x: 76.0,
+                y: 2.0,
+                width: 22.5,
+                opacity: 0.90,
+            },
+        ),
+        (
+            OverlayWidget::Items,
+            WidgetLayout {
+                x: 1.5,
+                y: 34.0,
+                width: 28.0,
+                opacity: 0.92,
+            },
+        ),
+        (
+            OverlayWidget::Summoners,
+            WidgetLayout {
+                x: 76.0,
+                y: 34.0,
+                width: 22.5,
+                opacity: 0.88,
+            },
+        ),
+        (
+            OverlayWidget::Mayhem,
+            WidgetLayout {
+                x: 31.0,
+                y: 2.0,
+                width: 42.0,
+                opacity: 0.92,
+            },
+        ),
+    ])
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChampionPoolConfig {
+    pub top: Vec<String>,
+    pub jungle: Vec<String>,
+    pub mid: Vec<String>,
+    pub bottom: Vec<String>,
+    pub support: Vec<String>,
+}
+
+impl ChampionPoolConfig {
+    #[must_use]
+    pub fn for_role(&self, raw_role: &str) -> &[String] {
+        match raw_role.trim().to_ascii_uppercase().as_str() {
+            "TOP" => &self.top,
+            "JUNGLE" | "JGL" => &self.jungle,
+            "BOTTOM" | "BOT" | "ADC" => &self.bottom,
+            "UTILITY" | "SUPPORT" | "SUP" => &self.support,
+            _ => &self.mid,
+        }
+    }
+
+    fn sanitize(&mut self) {
+        for list in [
+            &mut self.top,
+            &mut self.jungle,
+            &mut self.mid,
+            &mut self.bottom,
+            &mut self.support,
+        ] {
+            let mut seen = BTreeSet::new();
+            let cleaned: Vec<String> = list
+                .iter()
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty() && seen.insert(name.to_ascii_lowercase()))
+                .take(24)
+                .collect();
+            *list = cleaned;
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HotkeyConfig {
@@ -51,11 +165,40 @@ impl Default for HotkeyConfig {
     }
 }
 
+impl HotkeyConfig {
+    fn sanitize(&mut self) {
+        let defaults = Self::default();
+        if self.toggle_overlay.trim().is_empty() {
+            self.toggle_overlay = defaults.toggle_overlay;
+        } else {
+            self.toggle_overlay = self.toggle_overlay.trim().to_owned();
+        }
+        if self.edit_layout.trim().is_empty() {
+            self.edit_layout = defaults.edit_layout;
+        } else {
+            self.edit_layout = self.edit_layout.trim().to_owned();
+        }
+        if self.interactive_unlock.trim().is_empty() {
+            self.interactive_unlock = defaults.interactive_unlock;
+        } else {
+            self.interactive_unlock = self.interactive_unlock.trim().to_owned();
+        }
+    }
+}
+
+const fn default_sound_alerts() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
     pub opacity: f32,
     pub enabled_widgets: BTreeSet<OverlayWidget>,
+    #[serde(default = "default_sound_alerts")]
+    pub sound_alerts: bool,
+    #[serde(default = "default_widget_layouts")]
+    pub widgets: BTreeMap<OverlayWidget, WidgetLayout>,
 }
 
 impl Default for OverlayConfig {
@@ -69,6 +212,19 @@ impl Default for OverlayConfig {
                 OverlayWidget::Summoners,
                 OverlayWidget::Mayhem,
             ]),
+            sound_alerts: true,
+            widgets: default_widget_layouts(),
+        }
+    }
+}
+
+impl OverlayConfig {
+    fn sanitize(&mut self) {
+        self.opacity = self.opacity.clamp(0.35, 1.0);
+        let defaults = default_widget_layouts();
+        for (widget, fallback) in defaults {
+            let entry = self.widgets.entry(widget).or_insert(fallback);
+            *entry = entry.sanitized();
         }
     }
 }
@@ -93,6 +249,14 @@ impl Default for AiConfig {
     }
 }
 
+impl AiConfig {
+    fn sanitize(&mut self) {
+        self.max_calls_per_game = self.max_calls_per_game.clamp(2, 12);
+        self.model = self.model.trim().to_owned();
+        self.base_url = self.base_url.trim().to_owned();
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DataSourceMode {
@@ -110,6 +274,8 @@ pub struct AppConfig {
     pub data_source: DataSourceMode,
     #[serde(default)]
     pub lcu_lockfile_path: String,
+    #[serde(default)]
+    pub champion_pool: ChampionPoolConfig,
     pub hotkeys: HotkeyConfig,
     pub overlay: OverlayConfig,
     pub ai: AiConfig,
@@ -122,6 +288,7 @@ impl Default for AppConfig {
             autostart: false,
             data_source: DataSourceMode::Live,
             lcu_lockfile_path: String::new(),
+            champion_pool: ChampionPoolConfig::default(),
             hotkeys: HotkeyConfig::default(),
             overlay: OverlayConfig::default(),
             ai: AiConfig::default(),
@@ -130,19 +297,27 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    pub fn sanitize(&mut self) {
+        self.lcu_lockfile_path = self.lcu_lockfile_path.trim().to_owned();
+        self.champion_pool.sanitize();
+        self.hotkeys.sanitize();
+        self.overlay.sanitize();
+        self.ai.sanitize();
+    }
+
     pub fn load_or_default(path: &Path) -> Result<Self, CoreError> {
         if !path.exists() {
             return Ok(Self::default());
         }
         let raw = fs::read_to_string(path)?;
         let mut parsed: Self = toml::from_str(&raw)?;
-        parsed.overlay.opacity = parsed.overlay.opacity.clamp(0.35, 1.0);
+        parsed.sanitize();
         Ok(parsed)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {
         let mut sanitized = self.clone();
-        sanitized.overlay.opacity = sanitized.overlay.opacity.clamp(0.35, 1.0);
+        sanitized.sanitize();
         let serialized = toml::to_string_pretty(&sanitized)?;
         crate::write_atomic(path, &serialized)
     }
@@ -150,39 +325,91 @@ impl AppConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{AiConfig, AiProvider, AppConfig, EloBracket, OverlayConfig};
+    use std::collections::BTreeMap;
+
+    use super::{
+        AiConfig, AiProvider, AppConfig, ChampionPoolConfig, EloBracket, HotkeyConfig,
+        OverlayConfig, OverlayWidget, WidgetLayout,
+    };
     use crate::error::CoreError;
 
-    #[test]
-    fn config_round_trip_and_clamp() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let file = dir.path().join("config.toml");
-
-        let defaults = AppConfig::load_or_default(&file)?;
-        assert_eq!(defaults, AppConfig::default());
-
-        let custom = AppConfig {
+    fn sample_unclamped_config() -> AppConfig {
+        AppConfig {
             elo_bracket: EloBracket::Gold,
+            champion_pool: ChampionPoolConfig {
+                mid: vec![
+                    String::from(" Ahri "),
+                    String::from("ahri"),
+                    String::from("Orianna"),
+                    String::new(),
+                ],
+                ..ChampionPoolConfig::default()
+            },
+            hotkeys: HotkeyConfig {
+                toggle_overlay: String::from("  "),
+                edit_layout: String::from("Alt+E"),
+                interactive_unlock: String::from("Alt+C"),
+            },
             ai: AiConfig {
                 provider: AiProvider::GeminiFlashLite,
+                max_calls_per_game: 99,
                 ..AiConfig::default()
             },
             overlay: OverlayConfig {
                 opacity: 1.5,
+                sound_alerts: false,
+                widgets: BTreeMap::from([(
+                    OverlayWidget::Items,
+                    WidgetLayout {
+                        x: -5.0,
+                        y: 120.0,
+                        width: 90.0,
+                        opacity: 0.1,
+                    },
+                )]),
                 ..OverlayConfig::default()
             },
             ..AppConfig::default()
-        };
-        custom.save(&file)?;
+        }
+    }
+
+    #[test]
+    fn config_round_trip_clamps_layouts_and_sanitizes_pool() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("config.toml");
+
+        assert_eq!(AppConfig::load_or_default(&file)?, AppConfig::default());
+        sample_unclamped_config().save(&file)?;
 
         let loaded = AppConfig::load_or_default(&file)?;
-        assert_eq!(loaded.elo_bracket, EloBracket::Gold);
-        assert_eq!(loaded.ai.provider, AiProvider::GeminiFlashLite);
+        assert_eq!(
+            (
+                loaded.elo_bracket,
+                loaded.ai.provider,
+                loaded.ai.max_calls_per_game,
+                loaded.overlay.sound_alerts,
+            ),
+            (EloBracket::Gold, AiProvider::GeminiFlashLite, 12, false)
+        );
+        assert_eq!(loaded.hotkeys.toggle_overlay, "F8");
+        assert_eq!(loaded.champion_pool.mid, vec!["Ahri", "Orianna"]);
         assert!((loaded.overlay.opacity - 1.0).abs() < f32::EPSILON);
 
+        let items = loaded
+            .overlay
+            .widgets
+            .get(&OverlayWidget::Items)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert!(items.x.abs() < f32::EPSILON && (items.y - 92.0).abs() < f32::EPSILON);
+        assert!((items.width - 65.0).abs() < f32::EPSILON);
+        assert!((items.opacity - 0.35).abs() < f32::EPSILON);
+        assert!(loaded.overlay.widgets.contains_key(&OverlayWidget::Mayhem));
+
         std::fs::write(&file, "invalid = [toml")?;
-        let parse_err = AppConfig::load_or_default(&file);
-        assert!(matches!(parse_err, Err(CoreError::ConfigParse(_))));
+        assert!(matches!(
+            AppConfig::load_or_default(&file),
+            Err(CoreError::ConfigParse(_))
+        ));
         Ok(())
     }
 }

@@ -7,12 +7,12 @@ use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::engine::lane_role_from_mode;
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::meta::types::MetaQuery;
-use scio_core::state::{ChampSelectState, GameMode};
+use scio_core::state::{AppPhase, ChampSelectState, GameMode, OverlayInteractionMode};
 use tauri::{AppHandle, Manager};
 use tokio::time::{MissedTickBehavior, interval};
 use tracing::{debug, info, warn};
 
-use crate::{AppController, emit_snapshot};
+use crate::{AppController, apply_overlay_cursor_policy, emit_overlay_mode, emit_snapshot};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const LOCAL_HTTP_TIMEOUT: Duration = Duration::from_millis(900);
@@ -94,11 +94,12 @@ async fn poll_once(app: &AppHandle) {
         } else {
             info!(from = %prev_phase, to = %snap.phase, "transition d'état détectée");
         }
-        Ok(Some(snap))
+        Ok(Some((prev_phase, snap)))
     });
 
     match updated {
-        Ok(Some(snapshot)) => {
+        Ok(Some((prev_phase, snapshot))) => {
+            sync_windows_for_live_transition(app, prev_phase, snapshot.phase);
             if let Err(err) = emit_snapshot(app, &snapshot) {
                 warn!(%err, "impossible de diffuser l'état vers l'interface");
             }
@@ -108,13 +109,41 @@ async fn poll_once(app: &AppHandle) {
     }
 }
 
+fn sync_windows_for_live_transition(app: &AppHandle, prev: AppPhase, next: AppPhase) {
+    if prev == next {
+        return;
+    }
+    if prev == AppPhase::ChampSelect
+        && matches!(next, AppPhase::Client | AppPhase::InGame)
+        && let Some(main_win) = app.get_webview_window("main")
+    {
+        let _ = main_win.hide();
+    }
+    if next == AppPhase::InGame
+        && let Some(overlay_win) = app.get_webview_window("overlay")
+    {
+        let _ = app.state::<AppController>().with_runtime(|rt| {
+            rt.overlay_mode = OverlayInteractionMode::Locked;
+            Ok(())
+        });
+        let _ = overlay_win.show();
+        apply_overlay_cursor_policy(&overlay_win, OverlayInteractionMode::Locked);
+        let _ = emit_overlay_mode(app, OverlayInteractionMode::Locked);
+    } else if prev == AppPhase::InGame
+        && let Some(overlay_win) = app.get_webview_window("overlay")
+    {
+        let _ = overlay_win.hide();
+    }
+}
+
 pub(crate) fn meta_query_for_champ_select(
     cs: &ChampSelectState,
     mode: GameMode,
     patch: String,
     elo: scio_core::config::EloBracket,
-    db: Option<&scio_core::data::types::PatchDatabase>,
+    context: (Option<&scio_core::data::types::PatchDatabase>, Option<u32>),
 ) -> MetaQuery {
+    let (db, opponent_override) = context;
     let champion_key = db
         .and_then(|database| database.champion_by_id(cs.local_champion_id))
         .map_or_else(|| cs.local_champion.clone(), |c| c.key.clone());
@@ -124,6 +153,6 @@ pub(crate) fn meta_query_for_champ_select(
         champion_key,
         role: lane_role_from_mode(mode, &cs.assigned_role),
         elo,
-        opponent_id: cs.detected_opponent_id,
+        opponent_id: opponent_override.or(cs.detected_opponent_id),
     }
 }

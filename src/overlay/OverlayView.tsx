@@ -1,224 +1,254 @@
-import { For, Show, type JSX } from "solid-js";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 
-import {
-  formatGameTime,
-  formatGold,
-  formatGoldDiff,
-  formatModifierPercent,
-} from "../shared/format";
+import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
 import type {
   InGameState,
+  MatchDecision,
   OverlayConfig,
+  OverlayInteractionMode,
   OverlayWidget,
-  PlayerSnapshot,
+  WidgetLayout,
 } from "../shared/types";
+import { GoldThreatWidget } from "./GoldThreatWidget";
+import { ItemAdvisorWidget } from "./ItemAdvisorWidget";
+import { MayhemWidget } from "./MayhemWidget";
+import { ObjectivesWidget } from "./ObjectivesWidget";
+import {
+  ALL_WIDGETS,
+  type CanvasSize,
+  EditToolbar,
+  PositionedWidgetFrame,
+  type PointerOrigin,
+  startPointerTransform,
+} from "./OverlayLayoutChrome";
+import { SummonersWidget } from "./SummonersWidget";
 
 interface OverlayViewProps {
   readonly state: InGameState | null;
+  readonly decision: MatchDecision | null;
   readonly config: OverlayConfig;
+  readonly mode: OverlayInteractionMode;
+  readonly targetItemId: number | null;
+  readonly isStandaloneWindow: boolean;
+  readonly onSelectTargetItem: (itemId: number | null) => void;
   readonly onRerollAugments: () => void;
+  readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
+  readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }
 
-function enemyPlayers(players: readonly PlayerSnapshot[]): readonly PlayerSnapshot[] {
-  const allyTeam = players.find((player) => player.isLocalPlayer)?.team ?? "ORDER";
-  return players.filter((player) => player.team !== allyTeam);
+function isWidgetVisibleForGame(
+  config: OverlayConfig,
+  game: InGameState,
+  widget: OverlayWidget,
+): boolean {
+  if (!config.enabledWidgets.includes(widget)) {
+    return false;
+  }
+  if (widget === "objectives") {
+    return game.objectives.length > 0;
+  }
+  if (widget === "mayhem") {
+    return game.aramModifiers !== null;
+  }
+  return true;
 }
 
-function isWidgetEnabled(config: OverlayConfig, widget: OverlayWidget): boolean {
-  return config.enabledWidgets.includes(widget);
-}
-
-function GoldDiffWidget(props: { readonly game: InGameState }): JSX.Element {
-  return (
-    <section class="scio-surface rounded-box p-3">
-      <div class="flex items-center justify-between">
-        <span class="text-xs uppercase tracking-wider text-base-content/60">
-          Différence de gold équipe
-        </span>
-        <span class="badge badge-neutral badge-sm tabular-nums">
-          {formatGameTime(props.game.gameTimeSec)}
-        </span>
-      </div>
-      <div class="mt-2 flex items-baseline justify-between">
-        <span
-          class="text-2xl font-bold tabular-nums"
-          classList={{
-            "text-success": props.game.teamGoldDiff >= 0,
-            "text-error": props.game.teamGoldDiff < 0,
-          }}
-        >
-          {formatGoldDiff(props.game.teamGoldDiff)}
-        </span>
-        <span class="text-xs text-base-content/70 tabular-nums">
-          En poche : <strong class="text-accent">{formatGold(props.game.currentGold)}</strong>
-          {props.game.atFountain ? " • Fontaine" : ""}
-        </span>
-      </div>
-      <div class="mt-3 space-y-1.5">
-        <For each={enemyPlayers(props.game.players)}>
-          {(enemy) => (
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-medium">
-                {enemy.champion} <span class="text-base-content/50">Niv. {enemy.level}</span>
-              </span>
-              <span class="max-w-[65%] truncate text-right text-base-content/70 tabular-nums">
-                {enemy.items.map((entry) => entry.name).join(" • ")} (
-                {formatGold(enemy.equippedGold)})
-              </span>
-            </div>
-          )}
-        </For>
-      </div>
-    </section>
-  );
-}
-
-function ObjectivesWidget(props: { readonly game: InGameState }): JSX.Element {
-  return (
-    <section class="scio-surface rounded-box p-3">
-      <p class="text-xs uppercase tracking-wider text-base-content/60">Timers objectifs épiques</p>
-      <div class="mt-2 space-y-1.5">
-        <For each={props.game.objectives}>
-          {(obj) => (
-            <div class="flex items-center justify-between text-sm">
-              <span>{obj.name}</span>
-              <div class="flex items-center gap-2 tabular-nums">
-                <span
-                  class="badge badge-xs"
-                  classList={{
-                    "badge-success": obj.secondsUntilSpawn === 0,
-                    "badge-warning": obj.secondsUntilSpawn > 0 && obj.secondsUntilSpawn <= 60,
-                    "badge-ghost": obj.secondsUntilSpawn > 60,
-                  }}
-                >
-                  {obj.status}
-                </span>
-                <span class="font-semibold">
-                  {obj.secondsUntilSpawn === 0 ? "ACTIF" : formatGameTime(obj.secondsUntilSpawn)}
-                </span>
-              </div>
-            </div>
-          )}
-        </For>
-      </div>
-    </section>
-  );
-}
-
-function BackBuyWidget(props: { readonly game: InGameState }): JSX.Element {
-  return (
-    <section class="scio-surface rounded-box p-3">
-      <div class="flex items-center justify-between">
-        <span class="text-xs uppercase tracking-wider text-base-content/60">
-          Panier au back • {props.game.activeChampion}
-        </span>
-        <span class="text-xs text-base-content/60 tabular-nums">
-          {props.game.freeItemSlots} slots libres
-        </span>
-      </div>
-      <p class="mt-2 text-sm text-base-content/80 tabular-nums">
-        Or disponible :{" "}
-        <span class="font-semibold text-accent">{formatGold(props.game.currentGold)}</span>
-      </p>
-      <p class="mt-1 text-xs text-base-content/60">
-        Recommandations d&apos;items &amp; composants activées en Phase 3.
-      </p>
-    </section>
-  );
-}
-
-function SummonersWidget(props: { readonly game: InGameState }): JSX.Element {
-  return (
-    <section class="scio-surface rounded-box p-3">
-      <div class="flex items-center justify-between">
-        <span class="text-xs uppercase tracking-wider text-base-content/60">
-          Sorts d&apos;invocateur ennemis
-        </span>
-        <Show when={props.game.aramModifiers}>
-          {(mods) => (
-            <span class="badge badge-info badge-xs tabular-nums">
-              +{mods().summonerHaste} Haste
-            </span>
-          )}
-        </Show>
-      </div>
-      <div class="mt-2 space-y-1">
-        <For each={enemyPlayers(props.game.players)}>
-          {(enemy) => (
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-medium">{enemy.champion}</span>
-              <span class="text-base-content/70">
-                {enemy.summoners[0]} / {enemy.summoners[1]}
-              </span>
-            </div>
-          )}
-        </For>
-      </div>
-    </section>
-  );
-}
-
-function AramMayhemWidget(props: {
+function WidgetContent(props: {
+  readonly widget: OverlayWidget;
   readonly game: InGameState;
-  readonly onRerollAugments: () => void;
+  readonly viewProps: OverlayViewProps;
+  readonly interactive: boolean;
+  readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
-    <section class="scio-surface rounded-box p-3 md:col-span-2">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs uppercase tracking-wider text-base-content/60">
-          Équilibrage ARAM {props.game.mayhem === null ? "" : "& Augments Mayhem"}
-        </span>
-        <Show when={props.game.aramModifiers}>
-          {(mods) => (
-            <div class="flex flex-wrap gap-2 text-xs tabular-nums">
-              <span>Dégâts {formatModifierPercent(mods().dmgDealt)}</span>
-              <span>Subis {formatModifierPercent(mods().dmgTaken)}</span>
-              <span>Boucliers {formatModifierPercent(mods().shielding)}</span>
-              <span>Haste {mods().abilityHaste}</span>
-            </div>
-          )}
-        </Show>
-      </div>
+    <Switch>
+      <Match when={props.widget === "goldDiff"}>
+        <GoldThreatWidget
+          game={props.game}
+          decision={props.viewProps.decision}
+          interactive={props.interactive}
+        />
+      </Match>
+      <Match when={props.widget === "objectives"}>
+        <ObjectivesWidget game={props.game} soundAlerts={props.viewProps.config.soundAlerts} />
+      </Match>
+      <Match when={props.widget === "items"}>
+        <ItemAdvisorWidget
+          game={props.game}
+          decision={props.viewProps.decision}
+          targetItemId={props.viewProps.targetItemId}
+          interactive={props.interactive}
+          onSelectTarget={props.viewProps.onSelectTargetItem}
+          onQuickAction={props.onQuickAction}
+        />
+      </Match>
+      <Match when={props.widget === "summoners"}>
+        <SummonersWidget
+          game={props.game}
+          decision={props.viewProps.decision}
+          onQuickAction={props.onQuickAction}
+        />
+      </Match>
+      <Match when={props.widget === "mayhem"}>
+        <MayhemWidget
+          game={props.game}
+          decision={props.viewProps.decision}
+          onRerollAugments={props.viewProps.onRerollAugments}
+        />
+      </Match>
+    </Switch>
+  );
+}
 
-      <Show when={props.game.mayhem}>
-        {(mayhem) => (
-          <div class="mt-3 space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-base-content/70">
-                Acquises : {mayhem().pickedAugments.map((aug) => aug.name).join(", ")}
-              </span>
-              <button
-                type="button"
-                class="btn btn-xs btn-accent"
-                disabled={mayhem().rerollsRemaining === 0}
-                onClick={() => {
-                  props.onRerollAugments();
-                }}
-              >
-                Reroll ({mayhem().rerollsRemaining})
-              </button>
-            </div>
-            <div class="grid gap-2 sm:grid-cols-3">
-              <For each={mayhem().offeredAugments}>
-                {(aug) => (
-                  <div class="rounded-box bg-base-200/80 p-2 border border-base-300">
-                    <div class="flex items-center justify-between gap-1">
-                      <span class="text-xs font-semibold">{aug.name}</span>
-                      <span class="badge badge-outline badge-xs">{aug.tier}</span>
-                    </div>
-                    <p class="mt-1 text-xs text-base-content/70">{aug.summary}</p>
-                  </div>
-                )}
-              </For>
-            </div>
-          </div>
-        )}
+function OverlayModeBanners(props: {
+  readonly config: OverlayConfig;
+  readonly mode: OverlayInteractionMode;
+  readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
+  readonly onSetMode: (mode: OverlayInteractionMode) => void;
+}): JSX.Element {
+  return (
+    <>
+      <Show when={props.mode === "edit"}>
+        <EditToolbar
+          config={props.config}
+          onToggleWidget={(widget) => {
+            const enabled = props.config.enabledWidgets.includes(widget);
+            const enabledWidgets = enabled
+              ? props.config.enabledWidgets.filter((entry) => entry !== widget)
+              : [...props.config.enabledWidgets, widget];
+            props.onUpdateOverlayConfig({ ...props.config, enabledWidgets });
+          }}
+          onResetLayouts={() => {
+            props.onUpdateOverlayConfig({ ...props.config, widgets: DEFAULT_WIDGET_LAYOUTS });
+          }}
+          onFinish={() => {
+            props.onSetMode("locked");
+          }}
+        />
       </Show>
-    </section>
+      <Show when={props.mode === "interactive"}>
+        <div class="scio-surface mb-2 flex items-center justify-between rounded-box px-3 py-1.5 text-xs border border-accent/50">
+          <span class="text-accent font-semibold">
+            Mode interactif actif — re-verrouillage auto après action ou Échap
+          </span>
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost"
+            onClick={() => {
+              props.onSetMode("locked");
+            }}
+          >
+            Verrouiller
+          </button>
+        </div>
+      </Show>
+    </>
+  );
+}
+
+interface TransformRequest {
+  readonly widget: OverlayWidget;
+  readonly kind: "drag" | "resize";
+  readonly origin: PointerOrigin;
+  readonly rect: CanvasSize;
+}
+
+function OverlayCanvas(props: {
+  readonly game: InGameState;
+  readonly viewProps: OverlayViewProps;
+  readonly layoutFor: (widget: OverlayWidget) => WidgetLayout;
+  readonly onTransform: (req: TransformRequest) => void;
+  readonly onOpacity: (widget: OverlayWidget, opacity: number) => void;
+}): JSX.Element {
+  let canvasRef: HTMLDivElement | undefined;
+  const editing = (): boolean => props.viewProps.mode === "edit";
+  const interactive = (): boolean =>
+    !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
+  const freePositioned = (): boolean => props.viewProps.isStandaloneWindow || editing();
+
+  const triggerTransform = (
+    widget: OverlayWidget,
+    kind: "drag" | "resize",
+    origin: PointerOrigin,
+  ): void => {
+    const rect = canvasRef?.getBoundingClientRect();
+    if (rect !== undefined && rect.width > 0 && rect.height > 0) {
+      props.onTransform({ widget, kind, origin, rect: { width: rect.width, height: rect.height } });
+    }
+  };
+
+  return (
+    <div
+      ref={(el) => {
+        canvasRef = el;
+      }}
+      classList={{
+        "relative min-h-[620px] w-full": freePositioned(),
+        "min-h-screen": props.viewProps.isStandaloneWindow,
+        "grid gap-3 md:grid-cols-2": !freePositioned(),
+      }}
+    >
+      <For each={ALL_WIDGETS}>
+        {(widget) => (
+          <Show when={isWidgetVisibleForGame(props.viewProps.config, props.game, widget)}>
+            <PositionedWidgetFrame
+              widget={widget}
+              layout={props.layoutFor(widget)}
+              editing={editing()}
+              freePositioned={freePositioned()}
+              onStartDrag={(origin) => {
+                triggerTransform(widget, "drag", origin);
+              }}
+              onStartResize={(origin) => {
+                triggerTransform(widget, "resize", origin);
+              }}
+              onOpacityChange={(opacity) => {
+                props.onOpacity(widget, opacity);
+              }}
+              renderBody={() => (
+                <WidgetContent
+                  widget={widget}
+                  game={props.game}
+                  viewProps={props.viewProps}
+                  interactive={interactive()}
+                  onQuickAction={() => {
+                    if (
+                      props.viewProps.isStandaloneWindow &&
+                      props.viewProps.mode === "interactive"
+                    ) {
+                      props.viewProps.onSetMode("locked");
+                    }
+                  }}
+                />
+              )}
+            />
+          </Show>
+        )}
+      </For>
+    </div>
   );
 }
 
 export function OverlayView(props: OverlayViewProps): JSX.Element {
+  const [draftLayouts, setDraftLayouts] = createSignal<
+    Partial<Record<OverlayWidget, WidgetLayout>>
+  >({});
+
+  const layoutFor = (widget: OverlayWidget): WidgetLayout =>
+    draftLayouts()[widget] ?? props.config.widgets[widget];
+
+  const commitLayout = (widget: OverlayWidget, nextLayout: WidgetLayout): void => {
+    setDraftLayouts((prev) => {
+      const copy = { ...prev };
+      delete copy[widget];
+      return copy;
+    });
+    props.onUpdateOverlayConfig({
+      ...props.config,
+      widgets: { ...props.config.widgets, [widget]: nextLayout },
+    });
+  };
+
   return (
     <Show
       when={props.state}
@@ -229,22 +259,35 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
       }
     >
       {(game) => (
-        <div class="grid gap-3 md:grid-cols-2" style={{ opacity: String(props.config.opacity) }}>
-          <Show when={isWidgetEnabled(props.config, "goldDiff")}>
-            <GoldDiffWidget game={game()} />
-          </Show>
-          <Show when={isWidgetEnabled(props.config, "objectives") && game().objectives.length > 0}>
-            <ObjectivesWidget game={game()} />
-          </Show>
-          <Show when={isWidgetEnabled(props.config, "items")}>
-            <BackBuyWidget game={game()} />
-          </Show>
-          <Show when={isWidgetEnabled(props.config, "summoners")}>
-            <SummonersWidget game={game()} />
-          </Show>
-          <Show when={isWidgetEnabled(props.config, "mayhem") && game().aramModifiers !== null}>
-            <AramMayhemWidget game={game()} onRerollAugments={props.onRerollAugments} />
-          </Show>
+        <div class="flex flex-col">
+          <OverlayModeBanners
+            config={props.config}
+            mode={props.mode}
+            onUpdateOverlayConfig={props.onUpdateOverlayConfig}
+            onSetMode={props.onSetMode}
+          />
+          <OverlayCanvas
+            game={game()}
+            viewProps={props}
+            layoutFor={layoutFor}
+            onTransform={(req) => {
+              startPointerTransform({
+                rect: req.rect,
+                origin: req.origin,
+                base: layoutFor(req.widget),
+                kind: req.kind,
+                onDraft: (layout) => {
+                  setDraftLayouts((prev) => ({ ...prev, [req.widget]: layout }));
+                },
+                onCommit: (layout) => {
+                  commitLayout(req.widget, layout);
+                },
+              });
+            }}
+            onOpacity={(widget, opacity) => {
+              commitLayout(widget, { ...layoutFor(widget), opacity });
+            }}
+          />
         </div>
       )}
     </Show>
