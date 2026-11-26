@@ -36,7 +36,7 @@ pub const fn provider_secret_key(provider: AiProvider) -> Option<&'static str> {
 
 pub fn load_secret_status(path: &Path) -> Result<SecretStatus, CoreError> {
     let store = load_store(path)?;
-    Ok(status_from_store(&store))
+    Ok(status_from_map(&store.keys))
 }
 
 pub fn set_api_key(
@@ -57,7 +57,7 @@ pub fn set_api_key(
     let mut store = load_store(path)?;
     let _ = store.keys.insert(String::from(slot), trimmed.to_owned());
     save_store(path, &store)?;
-    Ok(status_from_store(&store))
+    Ok(status_from_map(&store.keys))
 }
 
 pub fn clear_api_key(path: &Path, provider: AiProvider) -> Result<SecretStatus, CoreError> {
@@ -67,7 +67,7 @@ pub fn clear_api_key(path: &Path, provider: AiProvider) -> Result<SecretStatus, 
     let mut store = load_store(path)?;
     let _ = store.keys.remove(slot);
     save_store(path, &store)?;
-    Ok(status_from_store(&store))
+    Ok(status_from_map(&store.keys))
 }
 
 pub fn read_api_key(path: &Path, provider: AiProvider) -> Result<Option<String>, CoreError> {
@@ -78,25 +78,10 @@ pub fn read_api_key(path: &Path, provider: AiProvider) -> Result<Option<String>,
     Ok(store.keys.get(slot).cloned())
 }
 
-fn load_store(path: &Path) -> Result<StoredSecrets, CoreError> {
-    if !path.exists() {
-        return Ok(StoredSecrets::default());
-    }
-    let raw = fs::read_to_string(path)?;
-    Ok(serde_json::from_str(&raw)?)
-}
-
-fn save_store(path: &Path, store: &StoredSecrets) -> Result<(), CoreError> {
-    // shortcut: stockage fichier local 0600, brancher DPAPI/Keyring OS en Phase 7
-    let payload = serde_json::to_string(store)?;
-    crate::write_atomic_restricted(path, &payload)
-}
-
-fn status_from_store(store: &StoredSecrets) -> SecretStatus {
+#[must_use]
+pub fn status_from_map(keys: &BTreeMap<String, String>) -> SecretStatus {
     let hint_for = |slot: &str| -> (bool, String) {
-        store
-            .keys
-            .get(slot)
+        keys.get(slot)
             .filter(|k| !k.trim().is_empty())
             .map_or_else(|| (false, String::new()), |key| (true, mask_key(key)))
     };
@@ -111,6 +96,20 @@ fn status_from_store(store: &StoredSecrets) -> SecretStatus {
         jev_configured,
         jev_hint,
     }
+}
+
+fn load_store(path: &Path) -> Result<StoredSecrets, CoreError> {
+    if !path.exists() {
+        return Ok(StoredSecrets::default());
+    }
+    let raw = fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
+fn save_store(path: &Path, store: &StoredSecrets) -> Result<(), CoreError> {
+    // shortcut: stockage fichier local 0600, brancher DPAPI/Keyring OS en Phase 7
+    let payload = serde_json::to_string(store)?;
+    crate::write_atomic_restricted(path, &payload)
 }
 
 fn mask_key(key: &str) -> String {
@@ -130,7 +129,7 @@ mod tests {
     use crate::error::CoreError;
 
     #[test]
-    fn secret_store_masks_persists_and_clears_keys() -> Result<(), CoreError> {
+    fn secret_store_masks_persists_restricts_mode_and_clears_keys() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("ai_secrets.json");
 
@@ -145,6 +144,13 @@ mod tests {
             read_api_key(&path, AiProvider::GeminiFlashLite)?.as_deref(),
             Some("AIzaSyTestSecret9876")
         );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
 
         let cleared = clear_api_key(&path, AiProvider::GeminiFlashLite)?;
         assert!(!cleared.gemini_configured);

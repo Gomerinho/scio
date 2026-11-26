@@ -175,21 +175,45 @@ fn build_component_and_basket(
     (component_order, back_basket)
 }
 
+fn resolve_effective_opponent(
+    cs: &ChampSelectState,
+    db: &PatchDatabase,
+    opponent_override_name: Option<&str>,
+) -> (Option<u32>, String, bool) {
+    let trimmed = opponent_override_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    let override_id = trimmed
+        .and_then(|name| db.champion_by_name(name))
+        .map(|champ| champ.id);
+    let opponent_id = override_id.or(cs.detected_opponent_id);
+    let overridden = trimmed.is_some_and(|name| !name.eq_ignore_ascii_case(&cs.detected_opponent));
+    let name = trimmed.map_or_else(
+        || {
+            opponent_id
+                .and_then(|id| db.champion_by_id(id))
+                .map_or_else(|| cs.detected_opponent.clone(), |c| c.name.clone())
+        },
+        |raw| {
+            override_id
+                .and_then(|id| db.champion_by_id(id))
+                .map_or_else(|| raw.to_owned(), |c| c.name.clone())
+        },
+    );
+    (opponent_id, name, overridden)
+}
+
 #[must_use]
 pub fn build_champ_select_bundle(
     cs: &ChampSelectState,
     mode: GameMode,
     meta: MetaBuildData,
     opponent_meta: Option<&MetaBuildData>,
-    context: (&PatchDatabase, &ChampionPoolConfig, Option<u32>),
+    context: (&PatchDatabase, &ChampionPoolConfig, Option<&str>),
 ) -> ChampSelectBundle {
-    let (db, pool, opponent_override) = context;
-    let opponent_id = opponent_override.or(cs.detected_opponent_id);
-    let opponent_overridden =
-        opponent_override.is_some() && opponent_override != cs.detected_opponent_id;
-    let opponent_name = opponent_id
-        .and_then(|id| db.champion_by_id(id))
-        .map_or_else(|| cs.detected_opponent.clone(), |c| c.name.clone());
+    let (db, pool, opponent_override_name) = context;
+    let (opponent_id, opponent_name, opponent_overridden) =
+        resolve_effective_opponent(cs, db, opponent_override_name);
 
     let resolve_items = |ids: &[u32]| -> Vec<ResolvedItemRef> {
         ids.iter()

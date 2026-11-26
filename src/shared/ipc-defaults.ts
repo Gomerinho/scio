@@ -79,7 +79,16 @@ export function isAppSnapshot(value: unknown): value is AppSnapshot {
 }
 
 export function isAppConfig(value: unknown): value is AppConfig {
-  return isObjectRecord(value) && typeof value["eloBracket"] === "string" && "overlay" in value;
+  if (!isObjectRecord(value) || typeof value["eloBracket"] !== "string") {
+    return false;
+  }
+  const overlay = value["overlay"];
+  return (
+    isObjectRecord(overlay) &&
+    isObjectRecord(overlay["widgets"]) &&
+    isObjectRecord(value["championPool"]) &&
+    isObjectRecord(value["hotkeys"])
+  );
 }
 
 export function isMatchDecision(value: unknown): value is MatchDecision {

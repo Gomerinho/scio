@@ -54,6 +54,26 @@ function HotkeyRow(props: {
   );
 }
 
+function assignHotkeySlot(
+  current: HotkeyConfig,
+  slot: HotkeySlot,
+  combo: string,
+): HotkeyConfig {
+  const prevValue = current[slot];
+  const normalized = combo.toLowerCase();
+  const resolveSlot = (key: HotkeySlot): string => {
+    if (key === slot) {
+      return combo;
+    }
+    return current[key].toLowerCase() === normalized ? prevValue : current[key];
+  };
+  return {
+    toggleOverlay: resolveSlot("toggleOverlay"),
+    editLayout: resolveSlot("editLayout"),
+    interactiveUnlock: resolveSlot("interactiveUnlock"),
+  };
+}
+
 export function HotkeysSection(props: {
   readonly hotkeys: HotkeyConfig;
   readonly onChange: (next: HotkeyConfig) => void;
@@ -62,7 +82,7 @@ export function HotkeysSection(props: {
 
   const assign = (slot: HotkeySlot, combo: string): void => {
     setCapturing(null);
-    props.onChange({ ...props.hotkeys, [slot]: combo });
+    props.onChange(assignHotkeySlot(props.hotkeys, slot, combo));
   };
 
   return (

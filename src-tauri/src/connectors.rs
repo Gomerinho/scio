@@ -60,11 +60,11 @@ pub(crate) fn spawn_poller(app: AppHandle) {
 
 async fn poll_once(app: &AppHandle) {
     let controller = app.state::<AppController>();
-    let Ok((mode, current, patch_db)) = controller.with_runtime(|rt| {
+    let Ok((mode, current, active_db)) = controller.with_runtime(|rt| {
         Ok((
             rt.active_data_source,
             rt.machine.snapshot().clone(),
-            rt.patch_db.as_ref().map(Arc::clone),
+            Arc::clone(rt.patch_db.as_ref().unwrap_or(&rt.builtin_db)),
         ))
     }) else {
         return;
@@ -76,7 +76,7 @@ async fn poll_once(app: &AppHandle) {
 
     let next = {
         let mut coord = controller.coordinator.lock().await;
-        coord.poll_next(&current, patch_db.as_deref()).await
+        coord.poll_next(&current, Some(active_db.as_ref())).await
     };
 
     let updated = controller.with_runtime(|rt| {

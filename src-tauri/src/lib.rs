@@ -18,7 +18,8 @@ use scio_core::engine::{
 };
 use scio_core::http::{HttpClient, ReqwestHttpClient};
 use scio_core::meta::MetaService;
-use scio_core::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments};
+use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use scio_core::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery, RunePageRecommendation};
 use scio_core::mock::MockEngine;
 use scio_core::secrets::{SecretStatus, clear_api_key, load_secret_status, set_api_key};
@@ -277,6 +278,15 @@ fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn get_overlay_mode(
+    controller: State<'_, AppController>,
+) -> Result<OverlayInteractionMode, String> {
+    controller
+        .with_runtime(|rt| Ok(rt.overlay_mode))
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn set_overlay_mode(
     app: AppHandle,
     controller: State<'_, AppController>,
@@ -359,18 +369,21 @@ fn clear_ai_api_key(
 
 fn resolve_active_db(
     controller: &AppController,
-) -> Result<(EloBracket, String, Arc<PatchDatabase>), String> {
-    let (elo, mut patch, mut db, builtin) = controller
+) -> Result<(EloBracket, String, Arc<PatchDatabase>, bool), String> {
+    let (elo, mut patch, mut db, builtin, is_mock) = controller
         .with_runtime(|rt| {
             let patch = rt
                 .patch_status
                 .as_ref()
                 .map_or_else(|| String::from("latest"), |st| st.patch.clone());
+            let is_mock =
+                rt.active_data_source == DataSourceMode::Mock || rt.machine.snapshot().is_mock;
             Ok((
                 rt.config.elo_bracket,
                 patch,
                 rt.patch_db.as_ref().map(Arc::clone),
                 Arc::clone(&rt.builtin_db),
+                is_mock,
             ))
         })
         .map_err(|err| err.to_string())?;
@@ -391,11 +404,30 @@ fn resolve_active_db(
         db = Some(arc_db);
     }
 
-    let resolved = db.unwrap_or_else(|| {
-        patch.clone_from(&builtin.patch);
-        builtin
-    });
-    Ok((elo, patch, resolved))
+    let (resolved, local_only) = db.map_or_else(
+        || {
+            patch.clone_from(&builtin.patch);
+            (builtin, true)
+        },
+        |synced| (synced, is_mock),
+    );
+    Ok((elo, patch, resolved, local_only))
+}
+
+async fn resolve_meta_with_policy(
+    controller: &AppController,
+    query: &MetaQuery,
+    db: &PatchDatabase,
+    local_only: bool,
+) -> Result<MetaBuildData, String> {
+    if local_only {
+        let mut meta = build_fallback_meta(query, Some(db), &NoopLcuRuneProvider);
+        if query.role.is_aram_like() {
+            meta.augment_synergies = synergies_for(&query.champion_key, Some(db));
+        }
+        return Ok(meta);
+    }
+    resolve_cached_meta(controller, query, Some(db)).await
 }
 
 async fn resolve_cached_meta(
@@ -437,7 +469,7 @@ async fn get_champion_meta(
     role: LaneRole,
     opponent_id: Option<u32>,
 ) -> Result<MetaBuildData, String> {
-    let (elo, patch, db) = resolve_active_db(&controller)?;
+    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
     let query = MetaQuery {
         patch,
         champion_id,
@@ -446,7 +478,7 @@ async fn get_champion_meta(
         elo,
         opponent_id,
     };
-    resolve_cached_meta(&controller, &query, Some(&db)).await
+    resolve_meta_with_policy(&controller, &query, &db, local_only).await
 }
 
 #[tauri::command]
@@ -467,9 +499,9 @@ async fn get_match_decision(
         return Err(String::from("aucune partie active"));
     };
 
-    let (elo, patch, db) = resolve_active_db(&controller)?;
+    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
     let query = meta_query_for_match(&in_game, mode, patch, elo, &db);
-    let meta = resolve_cached_meta(&controller, &query, Some(&db)).await?;
+    let meta = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
     Ok(evaluate_match_for_target(
         &in_game,
         mode,
@@ -498,14 +530,14 @@ async fn get_champ_select_bundle(
         return Err(String::from("aucune sélection de champion active"));
     };
 
-    let (elo, patch, db) = resolve_active_db(&controller)?;
+    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
     let override_id = opponent_override
         .as_deref()
         .and_then(|name| db.champion_by_name(name))
         .map(|champ| champ.id);
     let local_query =
         meta_query_for_champ_select(&cs, mode, patch.clone(), elo, (Some(&db), override_id));
-    let local_meta = resolve_cached_meta(&controller, &local_query, Some(&db)).await?;
+    let local_meta = resolve_meta_with_policy(&controller, &local_query, &db, local_only).await?;
 
     let opp_id = override_id.or(cs.detected_opponent_id);
     let role = lane_role_from_mode(mode, &cs.assigned_role);
@@ -523,7 +555,7 @@ async fn get_champ_select_bundle(
             elo,
             opponent_id: None,
         };
-        Some(resolve_cached_meta(&controller, &opp_query, Some(&db)).await?)
+        Some(resolve_meta_with_policy(&controller, &opp_query, &db, local_only).await?)
     } else {
         None
     };
@@ -533,7 +565,7 @@ async fn get_champ_select_bundle(
         mode,
         local_meta,
         opp_meta.as_ref(),
-        (&db, &pool, override_id),
+        (&db, &pool, opponent_override.as_deref()),
     ))
 }
 
@@ -542,7 +574,7 @@ fn search_augments(
     controller: State<'_, AppController>,
     query: String,
 ) -> Result<Vec<AugmentEntry>, String> {
-    let (_, _, db) = resolve_active_db(&controller)?;
+    let (_, _, db, _) = resolve_active_db(&controller)?;
     let mut hits: Vec<AugmentEntry> = db
         .search_augments(&query, true)
         .into_iter()
@@ -576,7 +608,7 @@ fn evaluate_mayhem_augments(
             ))
         })
         .map_err(|err| err.to_string())?;
-    let (_, _, db) = resolve_active_db(&controller)?;
+    let (_, _, db, _) = resolve_active_db(&controller)?;
     let threat = in_game
         .as_ref()
         .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
@@ -594,7 +626,7 @@ fn evaluate_mayhem_augments(
 
 #[tauri::command]
 fn list_champions(controller: State<'_, AppController>) -> Result<Vec<String>, String> {
-    let (_, _, db) = resolve_active_db(&controller)?;
+    let (_, _, db, _) = resolve_active_db(&controller)?;
     let mut names: Vec<String> = db
         .champions
         .values()
@@ -703,12 +735,12 @@ async fn resolve_rune_page_for_import(
     if let Some(page) = explicit {
         return Ok(page);
     }
-    let (elo, patch, db) = resolve_active_db(controller)?;
+    let (elo, patch, db, local_only) = resolve_active_db(controller)?;
     let override_id = opponent_override
         .and_then(|name| db.champion_by_name(name))
         .map(|champ| champ.id);
     let query = meta_query_for_champ_select(cs, mode, patch, elo, (Some(&db), override_id));
-    let meta = resolve_cached_meta(controller, &query, Some(&db)).await?;
+    let meta = resolve_meta_with_policy(controller, &query, &db, local_only).await?;
     meta.rune_page
         .ok_or_else(|| String::from("aucune page de runes recommandée disponible"))
 }
@@ -855,6 +887,7 @@ pub fn run() {
             save_config,
             set_data_source,
             toggle_overlay,
+            get_overlay_mode,
             set_overlay_mode,
             sync_patch_data,
             get_patch_status,

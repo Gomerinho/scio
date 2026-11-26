@@ -201,6 +201,12 @@ export function toggleOverlayWindow(): Promise<boolean> {
   return isTauriRuntime() ? invoke<boolean>("toggle_overlay") : Promise.resolve(false);
 }
 
+export function fetchOverlayMode(): Promise<OverlayInteractionMode> {
+  return isTauriRuntime()
+    ? invoke<OverlayInteractionMode>("get_overlay_mode")
+    : Promise.resolve("locked");
+}
+
 export function setOverlayInteractionMode(
   mode: OverlayInteractionMode,
 ): Promise<OverlayInteractionMode> {
@@ -272,27 +278,13 @@ export function rerollMockAugments(): Promise<AppSnapshot> {
 }
 
 export function subscribeState(onSnapshot: (snapshot: AppSnapshot) => void): Promise<UnlistenFn> {
-  return isTauriRuntime()
-    ? listen<AppSnapshot>(STATE_EVENT, (ev) => {
-        onSnapshot(ev.payload);
-      })
-    : Promise.resolve(() => {});
+  return isTauriRuntime() ? listen<AppSnapshot>(STATE_EVENT, (ev) => { onSnapshot(ev.payload); }) : Promise.resolve(() => {});
 }
 
 export function subscribeConfig(onConfig: (config: AppConfig) => void): Promise<UnlistenFn> {
-  return isTauriRuntime()
-    ? listen<AppConfig>(CONFIG_EVENT, (ev) => {
-        onConfig(ev.payload);
-      })
-    : Promise.resolve(() => {});
+  return isTauriRuntime() ? listen<AppConfig>(CONFIG_EVENT, (ev) => { onConfig(ev.payload); }) : Promise.resolve(() => {});
 }
 
-export function subscribeOverlayMode(
-  onMode: (mode: OverlayInteractionMode) => void,
-): Promise<UnlistenFn> {
-  return isTauriRuntime()
-    ? listen<OverlayInteractionMode>(OVERLAY_MODE_EVENT, (ev) => {
-        onMode(ev.payload);
-      })
-    : Promise.resolve(() => {});
+export function subscribeOverlayMode(onMode: (mode: OverlayInteractionMode) => void): Promise<UnlistenFn> {
+  return isTauriRuntime() ? listen<OverlayInteractionMode>(OVERLAY_MODE_EVENT, (ev) => { onMode(ev.payload); }) : Promise.resolve(() => {});
 }
