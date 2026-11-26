@@ -1,134 +1,219 @@
-import { For, Show, type JSX } from "solid-js";
+import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 
-import type { ChampSelectState, DraftPick } from "../shared/types";
+import { formatModeLabel } from "../shared/format";
+import type {
+  ChampSelectBundle,
+  ChampSelectState,
+  GameMode,
+  RunePageRecommendation,
+} from "../shared/types";
+import {
+  AramChampSelectSection,
+  BuildOverviewCard,
+  CountersPanel,
+  DraftTeamColumn,
+  RuneCard,
+} from "./ChampSelectCards";
+
+type ChampSelectTab = "build" | "counters";
 
 interface ChampSelectViewProps {
   readonly state: ChampSelectState | null;
-  readonly onImportRunes: () => void;
+  readonly gameMode: GameMode | null;
+  readonly bundle: ChampSelectBundle | null;
+  readonly opponentOverride: string | null;
+  readonly isLoadingScreen: boolean;
+  readonly onSelectOpponent: (championName: string | null) => void;
+  readonly onImportRunes: (page: RunePageRecommendation | null) => void;
 }
 
-interface DraftTeamColumnProps {
-  readonly title: string;
-  readonly accentClass: string;
-  readonly picks: readonly DraftPick[];
-  readonly highlightChampion: string;
-}
-
-function DraftTeamColumn(props: DraftTeamColumnProps): JSX.Element {
+function DraftHeaderBar(props: {
+  readonly cs: ChampSelectState;
+  readonly gameMode: GameMode | null;
+  readonly effectiveOpponent: string;
+  readonly opponentOverride: string | null;
+  readonly isAram: boolean;
+  readonly tab: ChampSelectTab;
+  readonly counterCount: number;
+  readonly onResetOpponent: () => void;
+  readonly onSelectTab: (tab: ChampSelectTab) => void;
+}): JSX.Element {
   return (
-    <div class="rounded-box bg-base-100 p-3 border border-base-300">
-      <p class={`mb-2 text-xs font-semibold uppercase ${props.accentClass}`}>{props.title}</p>
-      <ul class="space-y-1.5 text-sm">
-        <For each={props.picks}>
-          {(pick) => (
-            <li
-              class="flex items-center justify-between rounded px-2 py-1"
-              classList={{
-                "bg-primary/15 font-semibold": pick.isLocalPlayer,
-                "bg-error/15 font-semibold":
-                  !pick.isLocalPlayer && pick.champion === props.highlightChampion,
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <p class="text-xs uppercase tracking-wider text-base-content/60">
+          {formatModeLabel(props.gameMode)} • {props.cs.assignedRole}
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-lg font-semibold">
+            {props.cs.localChampion} <span class="text-base-content/50">vs</span>{" "}
+            <span class="text-error">{props.effectiveOpponent}</span>
+          </h2>
+          <Show when={props.opponentOverride !== null}>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost"
+              onClick={() => {
+                props.onResetOpponent();
               }}
             >
-              <span>{pick.champion}</span>
-              <span class="text-xs text-base-content/60">{pick.role}</span>
-            </li>
-          )}
-        </For>
-      </ul>
-    </div>
-  );
-}
-
-interface RuneCardProps {
-  readonly state: ChampSelectState;
-  readonly onImportRunes: () => void;
-}
-
-function RuneCard(props: RuneCardProps): JSX.Element {
-  return (
-    <div class="card bg-base-200 border border-base-300">
-      <div class="card-body justify-between gap-4 p-4">
-        <div class="space-y-2">
-          <p class="text-xs uppercase tracking-wider text-base-content/60">Runes du matchup</p>
-          <p class="text-sm font-semibold">{props.state.runePageName}</p>
-          <p class="text-xs text-base-content/65">
-            Import déclenché uniquement sur clic explicite (conforme Riot/Vanguard).
-          </p>
+              Auto ({props.cs.detectedOpponent})
+            </button>
+          </Show>
         </div>
+      </div>
 
-        <button
-          type="button"
-          class="btn btn-sm"
-          classList={{
-            "btn-success": props.state.runesImported,
-            "btn-primary": !props.state.runesImported,
-          }}
-          onClick={() => {
-            props.onImportRunes();
-          }}
-        >
-          {props.state.runesImported ? "Runes importées" : "Importer les runes (1 clic)"}
-        </button>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Show when={!props.isAram}>
+          <div class="tabs tabs-box tabs-xs bg-base-100">
+            <button
+              type="button"
+              class="tab"
+              classList={{ "tab-active": props.tab === "build" }}
+              onClick={() => {
+                props.onSelectTab("build");
+              }}
+            >
+              Build &amp; Runes
+            </button>
+            <button
+              type="button"
+              class="tab"
+              classList={{ "tab-active": props.tab === "counters" }}
+              onClick={() => {
+                props.onSelectTab("counters");
+              }}
+            >
+              Counters ({props.counterCount})
+            </button>
+          </div>
+        </Show>
+        <For each={props.cs.bans}>
+          {(ban) => <span class="badge badge-outline badge-xs">Ban {ban}</span>}
+        </For>
       </div>
     </div>
   );
 }
 
+function ActiveChampSelectBody(props: {
+  readonly cs: ChampSelectState;
+  readonly viewProps: ChampSelectViewProps;
+  readonly tab: ChampSelectTab;
+  readonly isAram: boolean;
+  readonly onSelectTab: (tab: ChampSelectTab) => void;
+}): JSX.Element {
+  const effectiveOpponent = (): string =>
+    props.viewProps.opponentOverride ??
+    props.viewProps.bundle?.opponentName ??
+    props.cs.detectedOpponent;
+
+  return (
+    <div class="space-y-4">
+      <div class="grid gap-4 lg:grid-cols-3">
+        <div class="card bg-base-200 border border-base-300 lg:col-span-2">
+          <div class="card-body gap-4 p-4">
+            <DraftHeaderBar
+              cs={props.cs}
+              gameMode={props.viewProps.gameMode}
+              effectiveOpponent={effectiveOpponent()}
+              opponentOverride={props.viewProps.opponentOverride}
+              isAram={props.isAram}
+              tab={props.tab}
+              counterCount={props.viewProps.bundle?.counters.length ?? 0}
+              onResetOpponent={() => {
+                props.viewProps.onSelectOpponent(null);
+              }}
+              onSelectTab={props.onSelectTab}
+            />
+            <div class="grid gap-3 sm:grid-cols-2">
+              <DraftTeamColumn
+                title="Alliés"
+                accentClass="text-info"
+                picks={props.cs.allies}
+                highlightChampion=""
+                selectable={false}
+              />
+              <DraftTeamColumn
+                title="Ennemis"
+                accentClass="text-error"
+                picks={props.cs.enemies}
+                highlightChampion={effectiveOpponent()}
+                selectable={!props.isAram}
+                onSelectChampion={(champ) => {
+                  props.viewProps.onSelectOpponent(
+                    champ === props.cs.detectedOpponent ? null : champ,
+                  );
+                }}
+              />
+            </div>
+          </div>
+        </div>
+        <RuneCard
+          state={props.cs}
+          runePage={props.viewProps.bundle?.meta.runePage ?? null}
+          onImportRunes={props.viewProps.onImportRunes}
+        />
+      </div>
+
+      <Show when={props.isAram}>
+        <AramChampSelectSection
+          modifiers={props.viewProps.bundle?.aramModifiers ?? null}
+          synergies={props.viewProps.bundle?.meta.augmentSynergies ?? []}
+        />
+      </Show>
+
+      <Show when={props.viewProps.bundle}>
+        {(bundle) => (
+          <Switch>
+            <Match when={props.tab === "build" || props.isAram}>
+              <BuildOverviewCard bundle={bundle()} />
+            </Match>
+            <Match when={props.tab === "counters" && !props.isAram}>
+              <CountersPanel opponentName={effectiveOpponent()} counters={bundle().counters} />
+            </Match>
+          </Switch>
+        )}
+      </Show>
+    </div>
+  );
+}
+
 export function ChampSelectView(props: ChampSelectViewProps): JSX.Element {
+  const [tab, setTab] = createSignal<ChampSelectTab>("build");
+  const isAramMode = (): boolean =>
+    props.gameMode === "aram" || props.gameMode === "aramMayhem";
+
   return (
     <Show
       when={props.state}
       fallback={
         <div class="card bg-base-200 border border-base-300">
           <div class="card-body py-10 text-center">
-            <h2 class="text-base font-semibold">En attente d&apos;une sélection de champion</h2>
+            <h2 class="text-base font-semibold">
+              {props.isLoadingScreen
+                ? "Chargement de la partie — Compagnon Champ Select masqué"
+                : "En attente d'une sélection de champion"}
+            </h2>
             <p class="text-sm text-base-content/65">
-              Lancez une draft ou activez le scénario Champ Select dans la barre debug.
+              {props.isLoadingScreen
+                ? "L'overlay In-Game s'affichera automatiquement à l'entrée en jeu."
+                : "Lancez une draft ou activez le scénario Champ Select dans la barre debug."}
             </p>
           </div>
         </div>
       }
     >
       {(cs) => (
-        <div class="grid gap-4 lg:grid-cols-3">
-          <div class="card bg-base-200 border border-base-300 lg:col-span-2">
-            <div class="card-body gap-4 p-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p class="text-xs uppercase tracking-wider text-base-content/60">
-                    Matchup détecté • {cs().assignedRole}
-                  </p>
-                  <h2 class="text-lg font-semibold">
-                    {cs().localChampion} <span class="text-base-content/50">vs</span>{" "}
-                    <span class="text-error">{cs().detectedOpponent}</span>
-                  </h2>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  <For each={cs().bans}>
-                    {(ban) => <span class="badge badge-outline badge-sm">Ban {ban}</span>}
-                  </For>
-                </div>
-              </div>
-
-              <div class="grid gap-3 sm:grid-cols-2">
-                <DraftTeamColumn
-                  title="Alliés"
-                  accentClass="text-info"
-                  picks={cs().allies}
-                  highlightChampion=""
-                />
-                <DraftTeamColumn
-                  title="Ennemis"
-                  accentClass="text-error"
-                  picks={cs().enemies}
-                  highlightChampion={cs().detectedOpponent}
-                />
-              </div>
-            </div>
-          </div>
-
-          <RuneCard state={cs()} onImportRunes={props.onImportRunes} />
-        </div>
+        <ActiveChampSelectBody
+          cs={cs()}
+          viewProps={props}
+          tab={tab()}
+          isAram={isAramMode()}
+          onSelectTab={(next) => {
+            setTab(next);
+          }}
+        />
       )}
     </Show>
   );
