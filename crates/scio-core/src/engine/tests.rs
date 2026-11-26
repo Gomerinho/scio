@@ -2132,3 +2132,100 @@ fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
     assert_eq!(zhonya.slot_win_rate, Some(0.56));
     Ok(())
 }
+
+#[test]
+fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<(), CoreError> {
+    use crate::config::ChampionPoolConfig;
+    use crate::data::builtin::builtin_fallback_db;
+    use crate::engine::build_champ_select_bundle;
+    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::types::MetaQuery;
+    use crate::mock::MockEngine;
+    use crate::state::MockScenarioId;
+
+    let db = builtin_fallback_db();
+    let cs = MockEngine::default()
+        .load_scenario(MockScenarioId::ChampSelectRanked)
+        .champ_select
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    let make_query = |champion_id, key, opponent_id| MetaQuery {
+        patch: String::from("offline"),
+        champion_id,
+        champion_key: String::from(key),
+        role: LaneRole::Mid,
+        elo: EloBracket::EmeraldPlus,
+        opponent_id,
+    };
+    let local_meta = build_fallback_meta(
+        &make_query(103, "Ahri", Some(238)),
+        Some(&db),
+        &NoopLcuRuneProvider,
+    );
+    let opp_meta = build_fallback_meta(
+        &make_query(238, "Zed", None),
+        Some(&db),
+        &NoopLcuRuneProvider,
+    );
+    let pool = ChampionPoolConfig {
+        mid: vec![String::from("Orianna")],
+        ..ChampionPoolConfig::default()
+    };
+
+    let bundle = build_champ_select_bundle(
+        &cs,
+        GameMode::RankedSolo,
+        local_meta,
+        Some(&opp_meta),
+        (&db, &pool, Some("Zed")),
+    );
+    assert!(bundle.opponent_overridden && bundle.opponent_name == "Zed");
+    assert!(
+        bundle
+            .meta
+            .rune_page
+            .as_ref()
+            .is_some_and(|r| r.matchup_specific)
+    );
+    assert_eq!(bundle.counters[0].champion_name, "Orianna");
+    assert!(bundle.counters[0].in_pool && bundle.aram_modifiers.is_none());
+
+    let aram = build_champ_select_bundle(
+        &cs,
+        GameMode::AramMayhem,
+        bundle.meta,
+        None,
+        (&db, &pool, None),
+    );
+    assert!(aram.aram_modifiers.is_some());
+    Ok(())
+}
+
+#[test]
+fn builtin_fallback_evaluates_all_mock_ingame_scenarios() -> Result<(), CoreError> {
+    use crate::data::builtin::builtin_fallback_db;
+    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::mock::MockEngine;
+    use crate::state::MockScenarioId;
+
+    let db = builtin_fallback_db();
+    let mut mock = MockEngine::default();
+    for scenario in [
+        MockScenarioId::InGameRift,
+        MockScenarioId::InGameAram,
+        MockScenarioId::InGameMayhem,
+    ] {
+        let snap = mock.load_scenario(scenario);
+        let mode = snap.game_mode.ok_or(CoreError::OfflineCacheUnavailable)?;
+        let ig = snap.in_game.ok_or(CoreError::OfflineCacheUnavailable)?;
+        let query = meta_query_for_match(&ig, mode, db.patch.clone(), EloBracket::EmeraldPlus, &db);
+        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let decision = evaluate_match(&ig, mode, &db, &meta);
+        assert_ne!(decision.itemization.recommended_items.len(), 0);
+        assert!(decision.back_basket.is_some());
+        assert_ne!(decision.enemy_summoners.len(), 0);
+        if scenario == MockScenarioId::InGameMayhem {
+            assert!(decision.mayhem_advice.is_some());
+        }
+    }
+    Ok(())
+}

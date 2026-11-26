@@ -1,3 +1,33 @@
+export type {
+  AugmentEntry,
+  AugmentSynergy,
+  BackBasket,
+  BasketItem,
+  ChampSelectBundle,
+  ComponentOrderPlan,
+  ComponentPriorityStep,
+  DamageProfile,
+  EnemySummonerCooldowns,
+  EnemyThreatProfile,
+  EnemyThreatSummary,
+  ItemizationAdvice,
+  LaneGoldDiff,
+  MatchDecision,
+  MayhemAugmentEvaluation,
+  MayhemPickAdvice,
+  MetaBuildData,
+  PlayerGoldBreakdown,
+  PurchaseKind,
+  ResolvedCounter,
+  ResolvedItemRef,
+  RunePageRecommendation,
+  ScoredItemRecommendation,
+  SittingComponentKind,
+  SittingComponentRecommendation,
+  SummonerSpellCooldown,
+  TeamGoldSummary,
+} from "./decision-types";
+
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
 
 export type GameMode =
@@ -19,6 +49,16 @@ export type EloBracket = "emeraldPlus" | "gold" | "allRanks";
 export type DataSourceMode = "live" | "mock";
 
 export type AiProvider = "off" | "geminiFlashLite" | "openAiCompatible" | "jev";
+
+export type OverlayWidget = "goldDiff" | "objectives" | "items" | "summoners" | "mayhem";
+
+export type OverlayInteractionMode = "locked" | "interactive" | "edit";
+
+export type SkillKey = "Q" | "W" | "E" | "R";
+
+export type ItemSlot = "boots" | "slot1" | "slot2" | "slot3" | "slot4" | "slot5";
+
+export type PoolRoleKey = "top" | "jungle" | "mid" | "bottom" | "support";
 
 export interface DraftPick {
   readonly role: string;
@@ -94,6 +134,18 @@ export interface AramModifiersSnapshot {
   readonly summonerHaste: number;
 }
 
+export interface AramBalanceModifiers {
+  readonly dmgDealt: number;
+  readonly dmgTaken: number;
+  readonly healing: number;
+  readonly shielding: number;
+  readonly tenacity: number;
+  readonly abilityHaste: number;
+  readonly attackSpeed: number;
+  readonly energyRegen: number;
+  readonly summonerHaste: number;
+}
+
 export interface MayhemAugmentSnapshot {
   readonly id: string;
   readonly name: string;
@@ -132,17 +184,32 @@ export interface AppSnapshot {
   readonly lastEventNote: string | null;
 }
 
+export interface WidgetLayout {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly opacity: number;
+}
+
+export interface ChampionPoolConfig {
+  readonly top: readonly string[];
+  readonly jungle: readonly string[];
+  readonly mid: readonly string[];
+  readonly bottom: readonly string[];
+  readonly support: readonly string[];
+}
+
 export interface HotkeyConfig {
   readonly toggleOverlay: string;
   readonly editLayout: string;
   readonly interactiveUnlock: string;
 }
 
-export type OverlayWidget = "goldDiff" | "objectives" | "items" | "summoners" | "mayhem";
-
 export interface OverlayConfig {
   readonly opacity: number;
   readonly enabledWidgets: readonly OverlayWidget[];
+  readonly soundAlerts: boolean;
+  readonly widgets: Readonly<Record<OverlayWidget, WidgetLayout>>;
 }
 
 export interface AiConfig {
@@ -157,7 +224,28 @@ export interface AppConfig {
   readonly autostart: boolean;
   readonly dataSource: DataSourceMode;
   readonly lcuLockfilePath: string;
+  readonly championPool: ChampionPoolConfig;
   readonly hotkeys: HotkeyConfig;
   readonly overlay: OverlayConfig;
   readonly ai: AiConfig;
+}
+
+export interface SecretStatus {
+  readonly geminiConfigured: boolean;
+  readonly geminiHint: string;
+  readonly openAiConfigured: boolean;
+  readonly openAiHint: string;
+  readonly jevConfigured: boolean;
+  readonly jevHint: string;
+}
+
+export interface DataSyncStatus {
+  readonly patch: string;
+  readonly locale: string;
+  readonly complete: boolean;
+  readonly source: "remoteSynced" | "patchCacheHit" | "offlineCacheFallback";
+  readonly itemCount: number;
+  readonly championCount: number;
+  readonly augmentCount: number;
+  readonly cachePath: string;
 }

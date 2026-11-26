@@ -1,0 +1,158 @@
+import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
+
+import {
+  fetchChampionNames,
+  fetchChampSelectBundle,
+  fetchConfig,
+  fetchMatchDecision,
+  fetchOverlayMode,
+  fetchPatchStatus,
+  fetchSecretStatus,
+  fetchSnapshot,
+  subscribeConfig,
+  subscribeOverlayMode,
+  subscribeState,
+} from "./ipc";
+import type {
+  AppConfig,
+  AppSnapshot,
+  ChampSelectBundle,
+  DataSyncStatus,
+  MatchDecision,
+  OverlayInteractionMode,
+  SecretStatus,
+} from "./types";
+
+export interface StoreSignals {
+  readonly snapshot: Accessor<AppSnapshot>;
+  readonly setSnapshot: Setter<AppSnapshot>;
+  readonly config: Accessor<AppConfig>;
+  readonly setConfig: Setter<AppConfig>;
+  readonly overlayMode: Accessor<OverlayInteractionMode>;
+  readonly setOverlayMode: Setter<OverlayInteractionMode>;
+  readonly decision: Accessor<MatchDecision | null>;
+  readonly setDecision: Setter<MatchDecision | null>;
+  readonly targetItemId: Accessor<number | null>;
+  readonly setTargetItemId: Setter<number | null>;
+  readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
+  readonly setChampSelectBundle: Setter<ChampSelectBundle | null>;
+  readonly opponentOverride: Accessor<string | null>;
+  readonly setOpponentOverride: Setter<string | null>;
+  readonly championNames: Accessor<readonly string[]>;
+  readonly setChampionNames: Setter<readonly string[]>;
+  readonly secretStatus: Accessor<SecretStatus>;
+  readonly setSecretStatus: Setter<SecretStatus>;
+  readonly patchStatus: Accessor<DataSyncStatus | null>;
+  readonly setPatchStatus: Setter<DataSyncStatus | null>;
+  readonly syncingPatch: Accessor<boolean>;
+  readonly setSyncingPatch: Setter<boolean>;
+  readonly error: Accessor<string | null>;
+  readonly setError: Setter<string | null>;
+}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export function attachDerivedEffects(s: StoreSignals): void {
+  let decisionSeq = 0;
+  let csSeq = 0;
+  let lastChampSelectChamp = 0;
+  const eloBracket = createMemo(() => s.config().eloBracket);
+  const champSelectPrefsKey = createMemo(
+    () => `${s.config().eloBracket}:${JSON.stringify(s.config().championPool)}`,
+  );
+
+  createEffect(() => {
+    const snap = s.snapshot();
+    const target = s.targetItemId();
+    const elo = eloBracket();
+    if (snap.phase !== "inGame" || snap.inGame === null) {
+      s.setDecision(null);
+      return;
+    }
+    const seq = ++decisionSeq;
+    void fetchMatchDecision(target)
+      .then((res) => {
+        if (seq === decisionSeq && elo === eloBracket()) {
+          s.setDecision(res);
+        }
+      })
+      .catch((err: unknown) => {
+        if (seq === decisionSeq) {
+          s.setError(errorMessage(err));
+        }
+      });
+  });
+
+  createEffect(() => {
+    const snap = s.snapshot();
+    const prefsKey = champSelectPrefsKey();
+    const opp = s.opponentOverride();
+    if (snap.phase !== "champSelect" || snap.champSelect === null) {
+      s.setChampSelectBundle(null);
+      lastChampSelectChamp = 0;
+      return;
+    }
+    if (snap.champSelect.localChampionId !== lastChampSelectChamp) {
+      lastChampSelectChamp = snap.champSelect.localChampionId;
+      if (opp !== null) {
+        s.setOpponentOverride(null);
+        return;
+      }
+    }
+    const seq = ++csSeq;
+    void fetchChampSelectBundle(opp)
+      .then((bundle) => {
+        if (seq === csSeq && prefsKey === champSelectPrefsKey()) {
+          s.setChampSelectBundle(bundle);
+        }
+      })
+      .catch((err: unknown) => {
+        if (seq === csSeq) {
+          s.setError(errorMessage(err));
+        }
+      });
+  });
+}
+
+export function attachInitialSubscriptions(s: StoreSignals): void {
+  onMount(() => {
+    const unlisteners: (() => void)[] = [];
+    void Promise.all([
+      fetchSnapshot(),
+      fetchConfig(),
+      fetchOverlayMode(),
+      fetchChampionNames(),
+      fetchSecretStatus(),
+      fetchPatchStatus(),
+    ])
+      .then(async ([snap, cfg, mode, names, secrets, patch]) => {
+        s.setSnapshot(snap);
+        s.setConfig(cfg);
+        s.setOverlayMode(mode);
+        s.setChampionNames(names);
+        s.setSecretStatus(secrets);
+        s.setPatchStatus(patch);
+        unlisteners.push(
+          await subscribeState((next) => {
+            s.setSnapshot(next);
+          }),
+          await subscribeConfig((next) => {
+            s.setConfig(next);
+          }),
+          await subscribeOverlayMode((next) => {
+            s.setOverlayMode(next);
+          }),
+        );
+      })
+      .catch((err: unknown) => {
+        s.setError(errorMessage(err));
+      });
+    onCleanup(() => {
+      for (const unlisten of unlisteners) {
+        unlisten();
+      }
+    });
+  });
+}

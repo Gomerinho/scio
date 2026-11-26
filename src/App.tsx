@@ -1,10 +1,11 @@
-import { createEffect, createSignal, Match, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 
 import { ChampSelectView } from "./champ-select/ChampSelectView";
 import { OverlayView } from "./overlay/OverlayView";
 import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { formatModeLabel, formatPhaseLabel } from "./shared/format";
+import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { createScioStore, type ScioStore } from "./shared/store";
 import type { AppPhase, GameMode } from "./shared/types";
 
@@ -13,6 +14,58 @@ type ActiveTab = "champSelect" | "overlay" | "settings";
 function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
   return params.get("window") === "overlay";
+}
+
+interface GlobalKeyEvent {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+  readonly metaKey: boolean;
+  readonly target: EventTarget | null;
+  readonly preventDefault: () => void;
+}
+
+function handleGlobalHotkey(store: ScioStore, event: GlobalKeyEvent): void {
+  if (event.key === "Escape" && store.overlayMode() !== "locked") {
+    event.preventDefault();
+    void store.setOverlayMode("locked");
+    return;
+  }
+  if (isEditableTarget(event.target)) {
+    return;
+  }
+  const hotkeys = store.config().hotkeys;
+  if (matchesHotkey(event, hotkeys.toggleOverlay)) {
+    event.preventDefault();
+    void store.toggleOverlay();
+    return;
+  }
+  if (matchesHotkey(event, hotkeys.editLayout)) {
+    event.preventDefault();
+    void store.setOverlayMode(store.overlayMode() === "edit" ? "locked" : "edit");
+    return;
+  }
+  if (matchesHotkey(event, hotkeys.interactiveUnlock)) {
+    event.preventDefault();
+    void store.setOverlayMode(store.overlayMode() === "interactive" ? "locked" : "interactive");
+  }
+}
+
+function createKeyListener(store: ScioStore): (event: GlobalKeyEvent) => void {
+  return (event) => {
+    handleGlobalHotkey(store, event);
+  };
+}
+
+function useScioHotkeys(store: ScioStore): void {
+  onMount(() => {
+    const listener = createKeyListener(store);
+    window.addEventListener("keydown", listener);
+    onCleanup(() => {
+      window.removeEventListener("keydown", listener);
+    });
+  });
 }
 
 function AppHeader(props: {
@@ -79,25 +132,56 @@ function TabContent(props: {
   readonly tab: ActiveTab;
   readonly store: ScioStore;
 }): JSX.Element {
+  const isLoading = (): boolean =>
+    props.store.snapshot().phase === "client" &&
+    (props.store.snapshot().lastEventNote?.includes("Chargement") ?? false);
+
   return (
     <Switch>
       <Match when={props.tab === "champSelect"}>
         <ChampSelectView
           state={props.store.snapshot().champSelect}
-          onImportRunes={() => void props.store.importRunes()}
+          gameMode={props.store.snapshot().gameMode}
+          bundle={props.store.champSelectBundle()}
+          opponentOverride={props.store.opponentOverride()}
+          isLoadingScreen={isLoading()}
+          onSelectOpponent={(name) => {
+            props.store.selectOpponentOverride(name);
+          }}
+          onImportRunes={(page) =>
+            void props.store.importRunes(page, props.store.opponentOverride())
+          }
         />
       </Match>
       <Match when={props.tab === "overlay"}>
         <OverlayView
           state={props.store.snapshot().inGame}
+          decision={props.store.decision()}
           config={props.store.config().overlay}
+          mode={props.store.overlayMode()}
+          targetItemId={props.store.targetItemId()}
+          isStandaloneWindow={false}
+          onSelectTargetItem={(id) => {
+            props.store.selectTargetItem(id);
+          }}
           onRerollAugments={() => void props.store.rerollAugments()}
+          onUpdateOverlayConfig={(overlay) => {
+            void props.store.updateConfig({ ...props.store.config(), overlay });
+          }}
+          onSetMode={(mode) => void props.store.setOverlayMode(mode)}
         />
       </Match>
       <Match when={props.tab === "settings"}>
         <SettingsView
           config={props.store.config()}
+          championNames={props.store.championNames()}
+          secretStatus={props.store.secretStatus()}
+          patchStatus={props.store.patchStatus()}
+          syncingPatch={props.store.syncingPatch()}
           onSave={(next) => void props.store.updateConfig(next)}
+          onSaveApiKey={(provider, key) => void props.store.saveApiKey(provider, key)}
+          onClearApiKey={(provider) => void props.store.clearApiKey(provider)}
+          onSyncPatch={() => void props.store.syncPatch()}
         />
       </Match>
     </Switch>
@@ -153,11 +237,13 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           activeScenario={props.store.snapshot().activeScenario}
           isMock={props.store.snapshot().isMock}
           phase={props.store.snapshot().phase}
+          overlayMode={props.store.overlayMode()}
           onSelectScenario={(scenario) => void props.store.loadScenario(scenario)}
           onSwitchToLive={() => void props.store.setDataSource("live")}
           onAdvanceTime={(delta) => void props.store.advanceTime(delta)}
           onSimulateBack={(gold) => void props.store.simulateBack(gold)}
           onToggleOverlay={() => void props.store.toggleOverlay()}
+          onSetOverlayMode={(mode) => void props.store.setOverlayMode(mode)}
         />
       </Show>
     </div>
@@ -166,6 +252,7 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
 
 export function App(): JSX.Element {
   const store = createScioStore();
+  useScioHotkeys(store);
   const overlayOnly = isOverlayWindow();
 
   if (overlayOnly) {
@@ -174,12 +261,25 @@ export function App(): JSX.Element {
 
   return (
     <Show when={overlayOnly} fallback={<MainShell store={store} />}>
-      <main class="min-h-screen p-4">
+      <main class="min-h-screen p-2">
         <OverlayView
           state={store.snapshot().inGame}
+          decision={store.decision()}
           config={store.config().overlay}
+          mode={store.overlayMode()}
+          targetItemId={store.targetItemId()}
+          isStandaloneWindow
+          onSelectTargetItem={(id) => {
+            store.selectTargetItem(id);
+          }}
           onRerollAugments={() => {
             void store.rerollAugments();
+          }}
+          onUpdateOverlayConfig={(overlay) => {
+            void store.updateConfig({ ...store.config(), overlay });
+          }}
+          onSetMode={(mode) => {
+            void store.setOverlayMode(mode);
           }}
         />
       </main>
