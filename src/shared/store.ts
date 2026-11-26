@@ -18,11 +18,11 @@ import {
   syncPatchData,
   toggleOverlayWindow,
 } from "./ipc";
-import { fetchAiMatchAdvice } from "./ipc-ai";
 import {
   attachDerivedEffects,
   attachInitialSubscriptions,
   errorMessage,
+  type DerivedEffectHandles,
   type StoreSignals,
 } from "./store-effects";
 import type {
@@ -46,6 +46,7 @@ export interface ScioStore {
   readonly overlayMode: Accessor<OverlayInteractionMode>;
   readonly decision: Accessor<MatchDecision | null>;
   readonly aiMatchAdvice: Accessor<MatchAdviceEnvelope | null>;
+  readonly aiPrefsKey: Accessor<string>;
   readonly aiLoading: Accessor<boolean>;
   readonly targetItemId: Accessor<number | null>;
   readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
@@ -75,20 +76,17 @@ export interface ScioStore {
   readonly syncPatch: () => Promise<void>;
 }
 
-async function triggerManualAiAdvice(s: StoreSignals): Promise<void> {
-  s.setAiLoading(true);
+async function runSyncPatch(s: StoreSignals): Promise<void> {
+  s.setSyncingPatch(true);
   try {
-    const res = await fetchAiMatchAdvice(s.targetItemId(), true);
-    if (res !== null) {
-      s.setAiMatchAdvice(res);
-    }
-  } catch {
+    s.setPatchStatus(await syncPatchData());
+    s.setChampionNames(await fetchChampionNames());
   } finally {
-    s.setAiLoading(false);
+    s.setSyncingPatch(false);
   }
 }
 
-function buildStoreActions(s: StoreSignals): ScioStore {
+function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore {
   const runGuarded = async (action: () => Promise<void>): Promise<void> => {
     s.setError(null);
     try {
@@ -108,6 +106,7 @@ function buildStoreActions(s: StoreSignals): ScioStore {
     overlayMode: s.overlayMode,
     decision: s.decision,
     aiMatchAdvice: s.aiMatchAdvice,
+    aiPrefsKey: ai.aiPrefsKey,
     aiLoading: s.aiLoading,
     targetItemId: s.targetItemId,
     champSelectBundle: s.champSelectBundle,
@@ -120,16 +119,19 @@ function buildStoreActions(s: StoreSignals): ScioStore {
     loadScenario: (scenario) => {
       s.setTargetItemId(null);
       s.setOpponentOverride(null);
-      s.setAiMatchAdvice(null);
+      ai.cancelAiMatchRequests();
       return runSnap(() => selectMockScenario(scenario));
     },
-    setDataSource: (mode) => runSnap(() => setDataSourceMode(mode)),
+    setDataSource: (mode) => {
+      ai.cancelAiMatchRequests();
+      return runSnap(() => setDataSourceMode(mode));
+    },
     advanceTime: (deltaSec) => runSnap(() => advanceMockTime(deltaSec)),
     simulateBack: (gold) => runSnap(() => simulateMockBack(gold)),
     selectTargetItem: (id) => {
       s.setTargetItemId(id);
     },
-    requestAiMatchAdvice: () => triggerManualAiAdvice(s),
+    requestAiMatchAdvice: ai.requestAiMatchAdvice,
     selectOpponentOverride: (name) => {
       s.setOpponentOverride(name);
     },
@@ -155,16 +157,7 @@ function buildStoreActions(s: StoreSignals): ScioStore {
       runGuarded(async () => {
         s.setSecretStatus(await clearAiApiKey(provider));
       }),
-    syncPatch: () =>
-      runGuarded(async () => {
-        s.setSyncingPatch(true);
-        try {
-          s.setPatchStatus(await syncPatchData());
-          s.setChampionNames(await fetchChampionNames());
-        } finally {
-          s.setSyncingPatch(false);
-        }
-      }),
+    syncPatch: () => runGuarded(() => runSyncPatch(s)),
   };
 }
 
@@ -214,7 +207,7 @@ export function createScioStore(): ScioStore {
     error,
     setError,
   };
-  attachDerivedEffects(signals);
+  const aiHandles = attachDerivedEffects(signals);
   attachInitialSubscriptions(signals);
-  return buildStoreActions(signals);
+  return buildStoreActions(signals, aiHandles);
 }

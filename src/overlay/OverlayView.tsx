@@ -96,6 +96,7 @@ function WidgetContent(props: {
           game={props.game}
           decision={props.viewProps.decision}
           aiProvider={props.viewProps.ai.provider}
+          aiPrefsKey={props.viewProps.ai.prefsKey}
           onRerollAugments={props.viewProps.onRerollAugments}
         />
       </Match>

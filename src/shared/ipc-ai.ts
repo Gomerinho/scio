@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { isTauriRuntime } from "./ipc";
 import {
   devMockRequest,
   isAugmentAdviceEnvelope,
@@ -10,10 +11,6 @@ import type {
   MatchAdviceEnvelope,
   MayhemAugmentSnapshot,
 } from "./types";
-
-function isTauri(): boolean {
-  return "__TAURI_INTERNALS__" in window;
-}
 
 export interface AiAugmentAdviceRequest {
   readonly offered: readonly MayhemAugmentSnapshot[];
@@ -26,7 +23,7 @@ export function fetchAiMatchAdvice(
   targetItemId: number | null,
   force: boolean,
 ): Promise<MatchAdviceEnvelope | null> {
-  return isTauri()
+  return isTauriRuntime()
     ? invoke<MatchAdviceEnvelope>("get_ai_match_advice", { targetItemId, force })
     : devMockRequest<MatchAdviceEnvelope | null>({
         path: "/ai/match",
@@ -40,7 +37,7 @@ export function fetchAiMatchAdvice(
 export function fetchAiAugmentAdvice(
   req: AiAugmentAdviceRequest,
 ): Promise<AugmentAdviceEnvelope | null> {
-  return isTauri()
+  return isTauriRuntime()
     ? invoke<AugmentAdviceEnvelope>("get_ai_augment_advice", {
         offered: req.offered,
         picked: req.picked,

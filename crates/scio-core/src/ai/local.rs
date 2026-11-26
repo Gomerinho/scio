@@ -51,7 +51,7 @@ impl LocalHeuristicAdvisor {
         let decision = if ctx.local_should_reroll && ctx.rerolls_remaining > 0 {
             AugmentDecisionChoice::Reroll
         } else {
-            index_to_decision(ctx.local_best_index.unwrap_or(0))
+            AugmentDecisionChoice::from_index(ctx.local_best_index.unwrap_or(0))
         };
         let scores: Vec<AugmentScoreAdvice> = ctx
             .candidate_augments
@@ -94,6 +94,10 @@ impl LocalHeuristicAdvisor {
 }
 
 impl DecisionAdvisor for LocalHeuristicAdvisor {
+    fn source(&self) -> AdviceSource {
+        AdviceSource::LocalHeuristic
+    }
+
     fn advise_match<'a>(
         &'a self,
         ctx: &'a MatchDecisionContext,
@@ -142,12 +146,6 @@ impl MockAdvisor {
             fail_message: Some(String::from(message)),
             prefer_alternative: false,
         }
-    }
-
-    #[must_use]
-    pub const fn prefer_local_top(mut self) -> Self {
-        self.prefer_alternative = false;
-        self
     }
 
     fn build_mock_match(&self, ctx: &MatchDecisionContext) -> Result<MatchAdvice, AdvisorError> {
@@ -217,6 +215,10 @@ impl MockAdvisor {
 }
 
 impl DecisionAdvisor for MockAdvisor {
+    fn source(&self) -> AdviceSource {
+        AdviceSource::Mock
+    }
+
     fn advise_match<'a>(
         &'a self,
         ctx: &'a MatchDecisionContext,
@@ -274,12 +276,4 @@ fn infer_win_condition(ctx: &MatchDecisionContext) -> WinCondition {
         return WinCondition::PickCatch;
     }
     WinCondition::Teamfight5v5
-}
-
-const fn index_to_decision(idx: usize) -> AugmentDecisionChoice {
-    match idx {
-        0 => AugmentDecisionChoice::Augment1,
-        1 => AugmentDecisionChoice::Augment2,
-        _ => AugmentDecisionChoice::Augment3,
-    }
 }

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::ai::context::{compact_augment_payload, compact_match_payload};
 use crate::ai::parse::{
     WireAugmentResponse, WireMatchResponse, extract_json_slice, validate_model_segment,
-    validate_wire_augments, validate_wire_match,
+    validate_provider_base_url, validate_wire_augments, validate_wire_match,
 };
 use crate::ai::types::{
     AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionContext, DecisionAdvisor,
@@ -56,16 +56,12 @@ impl GeminiFlashLiteAdvisor {
                 "modèle Gemini invalide",
             )));
         }
-        let resolved_base = if base_url.trim().is_empty() {
-            DEFAULT_GEMINI_BASE_URL
-        } else {
-            base_url.trim().trim_end_matches('/')
-        };
+        let resolved_base = validate_provider_base_url(base_url, DEFAULT_GEMINI_BASE_URL)?;
         Ok(Self {
             http,
             api_key: key.to_owned(),
             model: resolved_model.to_owned(),
-            base_url: resolved_base.to_owned(),
+            base_url: resolved_base,
         })
     }
 
@@ -105,6 +101,10 @@ impl GeminiFlashLiteAdvisor {
 }
 
 impl DecisionAdvisor for GeminiFlashLiteAdvisor {
+    fn source(&self) -> AdviceSource {
+        AdviceSource::GeminiFlashLite
+    }
+
     fn advise_match<'a>(
         &'a self,
         ctx: &'a MatchDecisionContext,

@@ -1,11 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::ai::context::{augment_state_hash, fnv_str_hash, match_state_hash};
 use crate::ai::local::LocalHeuristicAdvisor;
 use crate::ai::types::{
-    AdvisorError, AiBudgetStatus, AugmentAdvice, AugmentAdviceEnvelope, AugmentDecisionContext,
-    DecisionAdvisor, MatchAdvice, MatchAdviceEnvelope, MatchDecisionContext,
+    AdviceSource, AdvisorError, AiBudgetStatus, AugmentAdvice, AugmentAdviceEnvelope,
+    AugmentDecisionContext, DecisionAdvisor, MatchAdvice, MatchAdviceEnvelope,
+    MatchDecisionContext,
 };
 use crate::config::{AiConfig, AiProvider};
 use crate::meta::types::ItemSlot;
@@ -27,6 +28,7 @@ pub struct AiCoordinator {
     last_auto_call_game_time_sec: Option<u32>,
     cached_match: Option<(u64, MatchAdvice)>,
     cached_augments: BTreeMap<u64, AugmentAdvice>,
+    failed_augment_hashes: BTreeSet<u64>,
 }
 
 impl Default for AiCoordinator {
@@ -49,6 +51,7 @@ impl AiCoordinator {
             last_auto_call_game_time_sec: None,
             cached_match: None,
             cached_augments: BTreeMap::new(),
+            failed_augment_hashes: BTreeSet::new(),
         }
     }
 
@@ -58,8 +61,13 @@ impl AiCoordinator {
         self.match_calls_used = 0;
         self.augment_calls_used = 0;
         self.last_auto_call_game_time_sec = None;
+        self.invalidate_cache();
+    }
+
+    pub fn invalidate_cache(&mut self) {
         self.cached_match = None;
         self.cached_augments.clear();
+        self.failed_augment_hashes.clear();
     }
 
     pub async fn advise_match(
@@ -69,27 +77,18 @@ impl AiCoordinator {
         advisor: Option<&dyn DecisionAdvisor>,
         force_manual: bool,
     ) -> Result<MatchAdviceEnvelope, AdvisorError> {
+        let active_source = advisor.map(DecisionAdvisor::source);
         self.sync_session(
             &ctx.player.champion,
             ctx.match_info.game_time_sec,
             config,
-            advisor.is_some(),
+            active_source,
         );
         let hash = match_state_hash(ctx);
         if let Some((cached_hash, cached)) = &self.cached_match
             && *cached_hash == hash
         {
-            let mut hit = cached.clone();
-            hit.from_cache = true;
-            return Ok(MatchAdviceEnvelope {
-                advice: hit,
-                budget: self.budget_status(
-                    config,
-                    advisor.is_some(),
-                    ctx.match_info.game_time_sec,
-                    None,
-                ),
-            });
+            return Ok(self.reused_match_envelope(cached, ctx, config, None));
         }
 
         let Some(remote) = advisor.filter(|_| config.provider != AiProvider::Off) else {
@@ -99,25 +98,30 @@ impl AiCoordinator {
         };
 
         if let Some(skip_reason) = self.match_gate_reason(ctx, config, force_manual) {
+            if let Some((_, cached)) = &self.cached_match
+                && ctx
+                    .candidate_items
+                    .iter()
+                    .any(|item| item.item_id == cached.best_next_item_id)
+            {
+                return Ok(self.reused_match_envelope(cached, ctx, config, Some(skip_reason)));
+            }
             return self.local_match_envelope(ctx, config, true, Some(skip_reason));
         }
 
         self.match_calls_used = self.match_calls_used.saturating_add(1);
+        self.last_auto_call_game_time_sec = Some(ctx.match_info.game_time_sec);
         match tokio::time::timeout(self.timeout, remote.advise_match(ctx)).await {
             Ok(Ok(advice)) => {
-                self.last_auto_call_game_time_sec = Some(ctx.match_info.game_time_sec);
                 self.cached_match = Some((hash, advice.clone()));
                 Ok(MatchAdviceEnvelope {
                     advice,
                     budget: self.budget_status(config, true, ctx.match_info.game_time_sec, None),
                 })
             }
-            Ok(Err(err)) => self.local_match_envelope(
-                ctx,
-                config,
-                true,
-                Some(format!("Fallback local ({err})")),
-            ),
+            Ok(Err(err)) => {
+                self.local_match_envelope(ctx, config, true, Some(short_error_reason(&err)))
+            }
             Err(_) => self.local_match_envelope(
                 ctx,
                 config,
@@ -134,7 +138,8 @@ impl AiCoordinator {
         advisor: Option<&dyn DecisionAdvisor>,
         force_manual: bool,
     ) -> Result<AugmentAdviceEnvelope, AdvisorError> {
-        self.sync_session(&ctx.champion, ctx.game_time_sec, config, advisor.is_some());
+        let active_source = advisor.map(DecisionAdvisor::source);
+        self.sync_session(&ctx.champion, ctx.game_time_sec, config, active_source);
         let hash = augment_state_hash(ctx);
         if let Some(cached) = self.cached_augments.get(&hash) {
             let mut hit = cached.clone();
@@ -151,44 +156,52 @@ impl AiCoordinator {
             return self.local_augment_envelope(ctx, config, false, reason);
         };
 
-        if !force_manual && ctx.candidate_augments.len() < 3 {
-            return self.local_augment_envelope(
-                ctx,
-                config,
-                true,
-                Some(String::from("En attente des 3 augments")),
-            );
-        }
-        if self.augment_calls_used >= MAX_AUGMENT_CALLS_PER_GAME {
-            return self.local_augment_envelope(
-                ctx,
-                config,
-                true,
-                Some(String::from("Plafond d'appels augments atteint")),
-            );
+        if let Some(skip_reason) = self.augment_gate_reason(ctx, hash, force_manual) {
+            return self.local_augment_envelope(ctx, config, true, Some(skip_reason));
         }
 
         self.augment_calls_used = self.augment_calls_used.saturating_add(1);
         match tokio::time::timeout(self.timeout, remote.advise_augments(ctx)).await {
             Ok(Ok(advice)) => {
+                let _ = self.failed_augment_hashes.remove(&hash);
                 let _ = self.cached_augments.insert(hash, advice.clone());
                 Ok(AugmentAdviceEnvelope {
                     advice,
                     budget: self.budget_status(config, true, ctx.game_time_sec, None),
                 })
             }
-            Ok(Err(err)) => self.local_augment_envelope(
-                ctx,
-                config,
-                true,
-                Some(format!("Fallback local ({err})")),
-            ),
-            Err(_) => self.local_augment_envelope(
-                ctx,
-                config,
-                true,
-                Some(String::from("Timeout IA (1,5 s) — fallback local")),
-            ),
+            Ok(Err(err)) => {
+                let _ = self.failed_augment_hashes.insert(hash);
+                self.local_augment_envelope(ctx, config, true, Some(short_error_reason(&err)))
+            }
+            Err(_) => {
+                let _ = self.failed_augment_hashes.insert(hash);
+                self.local_augment_envelope(
+                    ctx,
+                    config,
+                    true,
+                    Some(String::from("Timeout IA (1,5 s) — fallback local")),
+                )
+            }
+        }
+    }
+
+    fn reused_match_envelope(
+        &self,
+        cached: &MatchAdvice,
+        ctx: &MatchDecisionContext,
+        config: &AiConfig,
+        note: Option<String>,
+    ) -> MatchAdviceEnvelope {
+        let mut hit = cached.clone();
+        hit.from_cache = true;
+        hit.diverges_from_local = ctx
+            .candidate_items
+            .first()
+            .is_some_and(|top| top.item_id != hit.best_next_item_id);
+        MatchAdviceEnvelope {
+            advice: hit,
+            budget: self.budget_status(config, true, ctx.match_info.game_time_sec, note),
         }
     }
 
@@ -197,7 +210,7 @@ impl AiCoordinator {
         champion: &str,
         game_time_sec: u32,
         config: &AiConfig,
-        configured: bool,
+        active_source: Option<AdviceSource>,
     ) {
         let is_new_game = (!self.session_champion.is_empty()
             && !self.session_champion.eq_ignore_ascii_case(champion))
@@ -210,11 +223,10 @@ impl AiCoordinator {
         }
         self.last_game_time_sec = game_time_sec;
 
-        let fp = config_fingerprint(config, configured);
+        let fp = config_fingerprint(config, active_source);
         if fp != self.config_fingerprint {
             self.config_fingerprint = fp;
-            self.cached_match = None;
-            self.cached_augments.clear();
+            self.invalidate_cache();
         }
     }
 
@@ -239,6 +251,26 @@ impl AiCoordinator {
         let remaining = self.cooldown_remaining(ctx.match_info.game_time_sec);
         if remaining > 0 {
             return Some(format!("Cooldown IA ({remaining}s)"));
+        }
+        None
+    }
+
+    fn augment_gate_reason(
+        &self,
+        ctx: &AugmentDecisionContext,
+        hash: u64,
+        force_manual: bool,
+    ) -> Option<String> {
+        if self.augment_calls_used >= MAX_AUGMENT_CALLS_PER_GAME {
+            return Some(String::from("Plafond d'appels augments atteint"));
+        }
+        if !force_manual && ctx.candidate_augments.len() < 3 {
+            return Some(String::from("En attente des 3 augments"));
+        }
+        if !force_manual && self.failed_augment_hashes.contains(&hash) {
+            return Some(String::from(
+                "Fallback local — cliquer Avis IA pour réessayer",
+            ));
         }
         None
     }
@@ -297,13 +329,29 @@ impl AiCoordinator {
     }
 }
 
-fn config_fingerprint(config: &AiConfig, configured: bool) -> u64 {
+fn short_error_reason(err: &AdvisorError) -> String {
+    match err {
+        AdvisorError::NotConfigured => String::from("Clé API non configurée — fallback local"),
+        AdvisorError::Http(_) => String::from("API IA indisponible — fallback local"),
+        AdvisorError::InvalidResponse(_) => String::from("Réponse IA invalide — fallback local"),
+        AdvisorError::NoCandidates => String::from("Aucun candidat — fallback local"),
+    }
+}
+
+fn config_fingerprint(config: &AiConfig, source: Option<AdviceSource>) -> u64 {
     let provider_tag = match config.provider {
         AiProvider::Off => "off",
         AiProvider::GeminiFlashLite => "gemini",
         AiProvider::OpenAiCompatible => "openai",
         AiProvider::Jev => "jev",
     };
-    let flag = if configured { "1" } else { "0" };
-    fnv_str_hash(&[provider_tag, &config.model, &config.base_url, flag])
+    let source_tag = match source {
+        None => "none",
+        Some(AdviceSource::GeminiFlashLite) => "gemini",
+        Some(AdviceSource::OpenAiCompatible) => "openai",
+        Some(AdviceSource::Jev) => "jev",
+        Some(AdviceSource::LocalHeuristic) => "local",
+        Some(AdviceSource::Mock) => "mock",
+    };
+    fnv_str_hash(&[provider_tag, &config.model, &config.base_url, source_tag])
 }

@@ -11,6 +11,7 @@ import type {
 
 export interface ItemAdvisorAiProps {
   readonly provider: AiProvider;
+  readonly prefsKey: string;
   readonly envelope: MatchAdviceEnvelope | null;
   readonly loading: boolean;
   readonly onRequest: () => void;
@@ -129,10 +130,7 @@ function formatAiButtonLabel(loading: boolean, budget: AiBudgetStatus | null): s
   return `Avis IA (${String(budget.callsUsed)}/${String(budget.maxCalls)})`;
 }
 
-function AiRequestControls(props: {
-  readonly ai: ItemAdvisorAiProps;
-  readonly onQuickAction: () => void;
-}): JSX.Element {
+function AiRequestControls(props: { readonly ai: ItemAdvisorAiProps }): JSX.Element {
   const budget = (): AiBudgetStatus | null => props.ai.envelope?.budget ?? null;
   const fallbackNote = (): string | null => {
     const env = props.ai.envelope;
@@ -154,7 +152,6 @@ function AiRequestControls(props: {
         disabled={props.ai.loading || exhausted()}
         onClick={() => {
           props.ai.onRequest();
-          props.onQuickAction();
         }}
       >
         {formatAiButtonLabel(props.ai.loading, budget())}
@@ -201,7 +198,7 @@ export function AiIndicativeFooter(props: {
         <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
           <AiMacroTags advice={active()} showDetails={props.showDetails} />
           <Show when={props.showDetails}>
-            <AiRequestControls ai={props.ai} onQuickAction={props.onQuickAction} />
+            <AiRequestControls ai={props.ai} />
           </Show>
         </div>
       </div>

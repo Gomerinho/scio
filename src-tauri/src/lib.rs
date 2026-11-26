@@ -9,7 +9,7 @@ use std::time::Duration;
 use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
 use scio_core::ai::coordinator::AiCoordinator;
-use scio_core::ai::types::{AugmentAdviceEnvelope, MatchAdviceEnvelope};
+use scio_core::ai::types::{AugmentAdviceEnvelope, DecisionAdvisor, MatchAdviceEnvelope};
 use scio_core::config::{AiConfig, AiProvider, AppConfig, DataSourceMode, EloBracket};
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
@@ -361,7 +361,7 @@ fn get_secret_status(controller: State<'_, AppController>) -> Result<SecretStatu
 }
 
 #[tauri::command]
-fn save_ai_api_key(
+async fn save_ai_api_key(
     controller: State<'_, AppController>,
     provider: AiProvider,
     api_key: String,
@@ -369,18 +369,22 @@ fn save_ai_api_key(
     let path = controller
         .with_runtime(|rt| Ok(rt.secrets_path.clone()))
         .map_err(|err| err.to_string())?;
-    set_api_key(&path, provider, &api_key).map_err(|err| err.to_string())
+    let status = set_api_key(&path, provider, &api_key).map_err(|err| err.to_string())?;
+    controller.ai_coordinator.lock().await.invalidate_cache();
+    Ok(status)
 }
 
 #[tauri::command]
-fn clear_ai_api_key(
+async fn clear_ai_api_key(
     controller: State<'_, AppController>,
     provider: AiProvider,
 ) -> Result<SecretStatus, String> {
     let path = controller
         .with_runtime(|rt| Ok(rt.secrets_path.clone()))
         .map_err(|err| err.to_string())?;
-    clear_api_key(&path, provider).map_err(|err| err.to_string())
+    let status = clear_api_key(&path, provider).map_err(|err| err.to_string())?;
+    controller.ai_coordinator.lock().await.invalidate_cache();
+    Ok(status)
 }
 
 fn resolve_active_db(
@@ -527,14 +531,29 @@ async fn get_match_decision(
     ))
 }
 
-fn load_ai_settings(controller: &AppController) -> Result<(AiConfig, PathBuf, bool), String> {
-    controller
+fn resolve_ai_runtime(
+    controller: &AppController,
+) -> Result<(AiConfig, Option<Box<dyn DecisionAdvisor>>), String> {
+    let (ai_cfg, secrets_path, is_mock) = controller
         .with_runtime(|rt| {
             let is_mock =
                 rt.active_data_source == DataSourceMode::Mock || rt.machine.snapshot().is_mock;
             Ok((rt.config.ai.clone(), rt.secrets_path.clone(), is_mock))
         })
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    if ai_cfg.provider == AiProvider::Off {
+        return Ok((ai_cfg, None));
+    }
+    let api_key = read_api_key(&secrets_path, ai_cfg.provider).ok().flatten();
+    let advisor = build_advisor(
+        &ai_cfg,
+        api_key.as_deref(),
+        Arc::clone(&controller.ai_http),
+        is_mock,
+    )
+    .ok()
+    .flatten();
+    Ok((ai_cfg, advisor))
 }
 
 #[tauri::command]
@@ -560,17 +579,7 @@ async fn get_ai_match_advice(
     let meta = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
     let decision = evaluate_match_for_target(&in_game, mode, &db, &meta, target_item_id);
     let ctx = build_match_context(&in_game, mode, &decision, &db);
-
-    let (ai_cfg, secrets_path, is_mock) = load_ai_settings(&controller)?;
-    let api_key = read_api_key(&secrets_path, ai_cfg.provider).ok().flatten();
-    let advisor = build_advisor(
-        &ai_cfg,
-        api_key.as_deref(),
-        Arc::clone(&controller.ai_http),
-        is_mock,
-    )
-    .ok()
-    .flatten();
+    let (ai_cfg, advisor) = resolve_ai_runtime(&controller)?;
     let mut ai = controller.ai_coordinator.lock().await;
     ai.advise_match(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
         .await
@@ -615,16 +624,7 @@ async fn get_ai_augment_advice(
         rerolls_remaining,
         (&local, threat.as_ref(), &db),
     );
-    let (ai_cfg, secrets_path, is_mock) = load_ai_settings(&controller)?;
-    let api_key = read_api_key(&secrets_path, ai_cfg.provider).ok().flatten();
-    let advisor = build_advisor(
-        &ai_cfg,
-        api_key.as_deref(),
-        Arc::clone(&controller.ai_http),
-        is_mock,
-    )
-    .ok()
-    .flatten();
+    let (ai_cfg, advisor) = resolve_ai_runtime(&controller)?;
     let mut ai = controller.ai_coordinator.lock().await;
     ai.advise_augments(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
         .await

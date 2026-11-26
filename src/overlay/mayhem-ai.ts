@@ -8,17 +8,23 @@ import type {
   MayhemAugmentSnapshot,
 } from "../shared/types";
 
+const MAX_AUGMENT_CALLS = 8;
+
 export interface MayhemAiController {
   readonly advice: () => AugmentAdvice | null;
+  readonly fallbackReason: () => string | null;
+  readonly exhausted: () => boolean;
   readonly loading: Accessor<boolean>;
   readonly requestManual: () => void;
 }
 
 interface MayhemAiDeps {
   readonly provider: () => AiProvider;
+  readonly prefsKey: () => string;
   readonly offered: () => readonly MayhemAugmentSnapshot[];
   readonly picked: () => readonly MayhemAugmentSnapshot[];
   readonly rerolls: () => number;
+  readonly pauseAuto: () => boolean;
 }
 
 function indicativeAugmentAdvice(envelope: AugmentAdviceEnvelope | null): AugmentAdvice | null {
@@ -37,9 +43,12 @@ export function createMayhemAiController(deps: MayhemAiDeps): MayhemAiController
   const runFetch = (force: boolean): void => {
     const offered = deps.offered();
     const provider = deps.provider();
-    if (provider === "off" || offered.length === 0 || (!force && offered.length < 3)) {
+    if (provider === "off" || offered.length === 0) {
       seq += 1;
       setEnvelope(null);
+      return;
+    }
+    if (!force && (offered.length < 3 || deps.pauseAuto())) {
       return;
     }
     const currentSeq = ++seq;
@@ -65,14 +74,21 @@ export function createMayhemAiController(deps: MayhemAiDeps): MayhemAiController
 
   createEffect(() => {
     deps.provider();
+    deps.prefsKey();
     deps.offered();
     deps.picked();
     deps.rerolls();
+    deps.pauseAuto();
     runFetch(false);
   });
 
   return {
     advice: () => indicativeAugmentAdvice(envelope()),
+    fallbackReason: () => {
+      const env = envelope();
+      return env?.advice.source === "localHeuristic" ? env.budget.fallbackReason : null;
+    },
+    exhausted: () => (envelope()?.budget.augmentCallsUsed ?? 0) >= MAX_AUGMENT_CALLS,
     loading,
     requestManual: () => {
       runFetch(true);

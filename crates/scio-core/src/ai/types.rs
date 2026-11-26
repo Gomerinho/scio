@@ -13,10 +13,6 @@ pub const AI_CONFIDENCE_THRESHOLD: f32 = 0.60;
 pub enum AdvisorError {
     #[error("couche IA non configurée")]
     NotConfigured,
-    #[error("budget d'appels IA atteint")]
-    BudgetExhausted,
-    #[error("timeout IA dépassé")]
-    Timeout,
     #[error("erreur HTTP IA : {0}")]
     Http(String),
     #[error("réponse IA invalide : {0}")]
@@ -105,6 +101,15 @@ pub enum AugmentDecisionChoice {
 }
 
 impl AugmentDecisionChoice {
+    #[must_use]
+    pub const fn from_index(idx: usize) -> Self {
+        match idx {
+            0 => Self::Augment1,
+            1 => Self::Augment2,
+            _ => Self::Augment3,
+        }
+    }
+
     #[must_use]
     pub const fn recommended_index(self) -> Option<usize> {
         match self {
@@ -291,6 +296,8 @@ pub struct AugmentAdviceEnvelope {
 }
 
 pub trait DecisionAdvisor: Send + Sync + fmt::Debug {
+    fn source(&self) -> AdviceSource;
+
     fn advise_match<'a>(
         &'a self,
         ctx: &'a MatchDecisionContext,

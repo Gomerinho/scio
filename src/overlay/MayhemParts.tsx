@@ -2,11 +2,14 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatModifierPercent } from "../shared/format";
 import type {
+  AiProvider,
   AramModifiersSnapshot,
+  AugmentAdvice,
   AugmentEntry,
   AugmentScoreAdvice,
   MayhemAugmentEvaluation,
   MayhemAugmentSnapshot,
+  MayhemPickAdvice,
 } from "../shared/types";
 
 const RARITY_LABELS: Readonly<Record<AugmentEntry["rarity"], string>> = {
@@ -17,6 +20,84 @@ const RARITY_LABELS: Readonly<Record<AugmentEntry["rarity"], string>> = {
 
 export function rarityLabel(rarity: AugmentEntry["rarity"]): string {
   return RARITY_LABELS[rarity];
+}
+
+export function MayhemStatusBanner(props: {
+  readonly picked: readonly MayhemAugmentSnapshot[];
+  readonly rerolls: number;
+  readonly advice: MayhemPickAdvice | null;
+  readonly aiAdvice: AugmentAdvice | null;
+  readonly aiFallback: string | null;
+  readonly aiExhausted: boolean;
+  readonly aiProvider: AiProvider;
+  readonly aiLoading: boolean;
+  readonly onRequestAi: () => void;
+  readonly onReroll: () => void;
+}): JSX.Element {
+  return (
+    <>
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-base-content/75">
+          Acquises :{" "}
+          <strong>
+            {props.picked.length === 0 ? "Aucune" : props.picked.map((a) => a.name).join(", ")}
+          </strong>
+        </span>
+        <div class="flex items-center gap-1.5">
+          <Show when={props.aiProvider !== "off"}>
+            <button
+              type="button"
+              class="btn btn-xs btn-outline btn-secondary"
+              disabled={props.aiLoading || props.aiExhausted}
+              onClick={() => { props.onRequestAi(); }}
+            >
+              {props.aiLoading ? "IA…" : "Avis IA"}
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="btn btn-xs"
+            classList={{
+              "btn-warning": props.advice?.shouldReroll === true,
+              "btn-accent": props.advice?.shouldReroll !== true,
+            }}
+            disabled={props.rerolls === 0}
+            onClick={() => { props.onReroll(); }}
+          >
+            Reroll ({props.rerolls})
+          </button>
+        </div>
+      </div>
+      <Show when={props.advice}>
+        {(adv) => (
+          <div
+            class="flex flex-wrap items-center justify-between gap-1.5 rounded px-2 py-1 text-xs font-medium border"
+            classList={{
+              "bg-warning/15 border-warning/50 text-warning": adv().shouldReroll,
+              "bg-success/10 border-success/35 text-success": !adv().shouldReroll,
+            }}
+          >
+            <span>{adv().rerollReason}</span>
+            <Show
+              when={props.aiAdvice}
+              fallback={
+                <Show when={props.aiFallback}>
+                  {(note) => <span class="text-[10px] text-base-content/60">{note()}</span>}
+                </Show>
+              }
+            >
+              {(ai) => (
+                <span class="badge badge-secondary badge-xs tabular-nums">
+                  {ai().source === "mock" ? "IA Mock" : "IA"}{" "}
+                  {Math.round(ai().confidence * 100)}% • {ai().microReason}
+                </span>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
+    </>
+  );
 }
 
 export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }): JSX.Element {
