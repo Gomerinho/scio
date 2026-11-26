@@ -7,6 +7,7 @@ use std::time::Duration;
 use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
 use scio_core::ai::coordinator::AiCoordinator;
+use scio_core::ai::types::DecisionAdvisor;
 use scio_core::config::{AiProvider, AppConfig};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::types::{GameMap, PatchDatabase};
@@ -184,6 +185,15 @@ fn handle_decision(rt: &DevRuntime, body: &str) -> (u16, String) {
     json_ok(&decision)
 }
 
+fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
+    let secret = provider_secret_key(rt.config.ai.provider)
+        .and_then(|slot| rt.secrets.get(slot))
+        .map(String::as_str);
+    build_advisor(&rt.config.ai, secret, Arc::clone(&rt.ai_http), true)
+        .ok()
+        .flatten()
+}
+
 fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
     let payload: AiMatchPayload = serde_json::from_str(body).unwrap_or(AiMatchPayload {
         target_item_id: None,
@@ -204,12 +214,7 @@ fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
     let meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
     let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, payload.target_item_id);
     let ctx = build_match_context(in_game, mode, &decision, &rt.db);
-    let secret = provider_secret_key(rt.config.ai.provider)
-        .and_then(|slot| rt.secrets.get(slot))
-        .map(String::as_str);
-    let advisor = build_advisor(&rt.config.ai, secret, Arc::clone(&rt.ai_http), true)
-        .ok()
-        .flatten();
+    let advisor = build_dev_advisor(rt);
     match rt.tokio_rt.block_on(rt.ai.advise_match(
         &ctx,
         &rt.config.ai,
@@ -245,12 +250,7 @@ fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
         payload.rerolls_remaining,
         (&local, threat.as_ref(), &rt.db),
     );
-    let secret = provider_secret_key(rt.config.ai.provider)
-        .and_then(|slot| rt.secrets.get(slot))
-        .map(String::as_str);
-    let advisor = build_advisor(&rt.config.ai, secret, Arc::clone(&rt.ai_http), true)
-        .ok()
-        .flatten();
+    let advisor = build_dev_advisor(rt);
     match rt.tokio_rt.block_on(rt.ai.advise_augments(
         &ctx,
         &rt.config.ai,
@@ -372,6 +372,7 @@ fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u1
                         .secrets
                         .insert(String::from(slot), payload.api_key.trim().to_owned());
                 }
+                rt.ai.invalidate_cache();
                 json_ok(&status_from_map(&rt.secrets))
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
@@ -381,6 +382,7 @@ fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u1
                 if let Some(slot) = provider_secret_key(payload.provider) {
                     let _ = rt.secrets.remove(slot);
                 }
+                rt.ai.invalidate_cache();
                 json_ok(&status_from_map(&rt.secrets))
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),

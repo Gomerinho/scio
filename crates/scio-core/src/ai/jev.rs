@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::ai::context::{compact_augment_payload, compact_match_payload};
 use crate::ai::parse::{
     enforce_reroll_legality, normalize_confidence, parse_augment_decision, parse_sitting_choice,
-    parse_win_condition, resolve_enemy_name, validate_model_segment,
+    parse_win_condition, resolve_enemy_name, validate_model_segment, validate_provider_base_url,
 };
 use crate::ai::types::{
     AI_CONFIDENCE_THRESHOLD, AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionChoice,
@@ -53,11 +53,7 @@ impl JevAdvisor {
         } else {
             validate_model_segment(model)?
         };
-        let endpoint = if base_url.trim().is_empty() {
-            String::from(DEFAULT_JEV_BASE_URL)
-        } else {
-            base_url.trim().trim_end_matches('/').to_owned()
-        };
+        let endpoint = validate_provider_base_url(base_url, DEFAULT_JEV_BASE_URL)?;
         Ok(Self {
             http,
             api_key: key.to_owned(),
@@ -97,6 +93,10 @@ impl JevAdvisor {
 }
 
 impl DecisionAdvisor for JevAdvisor {
+    fn source(&self) -> AdviceSource {
+        AdviceSource::Jev
+    }
+
     fn advise_match<'a>(
         &'a self,
         ctx: &'a MatchDecisionContext,

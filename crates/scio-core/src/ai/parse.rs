@@ -1,4 +1,5 @@
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 
 use crate::ai::types::{
     AI_CONFIDENCE_THRESHOLD, AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionChoice,
@@ -8,13 +9,14 @@ use crate::ai::types::{
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireMatchResponse {
+    #[serde(deserialize_with = "deserialize_u32_flexible")]
     pub(crate) best_next_item: u32,
     pub(crate) confidence: f32,
     #[serde(default)]
     pub(crate) micro_reason: String,
     #[serde(default)]
     pub(crate) sitting_component: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_opt_u32_flexible")]
     pub(crate) component_priority_override: Option<u32>,
     #[serde(default)]
     pub(crate) win_condition: String,
@@ -43,6 +45,42 @@ pub(crate) struct WireAugmentResponse {
 
 const fn default_confidence() -> f32 {
     0.75
+}
+
+fn deserialize_u32_flexible<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    match value {
+        Value::Number(num) => num
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| serde::de::Error::custom("entier u32 attendu")),
+        Value::String(text) => text
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| serde::de::Error::custom("identifiant numérique attendu")),
+        _ => Err(serde::de::Error::custom("identifiant d'item invalide")),
+    }
+}
+
+fn deserialize_opt_u32_flexible<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u32>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    let Some(inner) = value else {
+        return Ok(None);
+    };
+    match inner {
+        Value::Number(num) => Ok(num.as_u64().and_then(|v| u32::try_from(v).ok())),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+                Ok(None)
+            } else {
+                Ok(trimmed.parse::<u32>().ok())
+            }
+        }
+        _ => Ok(None),
+    }
 }
 
 pub(crate) fn extract_json_slice(raw: &str) -> &str {
@@ -145,18 +183,34 @@ fn align_augment_scores(
     wire_scores: &[WireAugmentScore],
     ctx: &AugmentDecisionContext,
 ) -> Result<Vec<AugmentScoreAdvice>, AdvisorError> {
-    let mut out = Vec::with_capacity(ctx.candidate_augments.len());
+    let mut matched_indices: Vec<Option<usize>> = vec![None; ctx.candidate_augments.len()];
+    let mut used = vec![false; wire_scores.len()];
+    let mut exact_matches = 0_usize;
+
     for (idx, cand) in ctx.candidate_augments.iter().enumerate() {
         let slot_key = format!("augment_{}", idx + 1);
-        let found = wire_scores.iter().find(|entry| {
-            entry.augment_id.eq_ignore_ascii_case(&cand.id)
-                || entry.augment_id.eq_ignore_ascii_case(&cand.name)
-                || entry.augment_id.eq_ignore_ascii_case(&slot_key)
-        });
-        let matched = found.or_else(|| wire_scores.get(idx)).ok_or_else(|| {
-            AdvisorError::InvalidResponse(format!("note manquante pour {}", cand.id))
-        })?;
-        if !matched.score.is_finite() {
+        if let Some((w_idx, _)) = wire_scores.iter().enumerate().find(|(w_idx, entry)| {
+            !used[*w_idx]
+                && (entry.augment_id.eq_ignore_ascii_case(&cand.id)
+                    || entry.augment_id.eq_ignore_ascii_case(&cand.name)
+                    || entry.augment_id.eq_ignore_ascii_case(&slot_key))
+        }) {
+            used[w_idx] = true;
+            matched_indices[idx] = Some(w_idx);
+            exact_matches += 1;
+        }
+    }
+
+    let allow_positional = exact_matches == 0 && wire_scores.len() == ctx.candidate_augments.len();
+    let mut out = Vec::with_capacity(ctx.candidate_augments.len());
+    for (idx, cand) in ctx.candidate_augments.iter().enumerate() {
+        let w_idx = matched_indices[idx]
+            .or_else(|| allow_positional.then_some(idx))
+            .ok_or_else(|| {
+                AdvisorError::InvalidResponse(format!("note manquante pour {}", cand.id))
+            })?;
+        let entry = &wire_scores[w_idx];
+        if !entry.score.is_finite() {
             return Err(AdvisorError::InvalidResponse(String::from(
                 "note d'augment non finie",
             )));
@@ -164,8 +218,8 @@ fn align_augment_scores(
         out.push(AugmentScoreAdvice {
             augment_id: cand.id.clone(),
             name: cand.name.clone(),
-            score: matched.score.clamp(1.0, 10.0),
-            micro_reason: sanitize_micro_reason(&matched.micro_reason, &cand.local_reason),
+            score: entry.score.clamp(1.0, 10.0),
+            micro_reason: sanitize_micro_reason(&entry.micro_reason, &cand.local_reason),
         });
     }
     Ok(out)
@@ -182,11 +236,7 @@ pub(crate) fn enforce_reroll_legality(
             .enumerate()
             .max_by(|(_, a), (_, b)| a.score.total_cmp(&b.score))
             .map_or(0, |(idx, _)| idx);
-        return match best_idx {
-            0 => AugmentDecisionChoice::Augment1,
-            1 => AugmentDecisionChoice::Augment2,
-            _ => AugmentDecisionChoice::Augment3,
-        };
+        return AugmentDecisionChoice::from_index(best_idx);
     }
     decision
 }
@@ -280,4 +330,22 @@ pub(crate) fn validate_model_segment(model: &str) -> Result<&str, AdvisorError> 
         )));
     }
     Ok(trimmed)
+}
+
+pub(crate) fn validate_provider_base_url(
+    raw: &str,
+    default_url: &str,
+) -> Result<String, AdvisorError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::from(default_url));
+    }
+    if trimmed.contains('\\') || trimmed.contains('?') || trimmed.contains('#') {
+        return Err(AdvisorError::InvalidResponse(String::from(
+            "URL API IA invalide",
+        )));
+    }
+    crate::config::validate_ai_base_url(trimmed)
+        .map_err(|err| AdvisorError::InvalidResponse(err.to_string()))?;
+    Ok(trimmed.trim_end_matches('/').to_owned())
 }

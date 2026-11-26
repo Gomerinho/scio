@@ -109,6 +109,10 @@ impl CountingAdvisor {
 }
 
 impl DecisionAdvisor for CountingAdvisor {
+    fn source(&self) -> AdviceSource {
+        self.inner.source()
+    }
+
     fn advise_match<'a>(
         &'a self,
         ctx: &'a MatchDecisionContext,
@@ -231,7 +235,8 @@ async fn coordinator_enforces_gates_dedup_cooldown_and_budget() -> Result<(), Ad
     let cooling = coord
         .advise_match(&ctx, &cfg, Some(&advisor), false)
         .await?;
-    assert_eq!(cooling.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(cooling.advice.source, AdviceSource::Mock);
+    assert!(cooling.advice.from_cache);
     assert!(cooling.budget.cooldown_remaining_sec > 0);
     assert_eq!(advisor.count(), 1);
 
@@ -244,13 +249,144 @@ async fn coordinator_enforces_gates_dedup_cooldown_and_budget() -> Result<(), Ad
 
     ctx.player.current_gold = 3000;
     let capped = coord.advise_match(&ctx, &cfg, Some(&advisor), true).await?;
-    assert_eq!(capped.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(capped.advice.source, AdviceSource::Mock);
+    assert!(capped.advice.from_cache);
     assert_eq!(advisor.count(), 2);
 
     ctx.match_info.game_time_sec = 60;
     let new_game = coord.advise_match(&ctx, &cfg, Some(&advisor), true).await?;
     assert_eq!(new_game.advice.source, AdviceSource::Mock);
     assert_eq!(new_game.budget.calls_used, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn coordinator_prevents_failure_retry_storm_and_busts_cache_on_source_change()
+-> Result<(), AdvisorError> {
+    let mut ctx = sample_rift_context()?;
+    let cfg = AiConfig {
+        provider: AiProvider::GeminiFlashLite,
+        max_calls_per_game: 6,
+        ..AiConfig::default()
+    };
+    let broken = CountingAdvisor::new(MockAdvisor::failing("503"));
+    let mut coord = AiCoordinator::default();
+
+    let first_err = coord.advise_match(&ctx, &cfg, Some(&broken), false).await?;
+    assert_eq!(first_err.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(broken.count(), 1);
+    assert_eq!(
+        first_err.budget.fallback_reason.as_deref(),
+        Some("API IA indisponible — fallback local")
+    );
+
+    ctx.player.current_gold += 400;
+    ctx.match_info.game_time_sec += 10;
+    let blocked = coord.advise_match(&ctx, &cfg, Some(&broken), false).await?;
+    assert_eq!(blocked.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(broken.count(), 1);
+
+    let mock_ok = MockAdvisor::default();
+    let cached_mock = coord.advise_match(&ctx, &cfg, Some(&mock_ok), true).await?;
+    assert_eq!(cached_mock.advice.source, AdviceSource::Mock);
+
+    let target = ctx.candidate_items[0].item_id;
+    let gemini_json = serde_json::json!({
+        "candidates": [{ "content": { "parts": [{ "text": format!(
+            r#"{{"best_next_item":"{target}","confidence":0.82,"micro_reason":"Syndra burst","sitting_component":"none","component_priority_override":"none","win_condition":"peel_carry"}}"#
+        ) }] } }]
+    })
+    .to_string();
+    let gemini =
+        GeminiFlashLiteAdvisor::new(Arc::new(StubJsonHttp::ok(&gemini_json)), "AIzaKey", "", "")?;
+    let switched = coord.advise_match(&ctx, &cfg, Some(&gemini), true).await?;
+    assert_eq!(switched.advice.source, AdviceSource::GeminiFlashLite);
+    assert!(!switched.advice.from_cache);
+    Ok(())
+}
+
+#[tokio::test]
+async fn coordinator_gates_dedups_and_blocks_augment_retry_storm() -> Result<(), AdvisorError> {
+    let mut aug_ctx = sample_mayhem_context()?;
+    let cfg = AiConfig {
+        provider: AiProvider::OpenAiCompatible,
+        max_calls_per_game: 6,
+        ..AiConfig::default()
+    };
+    let advisor = CountingAdvisor::new(MockAdvisor::default());
+    let mut coord = AiCoordinator::default();
+
+    let mut partial = aug_ctx.clone();
+    partial.candidate_augments.truncate(2);
+    let skipped = coord
+        .advise_augments(&partial, &cfg, Some(&advisor), false)
+        .await?;
+    assert_eq!(skipped.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(advisor.count(), 0);
+
+    let first = coord
+        .advise_augments(&aug_ctx, &cfg, Some(&advisor), false)
+        .await?;
+    assert_eq!(first.advice.source, AdviceSource::Mock);
+    assert_eq!(first.budget.augment_calls_used, 1);
+
+    let cached = coord
+        .advise_augments(&aug_ctx, &cfg, Some(&advisor), false)
+        .await?;
+    assert!(cached.advice.from_cache);
+    assert_eq!(advisor.count(), 1);
+
+    let failing = CountingAdvisor::new(MockAdvisor::failing("timeout"));
+    aug_ctx.rerolls_remaining = 1;
+    let err_once = coord
+        .advise_augments(&aug_ctx, &cfg, Some(&failing), false)
+        .await?;
+    assert_eq!(err_once.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(failing.count(), 1);
+    let err_blocked = coord
+        .advise_augments(&aug_ctx, &cfg, Some(&failing), false)
+        .await?;
+    assert_eq!(err_blocked.advice.source, AdviceSource::LocalHeuristic);
+    assert_eq!(failing.count(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn providers_reject_swapped_augment_scores_and_unsafe_base_urls() -> Result<(), AdvisorError>
+{
+    let aug_ctx = sample_mayhem_context()?;
+    let swapped_body = serde_json::json!({
+        "choices": [{ "message": { "content": format!(
+            r#"{{"augment_decision":"augment_1","confidence":0.8,"micro_reason":"Test","augment_scores":[{{"augment_id":"{}","score":9.0,"micro_reason":"A"}},{{"augment_id":"{}","score":3.0,"micro_reason":"B"}}]}}"#,
+            aug_ctx.candidate_augments[2].id, aug_ctx.candidate_augments[0].id
+        ) } }]
+    })
+    .to_string();
+    let bad_openai =
+        OpenAiCompatibleAdvisor::new(Arc::new(StubJsonHttp::ok(&swapped_body)), "gsk_key", "", "")?;
+    assert!(matches!(
+        bad_openai.advise_augments(&aug_ctx).await,
+        Err(AdvisorError::InvalidResponse(_))
+    ));
+
+    assert!(
+        OpenAiCompatibleAdvisor::new(
+            Arc::new(StubJsonHttp::ok("{}")),
+            "gsk_key",
+            "",
+            "http://api.groq.com/openai/v1",
+        )
+        .is_err()
+    );
+    assert!(
+        GeminiFlashLiteAdvisor::new(
+            Arc::new(StubJsonHttp::ok("{}")),
+            "AIzaKey",
+            "",
+            "https://evil.example/v1?leak=1",
+        )
+        .is_err()
+    );
     Ok(())
 }
 
