@@ -1,8 +1,34 @@
+use serde::{Deserialize, Serialize};
+
 use crate::data::types::{
     AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile, PatchDatabase,
     normalize_lookup,
 };
+use crate::engine::threat::EnemyThreatProfile;
 use crate::meta::types::AugmentSynergy;
+use crate::state::MayhemAugmentSnapshot;
+
+const REROLL_SCORE_THRESHOLD: f32 = 7.0;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MayhemAugmentEvaluation {
+    pub id: String,
+    pub name: String,
+    pub rarity: String,
+    pub tier: String,
+    pub score: f32,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MayhemPickAdvice {
+    pub evaluations: Vec<MayhemAugmentEvaluation>,
+    pub best_index: Option<usize>,
+    pub should_reroll: bool,
+    pub reroll_reason: String,
+}
 
 #[must_use]
 pub fn synergies_for(champion_key: &str, db: Option<&PatchDatabase>) -> Vec<AugmentSynergy> {
@@ -16,6 +42,144 @@ pub fn synergies_for(champion_key: &str, db: Option<&PatchDatabase>) -> Vec<Augm
     }
 
     curated_fallback_synergies(champion_key)
+}
+
+#[must_use]
+pub fn evaluate_offered_augments(
+    champion_name: &str,
+    offered: &[MayhemAugmentSnapshot],
+    picked: &[MayhemAugmentSnapshot],
+    rerolls_remaining: u8,
+    context: (Option<&EnemyThreatProfile>, Option<&PatchDatabase>),
+) -> MayhemPickAdvice {
+    let (threat, db) = context;
+    let profile = db.and_then(|database| database.champion_by_name(champion_name));
+    let picked_norms: Vec<String> = picked
+        .iter()
+        .map(|aug| normalize_lookup(&format!("{} {}", aug.id, aug.name)))
+        .collect();
+
+    let evaluations: Vec<MayhemAugmentEvaluation> = offered
+        .iter()
+        .map(|aug| score_offered_one(aug, profile, &picked_norms, threat))
+        .collect();
+
+    let best = evaluations
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.score.total_cmp(&b.score));
+    let best_index = best.map(|(idx, _)| idx);
+    let best_score = best.map_or(0.0, |(_, item)| item.score);
+
+    let (should_reroll, reroll_reason) = if evaluations.is_empty() {
+        (false, String::from("Saisis les 3 augments proposées"))
+    } else if rerolls_remaining > 0 && best_score < REROLL_SCORE_THRESHOLD {
+        (
+            true,
+            format!(
+                "Meilleur choix faible ({best_score:.1}/10) — Reroll conseillé ({rerolls_remaining} restant)"
+            ),
+        )
+    } else if let Some((_, top)) = best {
+        (
+            false,
+            format!("Garder : {} ({:.1}/10)", top.name, top.score),
+        )
+    } else {
+        (false, String::new())
+    };
+
+    MayhemPickAdvice {
+        evaluations,
+        best_index,
+        should_reroll,
+        reroll_reason,
+    }
+}
+
+fn score_offered_one(
+    aug: &MayhemAugmentSnapshot,
+    profile: Option<&ChampionProfile>,
+    picked_norms: &[String],
+    threat: Option<&EnemyThreatProfile>,
+) -> MayhemAugmentEvaluation {
+    let haystack = format!("{} {} {}", aug.id, aug.name, aug.summary).to_lowercase();
+    let rarity_base = rarity_base_from_label(&aug.tier);
+    let (mut bonus, mut reason) = profile.map_or((1.0, "Synergie ARAM: Mayhem"), |champ| {
+        archetype_synergy_bonus(champ, &haystack)
+    });
+
+    let own_norm = normalize_lookup(&format!("{} {}", aug.id, aug.name));
+    let has_combo = picked_norms
+        .iter()
+        .any(|p| is_combo_pair(p, &own_norm, &haystack));
+    if has_combo {
+        bonus += 1.0;
+        reason = "Combo fort avec augment acquise";
+    }
+    if haystack.contains("-10 % dégâts") || haystack.contains("-10% dégâts") {
+        let is_carry = profile.is_some_and(|p| {
+            p.archetypes.contains(&ChampionArchetype::Marksman)
+                || p.archetypes.contains(&ChampionArchetype::Assassin)
+        });
+        if is_carry {
+            bonus -= 1.6;
+            reason = "Malus dégâts pénalisant pour carry";
+        }
+    }
+    if let Some(th) = threat
+        && (th.burst_ad >= 0.55 || th.burst_ap >= 0.55)
+        && (haystack.contains("pv") || haystack.contains("bouclier") || haystack.contains("portée"))
+    {
+        bonus += 0.45;
+    }
+
+    let score = (rarity_base + bonus).clamp(1.0, 10.0);
+    MayhemAugmentEvaluation {
+        id: aug.id.clone(),
+        name: aug.name.clone(),
+        rarity: aug.tier.clone(),
+        tier: String::from(tier_for_score(score)),
+        score,
+        reason: String::from(reason),
+    }
+}
+
+fn is_combo_pair(picked: &str, offered: &str, offered_text: &str) -> bool {
+    let as_combo = (picked.contains("tapdancer") || picked.contains("claquettes"))
+        && (offered.contains("dualwield")
+            || offered.contains("scoped")
+            || offered.contains("lightning")
+            || offered_text.contains("vitesse d'attaque")
+            || offered_text.contains("portée d'attaque"));
+    let crit_combo = (picked.contains("jeweled") || picked.contains("gantelet"))
+        && (offered.contains("vulnerability") || offered.contains("eureka"));
+    as_combo || crit_combo
+}
+
+fn rarity_base_from_label(label: &str) -> f32 {
+    let norm = normalize_lookup(label);
+    if norm.contains("prism") {
+        6.4
+    } else if norm.contains("or") || norm.contains("gold") {
+        5.6
+    } else {
+        5.0
+    }
+}
+
+const fn tier_for_score(score: f32) -> &'static str {
+    if score >= 8.4 {
+        "S+"
+    } else if score >= 7.4 {
+        "S"
+    } else if score >= 6.4 {
+        "A"
+    } else if score >= 5.2 {
+        "B"
+    } else {
+        "C"
+    }
 }
 
 fn compute_local_synergies(profile: &ChampionProfile, db: &PatchDatabase) -> Vec<AugmentSynergy> {
@@ -49,21 +213,12 @@ fn score_augment_for_champion(profile: &ChampionProfile, aug: &AugmentEntry) -> 
 
     let (bonus, reason) = archetype_synergy_bonus(profile, &haystack);
     let score = (rarity_base + bonus).clamp(1.0, 10.0);
-    let tier = if score >= 8.4 {
-        "S+"
-    } else if score >= 7.4 {
-        "S"
-    } else if score >= 6.4 {
-        "A"
-    } else {
-        "B"
-    };
 
     AugmentSynergy {
         augment_id: Some(aug.id),
         api_name: aug.api_name.clone(),
         name: aug.name.clone(),
-        tier: String::from(tier),
+        tier: String::from(tier_for_score(score)),
         synergy_score: score,
         reason: String::from(reason),
     }
@@ -73,6 +228,7 @@ const MARKSMAN_TERMS: &[&str] = &[
     "vitesse d'attaque",
     "portée d'attaque",
     "vos attaques",
+    "double attaque",
     "tempo mortel",
     "à l'impact",
     "onhit",
@@ -167,7 +323,7 @@ fn curated_fallback_synergies(champion_key: &str) -> Vec<AugmentSynergy> {
         "jinx" | "kaisa" | "caitlyn" | "kogmaw" => &[
             (
                 "ARAM_TapDancer",
-                "Danse effrénée",
+                "Danseur de claquettes",
                 "S+",
                 9.4,
                 "Vitesse d'attaque et kiting infinis",
@@ -181,7 +337,7 @@ fn curated_fallback_synergies(champion_key: &str) -> Vec<AugmentSynergy> {
             ),
             (
                 "ARAM_SymphonyOfWar",
-                "Symphonie martiale",
+                "Symphonie de la guerre",
                 "A",
                 8.0,
                 "Tempo mortel + Conquérant cumulés",
@@ -223,4 +379,85 @@ fn curated_fallback_synergies(champion_key: &str) -> Vec<AugmentSynergy> {
             reason: String::from(*reason),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::evaluate_offered_augments;
+    use crate::data::builtin::builtin_fallback_db;
+    use crate::state::MayhemAugmentSnapshot;
+
+    fn aug(id: &str, name: &str, tier: &str, summary: &str) -> MayhemAugmentSnapshot {
+        MayhemAugmentSnapshot {
+            id: String::from(id),
+            name: String::from(name),
+            tier: String::from(tier),
+            summary: String::from(summary),
+        }
+    }
+
+    #[test]
+    fn offered_augments_rank_combo_and_recommend_reroll_on_weak_rolls() {
+        let db = builtin_fallback_db();
+        let picked = vec![aug(
+            "tap_dancer",
+            "Danseur de claquettes",
+            "Prismatique",
+            "Vitesse de déplacement et vitesse d'attaque",
+        )];
+        let strong_offer = vec![
+            aug(
+                "celestial_body",
+                "Corps céleste",
+                "Or",
+                "+1 000 PV, -10 % dégâts infligés",
+            ),
+            aug(
+                "dual_wield",
+                "Ambidextrie",
+                "Prismatique",
+                "Double attaque à effets réduits",
+            ),
+            aug(
+                "witchful_thinking",
+                "Pensée magique",
+                "Argent",
+                "+70 puissance",
+            ),
+        ];
+
+        let strong =
+            evaluate_offered_augments("Jinx", &strong_offer, &picked, 2, (None, Some(&db)));
+        assert_eq!(strong.best_index, Some(1));
+        assert!(!strong.should_reroll);
+        assert!(strong.evaluations[1].score > strong.evaluations[0].score);
+
+        let weak_offer = vec![
+            aug(
+                "celestial_body",
+                "Corps céleste",
+                "Or",
+                "+1 000 PV, -10 % dégâts infligés",
+            ),
+            aug(
+                "witchful_thinking",
+                "Pensée magique",
+                "Argent",
+                "+70 puissance",
+            ),
+            aug(
+                "first_aid_kit",
+                "Trousse de secours",
+                "Argent",
+                "+25 % soins sur un allié",
+            ),
+        ];
+        let weak = evaluate_offered_augments("Jinx", &weak_offer, &picked, 2, (None, Some(&db)));
+        assert!(weak.should_reroll);
+        assert!(weak.reroll_reason.contains("Reroll"));
+
+        let no_rerolls =
+            evaluate_offered_augments("Jinx", &weak_offer, &picked, 0, (None, Some(&db)));
+        assert!(!no_rerolls.should_reroll);
+    }
 }

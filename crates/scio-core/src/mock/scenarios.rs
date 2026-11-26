@@ -314,6 +314,8 @@ fn materialize_players(fixtures: &[PlayerFixture]) -> Vec<PlayerSnapshot> {
                 })
                 .collect();
             let equipped_gold = items.iter().map(|it| it.total_gold).sum();
+            let secondary_rune_tree = matches!(entry.champion, "Syndra" | "Nautilus")
+                .then(|| String::from("Inspiration"));
             PlayerSnapshot {
                 champion: String::from(entry.champion),
                 team: String::from(entry.team),
@@ -331,7 +333,7 @@ fn materialize_players(fixtures: &[PlayerFixture]) -> Vec<PlayerSnapshot> {
                 equipped_gold,
                 is_local_player: entry.is_local_player,
                 keystone_rune: None,
-                secondary_rune_tree: None,
+                secondary_rune_tree,
                 is_dead: false,
                 respawn_timer_sec: 0,
             }

@@ -113,7 +113,8 @@ impl MetaService {
 }
 
 fn can_disk_cache_query(query: &MetaQuery, db: Option<&PatchDatabase>) -> bool {
-    let concrete_patch = !query.patch.is_empty() && query.patch != "latest";
+    let concrete_patch =
+        !query.patch.is_empty() && query.patch != "latest" && query.patch != "offline";
     concrete_patch && (!query.role.is_aram_like() || db.is_some())
 }
 
@@ -165,7 +166,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::MetaService;
+    use super::{MetaService, can_disk_cache_query};
     use crate::config::EloBracket;
     use crate::data::types::{
         AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
@@ -486,10 +487,17 @@ mod tests {
         assert!(partial.rune_page.is_some());
         assert!(!service.cache_path_for(&query).exists());
 
-        let mut latest_query = query;
+        let mut latest_query = query.clone();
         latest_query.patch = String::from("latest");
+        assert!(!can_disk_cache_query(&latest_query, None));
         let _ = service.resolve_meta(&latest_query, None).await;
         assert!(!service.cache_path_for(&latest_query).exists());
+
+        let mut offline_query = query;
+        offline_query.patch = String::from("offline");
+        assert!(!can_disk_cache_query(&offline_query, None));
+        let _ = service.resolve_meta(&offline_query, None).await;
+        assert!(!service.cache_path_for(&offline_query).exists());
         Ok(())
     }
 

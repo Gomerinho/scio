@@ -1,0 +1,148 @@
+import type {
+  AppConfig,
+  AppSnapshot,
+  AugmentEntry,
+  ChampSelectBundle,
+  MatchDecision,
+  MayhemPickAdvice,
+  OverlayWidget,
+  SecretStatus,
+  WidgetLayout,
+} from "./types";
+
+const MOCK_BASE = "/__mock";
+
+export const DEFAULT_WIDGET_LAYOUTS: Readonly<Record<OverlayWidget, WidgetLayout>> = {
+  goldDiff: { x: 1.5, y: 2.0, width: 24.0, opacity: 0.9 },
+  objectives: { x: 76.0, y: 2.0, width: 22.5, opacity: 0.9 },
+  items: { x: 1.5, y: 34.0, width: 28.0, opacity: 0.92 },
+  summoners: { x: 76.0, y: 34.0, width: 22.5, opacity: 0.88 },
+  mayhem: { x: 31.0, y: 2.0, width: 42.0, opacity: 0.92 },
+};
+
+export const DEFAULT_SNAPSHOT: AppSnapshot = {
+  phase: "idle",
+  gameMode: null,
+  activeScenario: "idle",
+  isMock: true,
+  champSelect: null,
+  inGame: null,
+  lastEventNote: "En attente du client League of Legends",
+};
+
+export const DEFAULT_CONFIG: AppConfig = {
+  eloBracket: "emeraldPlus",
+  autostart: false,
+  dataSource: "live",
+  lcuLockfilePath: "",
+  championPool: {
+    top: [],
+    jungle: [],
+    mid: [],
+    bottom: [],
+    support: [],
+  },
+  hotkeys: {
+    toggleOverlay: "F8",
+    editLayout: "Alt+Shift+E",
+    interactiveUnlock: "Alt+Shift+C",
+  },
+  overlay: {
+    opacity: 0.88,
+    enabledWidgets: ["goldDiff", "objectives", "items", "summoners", "mayhem"],
+    soundAlerts: true,
+    widgets: DEFAULT_WIDGET_LAYOUTS,
+  },
+  ai: {
+    provider: "off",
+    maxCallsPerGame: 8,
+    model: "gemini-2.5-flash-lite",
+    baseUrl: "",
+  },
+};
+
+export const DEFAULT_SECRET_STATUS: SecretStatus = {
+  geminiConfigured: false,
+  geminiHint: "",
+  openAiConfigured: false,
+  openAiHint: "",
+  jevConfigured: false,
+  jevHint: "",
+};
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+export function isAppSnapshot(value: unknown): value is AppSnapshot {
+  return isObjectRecord(value) && typeof value["phase"] === "string" && "activeScenario" in value;
+}
+
+export function isAppConfig(value: unknown): value is AppConfig {
+  if (!isObjectRecord(value) || typeof value["eloBracket"] !== "string") {
+    return false;
+  }
+  const overlay = value["overlay"];
+  return (
+    isObjectRecord(overlay) &&
+    isObjectRecord(overlay["widgets"]) &&
+    isObjectRecord(value["championPool"]) &&
+    isObjectRecord(value["hotkeys"])
+  );
+}
+
+export function isMatchDecision(value: unknown): value is MatchDecision {
+  return isObjectRecord(value) && "gold" in value && "threat" in value && "itemization" in value;
+}
+
+export function isChampSelectBundle(value: unknown): value is ChampSelectBundle {
+  return isObjectRecord(value) && "meta" in value && "counters" in value;
+}
+
+export function isSecretStatus(value: unknown): value is SecretStatus {
+  return isObjectRecord(value) && typeof value["geminiConfigured"] === "boolean";
+}
+
+export function isAugmentList(value: unknown): value is readonly AugmentEntry[] {
+  return Array.isArray(value);
+}
+
+export function isStringList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+export function isMayhemAdvice(value: unknown): value is MayhemPickAdvice {
+  return isObjectRecord(value) && Array.isArray(value["evaluations"]);
+}
+
+export interface MockRequest<T> {
+  readonly path: string;
+  readonly method: "GET" | "POST";
+  readonly fallback: T;
+  readonly guard: (value: unknown) => value is T;
+  readonly body?: unknown;
+}
+
+export async function devMockRequest<T>(req: MockRequest<T>): Promise<T> {
+  if (!import.meta.env.DEV) {
+    return req.fallback;
+  }
+  try {
+    const init: RequestInit =
+      req.body === undefined
+        ? { method: req.method }
+        : {
+            method: req.method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(req.body),
+          };
+    const response = await fetch(`${MOCK_BASE}${req.path}`, init);
+    if (!response.ok) {
+      return req.fallback;
+    }
+    const parsed: unknown = await response.json();
+    return req.guard(parsed) ? parsed : req.fallback;
+  } catch {
+    return req.fallback;
+  }
+}

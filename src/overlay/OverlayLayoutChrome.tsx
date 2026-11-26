@@ -1,0 +1,212 @@
+import { For, Show, type JSX } from "solid-js";
+
+import { formatWidgetLabel } from "../shared/format";
+import type { OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
+
+export const ALL_WIDGETS: readonly OverlayWidget[] = [
+  "goldDiff",
+  "objectives",
+  "items",
+  "summoners",
+  "mayhem",
+];
+
+export interface PointerOrigin {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
+export interface CanvasSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface TransformArgs {
+  readonly rect: CanvasSize;
+  readonly origin: PointerOrigin;
+  readonly base: WidgetLayout;
+  readonly kind: "drag" | "resize";
+  readonly onDraft: (layout: WidgetLayout) => void;
+  readonly onCommit: (layout: WidgetLayout) => void;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function startPointerTransform(args: TransformArgs): () => void {
+  let latest = args.base;
+  const stop = (): void => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+  };
+  const onMove = (moveEvent: Readonly<PointerOrigin>): void => {
+    const dxPct = ((moveEvent.clientX - args.origin.clientX) / args.rect.width) * 100;
+    const dyPct = ((moveEvent.clientY - args.origin.clientY) / args.rect.height) * 100;
+    latest =
+      args.kind === "drag"
+        ? {
+            ...args.base,
+            x: Math.round(clamp(args.base.x + dxPct, 0, 92) * 10) / 10,
+            y: Math.round(clamp(args.base.y + dyPct, 0, 92) * 10) / 10,
+          }
+        : {
+            ...args.base,
+            width: Math.round(clamp(args.base.width + dxPct, 14, 65) * 10) / 10,
+          };
+    args.onDraft(latest);
+  };
+  const onUp = (): void => {
+    stop();
+    args.onCommit(latest);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+  return stop;
+}
+
+export function EditToolbar(props: {
+  readonly config: OverlayConfig;
+  readonly onToggleWidget: (widget: OverlayWidget) => void;
+  readonly onResetLayouts: () => void;
+  readonly onFinish: () => void;
+}): JSX.Element {
+  return (
+    <div class="scio-surface pointer-events-auto mb-2 flex flex-wrap items-center justify-between gap-2 rounded-box px-3 py-2 border border-primary/50">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="badge badge-primary badge-xs font-semibold">MODE ÉDITION</span>
+        <For each={ALL_WIDGETS}>
+          {(widget) => (
+            <button
+              type="button"
+              class="btn btn-xs"
+              classList={{
+                "btn-secondary": props.config.enabledWidgets.includes(widget),
+                "btn-ghost": !props.config.enabledWidgets.includes(widget),
+              }}
+              onClick={() => {
+                props.onToggleWidget(widget);
+              }}
+            >
+              {formatWidgetLabel(widget)}
+            </button>
+          )}
+        </For>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="btn btn-xs btn-outline"
+          onClick={() => {
+            props.onResetLayouts();
+          }}
+        >
+          Réinitialiser
+        </button>
+        <button
+          type="button"
+          class="btn btn-xs btn-primary"
+          onClick={() => {
+            props.onFinish();
+          }}
+        >
+          Terminer (Échap)
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function WidgetEditChrome(props: {
+  readonly widget: OverlayWidget;
+  readonly layout: WidgetLayout;
+  readonly onStartDrag: (origin: PointerOrigin) => void;
+  readonly onOpacityChange: (opacity: number) => void;
+}): JSX.Element {
+  return (
+    <div class="mb-1 flex items-center justify-between gap-2 rounded bg-primary/20 px-2 py-1 text-[11px] border border-primary/40">
+      <span
+        class="cursor-move select-none font-semibold text-primary"
+        onPointerDown={(event) => {
+          event.preventDefault();
+          props.onStartDrag({ clientX: event.clientX, clientY: event.clientY });
+        }}
+      >
+        ✥ {formatWidgetLabel(props.widget)}
+      </span>
+      <label class="flex items-center gap-1.5 tabular-nums">
+        <span>{Math.round(props.layout.opacity * 100)}%</span>
+        <input
+          type="range"
+          min="0.35"
+          max="1"
+          step="0.01"
+          value={props.layout.opacity}
+          class="range range-xs range-primary w-20"
+          onInput={(event) => {
+            props.onOpacityChange(Number(event.currentTarget.value));
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
+export interface PositionedFrameProps {
+  readonly widget: OverlayWidget;
+  readonly layout: WidgetLayout;
+  readonly editing: boolean;
+  readonly freePositioned: boolean;
+  readonly onStartDrag: (origin: PointerOrigin) => void;
+  readonly onStartResize: (origin: PointerOrigin) => void;
+  readonly onOpacityChange: (opacity: number) => void;
+  readonly renderBody: () => JSX.Element;
+}
+
+export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element {
+  const frameStyle = (): JSX.CSSProperties => {
+    if (!props.freePositioned) {
+      return { opacity: String(props.layout.opacity) };
+    }
+    return {
+      position: "absolute",
+      left: `${String(props.layout.x)}%`,
+      top: `${String(props.layout.y)}%`,
+      width: `${String(props.layout.width)}%`,
+      opacity: String(props.layout.opacity),
+    };
+  };
+
+  return (
+    <div
+      style={frameStyle()}
+      class="relative"
+      classList={{
+        "rounded-box ring-1 ring-primary/60 p-1": props.editing,
+      }}
+    >
+      <Show when={props.editing}>
+        <WidgetEditChrome
+          widget={props.widget}
+          layout={props.layout}
+          onStartDrag={props.onStartDrag}
+          onOpacityChange={props.onOpacityChange}
+        />
+      </Show>
+      {props.renderBody()}
+      <Show when={props.editing && props.freePositioned}>
+        <button
+          type="button"
+          aria-label="Redimensionner"
+          class="absolute -right-1 bottom-1 h-6 w-2.5 cursor-ew-resize rounded bg-primary/80"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            props.onStartResize({ clientX: event.clientX, clientY: event.clientY });
+          }}
+        />
+      </Show>
+    </div>
+  );
+}

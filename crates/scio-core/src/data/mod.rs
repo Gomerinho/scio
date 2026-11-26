@@ -1,3 +1,4 @@
+pub mod builtin;
 pub mod parsers;
 pub mod semantics;
 pub mod types;

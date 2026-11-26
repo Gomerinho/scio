@@ -75,10 +75,19 @@ impl MockEngine {
     }
 
     pub fn simulate_rune_import(&mut self) -> AppSnapshot {
+        self.simulate_rune_import_with_name(None)
+    }
+
+    pub fn simulate_rune_import_with_name(&mut self, custom_name: Option<&str>) -> AppSnapshot {
         let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
             return self.snapshot.clone();
         };
 
+        if let Some(name) = custom_name
+            && !name.trim().is_empty()
+        {
+            name.trim().clone_into(&mut champ_select.rune_page_name);
+        }
         champ_select.runes_imported = true;
         self.snapshot.last_event_note = Some(format!(
             "Runes importées (simulé) : {}",
