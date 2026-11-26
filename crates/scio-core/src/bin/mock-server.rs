@@ -12,7 +12,7 @@ use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{MetaQuery, RunePageRecommendation};
 use scio_core::mock::MockEngine;
-use scio_core::secrets::{SecretStatus, provider_secret_key};
+use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
     AppSnapshot, GameMode, MayhemAugmentSnapshot, MockScenarioId, StateMachine,
 };
@@ -198,32 +198,13 @@ fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
         mode,
         local_meta,
         opp_meta.as_ref(),
-        (&rt.db, &rt.config.champion_pool, override_id),
+        (
+            &rt.db,
+            &rt.config.champion_pool,
+            payload.opponent_override.as_deref(),
+        ),
     );
     json_ok(&bundle)
-}
-
-fn secret_status(secrets: &BTreeMap<String, String>) -> SecretStatus {
-    let hint = |slot: &str| -> (bool, String) {
-        secrets
-            .get(slot)
-            .filter(|v| !v.trim().is_empty())
-            .map_or_else(
-                || (false, String::new()),
-                |_| (true, String::from("••••••")),
-            )
-    };
-    let (gemini_configured, gemini_hint) = hint("geminiFlashLite");
-    let (open_ai_configured, open_ai_hint) = hint("openAiCompatible");
-    let (jev_configured, jev_hint) = hint("jev");
-    SecretStatus {
-        gemini_configured,
-        gemini_hint,
-        open_ai_configured,
-        open_ai_hint,
-        jev_configured,
-        jev_hint,
-    }
 }
 
 fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
@@ -273,7 +254,7 @@ fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u1
                         .secrets
                         .insert(String::from(slot), payload.api_key.trim().to_owned());
                 }
-                json_ok(&secret_status(&rt.secrets))
+                json_ok(&status_from_map(&rt.secrets))
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         }),
@@ -282,7 +263,7 @@ fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u1
                 if let Some(slot) = provider_secret_key(payload.provider) {
                     let _ = rt.secrets.remove(slot);
                 }
-                json_ok(&secret_status(&rt.secrets))
+                json_ok(&status_from_map(&rt.secrets))
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         }),
@@ -298,6 +279,9 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         "/config" => match serde_json::from_str::<AppConfig>(body) {
             Ok(mut next) => {
                 next.sanitize();
+                if let Err(err) = next.validate() {
+                    return (400, format!(r#"{{"error":"{err}"}}"#));
+                }
                 rt.config = next;
                 json_ok(&rt.config)
             }
@@ -345,7 +329,7 @@ fn route(rt: &mut DevRuntime, method: &str, path: &str, body: &str) -> (u16, Str
     match (method, path) {
         ("GET", "/snapshot") => json_ok(rt.machine.snapshot()),
         ("GET", "/config") => json_ok(&rt.config),
-        ("GET", "/secrets") => json_ok(&secret_status(&rt.secrets)),
+        ("GET", "/secrets") => json_ok(&status_from_map(&rt.secrets)),
         ("GET", "/champions") => {
             let mut names: Vec<String> = rt
                 .db

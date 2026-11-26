@@ -2176,7 +2176,7 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
         GameMode::RankedSolo,
         local_meta,
         Some(&opp_meta),
-        (&db, &pool, Some(238)),
+        (&db, &pool, Some("Zed")),
     );
     assert!(bundle.opponent_overridden && bundle.opponent_name == "Zed");
     assert!(

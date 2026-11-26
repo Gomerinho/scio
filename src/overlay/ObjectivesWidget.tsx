@@ -78,13 +78,16 @@ function ObjectiveRow(props: { readonly objective: ObjectiveTimerSnapshot }): JS
 export function ObjectivesWidget(props: ObjectivesWidgetProps): JSX.Element {
   const prevSeconds = new Map<string, number>();
   let lastGameTime = 0;
+  let lastChampion = "";
 
   createEffect(() => {
     const gameTime = props.game.gameTimeSec;
-    if (gameTime < lastGameTime) {
+    const champion = props.game.activeChampion;
+    if (gameTime < lastGameTime || champion !== lastChampion) {
       prevSeconds.clear();
     }
     lastGameTime = gameTime;
+    lastChampion = champion;
 
     for (const obj of props.game.objectives) {
       const prev = prevSeconds.get(obj.name);

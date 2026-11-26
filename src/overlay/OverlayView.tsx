@@ -1,4 +1,4 @@
-import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
 
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
 import type {
@@ -229,13 +229,25 @@ function OverlayCanvas(props: {
   );
 }
 
+function resolveWidgetLayout(
+  drafts: Readonly<Partial<Record<OverlayWidget, WidgetLayout>>>,
+  saved: Readonly<Partial<Record<OverlayWidget, WidgetLayout>>>,
+  widget: OverlayWidget,
+): WidgetLayout {
+  return drafts[widget] ?? saved[widget] ?? DEFAULT_WIDGET_LAYOUTS[widget];
+}
+
 export function OverlayView(props: OverlayViewProps): JSX.Element {
-  const [draftLayouts, setDraftLayouts] = createSignal<
-    Partial<Record<OverlayWidget, WidgetLayout>>
-  >({});
+  const [draftLayouts, setDraftLayouts] = createSignal<Partial<Record<OverlayWidget, WidgetLayout>>>({});
+  let stopTransform: (() => void) | undefined;
+
+  onCleanup(() => {
+    stopTransform?.();
+    stopTransform = undefined;
+  });
 
   const layoutFor = (widget: OverlayWidget): WidgetLayout =>
-    draftLayouts()[widget] ?? props.config.widgets[widget];
+    resolveWidgetLayout(draftLayouts(), props.config.widgets, widget);
 
   const commitLayout = (widget: OverlayWidget, nextLayout: WidgetLayout): void => {
     setDraftLayouts((prev) => {
@@ -243,20 +255,13 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
       delete copy[widget];
       return copy;
     });
-    props.onUpdateOverlayConfig({
-      ...props.config,
-      widgets: { ...props.config.widgets, [widget]: nextLayout },
-    });
+    props.onUpdateOverlayConfig({ ...props.config, widgets: { ...props.config.widgets, [widget]: nextLayout } });
   };
 
   return (
     <Show
       when={props.state}
-      fallback={
-        <div class="scio-surface rounded-box p-4 text-sm text-base-content/70">
-          Overlay en veille — aucune partie active.
-        </div>
-      }
+      fallback={<div class="scio-surface rounded-box p-4 text-sm text-base-content/70">Overlay en veille — aucune partie active.</div>}
     >
       {(game) => (
         <div class="flex flex-col">
@@ -271,22 +276,17 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
             viewProps={props}
             layoutFor={layoutFor}
             onTransform={(req) => {
-              startPointerTransform({
+              stopTransform?.();
+              stopTransform = startPointerTransform({
                 rect: req.rect,
                 origin: req.origin,
                 base: layoutFor(req.widget),
                 kind: req.kind,
-                onDraft: (layout) => {
-                  setDraftLayouts((prev) => ({ ...prev, [req.widget]: layout }));
-                },
-                onCommit: (layout) => {
-                  commitLayout(req.widget, layout);
-                },
+                onDraft: (layout) => { setDraftLayouts((prev) => ({ ...prev, [req.widget]: layout })); },
+                onCommit: (layout) => { stopTransform = undefined; commitLayout(req.widget, layout); },
               });
             }}
-            onOpacity={(widget, opacity) => {
-              commitLayout(widget, { ...layoutFor(widget), opacity });
-            }}
+            onOpacity={(widget, opacity) => { commitLayout(widget, { ...layoutFor(widget), opacity }); }}
           />
         </div>
       )}

@@ -1,10 +1,11 @@
-import { createEffect, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
+import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
 
 import {
   fetchChampionNames,
   fetchChampSelectBundle,
   fetchConfig,
   fetchMatchDecision,
+  fetchOverlayMode,
   fetchPatchStatus,
   fetchSecretStatus,
   fetchSnapshot,
@@ -57,11 +58,15 @@ export function attachDerivedEffects(s: StoreSignals): void {
   let decisionSeq = 0;
   let csSeq = 0;
   let lastChampSelectChamp = 0;
+  const eloBracket = createMemo(() => s.config().eloBracket);
+  const champSelectPrefsKey = createMemo(
+    () => `${s.config().eloBracket}:${JSON.stringify(s.config().championPool)}`,
+  );
 
   createEffect(() => {
     const snap = s.snapshot();
     const target = s.targetItemId();
-    const elo = s.config().eloBracket;
+    const elo = eloBracket();
     if (snap.phase !== "inGame" || snap.inGame === null) {
       s.setDecision(null);
       return;
@@ -69,7 +74,7 @@ export function attachDerivedEffects(s: StoreSignals): void {
     const seq = ++decisionSeq;
     void fetchMatchDecision(target)
       .then((res) => {
-        if (seq === decisionSeq && elo === s.config().eloBracket) {
+        if (seq === decisionSeq && elo === eloBracket()) {
           s.setDecision(res);
         }
       })
@@ -82,7 +87,7 @@ export function attachDerivedEffects(s: StoreSignals): void {
 
   createEffect(() => {
     const snap = s.snapshot();
-    const cfg = s.config();
+    const prefsKey = champSelectPrefsKey();
     const opp = s.opponentOverride();
     if (snap.phase !== "champSelect" || snap.champSelect === null) {
       s.setChampSelectBundle(null);
@@ -99,7 +104,7 @@ export function attachDerivedEffects(s: StoreSignals): void {
     const seq = ++csSeq;
     void fetchChampSelectBundle(opp)
       .then((bundle) => {
-        if (seq === csSeq && cfg === s.config()) {
+        if (seq === csSeq && prefsKey === champSelectPrefsKey()) {
           s.setChampSelectBundle(bundle);
         }
       })
@@ -117,13 +122,15 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     void Promise.all([
       fetchSnapshot(),
       fetchConfig(),
+      fetchOverlayMode(),
       fetchChampionNames(),
       fetchSecretStatus(),
       fetchPatchStatus(),
     ])
-      .then(async ([snap, cfg, names, secrets, patch]) => {
+      .then(async ([snap, cfg, mode, names, secrets, patch]) => {
         s.setSnapshot(snap);
         s.setConfig(cfg);
+        s.setOverlayMode(mode);
         s.setChampionNames(names);
         s.setSecretStatus(secrets);
         s.setPatchStatus(patch);

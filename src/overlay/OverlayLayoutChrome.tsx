@@ -34,8 +34,13 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function startPointerTransform(args: TransformArgs): void {
+export function startPointerTransform(args: TransformArgs): () => void {
   let latest = args.base;
+  const stop = (): void => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+  };
   const onMove = (moveEvent: Readonly<PointerOrigin>): void => {
     const dxPct = ((moveEvent.clientX - args.origin.clientX) / args.rect.width) * 100;
     const dyPct = ((moveEvent.clientY - args.origin.clientY) / args.rect.height) * 100;
@@ -53,12 +58,13 @@ export function startPointerTransform(args: TransformArgs): void {
     args.onDraft(latest);
   };
   const onUp = (): void => {
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
+    stop();
     args.onCommit(latest);
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+  return stop;
 }
 
 export function EditToolbar(props: {

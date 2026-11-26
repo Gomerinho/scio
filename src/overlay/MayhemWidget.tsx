@@ -143,7 +143,30 @@ function MayhemDecisionPanel(props: {
   );
 }
 
-export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
+function mayhemOfferedSignature(game: InGameState): string {
+  const mayhem = game.mayhem;
+  if (mayhem === null) {
+    return "";
+  }
+  const ids = mayhem.offeredAugments.map((entry) => entry.id).join(",");
+  return `${ids}#${String(mayhem.rerollsRemaining)}`;
+}
+
+interface MayhemController {
+  readonly offered: () => readonly MayhemAugmentSnapshot[];
+  readonly picked: () => readonly MayhemAugmentSnapshot[];
+  readonly rerolls: () => number;
+  readonly customAdvice: () => MayhemPickAdvice | null;
+  readonly activeSlot: () => number;
+  readonly onFocusSlot: (slot: number) => void;
+  readonly query: () => string;
+  readonly searchResults: () => readonly AugmentEntry[];
+  readonly onQueryChange: (nextQuery: string) => void;
+  readonly onPickAugment: (aug: MayhemAugmentSnapshot) => void;
+  readonly onAssignResult: (entry: AugmentEntry) => void;
+}
+
+function createMayhemState(props: MayhemWidgetProps): MayhemController {
   const [customOffered, setCustomOffered] = createSignal<readonly MayhemAugmentSnapshot[] | null>(null);
   const [customPicked, setCustomPicked] = createSignal<readonly MayhemAugmentSnapshot[] | null>(null);
   const [customAdvice, setCustomAdvice] = createSignal<MayhemPickAdvice | null>(null);
@@ -151,11 +174,33 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
   const [query, setQuery] = createSignal("");
   const [searchResults, setSearchResults] = createSignal<readonly AugmentEntry[]>([]);
 
+  let lastSig = "";
+  let lastChamp = "";
+  let lastTime = 0;
+  let searchSeq = 0;
+  let evalSeq = 0;
+
   createEffect(() => {
-    setCustomOffered(null);
-    setCustomAdvice(null);
-    if (props.game.mayhem === null) {
+    const reset = props.game.activeChampion !== lastChamp || props.game.gameTimeSec < lastTime;
+    lastChamp = props.game.activeChampion;
+    lastTime = props.game.gameTimeSec;
+    const sig = mayhemOfferedSignature(props.game);
+    if (sig.length === 0) {
+      lastSig = "";
+      evalSeq += 1;
+      setCustomOffered(null);
       setCustomPicked(null);
+      setCustomAdvice(null);
+      return;
+    }
+    if (reset) {
+      setCustomPicked(null);
+    }
+    if (reset || sig !== lastSig) {
+      lastSig = sig;
+      evalSeq += 1;
+      setCustomOffered(null);
+      setCustomAdvice(null);
     }
   });
 
@@ -164,21 +209,54 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
   const rerolls = (): number => props.game.mayhem?.rerollsRemaining ?? 0;
 
   const reevaluate = (nextOffered: readonly MayhemAugmentSnapshot[], nextPicked: readonly MayhemAugmentSnapshot[]): void => {
+    const seq = ++evalSeq;
     void evaluateMayhemAugments(nextOffered, nextPicked, rerolls()).then((res) => {
-      if (res !== null) {
+      if (seq === evalSeq && res !== null) {
         setCustomAdvice(res);
       }
     });
   };
 
-  const handleQueryChange = (nextQuery: string): void => {
+  const onQueryChange = (nextQuery: string): void => {
     setQuery(nextQuery);
+    const seq = ++searchSeq;
     if (nextQuery.trim().length === 0) {
       setSearchResults([]);
       return;
     }
-    void searchAugments(nextQuery).then(setSearchResults);
+    void searchAugments(nextQuery).then((res) => {
+      if (seq === searchSeq) {
+        setSearchResults(res);
+      }
+    });
   };
+
+  const onPickAugment = (aug: MayhemAugmentSnapshot): void => {
+    if (!picked().some((entry) => entry.id === aug.id)) {
+      const nextPicked = [...picked(), aug];
+      setCustomPicked(nextPicked);
+      reevaluate(offered(), nextPicked);
+    }
+  };
+
+  const onAssignResult = (entry: AugmentEntry): void => {
+    const nextList = replaceAugmentSlot(offered(), activeSlot(), entry);
+    setCustomOffered(nextList);
+    setQuery("");
+    setSearchResults([]);
+    setActiveSlot((activeSlot() + 1) % 3);
+    reevaluate(nextList, picked());
+  };
+
+  const onFocusSlot = (slot: number): void => {
+    setActiveSlot(slot);
+  };
+
+  return { offered, picked, rerolls, customAdvice, activeSlot, onFocusSlot, query, searchResults, onQueryChange, onPickAugment, onAssignResult };
+}
+
+export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
+  const s = createMayhemState(props);
 
   return (
     <section class="scio-surface rounded-box p-3">
@@ -190,33 +268,18 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
       </div>
       <Show when={props.game.mayhem !== null}>
         <MayhemDecisionPanel
-          offered={offered()}
-          picked={picked()}
-          rerolls={rerolls()}
-          advice={customAdvice() ?? props.decision?.mayhemAdvice ?? null}
-          activeSlot={activeSlot()}
-          query={query()}
-          searchResults={searchResults()}
+          offered={s.offered()}
+          picked={s.picked()}
+          rerolls={s.rerolls()}
+          advice={s.customAdvice() ?? props.decision?.mayhemAdvice ?? null}
+          activeSlot={s.activeSlot()}
+          query={s.query()}
+          searchResults={s.searchResults()}
           onReroll={props.onRerollAugments}
-          onFocusSlot={(idx) => {
-            setActiveSlot(idx);
-          }}
-          onPickAugment={(aug) => {
-            if (!picked().some((entry) => entry.id === aug.id)) {
-              const nextPicked = [...picked(), aug];
-              setCustomPicked(nextPicked);
-              reevaluate(offered(), nextPicked);
-            }
-          }}
-          onQueryChange={handleQueryChange}
-          onAssignResult={(entry) => {
-            const nextList = replaceAugmentSlot(offered(), activeSlot(), entry);
-            setCustomOffered(nextList);
-            setQuery("");
-            setSearchResults([]);
-            setActiveSlot((activeSlot() + 1) % 3);
-            reevaluate(nextList, picked());
-          }}
+          onFocusSlot={s.onFocusSlot}
+          onPickAugment={s.onPickAugment}
+          onQueryChange={s.onQueryChange}
+          onAssignResult={s.onAssignResult}
         />
       </Show>
     </section>

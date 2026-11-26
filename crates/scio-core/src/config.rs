@@ -168,21 +168,29 @@ impl Default for HotkeyConfig {
 impl HotkeyConfig {
     fn sanitize(&mut self) {
         let defaults = Self::default();
-        if self.toggle_overlay.trim().is_empty() {
-            self.toggle_overlay = defaults.toggle_overlay;
-        } else {
-            self.toggle_overlay = self.toggle_overlay.trim().to_owned();
-        }
-        if self.edit_layout.trim().is_empty() {
+        self.toggle_overlay = non_empty_or(&self.toggle_overlay, &defaults.toggle_overlay);
+        self.edit_layout = non_empty_or(&self.edit_layout, &defaults.edit_layout);
+        self.interactive_unlock =
+            non_empty_or(&self.interactive_unlock, &defaults.interactive_unlock);
+
+        let mut used = BTreeSet::new();
+        let _ = used.insert(self.toggle_overlay.to_ascii_lowercase());
+        if !used.insert(self.edit_layout.to_ascii_lowercase()) {
             self.edit_layout = defaults.edit_layout;
-        } else {
-            self.edit_layout = self.edit_layout.trim().to_owned();
+            let _ = used.insert(self.edit_layout.to_ascii_lowercase());
         }
-        if self.interactive_unlock.trim().is_empty() {
+        if !used.insert(self.interactive_unlock.to_ascii_lowercase()) {
             self.interactive_unlock = defaults.interactive_unlock;
-        } else {
-            self.interactive_unlock = self.interactive_unlock.trim().to_owned();
         }
+    }
+}
+
+fn non_empty_or(value: &str, fallback: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        fallback.to_owned()
+    } else {
+        trimmed.to_owned()
     }
 }
 
@@ -296,6 +304,37 @@ impl Default for AppConfig {
     }
 }
 
+pub fn validate_ai_base_url(raw: &str) -> Result<(), CoreError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| CoreError::InvalidPayload {
+        source_name: "ai.baseUrl",
+        reason: String::from("URL API IA invalide"),
+    })?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(CoreError::InvalidPayload {
+            source_name: "ai.baseUrl",
+            reason: String::from("identifiants interdits dans l'URL API IA"),
+        });
+    }
+    let host = parsed.host_str().unwrap_or("");
+    let is_loopback = host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1";
+    let allowed = match parsed.scheme() {
+        "https" => !host.is_empty(),
+        "http" => is_loopback,
+        _ => false,
+    };
+    if !allowed {
+        return Err(CoreError::InvalidPayload {
+            source_name: "ai.baseUrl",
+            reason: String::from("URL API IA doit utiliser https:// (ou http://127.0.0.1 local)"),
+        });
+    }
+    Ok(())
+}
+
 impl AppConfig {
     pub fn sanitize(&mut self) {
         self.lcu_lockfile_path = self.lcu_lockfile_path.trim().to_owned();
@@ -305,6 +344,10 @@ impl AppConfig {
         self.ai.sanitize();
     }
 
+    pub fn validate(&self) -> Result<(), CoreError> {
+        validate_ai_base_url(&self.ai.base_url)
+    }
+
     pub fn load_or_default(path: &Path) -> Result<Self, CoreError> {
         if !path.exists() {
             return Ok(Self::default());
@@ -312,12 +355,16 @@ impl AppConfig {
         let raw = fs::read_to_string(path)?;
         let mut parsed: Self = toml::from_str(&raw)?;
         parsed.sanitize();
+        if parsed.validate().is_err() {
+            parsed.ai.base_url.clear();
+        }
         Ok(parsed)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {
         let mut sanitized = self.clone();
         sanitized.sanitize();
+        sanitized.validate()?;
         let serialized = toml::to_string_pretty(&sanitized)?;
         crate::write_atomic(path, &serialized)
     }
@@ -410,6 +457,47 @@ mod tests {
             AppConfig::load_or_default(&file),
             Err(CoreError::ConfigParse(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn config_rejects_insecure_ai_base_url_and_deduplicates_hotkeys() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("config.toml");
+
+        let mut cfg = AppConfig {
+            hotkeys: HotkeyConfig {
+                toggle_overlay: String::from("F8"),
+                edit_layout: String::from("f8"),
+                interactive_unlock: String::from("F8"),
+            },
+            ai: AiConfig {
+                base_url: String::from("http://api.groq.com/openai/v1"),
+                ..AiConfig::default()
+            },
+            ..AppConfig::default()
+        };
+        assert!(matches!(
+            cfg.save(&file),
+            Err(CoreError::InvalidPayload { .. })
+        ));
+
+        cfg.ai.base_url = String::from("file:///etc/passwd");
+        assert!(matches!(
+            cfg.save(&file),
+            Err(CoreError::InvalidPayload { .. })
+        ));
+
+        cfg.ai.base_url = String::from("https://api.groq.com/openai/v1");
+        cfg.save(&file)?;
+        let loaded = AppConfig::load_or_default(&file)?;
+        assert_eq!(loaded.hotkeys.toggle_overlay, "F8");
+        assert_eq!(loaded.hotkeys.edit_layout, "Alt+Shift+E");
+        assert_eq!(loaded.hotkeys.interactive_unlock, "Alt+Shift+C");
+        assert_eq!(loaded.ai.base_url, "https://api.groq.com/openai/v1");
+
+        cfg.ai.base_url = String::from("http://127.0.0.1:8080/v1");
+        cfg.save(&file)?;
         Ok(())
     }
 }

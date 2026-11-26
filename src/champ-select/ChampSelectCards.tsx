@@ -137,12 +137,25 @@ export function BuildOverviewCard(props: { readonly bundle: ChampSelectBundle })
   );
 }
 
+function normalizeRunePageName(name: string): string {
+  return name.replace(/^Scio\s*[•-]\s*/iu, "").trim().toLowerCase();
+}
+
 export function RuneCard(props: {
   readonly state: ChampSelectState;
   readonly runePage: RunePageRecommendation | null;
   readonly onImportRunes: (page: RunePageRecommendation | null) => void;
 }): JSX.Element {
   const title = (): string => props.runePage?.name ?? props.state.runePageName;
+  const isImported = (): boolean => {
+    if (!props.state.runesImported) {
+      return false;
+    }
+    if (props.runePage === null) {
+      return true;
+    }
+    return normalizeRunePageName(props.state.runePageName) === normalizeRunePageName(props.runePage.name);
+  };
 
   return (
     <div class="card bg-base-200 border border-base-300">
@@ -195,14 +208,14 @@ export function RuneCard(props: {
           type="button"
           class="btn btn-sm"
           classList={{
-            "btn-success": props.state.runesImported,
-            "btn-primary": !props.state.runesImported,
+            "btn-success": isImported(),
+            "btn-primary": !isImported(),
           }}
           onClick={() => {
             props.onImportRunes(props.runePage);
           }}
         >
-          {props.state.runesImported ? "Runes importées" : "Importer les runes (1 clic)"}
+          {isImported() ? "Runes importées" : "Importer les runes (1 clic)"}
         </button>
       </div>
     </div>
