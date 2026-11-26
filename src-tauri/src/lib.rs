@@ -6,7 +6,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use scio_core::config::{AiProvider, AppConfig, DataSourceMode, EloBracket};
+use scio_core::ai::build_advisor;
+use scio_core::ai::context::{build_augment_context, build_match_context};
+use scio_core::ai::coordinator::AiCoordinator;
+use scio_core::ai::types::{AugmentAdviceEnvelope, MatchAdviceEnvelope};
+use scio_core::config::{AiConfig, AiProvider, AppConfig, DataSourceMode, EloBracket};
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::types::{AugmentEntry, GameMap, PatchDatabase};
@@ -16,13 +20,15 @@ use scio_core::engine::{
     ChampSelectBundle, MatchDecision, build_champ_select_bundle, evaluate_match_for_target,
     lane_role_from_mode, meta_query_for_match,
 };
-use scio_core::http::{HttpClient, ReqwestHttpClient};
+use scio_core::http::{AiHttpClient, HttpClient, JsonHttpClient, ReqwestHttpClient};
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery, RunePageRecommendation};
 use scio_core::mock::MockEngine;
-use scio_core::secrets::{SecretStatus, clear_api_key, load_secret_status, set_api_key};
+use scio_core::secrets::{
+    SecretStatus, clear_api_key, load_secret_status, read_api_key, set_api_key,
+};
 use scio_core::state::{
     AppPhase, AppSnapshot, ChampSelectState, GameMode, MayhemAugmentSnapshot, MockScenarioId,
     OverlayInteractionMode, StateMachine,
@@ -68,6 +74,8 @@ pub(crate) struct AppRuntime {
 pub struct AppController {
     pub(crate) runtime: Mutex<AppRuntime>,
     pub(crate) coordinator: AsyncMutex<LiveConnectorCoordinator>,
+    pub(crate) ai_coordinator: AsyncMutex<AiCoordinator>,
+    ai_http: Arc<dyn JsonHttpClient>,
     sync_service: DataSyncService,
     meta_service: MetaService,
 }
@@ -87,6 +95,8 @@ impl AppController {
             Arc::new(ReqwestHttpClient::new(Duration::from_secs(30))?);
         let meta_http: Arc<dyn HttpClient> =
             Arc::new(ReqwestHttpClient::new(Duration::from_secs(10))?);
+        let ai_http: Arc<dyn JsonHttpClient> =
+            Arc::new(AiHttpClient::new(Duration::from_millis(1_600))?);
         let sync_service = DataSyncService::new(cache_dir.clone(), sync_http)?;
         let meta_service = MetaService::new(cache_dir, meta_http);
         let (patch_db, patch_status) = load_initial_cached_db(&sync_service);
@@ -110,6 +120,8 @@ impl AppController {
                 _log_guard: log_guard,
             }),
             coordinator: AsyncMutex::new(coordinator),
+            ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
+            ai_http,
             sync_service,
             meta_service,
         })
@@ -246,6 +258,9 @@ async fn save_config(
             coord.reset();
         }
     }
+    if mode_changed {
+        controller.ai_coordinator.lock().await.reset();
+    }
 
     app.emit(CONFIG_EVENT, &saved)
         .map_err(|err| err.to_string())?;
@@ -268,6 +283,7 @@ async fn set_data_source(
         })
         .map_err(|err| err.to_string())?;
     controller.coordinator.lock().await.reset();
+    controller.ai_coordinator.lock().await.reset();
     emit_snapshot(&app, &snapshot)?;
     Ok(snapshot)
 }
@@ -511,6 +527,110 @@ async fn get_match_decision(
     ))
 }
 
+fn load_ai_settings(controller: &AppController) -> Result<(AiConfig, PathBuf, bool), String> {
+    controller
+        .with_runtime(|rt| {
+            let is_mock =
+                rt.active_data_source == DataSourceMode::Mock || rt.machine.snapshot().is_mock;
+            Ok((rt.config.ai.clone(), rt.secrets_path.clone(), is_mock))
+        })
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn get_ai_match_advice(
+    controller: State<'_, AppController>,
+    target_item_id: Option<u32>,
+    force: Option<bool>,
+) -> Result<MatchAdviceEnvelope, String> {
+    let (in_game, mode) = controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            Ok((
+                snap.in_game.clone(),
+                snap.game_mode.unwrap_or(GameMode::RankedSolo),
+            ))
+        })
+        .map_err(|err| err.to_string())?;
+    let Some(in_game) = in_game else {
+        return Err(String::from("aucune partie active"));
+    };
+    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
+    let query = meta_query_for_match(&in_game, mode, patch, elo, &db);
+    let meta = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
+    let decision = evaluate_match_for_target(&in_game, mode, &db, &meta, target_item_id);
+    let ctx = build_match_context(&in_game, mode, &decision, &db);
+
+    let (ai_cfg, secrets_path, is_mock) = load_ai_settings(&controller)?;
+    let api_key = read_api_key(&secrets_path, ai_cfg.provider).ok().flatten();
+    let advisor = build_advisor(
+        &ai_cfg,
+        api_key.as_deref(),
+        Arc::clone(&controller.ai_http),
+        is_mock,
+    )
+    .ok()
+    .flatten();
+    let mut ai = controller.ai_coordinator.lock().await;
+    ai.advise_match(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
+        .await
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+async fn get_ai_augment_advice(
+    controller: State<'_, AppController>,
+    offered: Vec<MayhemAugmentSnapshot>,
+    picked: Vec<MayhemAugmentSnapshot>,
+    rerolls_remaining: u8,
+    force: Option<bool>,
+) -> Result<AugmentAdviceEnvelope, String> {
+    let (in_game, mode) = controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            Ok((
+                snap.in_game.clone(),
+                snap.game_mode.unwrap_or(GameMode::AramMayhem),
+            ))
+        })
+        .map_err(|err| err.to_string())?;
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let threat = in_game
+        .as_ref()
+        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
+    let champion = in_game
+        .as_ref()
+        .map_or("Jinx", |ig| ig.active_champion.as_str());
+    let local = evaluate_offered_augments(
+        champion,
+        &offered,
+        &picked,
+        rerolls_remaining,
+        (threat.as_ref(), Some(&db)),
+    );
+    let ctx = build_augment_context(
+        in_game.as_ref(),
+        &offered,
+        &picked,
+        rerolls_remaining,
+        (&local, threat.as_ref(), &db),
+    );
+    let (ai_cfg, secrets_path, is_mock) = load_ai_settings(&controller)?;
+    let api_key = read_api_key(&secrets_path, ai_cfg.provider).ok().flatten();
+    let advisor = build_advisor(
+        &ai_cfg,
+        api_key.as_deref(),
+        Arc::clone(&controller.ai_http),
+        is_mock,
+    )
+    .ok()
+    .flatten();
+    let mut ai = controller.ai_coordinator.lock().await;
+    ai.advise_augments(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
+        .await
+        .map_err(|err| err.to_string())
+}
+
 #[tauri::command]
 async fn get_champ_select_bundle(
     controller: State<'_, AppController>,
@@ -746,7 +866,7 @@ async fn resolve_rune_page_for_import(
 }
 
 #[tauri::command]
-fn mock_select_scenario(
+async fn mock_select_scenario(
     app: AppHandle,
     controller: State<'_, AppController>,
     scenario: MockScenarioId,
@@ -761,6 +881,7 @@ fn mock_select_scenario(
             Ok(rt.machine.transition_to(next)?.clone())
         })
         .map_err(|err| err.to_string())?;
+    controller.ai_coordinator.lock().await.reset();
     info!(?scenario, phase = %snapshot.phase, "scénario mock chargé");
     emit_snapshot(&app, &snapshot)?;
     Ok(snapshot)
@@ -896,6 +1017,8 @@ pub fn run() {
             clear_ai_api_key,
             get_champion_meta,
             get_match_decision,
+            get_ai_match_advice,
+            get_ai_augment_advice,
             get_champ_select_bundle,
             search_augments,
             evaluate_mayhem_augments,
@@ -919,12 +1042,15 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use scio_core::ai::coordinator::AiCoordinator;
     use scio_core::config::{AppConfig, DataSourceMode, EloBracket};
     use scio_core::connector::LiveConnectorCoordinator;
     use scio_core::data::DataSyncService;
     use scio_core::data::builtin::builtin_fallback_db;
     use scio_core::error::CoreError;
-    use scio_core::http::{BoxFuture, HttpClient, LocalApiClient, LoopbackHttpClient};
+    use scio_core::http::{
+        AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
+    };
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;
@@ -962,6 +1088,9 @@ mod tests {
             LoopbackHttpClient::new(std::time::Duration::from_millis(500))
                 .map_err(|e| e.to_string())?,
         );
+        let ai_http: Arc<dyn JsonHttpClient> = Arc::new(
+            AiHttpClient::new(std::time::Duration::from_millis(500)).map_err(|e| e.to_string())?,
+        );
         let controller = AppController {
             runtime: Mutex::new(AppRuntime {
                 machine: StateMachine::default(),
@@ -978,6 +1107,8 @@ mod tests {
                 _log_guard: None,
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
+            ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
+            ai_http,
             sync_service,
             meta_service: MetaService::new(cache_dir, http_dyn),
         };

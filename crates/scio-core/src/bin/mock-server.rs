@@ -1,13 +1,20 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::time::Duration;
 
+use scio_core::ai::build_advisor;
+use scio_core::ai::context::{build_augment_context, build_match_context};
+use scio_core::ai::coordinator::AiCoordinator;
 use scio_core::config::{AiProvider, AppConfig};
 use scio_core::data::builtin::builtin_fallback_db;
-use scio_core::data::types::PatchDatabase;
+use scio_core::data::types::{GameMap, PatchDatabase};
+use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
     build_champ_select_bundle, evaluate_match_for_target, lane_role_from_mode, meta_query_for_match,
 };
+use scio_core::http::{AiHttpClient, JsonHttpClient};
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{MetaQuery, RunePageRecommendation};
@@ -24,17 +31,30 @@ struct DevRuntime {
     config: AppConfig,
     db: PatchDatabase,
     secrets: BTreeMap<String, String>,
+    ai: AiCoordinator,
+    ai_http: Arc<dyn JsonHttpClient>,
+    tokio_rt: tokio::runtime::Runtime,
 }
 
-impl Default for DevRuntime {
-    fn default() -> Self {
-        Self {
+impl DevRuntime {
+    fn new() -> io::Result<Self> {
+        let ai_http: Arc<dyn JsonHttpClient> = Arc::new(
+            AiHttpClient::new(Duration::from_millis(1_600))
+                .map_err(|err| io::Error::other(err.to_string()))?,
+        );
+        let tokio_rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        Ok(Self {
             machine: StateMachine::default(),
             mock: MockEngine::default(),
             config: AppConfig::default(),
             db: builtin_fallback_db(),
             secrets: BTreeMap::new(),
-        }
+            ai: AiCoordinator::default(),
+            ai_http,
+            tokio_rt,
+        })
     }
 }
 
@@ -104,6 +124,25 @@ struct SecretClearPayload {
     provider: AiProvider,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AiMatchPayload {
+    #[serde(default)]
+    target_item_id: Option<u32>,
+    #[serde(default)]
+    force: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AiAugmentsPayload {
+    offered: Vec<MayhemAugmentSnapshot>,
+    picked: Vec<MayhemAugmentSnapshot>,
+    rerolls_remaining: u8,
+    #[serde(default)]
+    force: bool,
+}
+
 fn json_ok<T: serde::Serialize>(value: &T) -> (u16, String) {
     serde_json::to_string(value).map_or_else(
         |err| (500, format!(r#"{{"error":"{err}"}}"#)),
@@ -143,6 +182,84 @@ fn handle_decision(rt: &DevRuntime, body: &str) -> (u16, String) {
     }
     let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, payload.target_item_id);
     json_ok(&decision)
+}
+
+fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
+    let payload: AiMatchPayload = serde_json::from_str(body).unwrap_or(AiMatchPayload {
+        target_item_id: None,
+        force: false,
+    });
+    let snap = rt.machine.snapshot();
+    let Some(in_game) = snap.in_game.as_ref() else {
+        return json_ok(&Option::<()>::None);
+    };
+    let mode = snap.game_mode.unwrap_or(GameMode::RankedSolo);
+    let query = meta_query_for_match(
+        in_game,
+        mode,
+        rt.db.patch.clone(),
+        rt.config.elo_bracket,
+        &rt.db,
+    );
+    let meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
+    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, payload.target_item_id);
+    let ctx = build_match_context(in_game, mode, &decision, &rt.db);
+    let secret = provider_secret_key(rt.config.ai.provider)
+        .and_then(|slot| rt.secrets.get(slot))
+        .map(String::as_str);
+    let advisor = build_advisor(&rt.config.ai, secret, Arc::clone(&rt.ai_http), true)
+        .ok()
+        .flatten();
+    match rt.tokio_rt.block_on(rt.ai.advise_match(
+        &ctx,
+        &rt.config.ai,
+        advisor.as_deref(),
+        payload.force,
+    )) {
+        Ok(envelope) => json_ok(&envelope),
+        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+    }
+}
+
+fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
+    let payload: AiAugmentsPayload = match serde_json::from_str(body) {
+        Ok(parsed) => parsed,
+        Err(err) => return (400, format!(r#"{{"error":"{err}"}}"#)),
+    };
+    let snap = rt.machine.snapshot();
+    let in_game = snap.in_game.as_ref();
+    let mode = snap.game_mode.unwrap_or(GameMode::AramMayhem);
+    let threat = in_game.map(|ig| compute_enemy_threat(ig, &rt.db, GameMap::from_game_mode(mode)));
+    let champ = in_game.map_or("Jinx", |ig| ig.active_champion.as_str());
+    let local = evaluate_offered_augments(
+        champ,
+        &payload.offered,
+        &payload.picked,
+        payload.rerolls_remaining,
+        (threat.as_ref(), Some(&rt.db)),
+    );
+    let ctx = build_augment_context(
+        in_game,
+        &payload.offered,
+        &payload.picked,
+        payload.rerolls_remaining,
+        (&local, threat.as_ref(), &rt.db),
+    );
+    let secret = provider_secret_key(rt.config.ai.provider)
+        .and_then(|slot| rt.secrets.get(slot))
+        .map(String::as_str);
+    let advisor = build_advisor(&rt.config.ai, secret, Arc::clone(&rt.ai_http), true)
+        .ok()
+        .flatten();
+    match rt.tokio_rt.block_on(rt.ai.advise_augments(
+        &ctx,
+        &rt.config.ai,
+        advisor.as_deref(),
+        payload.force,
+    )) {
+        Ok(envelope) => json_ok(&envelope),
+        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+    }
 }
 
 fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
@@ -211,6 +328,7 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
     match path {
         "/mock/scenario" => Some(match serde_json::from_str::<ScenarioPayload>(body) {
             Ok(payload) => {
+                rt.ai.reset();
                 let next = rt.mock.load_scenario(payload.scenario);
                 apply_snapshot(rt, next)
             }
@@ -288,6 +406,8 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         },
         "/decision" => handle_decision(rt, body),
+        "/ai/match" => handle_ai_match(rt, body),
+        "/ai/augments" => handle_ai_augments(rt, body),
         "/champ-select/bundle" => handle_champ_select_bundle(rt, body),
         "/augments/search" => match serde_json::from_str::<AugmentSearchPayload>(body) {
             Ok(payload) => {
@@ -416,7 +536,7 @@ fn write_http_response(stream: &mut TcpStream, status: u16, body: &str) -> io::R
 
 fn main() -> io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:1421")?;
-    let mut runtime = DevRuntime::default();
+    let mut runtime = DevRuntime::new()?;
     for stream in listener.incoming() {
         let Ok(mut conn) = stream else {
             continue;
@@ -435,8 +555,8 @@ mod tests {
     use super::{DevRuntime, route};
 
     #[test]
-    fn http_routes_drive_mock_scenarios_and_decisions() {
-        let mut rt = DevRuntime::default();
+    fn http_routes_drive_mock_scenarios_and_decisions() -> std::io::Result<()> {
+        let mut rt = DevRuntime::new()?;
         let (cs_status, _) = route(
             &mut rt,
             "POST",
@@ -468,6 +588,16 @@ mod tests {
         assert!(dec_body.contains(r#""backBasket""#));
         assert!(dec_body.contains(r#""enemySummoners""#));
 
+        let (ai_status, ai_body) = route(
+            &mut rt,
+            "POST",
+            "/ai/match",
+            r#"{"targetItemId":null,"force":true}"#,
+        );
+        assert_eq!(ai_status, 200);
+        assert!(ai_body.contains(r#""advice""#));
+        assert!(ai_body.contains(r#""budget""#));
+
         let (aug_status, aug_body) = route(
             &mut rt,
             "POST",
@@ -479,5 +609,6 @@ mod tests {
 
         let (missing_status, _) = route(&mut rt, "GET", "/unknown", "");
         assert_eq!(missing_status, 404);
+        Ok(())
     }
 }

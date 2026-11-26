@@ -32,6 +32,20 @@ pub struct LocalResponse {
     pub body: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct JsonHttpRequest<'a> {
+    pub url: &'a str,
+    pub headers: &'a [(&'a str, &'a str)],
+    pub body: &'a str,
+}
+
+pub trait JsonHttpClient: Send + Sync + fmt::Debug {
+    fn post_json<'a>(
+        &'a self,
+        req: JsonHttpRequest<'a>,
+    ) -> BoxFuture<'a, Result<LocalResponse, CoreError>>;
+}
+
 pub trait LocalApiClient: Send + Sync + fmt::Debug {
     fn send<'a>(&'a self, req: LocalRequest<'a>)
     -> BoxFuture<'a, Result<LocalResponse, CoreError>>;
@@ -153,6 +167,69 @@ impl LocalApiClient for LoopbackHttpClient {
                 builder = builder
                     .header("Content-Type", "application/json")
                     .body(body);
+            }
+            let response = builder.send().await.map_err(|err| CoreError::Http {
+                url: url_owned.clone(),
+                message: err.to_string(),
+            })?;
+            let status = response.status().as_u16();
+            let body = response.text().await.map_err(|err| CoreError::Http {
+                url: url_owned,
+                message: err.to_string(),
+            })?;
+            Ok(LocalResponse { status, body })
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AiHttpClient {
+    client: reqwest::Client,
+}
+
+impl AiHttpClient {
+    pub fn new(timeout: Duration) -> Result<Self, CoreError> {
+        let client = reqwest::Client::builder()
+            .timeout(timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("Scio/0.1")
+            .build()
+            .map_err(|err| CoreError::Http {
+                url: String::from("ai-client-init"),
+                message: err.to_string(),
+            })?;
+        Ok(Self { client })
+    }
+}
+
+impl JsonHttpClient for AiHttpClient {
+    fn post_json<'a>(
+        &'a self,
+        req: JsonHttpRequest<'a>,
+    ) -> BoxFuture<'a, Result<LocalResponse, CoreError>> {
+        let url_owned = req.url.to_owned();
+        let headers_owned: Vec<(String, String)> = req
+            .headers
+            .iter()
+            .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        let body_owned = req.body.to_owned();
+
+        Box::pin(async move {
+            if url_owned.trim().is_empty() {
+                return Err(CoreError::InvalidPayload {
+                    source_name: "ai.url",
+                    reason: String::from("URL API IA vide"),
+                });
+            }
+            crate::config::validate_ai_base_url(&url_owned)?;
+            let mut builder = self
+                .client
+                .post(&url_owned)
+                .header("Content-Type", "application/json")
+                .body(body_owned);
+            for (name, value) in headers_owned {
+                builder = builder.header(&name, &value);
             }
             let response = builder.send().await.map_err(|err| CoreError::Http {
                 url: url_owned.clone(),

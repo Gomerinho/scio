@@ -1,4 +1,16 @@
 export type {
+  AdviceSource,
+  AiBudgetStatus,
+  AugmentAdvice,
+  AugmentAdviceEnvelope,
+  AugmentDecisionChoice,
+  AugmentScoreAdvice,
+  MatchAdvice,
+  MatchAdviceEnvelope,
+  SittingComponentChoice,
+  WinCondition,
+} from "./ai-types";
+export type {
   AugmentEntry,
   AugmentSynergy,
   BackBasket,
