@@ -13,11 +13,13 @@ import {
   subscribeOverlayMode,
   subscribeState,
 } from "./ipc";
+import { fetchAiMatchAdvice } from "./ipc-ai";
 import type {
   AppConfig,
   AppSnapshot,
   ChampSelectBundle,
   DataSyncStatus,
+  MatchAdviceEnvelope,
   MatchDecision,
   OverlayInteractionMode,
   SecretStatus,
@@ -32,6 +34,10 @@ export interface StoreSignals {
   readonly setOverlayMode: Setter<OverlayInteractionMode>;
   readonly decision: Accessor<MatchDecision | null>;
   readonly setDecision: Setter<MatchDecision | null>;
+  readonly aiMatchAdvice: Accessor<MatchAdviceEnvelope | null>;
+  readonly setAiMatchAdvice: Setter<MatchAdviceEnvelope | null>;
+  readonly aiLoading: Accessor<boolean>;
+  readonly setAiLoading: Setter<boolean>;
   readonly targetItemId: Accessor<number | null>;
   readonly setTargetItemId: Setter<number | null>;
   readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
@@ -52,6 +58,34 @@ export interface StoreSignals {
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function attachAiMatchEffect(s: StoreSignals): void {
+  let aiSeq = 0;
+  const aiPrefsKey = createMemo(() => {
+    const ai = s.config().ai;
+    const sec = s.secretStatus();
+    return `${ai.provider}:${ai.model}:${ai.baseUrl}:${String(ai.maxCallsPerGame)}:${String(sec.geminiConfigured)}:${String(sec.openAiConfigured)}:${String(sec.jevConfigured)}`;
+  });
+
+  createEffect(() => {
+    const snap = s.snapshot();
+    const target = s.targetItemId();
+    const key = aiPrefsKey();
+    if (snap.phase !== "inGame" || snap.inGame === null || s.config().ai.provider === "off") {
+      aiSeq += 1;
+      s.setAiMatchAdvice(null);
+      return;
+    }
+    const seq = ++aiSeq;
+    void fetchAiMatchAdvice(target, false)
+      .then((res) => {
+        if (seq === aiSeq && key === aiPrefsKey()) {
+          s.setAiMatchAdvice(res);
+        }
+      })
+      .catch(() => {});
+  });
 }
 
 export function attachDerivedEffects(s: StoreSignals): void {
@@ -84,6 +118,8 @@ export function attachDerivedEffects(s: StoreSignals): void {
         }
       });
   });
+
+  attachAiMatchEffect(s);
 
   createEffect(() => {
     const snap = s.snapshot();

@@ -1,8 +1,10 @@
 import type {
   AppConfig,
   AppSnapshot,
+  AugmentAdviceEnvelope,
   AugmentEntry,
   ChampSelectBundle,
+  MatchAdviceEnvelope,
   MatchDecision,
   MayhemPickAdvice,
   OverlayWidget,
@@ -113,6 +115,17 @@ export function isStringList(value: unknown): value is readonly string[] {
 
 export function isMayhemAdvice(value: unknown): value is MayhemPickAdvice {
   return isObjectRecord(value) && Array.isArray(value["evaluations"]);
+}
+
+export function isMatchAdviceEnvelope(value: unknown): value is MatchAdviceEnvelope {
+  return isObjectRecord(value) && isObjectRecord(value["advice"]) && isObjectRecord(value["budget"]);
+}
+
+export function isAugmentAdviceEnvelope(value: unknown): value is AugmentAdviceEnvelope {
+  if (!isObjectRecord(value) || !isObjectRecord(value["advice"]) || !isObjectRecord(value["budget"])) {
+    return false;
+  }
+  return Array.isArray(value["advice"]["scores"]);
 }
 
 export interface MockRequest<T> {

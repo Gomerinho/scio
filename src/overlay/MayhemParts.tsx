@@ -4,6 +4,7 @@ import { formatModifierPercent } from "../shared/format";
 import type {
   AramModifiersSnapshot,
   AugmentEntry,
+  AugmentScoreAdvice,
   MayhemAugmentEvaluation,
   MayhemAugmentSnapshot,
 } from "../shared/types";
@@ -40,9 +41,35 @@ export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }
   );
 }
 
+function AugmentAiBadge(props: {
+  readonly aiScore: AugmentScoreAdvice | undefined;
+  readonly isAiPick: boolean;
+}): JSX.Element {
+  return (
+    <Show when={props.aiScore}>
+      {(ai) => (
+        <div class="mt-1 flex flex-wrap items-center gap-1">
+          <span
+            class="badge badge-xs tabular-nums"
+            classList={{
+              "badge-secondary": props.isAiPick,
+              "badge-outline badge-secondary": !props.isAiPick,
+            }}
+          >
+            IA {ai().score.toFixed(1)}
+          </span>
+          <span class="truncate text-[10px] text-secondary/90">{ai().microReason}</span>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 export function OfferedAugmentCard(props: {
   readonly augment: MayhemAugmentSnapshot;
   readonly evaluation: MayhemAugmentEvaluation | undefined;
+  readonly aiScore: AugmentScoreAdvice | undefined;
+  readonly isAiPick: boolean;
   readonly activeSlot: boolean;
   readonly isBest: boolean;
   readonly onFocusSlot: () => void;
@@ -87,6 +114,7 @@ export function OfferedAugmentCard(props: {
         <p class="mt-1 text-[11px] leading-snug text-base-content/75">
           {props.evaluation?.reason ?? props.augment.summary}
         </p>
+        <AugmentAiBadge aiScore={props.aiScore} isAiPick={props.isAiPick} />
       </div>
       <div class="mt-2 flex items-center justify-between gap-1">
         <Show when={props.isBest}>
