@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use scio_core::error::CoreError;
 use thiserror::Error;
 

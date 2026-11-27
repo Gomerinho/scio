@@ -1,6 +1,9 @@
+#![cfg_attr(not(windows), forbid(unsafe_code))]
+
 pub mod connectors;
 pub mod error;
 pub mod logging;
+pub mod window;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -45,6 +48,10 @@ use crate::connectors::{
 };
 use crate::error::AppError;
 use crate::logging::LogGuard;
+use crate::window::hotkeys::{
+    HotkeyAction, apply_autostart, handle_global_shortcut, sync_autostart_on_boot,
+    sync_global_hotkeys,
+};
 
 const STATE_EVENT: &str = "scio://state";
 const CONFIG_EVENT: &str = "scio://config";
@@ -54,13 +61,23 @@ const TRAY_OVERLAY_ID: &str = "tray-overlay";
 const TRAY_QUIT_ID: &str = "tray-quit";
 const META_CACHE_CAPACITY: usize = 16;
 
+#[derive(Debug, Default)]
+pub(crate) struct OverlayRuntimeState {
+    pub(crate) mode: OverlayInteractionMode,
+    pub(crate) user_hidden: bool,
+    pub(crate) mock_visible: bool,
+    pub(crate) had_focus: bool,
+    pub(crate) applied_click_through: Option<bool>,
+}
+
 #[derive(Debug)]
 pub(crate) struct AppRuntime {
     pub(crate) machine: StateMachine,
     pub(crate) mock: MockEngine,
     pub(crate) config: AppConfig,
     pub(crate) active_data_source: DataSourceMode,
-    pub(crate) overlay_mode: OverlayInteractionMode,
+    pub(crate) overlay: OverlayRuntimeState,
+    pub(crate) registered_hotkeys: Vec<(u32, HotkeyAction)>,
     pub(crate) config_path: PathBuf,
     pub(crate) secrets_path: PathBuf,
     pub(crate) patch_db: Option<Arc<PatchDatabase>>,
@@ -110,7 +127,8 @@ impl AppController {
                 mock: MockEngine::default(),
                 config,
                 active_data_source,
-                overlay_mode: OverlayInteractionMode::Locked,
+                overlay: OverlayRuntimeState::default(),
+                registered_hotkeys: Vec::new(),
                 config_path,
                 secrets_path,
                 patch_db,
@@ -161,42 +179,6 @@ pub(crate) fn emit_overlay_mode(
         .map_err(|err| err.to_string())
 }
 
-pub(crate) fn apply_overlay_cursor_policy(
-    window: &tauri::WebviewWindow,
-    mode: OverlayInteractionMode,
-) {
-    if !window.is_visible().unwrap_or(false) {
-        return;
-    }
-    let click_through = mode == OverlayInteractionMode::Locked;
-    let _ = window.set_ignore_cursor_events(click_through);
-    if !click_through {
-        let _ = window.set_focus();
-    }
-}
-
-fn toggle_window_visibility(app: &AppHandle, label: &str) -> Result<bool, String> {
-    let Some(window) = app.get_webview_window(label) else {
-        return Err(format!("fenêtre introuvable : {label}"));
-    };
-    let visible = window.is_visible().map_err(|err| err.to_string())?;
-    if visible {
-        window.hide().map_err(|err| err.to_string())?;
-        return Ok(false);
-    }
-    window.show().map_err(|err| err.to_string())?;
-    if label == "main" {
-        window.set_focus().map_err(|err| err.to_string())?;
-    } else if label == "overlay" {
-        let mode = app
-            .state::<AppController>()
-            .with_runtime(|rt| Ok(rt.overlay_mode))
-            .unwrap_or(OverlayInteractionMode::Locked);
-        apply_overlay_cursor_policy(&window, mode);
-    }
-    Ok(true)
-}
-
 #[tauri::command]
 fn get_snapshot(controller: State<'_, AppController>) -> Result<AppSnapshot, String> {
     controller
@@ -224,22 +206,51 @@ fn reset_machine_for_mode(
     Ok(machine.transition_to(target)?.clone())
 }
 
+const fn reset_overlay_runtime(rt: &mut AppRuntime) {
+    rt.overlay.mode = OverlayInteractionMode::Locked;
+    rt.overlay.user_hidden = false;
+    rt.overlay.mock_visible = false;
+    rt.overlay.had_focus = false;
+    rt.overlay.applied_click_through = None;
+}
+
 #[tauri::command]
 async fn save_config(
     app: AppHandle,
     controller: State<'_, AppController>,
     config: AppConfig,
 ) -> Result<AppConfig, String> {
-    let (saved, mode_changed, next_lockfile, emitted_snap) = controller
+    let mut sanitized = config;
+    sanitized.sanitize();
+    sanitized.validate().map_err(|err| err.to_string())?;
+
+    let (prev_autostart, config_path) = controller
+        .with_runtime(|rt| Ok((rt.config.autostart, rt.config_path.clone())))
+        .map_err(|err| err.to_string())?;
+    let autostart_changed = prev_autostart != sanitized.autostart;
+    if autostart_changed {
+        apply_autostart(&app, sanitized.autostart)?;
+    }
+
+    if let Err(err) = sanitized.save(&config_path) {
+        if autostart_changed {
+            let _ = apply_autostart(&app, prev_autostart);
+        }
+        return Err(err.to_string());
+    }
+
+    let (saved, mode_changed, hotkeys_changed, next_lockfile, emitted_snap) = controller
         .with_runtime(|rt| {
             let prev_config_source = rt.config.data_source;
-            config.save(&rt.config_path)?;
+            let prev_hotkeys = rt.config.hotkeys.clone();
             let reloaded = AppConfig::load_or_default(&rt.config_path)?;
             let mode_changed = prev_config_source != reloaded.data_source;
+            let hotkeys_changed = prev_hotkeys != reloaded.hotkeys;
             let lockfile = optional_lockfile_path(&reloaded.lcu_lockfile_path);
             rt.config = reloaded.clone();
             let snap = if mode_changed {
                 rt.active_data_source = reloaded.data_source;
+                reset_overlay_runtime(rt);
                 Some(reset_machine_for_mode(
                     &mut rt.machine,
                     reloaded.data_source,
@@ -247,10 +258,31 @@ async fn save_config(
             } else {
                 None
             };
-            Ok((reloaded, mode_changed, lockfile, snap))
+            Ok((reloaded, mode_changed, hotkeys_changed, lockfile, snap))
         })
         .map_err(|err| err.to_string())?;
 
+    apply_config_side_effects(&app, &controller, next_lockfile, mode_changed).await;
+    let hotkey_result = if hotkeys_changed {
+        sync_global_hotkeys(&app, &saved.hotkeys)
+    } else {
+        Ok(())
+    };
+    app.emit(CONFIG_EVENT, &saved)
+        .map_err(|err| err.to_string())?;
+    if let Some(snapshot) = emitted_snap {
+        emit_snapshot(&app, &snapshot)?;
+    }
+    hotkey_result?;
+    Ok(saved)
+}
+
+async fn apply_config_side_effects(
+    app: &AppHandle,
+    controller: &AppController,
+    next_lockfile: Option<PathBuf>,
+    mode_changed: bool,
+) {
     {
         let mut coord = controller.coordinator.lock().await;
         coord.set_override_lockfile(next_lockfile);
@@ -260,14 +292,9 @@ async fn save_config(
     }
     if mode_changed {
         controller.ai_coordinator.lock().await.reset();
+        window::sync_overlay_window(app);
+        let _ = emit_overlay_mode(app, OverlayInteractionMode::Locked);
     }
-
-    app.emit(CONFIG_EVENT, &saved)
-        .map_err(|err| err.to_string())?;
-    if let Some(snapshot) = emitted_snap {
-        emit_snapshot(&app, &snapshot)?;
-    }
-    Ok(saved)
 }
 
 #[tauri::command]
@@ -279,18 +306,21 @@ async fn set_data_source(
     let snapshot = controller
         .with_runtime(|rt| {
             rt.active_data_source = mode;
+            reset_overlay_runtime(rt);
             reset_machine_for_mode(&mut rt.machine, mode)
         })
         .map_err(|err| err.to_string())?;
     controller.coordinator.lock().await.reset();
     controller.ai_coordinator.lock().await.reset();
+    window::sync_overlay_window(&app);
+    emit_overlay_mode(&app, OverlayInteractionMode::Locked)?;
     emit_snapshot(&app, &snapshot)?;
     Ok(snapshot)
 }
 
 #[tauri::command]
 fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
-    toggle_window_visibility(&app, "overlay")
+    window::toggle_overlay_visibility(&app)
 }
 
 #[tauri::command]
@@ -298,27 +328,16 @@ fn get_overlay_mode(
     controller: State<'_, AppController>,
 ) -> Result<OverlayInteractionMode, String> {
     controller
-        .with_runtime(|rt| Ok(rt.overlay_mode))
+        .with_runtime(|rt| Ok(rt.overlay.mode))
         .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
 fn set_overlay_mode(
     app: AppHandle,
-    controller: State<'_, AppController>,
     mode: OverlayInteractionMode,
 ) -> Result<OverlayInteractionMode, String> {
-    controller
-        .with_runtime(|rt| {
-            rt.overlay_mode = mode;
-            Ok(())
-        })
-        .map_err(|err| err.to_string())?;
-    if let Some(window) = app.get_webview_window("overlay") {
-        apply_overlay_cursor_policy(&window, mode);
-    }
-    emit_overlay_mode(&app, mode)?;
-    Ok(mode)
+    window::set_overlay_interaction_mode(&app, mode)
 }
 
 #[tauri::command]
@@ -871,17 +890,25 @@ async fn mock_select_scenario(
     controller: State<'_, AppController>,
     scenario: MockScenarioId,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
+    let (snapshot, switched_from_live) = controller
         .with_runtime(|rt| {
+            let was_live = rt.active_data_source == DataSourceMode::Live;
             rt.active_data_source = DataSourceMode::Mock;
+            if was_live {
+                reset_overlay_runtime(rt);
+            }
             let next = rt.mock.load_scenario(scenario);
             if !StateMachine::can_transition(rt.machine.snapshot().phase, next.phase) {
                 let _ = rt.machine.reset_to_idle();
             }
-            Ok(rt.machine.transition_to(next)?.clone())
+            Ok((rt.machine.transition_to(next)?.clone(), was_live))
         })
         .map_err(|err| err.to_string())?;
     controller.ai_coordinator.lock().await.reset();
+    if switched_from_live {
+        window::sync_overlay_window(&app);
+        let _ = emit_overlay_mode(&app, OverlayInteractionMode::Locked);
+    }
     info!(?scenario, phase = %snapshot.phase, "scénario mock chargé");
     emit_snapshot(&app, &snapshot)?;
     Ok(snapshot)
@@ -957,7 +984,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
                 }
             }
             TRAY_OVERLAY_ID => {
-                let _ = toggle_window_visibility(app_handle, "overlay");
+                let _ = window::toggle_overlay_visibility(app_handle);
             }
             TRAY_QUIT_ID => {
                 app_handle.exit(0);
@@ -985,23 +1012,48 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
     Ok(())
 }
 
+fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let app_handle = app.handle();
+    let config_dir = app.path().app_config_dir()?;
+    let cache_dir = app.path().app_cache_dir()?;
+    let log_dir = app.path().app_log_dir()?;
+    let log_guard = logging::init(&log_dir).ok();
+    let controller = AppController::new(config_dir.join("config.toml"), cache_dir, log_guard)
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    let (initial_autostart, initial_hotkeys) = controller
+        .with_runtime(|rt| Ok((rt.config.autostart, rt.config.hotkeys.clone())))
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    let _ = app.manage(controller);
+    if std::env::args().any(|arg| arg == "--minimized")
+        && let Some(main_win) = app.get_webview_window("main")
+    {
+        let _ = main_win.hide();
+    }
+    setup_tray(app_handle)?;
+    sync_autostart_on_boot(app_handle, initial_autostart);
+    let hotkey_handle = app_handle.clone();
+    drop(tauri::async_runtime::spawn(async move {
+        let _ = sync_global_hotkeys(&hotkey_handle, &initial_hotkeys);
+    }));
+    window::spawn_overlay_watcher(app_handle.clone());
+    spawn_poller(app_handle.clone());
+    info!("Scio démarré");
+    Ok(())
+}
+
 pub fn run() {
     let result = tauri::Builder::default()
-        .setup(|app| {
-            let app_handle = app.handle();
-            let config_dir = app.path().app_config_dir()?;
-            let cache_dir = app.path().app_cache_dir()?;
-            let log_dir = app.path().app_log_dir()?;
-            let log_guard = logging::init(&log_dir).ok();
-            let controller =
-                AppController::new(config_dir.join("config.toml"), cache_dir, log_guard)
-                    .map_err(|err| std::io::Error::other(err.to_string()))?;
-            let _ = app.manage(controller);
-            setup_tray(app_handle)?;
-            spawn_poller(app_handle.clone());
-            info!("Scio démarré");
-            Ok(())
-        })
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--minimized")
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(handle_global_shortcut)
+                .build(),
+        )
+        .setup(|app| setup_app(app))
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             get_config,
@@ -1054,10 +1106,10 @@ mod tests {
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;
-    use scio_core::state::{OverlayInteractionMode, StateMachine};
+    use scio_core::state::StateMachine;
     use tokio::sync::Mutex as AsyncMutex;
 
-    use super::{AppController, AppRuntime, resolve_cached_meta};
+    use super::{AppController, AppRuntime, OverlayRuntimeState, resolve_cached_meta};
 
     #[derive(Debug, Default)]
     struct FailingCountingHttp {
@@ -1097,7 +1149,8 @@ mod tests {
                 mock: MockEngine::default(),
                 config: AppConfig::default(),
                 active_data_source: DataSourceMode::Mock,
-                overlay_mode: OverlayInteractionMode::Locked,
+                overlay: OverlayRuntimeState::default(),
+                registered_hotkeys: Vec::new(),
                 config_path: PathBuf::from("config.toml"),
                 secrets_path: PathBuf::from("ai_secrets.json"),
                 patch_db: None,

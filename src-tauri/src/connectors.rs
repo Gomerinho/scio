@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,12 +9,12 @@ use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::engine::lane_role_from_mode;
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::meta::types::MetaQuery;
-use scio_core::state::{AppPhase, ChampSelectState, GameMode, OverlayInteractionMode};
+use scio_core::state::{AppPhase, ChampSelectState, GameMode};
 use tauri::{AppHandle, Manager};
 use tokio::time::{MissedTickBehavior, interval};
 use tracing::{debug, info, warn};
 
-use crate::{AppController, apply_overlay_cursor_policy, emit_overlay_mode, emit_snapshot};
+use crate::{AppController, emit_snapshot, window};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const LOCAL_HTTP_TIMEOUT: Duration = Duration::from_millis(900);
@@ -102,40 +104,13 @@ async fn poll_once(app: &AppHandle) {
             if prev_phase == AppPhase::InGame && snapshot.phase != AppPhase::InGame {
                 controller.ai_coordinator.lock().await.reset();
             }
-            sync_windows_for_live_transition(app, prev_phase, snapshot.phase);
+            window::on_live_phase_changed(app, prev_phase, snapshot.phase);
             if let Err(err) = emit_snapshot(app, &snapshot) {
                 warn!(%err, "impossible de diffuser l'état vers l'interface");
             }
         }
         Ok(None) => {}
         Err(err) => warn!(%err, "transition d'état live ignorée"),
-    }
-}
-
-fn sync_windows_for_live_transition(app: &AppHandle, prev: AppPhase, next: AppPhase) {
-    if prev == next {
-        return;
-    }
-    if prev == AppPhase::ChampSelect
-        && matches!(next, AppPhase::Client | AppPhase::InGame)
-        && let Some(main_win) = app.get_webview_window("main")
-    {
-        let _ = main_win.hide();
-    }
-    if next == AppPhase::InGame
-        && let Some(overlay_win) = app.get_webview_window("overlay")
-    {
-        let _ = app.state::<AppController>().with_runtime(|rt| {
-            rt.overlay_mode = OverlayInteractionMode::Locked;
-            Ok(())
-        });
-        let _ = overlay_win.show();
-        apply_overlay_cursor_policy(&overlay_win, OverlayInteractionMode::Locked);
-        let _ = emit_overlay_mode(app, OverlayInteractionMode::Locked);
-    } else if prev == AppPhase::InGame
-        && let Some(overlay_win) = app.get_webview_window("overlay")
-    {
-        let _ = overlay_win.hide();
     }
 }
 

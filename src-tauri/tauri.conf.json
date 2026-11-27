@@ -36,6 +36,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "shadow": false,
+        "focus": false,
         "visible": false
       }
     ],
@@ -46,6 +47,21 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "shortDescription": "Compagnon desktop et overlay décisionnel pour League of Legends",
+    "longDescription": "Scio est un compagnon desktop local et léger pour League of Legends (Champ Select, itemisation adaptative, panier au back, timers d'objectifs et ARAM: Mayhem).",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "allowDowngrades": true,
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["French", "English"],
+        "displayLanguageSelector": false,
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
