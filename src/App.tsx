@@ -1,6 +1,7 @@
 import { createEffect, createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 
 import { ChampSelectView } from "./champ-select/ChampSelectView";
+import type { ItemAdvisorAiProps } from "./overlay/ItemAdvisorWidget";
 import { OverlayView } from "./overlay/OverlayView";
 import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
@@ -128,6 +129,16 @@ function AppHeader(props: {
   );
 }
 
+function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
+  return {
+    provider: store.config().ai.provider,
+    prefsKey: store.aiPrefsKey(),
+    envelope: store.aiMatchAdvice(),
+    loading: store.aiLoading(),
+    onRequest: () => { void store.requestAiMatchAdvice(); },
+  };
+}
+
 function TabContent(props: {
   readonly tab: ActiveTab;
   readonly store: ScioStore;
@@ -157,6 +168,7 @@ function TabContent(props: {
         <OverlayView
           state={props.store.snapshot().inGame}
           decision={props.store.decision()}
+          ai={overlayAiProps(props.store)}
           config={props.store.config().overlay}
           mode={props.store.overlayMode()}
           targetItemId={props.store.targetItemId()}
@@ -265,22 +277,15 @@ export function App(): JSX.Element {
         <OverlayView
           state={store.snapshot().inGame}
           decision={store.decision()}
+          ai={overlayAiProps(store)}
           config={store.config().overlay}
           mode={store.overlayMode()}
           targetItemId={store.targetItemId()}
           isStandaloneWindow
-          onSelectTargetItem={(id) => {
-            store.selectTargetItem(id);
-          }}
-          onRerollAugments={() => {
-            void store.rerollAugments();
-          }}
-          onUpdateOverlayConfig={(overlay) => {
-            void store.updateConfig({ ...store.config(), overlay });
-          }}
-          onSetMode={(mode) => {
-            void store.setOverlayMode(mode);
-          }}
+          onSelectTargetItem={(id) => { store.selectTargetItem(id); }}
+          onRerollAugments={() => { void store.rerollAugments(); }}
+          onUpdateOverlayConfig={(overlay) => { void store.updateConfig({ ...store.config(), overlay }); }}
+          onSetMode={(mode) => { void store.setOverlayMode(mode); }}
         />
       </main>
     </Show>

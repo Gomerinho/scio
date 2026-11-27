@@ -99,6 +99,9 @@ async fn poll_once(app: &AppHandle) {
 
     match updated {
         Ok(Some((prev_phase, snapshot))) => {
+            if prev_phase == AppPhase::InGame && snapshot.phase != AppPhase::InGame {
+                controller.ai_coordinator.lock().await.reset();
+            }
             sync_windows_for_live_transition(app, prev_phase, snapshot.phase);
             if let Err(err) = emit_snapshot(app, &snapshot) {
                 warn!(%err, "impossible de diffuser l'état vers l'interface");

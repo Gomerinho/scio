@@ -1,19 +1,29 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatGold, formatSlotLabel, formatWinRate } from "../shared/format";
+import { formatGold, formatSlotLabel } from "../shared/format";
 import type {
   BackBasket,
   ComponentOrderPlan,
   InGameState,
+  MatchAdvice,
   MatchDecision,
   ScoredItemRecommendation,
   SittingComponentRecommendation,
   SkillKey,
 } from "../shared/types";
+import {
+  AiIndicativeFooter,
+  indicativeAdvice,
+  ItemCandidateRow,
+  type ItemAdvisorAiProps,
+} from "./ItemAdvisorAi";
+
+export type { ItemAdvisorAiProps } from "./ItemAdvisorAi";
 
 interface ItemAdvisorWidgetProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
+  readonly ai: ItemAdvisorAiProps;
   readonly targetItemId: number | null;
   readonly interactive: boolean;
   readonly onSelectTarget: (itemId: number | null) => void;
@@ -51,51 +61,6 @@ function SittingBanner(props: {
         </div>
       )}
     </Show>
-  );
-}
-
-function ItemCandidateRow(props: {
-  readonly item: ScoredItemRecommendation;
-  readonly rank: number;
-  readonly selected: boolean;
-  readonly showDetails: boolean;
-  readonly onSelect: () => void;
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      class="w-full rounded px-2 py-1 text-left transition-colors"
-      classList={{
-        "bg-primary/15 border border-primary/40": props.selected,
-        "bg-base-200/50 hover:bg-base-200/80 border border-transparent": !props.selected,
-      }}
-      onClick={() => {
-        props.onSelect();
-      }}
-    >
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <span class="truncate font-semibold">
-          {props.rank}. {props.item.name}
-        </span>
-        <span class="shrink-0 text-[11px] text-accent tabular-nums">
-          {formatGold(props.item.remainingCost)}
-        </span>
-      </div>
-      <div class="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-base-content/70">
-        <span class="truncate">{props.item.shortReason}</span>
-        <Show when={props.item.slotWinRate !== null}>
-          <span class="shrink-0 tabular-nums text-success">
-            WR {formatWinRate(props.item.slotWinRate ?? 0.5)}
-          </span>
-        </Show>
-      </div>
-      <Show when={props.showDetails}>
-        <p class="mt-1 text-[10px] leading-snug text-base-content/65">
-          {props.item.detailedReason} (Core {Math.round(props.item.coreWrScore * 100)} / Menace{" "}
-          {Math.round(props.item.threatMatchScore * 100)})
-        </p>
-      </Show>
-    </button>
   );
 }
 
@@ -194,6 +159,7 @@ function BackBasketBox(props: {
 
 function DecisionBody(props: {
   readonly decision: MatchDecision;
+  readonly ai: ItemAdvisorAiProps;
   readonly activeTargetId: number | null;
   readonly targetItemId: number | null;
   readonly showDetails: boolean;
@@ -201,17 +167,22 @@ function DecisionBody(props: {
   readonly onSelectTarget: (itemId: number | null) => void;
   readonly onQuickAction: () => void;
 }): JSX.Element {
+  const topThree = (): readonly ScoredItemRecommendation[] =>
+    props.decision.itemization.recommendedItems.slice(0, 3);
+  const activeAi = (): MatchAdvice | null => indicativeAdvice(props.ai.envelope);
+
   return (
     <>
       <SittingBanner items={props.decision.itemization.sittingComponents} />
       <div class="mt-2 space-y-1">
-        <For each={props.decision.itemization.recommendedItems.slice(0, 3)}>
+        <For each={topThree()}>
           {(item, idx) => (
             <ItemCandidateRow
               item={item}
               rank={idx() + 1}
               selected={props.activeTargetId === item.itemId}
               showDetails={props.showDetails}
+              aiMatch={activeAi()?.bestNextItemId === item.itemId ? activeAi() : null}
               onSelect={() => {
                 props.onSelectTarget(props.targetItemId === item.itemId ? null : item.itemId);
                 props.onQuickAction();
@@ -220,6 +191,13 @@ function DecisionBody(props: {
           )}
         </For>
       </div>
+      <AiIndicativeFooter
+        ai={props.ai}
+        topThree={topThree()}
+        showDetails={props.showDetails}
+        onSelectTarget={props.onSelectTarget}
+        onQuickAction={props.onQuickAction}
+      />
       <Show when={props.decision.itemization.bootsRecommendation}>
         {(boots) => (
           <div class="mt-1.5 flex items-center justify-between text-[11px] text-base-content/80">
@@ -286,6 +264,7 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
         {(dec) => (
           <DecisionBody
             decision={dec()}
+            ai={props.ai}
             activeTargetId={activeTargetId()}
             targetItemId={props.targetItemId}
             showDetails={showDetails()}

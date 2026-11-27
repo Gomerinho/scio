@@ -10,7 +10,7 @@ import type {
   WidgetLayout,
 } from "../shared/types";
 import { GoldThreatWidget } from "./GoldThreatWidget";
-import { ItemAdvisorWidget } from "./ItemAdvisorWidget";
+import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import { MayhemWidget } from "./MayhemWidget";
 import { ObjectivesWidget } from "./ObjectivesWidget";
 import {
@@ -26,6 +26,7 @@ import { SummonersWidget } from "./SummonersWidget";
 interface OverlayViewProps {
   readonly state: InGameState | null;
   readonly decision: MatchDecision | null;
+  readonly ai: ItemAdvisorAiProps;
   readonly config: OverlayConfig;
   readonly mode: OverlayInteractionMode;
   readonly targetItemId: number | null;
@@ -76,6 +77,7 @@ function WidgetContent(props: {
         <ItemAdvisorWidget
           game={props.game}
           decision={props.viewProps.decision}
+          ai={props.viewProps.ai}
           targetItemId={props.viewProps.targetItemId}
           interactive={props.interactive}
           onSelectTarget={props.viewProps.onSelectTargetItem}
@@ -93,6 +95,8 @@ function WidgetContent(props: {
         <MayhemWidget
           game={props.game}
           decision={props.viewProps.decision}
+          aiProvider={props.viewProps.ai.provider}
+          aiPrefsKey={props.viewProps.ai.prefsKey}
           onRerollAugments={props.viewProps.onRerollAugments}
         />
       </Match>
