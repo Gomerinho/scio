@@ -104,7 +104,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Tauri NSIS installer
-        run: pnpm tauri build --bundles nsis
+        shell: pwsh
+        run: |
+          pnpm exec tauri build --bundles nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package portable Windows archive
         shell: pwsh
