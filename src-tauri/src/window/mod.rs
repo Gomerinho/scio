@@ -1,5 +1,3 @@
-#![deny(unsafe_code)]
-
 pub mod hotkeys;
 pub mod policy;
 pub mod win32;
