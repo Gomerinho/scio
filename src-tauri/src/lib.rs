@@ -42,7 +42,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex as AsyncMutex;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::connectors::{
     build_coordinator, effective_data_source, meta_query_for_champ_select, optional_lockfile_path,
@@ -111,6 +111,9 @@ impl AppController {
     ) -> Result<Self, AppError> {
         let config = AppConfig::load_or_default(&config_path)?;
         let secrets_path = config_path.with_file_name("ai_secrets.json");
+        if let Err(err) = load_secret_status(&secrets_path) {
+            warn!(%err, "impossible de charger ou migrer les clés API IA");
+        }
         let active_data_source = effective_data_source(&config);
         let coordinator = build_coordinator(&config)
             .map_err(|reason| AppError::Io(std::io::Error::other(reason)))?;
@@ -967,6 +970,37 @@ fn mock_reroll_augments(
     Ok(snapshot)
 }
 
+fn focus_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+    match window.label() {
+        "main" => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        "overlay" => {
+            api.prevent_close();
+            let _ = window::toggle_overlay_visibility(window.app_handle());
+        }
+        _ => {}
+    }
+}
+
+fn handle_second_instance(app: &AppHandle, args: &[String]) {
+    if !args.iter().any(|arg| arg == "--minimized") {
+        focus_main_window(app);
+    }
+}
+
 fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
     let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Ouvrir Scio", true, None::<&str>)?;
     let overlay_item = MenuItem::with_id(
@@ -983,12 +1017,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
         .menu(&menu)
         .tooltip("Scio — Compagnon League of Legends")
         .on_menu_event(|app_handle, event| match event.id.as_ref() {
-            TRAY_OPEN_ID => {
-                if let Some(win) = app_handle.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                }
-            }
+            TRAY_OPEN_ID => focus_main_window(app_handle),
             TRAY_OVERLAY_ID => {
                 let _ = window::toggle_overlay_visibility(app_handle);
             }
@@ -1003,10 +1032,8 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
                 button_state: MouseButtonState::Up,
                 ..
             } = event
-                && let Some(win) = tray.app_handle().get_webview_window("main")
             {
-                let _ = win.show();
-                let _ = win.set_focus();
+                focus_main_window(tray.app_handle());
             }
         });
 
@@ -1050,6 +1077,9 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn run() {
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            handle_second_instance(app, &args);
+        }))
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .arg("--minimized")
@@ -1060,6 +1090,7 @@ pub fn run() {
                 .with_handler(handle_global_shortcut)
                 .build(),
         )
+        .on_window_event(handle_window_event)
         .setup(|app| setup_app(app))
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
