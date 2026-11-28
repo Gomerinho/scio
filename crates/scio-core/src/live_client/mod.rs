@@ -166,7 +166,7 @@ impl LiveClientConnector {
         lcu_mode_hint: Option<GameMode>,
         db: Option<&PatchDatabase>,
     ) -> LivePollResult {
-        if raw.all_players.is_empty() {
+        if raw.all_players.is_empty() || is_loading_screen(raw) {
             return LivePollResult::Inactive;
         }
         let game_mode = resolve_live_game_mode(&raw.game_data, lcu_mode_hint);
@@ -277,6 +277,15 @@ struct BuildStateMeta<'a> {
     game_time_sec: u32,
     local_idx: Option<usize>,
     ally_team: &'a str,
+}
+
+fn is_loading_screen(raw: &LiveAllGameData) -> bool {
+    let started = raw
+        .events
+        .events
+        .iter()
+        .any(|event| event.event_name.eq_ignore_ascii_case("GameStart"));
+    !started && (!raw.game_data.game_time.is_finite() || raw.game_data.game_time <= 0.0)
 }
 
 #[must_use]

@@ -909,4 +909,54 @@ mod tests {
         );
         Ok(())
     }
+
+    #[tokio::test]
+    async fn loading_screen_at_zero_time_waits_for_game_start() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let lockfile = dir.path().join("lockfile");
+        std::fs::write(&lockfile, "LeagueClient:55:53334:pw:https")?;
+        let api = Arc::new(FakeLocalApi::default());
+        api.set(
+            "GET",
+            "https://127.0.0.1:53334/lol-gameflow/v1/gameflow-phase",
+            200,
+            r#""InProgress""#,
+        );
+        api.set(
+            "GET",
+            LIVE_URL,
+            200,
+            &live_game_payload(0.0, 500.0, 500.0, "CLASSIC", ""),
+        );
+
+        let db = mini_db();
+        let mut coord = LiveConnectorCoordinator::new(
+            Arc::<FakeLocalApi>::clone(&api),
+            Some(lockfile),
+            Some(String::from("https://127.0.0.1:2999")),
+        );
+        let mut sm = StateMachine::default();
+        assert_eq!(
+            poll_and_apply(&mut coord, &mut sm, &db).await?.phase,
+            AppPhase::Client
+        );
+
+        api.set(
+            "GET",
+            LIVE_URL,
+            200,
+            &live_game_payload(
+                0.0,
+                500.0,
+                500.0,
+                "CLASSIC",
+                r#"{"EventID":0,"EventName":"GameStart","EventTime":0.0}"#,
+            ),
+        );
+        assert_eq!(
+            poll_and_apply(&mut coord, &mut sm, &db).await?.phase,
+            AppPhase::InGame
+        );
+        Ok(())
+    }
 }
