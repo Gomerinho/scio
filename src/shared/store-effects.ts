@@ -6,11 +6,13 @@ import {
   fetchConfig,
   fetchMatchDecision,
   fetchOverlayMode,
+  fetchOverlayStatus,
   fetchPatchStatus,
   fetchSecretStatus,
   fetchSnapshot,
   subscribeConfig,
   subscribeOverlayMode,
+  subscribeOverlayStatus,
   subscribeState,
 } from "./ipc";
 import { fetchAiMatchAdvice } from "./ipc-ai";
@@ -22,6 +24,7 @@ import type {
   MatchAdviceEnvelope,
   MatchDecision,
   OverlayInteractionMode,
+  OverlayStatus,
   SecretStatus,
 } from "./types";
 
@@ -32,6 +35,8 @@ export interface StoreSignals {
   readonly setConfig: Setter<AppConfig>;
   readonly overlayMode: Accessor<OverlayInteractionMode>;
   readonly setOverlayMode: Setter<OverlayInteractionMode>;
+  readonly overlayStatus: Accessor<OverlayStatus>;
+  readonly setOverlayStatus: Setter<OverlayStatus>;
   readonly decision: Accessor<MatchDecision | null>;
   readonly setDecision: Setter<MatchDecision | null>;
   readonly aiMatchAdvice: Accessor<MatchAdviceEnvelope | null>;
@@ -256,6 +261,7 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     syncChannel(subscribeState, fetchSnapshot(), (snap) => { s.setSnapshot(snap); });
     syncChannel(subscribeConfig, fetchConfig(), (cfg) => { s.setConfig(cfg); });
     syncChannel(subscribeOverlayMode, fetchOverlayMode(), (mode) => { s.setOverlayMode(mode); });
+    syncChannel(subscribeOverlayStatus, fetchOverlayStatus(), (status) => { s.setOverlayStatus(status); });
     hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });
     hydrate(fetchSecretStatus(), (secrets) => { s.setSecretStatus(secrets); });
     hydrate(fetchPatchStatus(), (patch) => { s.setPatchStatus(patch); });

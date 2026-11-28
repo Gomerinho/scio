@@ -12,7 +12,10 @@ use tauri_plugin_global_shortcut::{
 use tracing::{info, warn};
 
 use crate::AppController;
-use crate::window::{set_overlay_interaction_mode, toggle_overlay_visibility};
+use crate::window::{
+    emit_current_overlay_status, is_scio_window_focused, set_overlay_interaction_mode,
+    toggle_overlay_visibility,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyAction {
@@ -79,11 +82,15 @@ pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(),
         ),
     ];
     let mut bound = Vec::with_capacity(specs.len());
+    let mut bound_labels = Vec::with_capacity(specs.len());
     let mut failures = Vec::new();
     for (action, raw) in specs {
         match parse_shortcut_spec(raw) {
             Ok(shortcut) => match manager.register(shortcut) {
-                Ok(()) => bound.push((shortcut.id(), action)),
+                Ok(()) => {
+                    bound.push((shortcut.id(), action));
+                    bound_labels.push(raw.to_owned());
+                }
                 Err(err) => {
                     warn!(shortcut = raw, %err, "enregistrement raccourci global refusé");
                     failures.push(format!("{raw} ({err})"));
@@ -96,20 +103,20 @@ pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(),
         }
     }
 
+    let hotkey_error = (!failures.is_empty())
+        .then(|| format!("raccourcis globaux indisponibles : {}", failures.join(", ")));
+    if !bound_labels.is_empty() {
+        info!(shortcuts = %bound_labels.join(", "), "raccourcis globaux enregistrés");
+    }
     if let Some(controller) = app.try_state::<AppController>() {
         let _ = controller.with_runtime(|rt| {
             rt.registered_hotkeys = bound;
+            rt.overlay.hotkey_error.clone_from(&hotkey_error);
             Ok(())
         });
     }
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "raccourcis globaux indisponibles : {}",
-            failures.join(", ")
-        ))
-    }
+    emit_current_overlay_status(app);
+    hotkey_error.map_or(Ok(()), Err)
 }
 
 pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
@@ -132,9 +139,10 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event: Short
     let Some((Some(act), current_mode)) = action else {
         return;
     };
+    let allow_preview = is_scio_window_focused(app);
     match act {
         HotkeyAction::ToggleOverlay => {
-            if let Err(err) = toggle_overlay_visibility(app) {
+            if let Err(err) = toggle_overlay_visibility(app, allow_preview) {
                 warn!(%err, "bascule overlay via raccourci impossible");
             }
         }
@@ -144,7 +152,7 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event: Short
             } else {
                 OverlayInteractionMode::Edit
             };
-            if let Err(err) = set_overlay_interaction_mode(app, next) {
+            if let Err(err) = set_overlay_interaction_mode(app, next, allow_preview) {
                 warn!(%err, "bascule mode édition via raccourci impossible");
             }
         }
@@ -154,7 +162,7 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event: Short
             } else {
                 OverlayInteractionMode::Interactive
             };
-            if let Err(err) = set_overlay_interaction_mode(app, next) {
+            if let Err(err) = set_overlay_interaction_mode(app, next, allow_preview) {
                 warn!(%err, "bascule mode interactif via raccourci impossible");
             }
         }

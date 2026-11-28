@@ -66,6 +66,16 @@ export type OverlayWidget = "goldDiff" | "objectives" | "items" | "summoners" | 
 
 export type OverlayInteractionMode = "locked" | "interactive" | "edit";
 
+export type OverlayVisibilityState = "visible" | "preview" | "hidden" | "waitingForGameFocus";
+
+export interface OverlayStatus {
+  readonly visibility: OverlayVisibilityState;
+  readonly mode: OverlayInteractionMode;
+  readonly userHidden: boolean;
+  readonly previewActive: boolean;
+  readonly hotkeyError: string | null;
+}
+
 export type SkillKey = "Q" | "W" | "E" | "R";
 
 export type ItemSlot = "boots" | "slot1" | "slot2" | "slot3" | "slot4" | "slot5";
@@ -233,6 +243,7 @@ export interface AiConfig {
 export interface AppConfig {
   readonly eloBracket: EloBracket;
   readonly autostart: boolean;
+  readonly autoHideMainOnGameStart: boolean;
   readonly dataSource: DataSourceMode;
   readonly lcuLockfilePath: string;
   readonly championPool: ChampionPoolConfig;

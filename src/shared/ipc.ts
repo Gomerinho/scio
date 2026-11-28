@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import {
   DEFAULT_CONFIG,
+  DEFAULT_OVERLAY_STATUS,
   DEFAULT_SECRET_STATUS,
   DEFAULT_SNAPSHOT,
   devMockRequest,
@@ -28,12 +29,14 @@ import type {
   MayhemPickAdvice,
   MockScenarioId,
   OverlayInteractionMode,
+  OverlayStatus,
   RunePageRecommendation,
   SecretStatus,
 } from "./types";
 
 export {
   DEFAULT_CONFIG,
+  DEFAULT_OVERLAY_STATUS,
   DEFAULT_SECRET_STATUS,
   DEFAULT_SNAPSHOT,
   DEFAULT_WIDGET_LAYOUTS,
@@ -42,6 +45,7 @@ export {
 const STATE_EVENT = "scio://state";
 const CONFIG_EVENT = "scio://config";
 const OVERLAY_MODE_EVENT = "scio://overlay-mode";
+const OVERLAY_STATUS_EVENT = "scio://overlay-status";
 
 export function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
@@ -186,33 +190,27 @@ export function fetchPatchStatus(): Promise<DataSyncStatus | null> {
 }
 
 export function syncPatchData(): Promise<DataSyncStatus | null> {
-  return isTauriRuntime()
-    ? invoke<DataSyncStatus>("sync_patch_data", { preferredPatch: null })
-    : Promise.resolve(null);
+  return isTauriRuntime() ? invoke<DataSyncStatus>("sync_patch_data", { preferredPatch: null }) : Promise.resolve(null);
 }
 
 export function setDataSourceMode(mode: DataSourceMode): Promise<AppSnapshot> {
-  return isTauriRuntime()
-    ? invoke<AppSnapshot>("set_data_source", { mode })
-    : Promise.resolve({ ...DEFAULT_SNAPSHOT, isMock: mode === "mock" });
+  return isTauriRuntime() ? invoke<AppSnapshot>("set_data_source", { mode }) : Promise.resolve({ ...DEFAULT_SNAPSHOT, isMock: mode === "mock" });
 }
 
 export function toggleOverlayWindow(): Promise<boolean> {
-  return isTauriRuntime() ? invoke<boolean>("toggle_overlay") : Promise.resolve(false);
+  return isTauriRuntime() ? invoke<boolean>("toggle_overlay", { allowPreview: true }) : Promise.resolve(false);
 }
 
 export function fetchOverlayMode(): Promise<OverlayInteractionMode> {
-  return isTauriRuntime()
-    ? invoke<OverlayInteractionMode>("get_overlay_mode")
-    : Promise.resolve("locked");
+  return isTauriRuntime() ? invoke<OverlayInteractionMode>("get_overlay_mode") : Promise.resolve("locked");
 }
 
-export function setOverlayInteractionMode(
-  mode: OverlayInteractionMode,
-): Promise<OverlayInteractionMode> {
-  return isTauriRuntime()
-    ? invoke<OverlayInteractionMode>("set_overlay_mode", { mode })
-    : Promise.resolve(mode);
+export function fetchOverlayStatus(): Promise<OverlayStatus> {
+  return isTauriRuntime() ? invoke<OverlayStatus>("get_overlay_status") : Promise.resolve(DEFAULT_OVERLAY_STATUS);
+}
+
+export function setOverlayInteractionMode(mode: OverlayInteractionMode): Promise<OverlayInteractionMode> {
+  return isTauriRuntime() ? invoke<OverlayInteractionMode>("set_overlay_mode", { mode }) : Promise.resolve(mode);
 }
 
 export function selectMockScenario(scenario: MockScenarioId): Promise<AppSnapshot> {
@@ -287,4 +285,8 @@ export function subscribeConfig(onConfig: (config: AppConfig) => void): Promise<
 
 export function subscribeOverlayMode(onMode: (mode: OverlayInteractionMode) => void): Promise<UnlistenFn> {
   return isTauriRuntime() ? listen<OverlayInteractionMode>(OVERLAY_MODE_EVENT, (ev) => { onMode(ev.payload); }) : Promise.resolve(() => {});
+}
+
+export function subscribeOverlayStatus(onStatus: (status: OverlayStatus) => void): Promise<UnlistenFn> {
+  return isTauriRuntime() ? listen<OverlayStatus>(OVERLAY_STATUS_EVENT, (ev) => { onStatus(ev.payload); }) : Promise.resolve(() => {});
 }
