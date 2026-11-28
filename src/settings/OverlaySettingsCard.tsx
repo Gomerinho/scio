@@ -162,11 +162,11 @@ function OverlayFooterControls(props: {
       <label class="label cursor-pointer justify-start gap-3 p-0">
         <input
           type="checkbox"
-          class="checkbox checkbox-sm checkbox-primary"
+          class="checkbox checkbox-xs checkbox-primary"
           checked={props.autoHideMainOnGameStart}
           onChange={(e) => { props.onToggleAutoHideMain(e.currentTarget.checked); }}
         />
-        <span class="label-text text-sm">
+        <span class="text-[13px] text-base-content/85">
           Masquer automatiquement la fenêtre principale au lancement d&apos;une partie
         </span>
       </label>
@@ -174,11 +174,11 @@ function OverlayFooterControls(props: {
       <label class="label cursor-pointer justify-start gap-3 p-0">
         <input
           type="checkbox"
-          class="checkbox checkbox-sm checkbox-primary"
+          class="checkbox checkbox-xs checkbox-primary"
           checked={props.autostart}
           onChange={(e) => { props.onToggleAutostart(e.currentTarget.checked); }}
         />
-        <span class="label-text text-sm">Lancer Scio au démarrage de Windows</span>
+        <span class="text-[13px] text-base-content/85">Lancer Scio au démarrage de Windows</span>
       </label>
 
       <div class="flex flex-wrap items-center justify-between gap-2 border-t border-base-300 pt-2.5 text-xs">
@@ -209,13 +209,13 @@ function SoundAlertsRow(props: {
       <label class="label cursor-pointer justify-start gap-2.5 p-0">
         <input
           type="checkbox"
-          class="checkbox checkbox-sm checkbox-primary"
+          class="checkbox checkbox-xs checkbox-primary"
           checked={props.enabled}
           onChange={(event) => {
             props.onToggle(event.currentTarget.checked);
           }}
         />
-        <span class="label-text text-sm">Alertes sonores timers (60s / 30s / 10s)</span>
+        <span class="text-[13px] text-base-content/85">Alertes sonores timers (60s / 30s / 10s)</span>
       </label>
       <button
         type="button"
@@ -238,9 +238,9 @@ export function OverlaySettingsCard(props: {
   readonly onSyncPatch: () => void;
 }): JSX.Element {
   return (
-    <div class="card bg-base-200 border border-base-300">
-      <div class="card-body gap-3 p-4">
-        <h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/70">
+    <div class="scio-panel">
+      <div class="flex flex-col gap-3 p-4">
+        <h2 class="scio-label">
           Overlay &amp; Affichage
         </h2>
         <label class="flex flex-col gap-1.5">

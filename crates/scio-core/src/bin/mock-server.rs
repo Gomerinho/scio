@@ -12,6 +12,7 @@ use scio_core::ai::coordinator::AiCoordinator;
 use scio_core::ai::types::DecisionAdvisor;
 use scio_core::config::{AiProvider, AppConfig};
 use scio_core::data::builtin::builtin_fallback_db;
+use scio_core::data::icons::icon_manifest;
 use scio_core::data::types::{GameMap, PatchDatabase};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
@@ -454,6 +455,7 @@ fn route(rt: &mut DevRuntime, method: &str, path: &str, body: &str) -> (u16, Str
         ("GET", "/snapshot") => json_ok(rt.machine.snapshot()),
         ("GET", "/config") => json_ok(&rt.config),
         ("GET", "/secrets") => json_ok(&status_from_map(&rt.secrets)),
+        ("GET", "/icons") => json_ok(&icon_manifest(&rt.db)),
         ("GET", "/champions") => {
             let mut names: Vec<String> = rt
                 .db

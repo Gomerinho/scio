@@ -16,6 +16,7 @@ use scio_core::ai::types::{AugmentAdviceEnvelope, DecisionAdvisor, MatchAdviceEn
 use scio_core::config::{AiConfig, AiProvider, AppConfig, DataSourceMode, EloBracket};
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
+use scio_core::data::icons::{IconManifest, icon_manifest};
 use scio_core::data::types::{AugmentEntry, GameMap, PatchDatabase};
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
 use scio_core::engine::threat::compute_enemy_threat;
@@ -777,6 +778,12 @@ fn evaluate_mayhem_augments(
 }
 
 #[tauri::command]
+fn get_icon_manifest(controller: State<'_, AppController>) -> Result<IconManifest, String> {
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    Ok(icon_manifest(&db))
+}
+
+#[tauri::command]
 fn list_champions(controller: State<'_, AppController>) -> Result<Vec<String>, String> {
     let (_, _, db, _) = resolve_active_db(&controller)?;
     let mut names: Vec<String> = db
@@ -1128,6 +1135,7 @@ pub fn run() {
             search_augments,
             evaluate_mayhem_augments,
             list_champions,
+            get_icon_manifest,
             import_runes,
             mock_select_scenario,
             mock_advance_time,

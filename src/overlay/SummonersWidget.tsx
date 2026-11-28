@@ -1,6 +1,9 @@
 import { createEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 
 import { formatCooldown } from "../shared/format";
+import { GameIcon } from "../shared/GameIcon";
+import { championIconUrl, itemIconUrl, summonerIconByName } from "../shared/icons";
+import { runeIconUrl } from "../shared/runes";
 import type {
   EnemySummonerCooldowns,
   InGameState,
@@ -28,20 +31,6 @@ interface TimerControls {
 
 function spellTimerKey(champion: string, index: number): string {
   return `${champion}#${String(index)}`;
-}
-
-function hasteBadgeLabel(enemy: EnemySummonerCooldowns): string {
-  const tags: string[] = [];
-  if (enemy.hasLucidityBoots) {
-    tags.push("Luc.");
-  }
-  if (enemy.hasCosmicInsight) {
-    tags.push("Cosm.");
-  }
-  if (enemy.aramHaste > 0) {
-    tags.push(`+${String(enemy.aramHaste)}`);
-  }
-  return tags.join(" ");
 }
 
 function pruneExpiredTimers(
@@ -144,46 +133,72 @@ function SpellButton(props: {
   readonly spell: SummonerSpellCooldown;
   readonly remainingSec: number;
   readonly onStart: () => void;
-  readonly onMinusTen: () => void;
+  readonly onAdjust: (deltaSec: number) => void;
   readonly onReset: () => void;
 }): JSX.Element {
   const running = (): boolean => props.remainingSec > 0;
+  const sweep = (): string =>
+    `${String(Math.min(100, (props.remainingSec / Math.max(1, props.spell.realCooldownSec)) * 100))}%`;
 
   return (
-    <div class="flex items-center gap-1">
-      <button
-        type="button"
-        title="Clic gauche : lancer • Clic droit : réinitialiser"
-        class="btn btn-xs h-6 min-h-0 flex-1 justify-between px-1.5 text-[11px] tabular-nums"
-        classList={{
-          "btn-error": running(),
-          "btn-ghost border border-base-300/70": !running(),
-        }}
-        onClick={() => {
-          props.onStart();
-        }}
-        onContextMenu={(event) => {
+    <button
+      type="button"
+      title={`${props.spell.name} — ${String(props.spell.realCooldownSec)}s\nClic : lancer • Clic droit : annuler • Molette : ±10 s`}
+      class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1"
+      classList={{ "ring-error/80": running(), "ring-frame hover:ring-accent": !running() }}
+      onClick={() => { props.onStart(); }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        props.onReset();
+      }}
+      onWheel={(event) => {
+        if (running()) {
           event.preventDefault();
-          props.onReset();
-        }}
-      >
-        <span class="truncate">{props.spell.name}</span>
-        <span class="font-bold">
-          {running() ? formatCooldown(props.remainingSec) : `${String(props.spell.realCooldownSec)}s`}
-        </span>
-      </button>
+          props.onAdjust(event.deltaY > 0 ? -10 : 10);
+        }
+      }}
+    >
+      <GameIcon src={summonerIconByName(props.spell.name)} label={props.spell.name} size={24} class={running() ? "grayscale" : ""} />
       <Show when={running()}>
-        <button
-          type="button"
-          class="btn btn-xs btn-outline h-6 min-h-0 px-1 text-[10px] tabular-nums"
-          onClick={() => {
-            props.onMinusTen();
-          }}
-        >
-          -10s
-        </button>
+        <span class="scio-cooldown absolute inset-0" style={{ "--cd": sweep() }} />
+        <span class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white tabular-nums [text-shadow:0_1px_2px_#000]">
+          {formatCooldown(props.remainingSec)}
+        </span>
       </Show>
-    </div>
+    </button>
+  );
+}
+
+function HasteMarkers(props: { readonly enemy: EnemySummonerCooldowns }): JSX.Element {
+  const title = (): string => `Hâte d'invocateur +${String(props.enemy.totalSummonerHaste)}`;
+  return (
+    <Show when={props.enemy.hasLucidityBoots || props.enemy.hasCosmicInsight}>
+      <div class="flex flex-col gap-0.5" title={title()}>
+        <Show when={props.enemy.hasLucidityBoots}>
+          <GameIcon src={itemIconUrl(3158)} label="Bottes de lucidité" size={11} />
+        </Show>
+        <Show when={props.enemy.hasCosmicInsight}>
+          <GameIcon src={runeIconUrl(8347)} label="Savoir cosmique" size={11} round />
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
+function SpellSlot(props: {
+  readonly enemy: EnemySummonerCooldowns;
+  readonly index: 0 | 1;
+  readonly controls: TimerControls;
+}): JSX.Element {
+  const spell = (): SummonerSpellCooldown => props.enemy.spells[props.index];
+  return (
+    <SpellButton
+      spell={spell()}
+      remainingSec={props.controls.remainingFor(props.enemy.champion, props.index)}
+      onStart={() => { props.controls.start(props.enemy.champion, props.index, spell().realCooldownSec); }}
+      onAdjust={(delta) => { props.controls.adjust(props.enemy.champion, props.index, delta); }}
+      onReset={() => { props.controls.reset(props.enemy.champion, props.index); }}
+    />
   );
 }
 
@@ -192,43 +207,11 @@ function EnemySummonerRow(props: {
   readonly controls: TimerControls;
 }): JSX.Element {
   return (
-    <div class="space-y-1">
-      <div class="flex items-center justify-between text-[11px]">
-        <span class="font-semibold">{props.enemy.champion}</span>
-        <Show when={props.enemy.totalSummonerHaste > 0}>
-          <span class="badge badge-info badge-outline badge-xs tabular-nums">
-            {hasteBadgeLabel(props.enemy)}
-          </span>
-        </Show>
-      </div>
-      <div class="grid grid-cols-2 gap-1.5">
-        <SpellButton
-          spell={props.enemy.spells[0]}
-          remainingSec={props.controls.remainingFor(props.enemy.champion, 0)}
-          onStart={() => {
-            props.controls.start(props.enemy.champion, 0, props.enemy.spells[0].realCooldownSec);
-          }}
-          onMinusTen={() => {
-            props.controls.adjust(props.enemy.champion, 0, -10);
-          }}
-          onReset={() => {
-            props.controls.reset(props.enemy.champion, 0);
-          }}
-        />
-        <SpellButton
-          spell={props.enemy.spells[1]}
-          remainingSec={props.controls.remainingFor(props.enemy.champion, 1)}
-          onStart={() => {
-            props.controls.start(props.enemy.champion, 1, props.enemy.spells[1].realCooldownSec);
-          }}
-          onMinusTen={() => {
-            props.controls.adjust(props.enemy.champion, 1, -10);
-          }}
-          onReset={() => {
-            props.controls.reset(props.enemy.champion, 1);
-          }}
-        />
-      </div>
+    <div class="flex items-center gap-1">
+      <GameIcon src={championIconUrl(props.enemy.champion)} label={props.enemy.champion} size={24} round title={props.enemy.champion} />
+      <SpellSlot enemy={props.enemy} index={0} controls={props.controls} />
+      <SpellSlot enemy={props.enemy} index={1} controls={props.controls} />
+      <HasteMarkers enemy={props.enemy} />
     </div>
   );
 }
@@ -243,18 +226,10 @@ export function SummonersWidget(props: SummonersWidgetProps): JSX.Element {
   const enemies = (): readonly EnemySummonerCooldowns[] => props.decision?.enemySummoners ?? [];
 
   return (
-    <section class="scio-surface rounded-box p-3">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-semibold uppercase tracking-wider text-base-content/65">
-          Summoners ennemis
-        </span>
-        <span class="text-[10px] text-base-content/55">Clic G: start • Clic D: reset</span>
-      </div>
-      <div class="mt-2 space-y-2">
-        <For each={enemies()}>
-          {(enemy) => <EnemySummonerRow enemy={enemy} controls={controls} />}
-        </For>
-      </div>
+    <section class="scio-surface w-max space-y-1 rounded-box px-2 py-1.5">
+      <For each={enemies()}>
+        {(enemy) => <EnemySummonerRow enemy={enemy} controls={controls} />}
+      </For>
     </section>
   );
 }

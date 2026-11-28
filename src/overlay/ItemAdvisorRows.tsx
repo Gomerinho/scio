@@ -1,0 +1,98 @@
+import { For, Show, type JSX } from "solid-js";
+
+import { GameIcon } from "../shared/GameIcon";
+import { itemIconUrl } from "../shared/icons";
+import type { BackBasket, ComponentOrderPlan, SittingComponentRecommendation } from "../shared/types";
+
+export function compactGold(amount: number): string {
+  return amount.toLocaleString("fr-FR");
+}
+
+function RowLabel(props: { readonly children: string }): JSX.Element {
+  return <span class="scio-label w-11 shrink-0">{props.children}</span>;
+}
+
+export function ComponentChain(props: { readonly order: ComponentOrderPlan; readonly showDetails: boolean }): JSX.Element {
+  return (
+    <div class="flex items-center gap-1.5">
+      <RowLabel>Ordre</RowLabel>
+      <For each={props.order.steps}>
+        {(step, idx) => (
+          <>
+            <Show when={idx() > 0}>
+              <span class="text-xs text-muted">›</span>
+            </Show>
+            <div class="flex items-center gap-1" title={`${step.name} — ${step.reason}`}>
+              <GameIcon src={itemIconUrl(step.itemId)} label={step.name} size={22} class="ring-1 ring-frame" />
+              <Show when={props.showDetails}>
+                <span class="text-[10px] text-gold tabular-nums">{compactGold(step.remainingCost)}</span>
+              </Show>
+            </div>
+          </>
+        )}
+      </For>
+      <Show when={props.order.combineCost > 0}>
+        <span class="text-xs text-muted">›</span>
+        <span class="text-[10px] text-base-content/70 tabular-nums" title="Coût de fusion">
+          +{compactGold(props.order.combineCost)}
+        </span>
+      </Show>
+    </div>
+  );
+}
+
+export function BackBasketRow(props: { readonly basket: BackBasket; readonly highlighted: boolean }): JSX.Element {
+  return (
+    <div
+      class="-mx-1.5 flex items-center gap-1.5 rounded-sm px-1.5 py-1"
+      classList={{ "bg-gold/10 ring-1 ring-gold/50": props.highlighted }}
+    >
+      <div class="flex w-11 shrink-0 flex-col">
+        <span class="scio-label" classList={{ "text-gold": props.highlighted }}>Back</span>
+        <span class="text-[10px] font-semibold text-gold tabular-nums">{compactGold(props.basket.startingGold)}</span>
+      </div>
+      <Show
+        when={props.basket.items.length > 0}
+        fallback={<span class="text-[11px] text-base-content/55">Pas assez d&apos;or</span>}
+      >
+        <For each={props.basket.items}>
+          {(buy) => (
+            <div class="flex flex-col items-center" title={`${buy.name} — ${buy.reason}`}>
+              <GameIcon src={itemIconUrl(buy.itemId)} label={buy.name} size={24} class="ring-1 ring-frame" />
+              <span class="text-[10px] leading-tight text-base-content/80 tabular-nums">{compactGold(buy.cost)}</span>
+            </div>
+          )}
+        </For>
+        <span class="ml-auto pl-2 text-[10px] text-muted tabular-nums" title="Or restant après achat">
+          reste {compactGold(props.basket.remainingGold)}
+        </span>
+      </Show>
+    </div>
+  );
+}
+
+export function SittingHint(props: {
+  readonly items: readonly SittingComponentRecommendation[];
+  readonly basket: BackBasket | null;
+}): JSX.Element {
+  const top = (): SittingComponentRecommendation | undefined => {
+    const first = props.items[0];
+    if (first === undefined || props.basket?.items.some((buy) => buy.itemId === first.itemId) === true) {
+      return undefined;
+    }
+    return first;
+  };
+
+  return (
+    <Show when={top()}>
+      {(sitting) => (
+        <div class="flex items-center gap-1.5" title={`Composant tampon : ${sitting().name}`}>
+          <RowLabel>Tampon</RowLabel>
+          <GameIcon src={itemIconUrl(sitting().itemId)} label={sitting().name} size={22} class="ring-1 ring-warning/70" />
+          <span class="truncate text-[11px] text-warning">{sitting().shortReason}</span>
+          <span class="ml-auto text-[10px] text-gold tabular-nums">{compactGold(sitting().remainingCost)}</span>
+        </div>
+      )}
+    </Show>
+  );
+}
