@@ -71,8 +71,6 @@ export type OverlayVisibilityState = "visible" | "preview" | "hidden" | "waiting
 export interface OverlayStatus {
   readonly visibility: OverlayVisibilityState;
   readonly mode: OverlayInteractionMode;
-  readonly userHidden: boolean;
-  readonly previewActive: boolean;
   readonly hotkeyError: string | null;
 }
 

@@ -206,7 +206,6 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
 
       <OverlayControlBar
         status={props.store.overlayStatus()}
-        mode={props.store.overlayMode()}
         hotkeys={props.store.config().hotkeys}
         onToggleOverlay={() => void props.store.toggleOverlay()}
         onSetMode={(mode) => void props.store.setOverlayMode(mode)}

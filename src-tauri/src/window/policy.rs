@@ -160,6 +160,55 @@ const fn evaluate_visible_game_window(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InGameToggleOutcome {
+    pub user_hidden: bool,
+    pub preview_visible: bool,
+    pub refocus_game: bool,
+}
+
+#[must_use]
+pub const fn resolve_live_in_game_toggle(
+    was_user_hidden: bool,
+    was_preview: bool,
+    allow_preview: bool,
+    game_window: GameWindowState,
+) -> InGameToggleOutcome {
+    let game_unavailable = matches!(
+        game_window,
+        GameWindowState::NotFound | GameWindowState::Minimized
+    );
+    let preview_visible = allow_preview && !was_preview && game_unavailable;
+    let user_hidden = if preview_visible {
+        false
+    } else {
+        was_preview || !was_user_hidden
+    };
+    let refocus_game = !user_hidden
+        && !preview_visible
+        && matches!(
+            game_window,
+            GameWindowState::Visible {
+                focused: false,
+                overlay_focused: false,
+                main_focused: false,
+                ..
+            }
+        );
+    InGameToggleOutcome {
+        user_hidden,
+        preview_visible,
+        refocus_game,
+    }
+}
+
+#[must_use]
+pub const fn should_auto_hide_main(enabled: bool, prev: AppPhase, next: AppPhase) -> bool {
+    enabled
+        && matches!(prev, AppPhase::ChampSelect)
+        && matches!(next, AppPhase::Client | AppPhase::InGame)
+}
+
 #[must_use]
 pub fn is_league_game_executable(path: &str) -> bool {
     let trimmed = path.trim().trim_matches('"');
@@ -173,8 +222,9 @@ mod tests {
     use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayVisibilityState};
 
     use super::{
-        GameWindowState, OverlayPolicyInput, WindowRect, evaluate_overlay_policy,
-        is_league_game_executable,
+        GameWindowState, InGameToggleOutcome, OverlayPolicyInput, WindowRect,
+        evaluate_overlay_policy, is_league_game_executable, resolve_live_in_game_toggle,
+        should_auto_hide_main,
     };
 
     const RECT_1440P: WindowRect = WindowRect {
@@ -373,6 +423,82 @@ mod tests {
         });
         assert!(
             !tiny.should_show && tiny.visibility == OverlayVisibilityState::WaitingForGameFocus
+        );
+    }
+
+    #[test]
+    fn auto_hides_main_only_when_enabled_and_leaving_champ_select_for_game() {
+        assert!(!should_auto_hide_main(
+            false,
+            AppPhase::ChampSelect,
+            AppPhase::InGame
+        ));
+        assert!(!should_auto_hide_main(
+            false,
+            AppPhase::ChampSelect,
+            AppPhase::Client
+        ));
+        assert!(should_auto_hide_main(
+            true,
+            AppPhase::ChampSelect,
+            AppPhase::InGame
+        ));
+        assert!(should_auto_hide_main(
+            true,
+            AppPhase::ChampSelect,
+            AppPhase::Client
+        ));
+        assert!(!should_auto_hide_main(
+            true,
+            AppPhase::Client,
+            AppPhase::InGame
+        ));
+        assert!(!should_auto_hide_main(
+            true,
+            AppPhase::ChampSelect,
+            AppPhase::Idle
+        ));
+    }
+
+    #[test]
+    fn live_in_game_toggle_opens_preview_when_unavailable_and_refocuses_from_tray() {
+        assert_eq!(
+            resolve_live_in_game_toggle(false, false, true, GameWindowState::Minimized),
+            InGameToggleOutcome {
+                user_hidden: false,
+                preview_visible: true,
+                refocus_game: false,
+            }
+        );
+        assert_eq!(
+            resolve_live_in_game_toggle(false, true, true, GameWindowState::Minimized),
+            InGameToggleOutcome {
+                user_hidden: true,
+                preview_visible: false,
+                refocus_game: false,
+            }
+        );
+        let unfocused_game = GameWindowState::Visible {
+            rect: RECT_1440P,
+            focused: false,
+            overlay_focused: false,
+            main_focused: false,
+        };
+        assert_eq!(
+            resolve_live_in_game_toggle(true, false, true, unfocused_game),
+            InGameToggleOutcome {
+                user_hidden: false,
+                preview_visible: false,
+                refocus_game: true,
+            }
+        );
+        assert_eq!(
+            resolve_live_in_game_toggle(false, false, false, unfocused_game),
+            InGameToggleOutcome {
+                user_hidden: true,
+                preview_visible: false,
+                refocus_game: false,
+            }
         );
     }
 }

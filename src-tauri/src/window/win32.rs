@@ -204,6 +204,12 @@ mod imp {
     }
 
     #[must_use]
+    pub fn is_window_focused(window: &WebviewWindow) -> bool {
+        let foreground = unsafe { GetForegroundWindow() };
+        tauri_hwnd(window).is_some_and(|hwnd| is_same_or_descendant(hwnd, foreground))
+    }
+
+    #[must_use]
     pub fn query_game_window(
         overlay: &WebviewWindow,
         main: Option<&WebviewWindow>,
@@ -424,6 +430,11 @@ mod imp {
     use crate::window::policy::GameWindowState;
 
     #[must_use]
+    pub fn is_window_focused(window: &WebviewWindow) -> bool {
+        window.is_focused().unwrap_or(false)
+    }
+
+    #[must_use]
     pub const fn query_game_window(
         _overlay: &WebviewWindow,
         _main: Option<&WebviewWindow>,
@@ -454,5 +465,6 @@ mod imp {
 }
 
 pub use imp::{
-    anchor_and_show, focus_game_window, hide_native, query_game_window, spawn_focus_watcher,
+    anchor_and_show, focus_game_window, hide_native, is_window_focused, query_game_window,
+    spawn_focus_watcher,
 };

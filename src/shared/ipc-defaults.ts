@@ -77,8 +77,6 @@ export const DEFAULT_SECRET_STATUS: SecretStatus = {
 export const DEFAULT_OVERLAY_STATUS: OverlayStatus = {
   visibility: "hidden",
   mode: "locked",
-  userHidden: false,
-  previewActive: false,
   hotkeyError: null,
 };
 
