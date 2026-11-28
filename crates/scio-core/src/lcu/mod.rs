@@ -42,6 +42,7 @@ pub struct LcuClient {
     http: Arc<dyn LocalApiClient>,
     override_lockfile: Option<PathBuf>,
     cached: Option<(PathBuf, Lockfile)>,
+    client_patch: Option<String>,
 }
 
 impl LcuClient {
@@ -51,6 +52,7 @@ impl LcuClient {
             http,
             override_lockfile: override_lockfile.filter(|p| !p.as_os_str().is_empty()),
             cached: None,
+            client_patch: None,
         }
     }
 
@@ -59,7 +61,13 @@ impl LcuClient {
         if self.override_lockfile != normalized {
             self.override_lockfile = normalized;
             self.cached = None;
+            self.client_patch = None;
         }
+    }
+
+    #[must_use]
+    pub fn detected_client_patch(&self) -> Option<&str> {
+        self.client_patch.as_deref()
     }
 
     fn refresh_lockfile(&mut self) -> Option<Lockfile> {
@@ -67,14 +75,17 @@ impl LcuClient {
             if let Some(current) = read_lockfile(path) {
                 if current != *existing {
                     self.cached = Some((path.clone(), current.clone()));
+                    self.client_patch = None;
                 }
                 return Some(current);
             }
             self.cached = None;
+            self.client_patch = None;
         }
         let discovered = discover_lockfile(self.override_lockfile.as_deref())?;
         let lockfile = discovered.1.clone();
         self.cached = Some(discovered);
+        self.client_patch = None;
         Some(lockfile)
     }
 
@@ -155,8 +166,20 @@ impl LcuClient {
 
     pub async fn poll(&mut self, db: Option<&PatchDatabase>) -> LcuPollResult {
         let Some((lockfile, phase)) = self.fetch_phase().await else {
+            self.client_patch = None;
             return LcuPollResult::Disconnected;
         };
+
+        if self.client_patch.is_none()
+            && let Ok(Some(version)) = self
+                .get_optional_json::<String>(&lockfile, "/lol-patch/v1/game-version")
+                .await
+        {
+            let trimmed = version.trim();
+            if !trimmed.is_empty() {
+                self.client_patch = Some(trimmed.to_owned());
+            }
+        }
 
         let session_mode = self
             .get_optional_json::<LcuGameflowSession>(&lockfile, "/lol-gameflow/v1/session")

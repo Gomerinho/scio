@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use scio_core::config::{AppConfig, DataSourceMode};
 use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
+use scio_core::data::types::PatchDatabase;
+use scio_core::data::{DataSyncStatus, patches_same_cycle};
 use scio_core::engine::lane_role_from_mode;
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::meta::types::MetaQuery;
@@ -17,6 +19,7 @@ use tracing::{debug, info, warn};
 use crate::{AppController, emit_snapshot, window};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+const PATCH_REFRESH_INTERVAL: Duration = Duration::from_hours(6);
 const LOCAL_HTTP_TIMEOUT: Duration = Duration::from_millis(900);
 
 pub(crate) fn effective_data_source(config: &AppConfig) -> DataSourceMode {
@@ -60,6 +63,58 @@ pub(crate) fn spawn_poller(app: AppHandle) {
     }));
 }
 
+pub(crate) fn spawn_patch_sync_loop(app: AppHandle) {
+    drop(tauri::async_runtime::spawn(async move {
+        let mut ticker = interval(PATCH_REFRESH_INTERVAL);
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            let _ = ticker.tick().await;
+            let controller = app.state::<AppController>();
+            let Ok(sync_guard) = controller.patch_sync_lock.try_lock() else {
+                continue;
+            };
+            let res = sync_patch_locked(&controller, None).await;
+            drop(sync_guard);
+            match res {
+                Ok(status) => {
+                    info!(patch = %status.patch, source = ?status.source, "synchronisation auto patch terminée");
+                }
+                Err(err) => warn!(%err, "synchronisation auto patch reportée"),
+            }
+        }
+    }));
+}
+
+pub(crate) async fn sync_patch_now(
+    controller: &AppController,
+    preferred_patch: Option<&str>,
+) -> Result<DataSyncStatus, String> {
+    let sync_guard = controller.patch_sync_lock.lock().await;
+    let res = sync_patch_locked(controller, preferred_patch).await;
+    drop(sync_guard);
+    res
+}
+
+async fn sync_patch_locked(
+    controller: &AppController,
+    preferred_patch: Option<&str>,
+) -> Result<DataSyncStatus, String> {
+    let (db, status) = controller
+        .sync_service
+        .sync(preferred_patch)
+        .await
+        .map_err(|err| err.to_string())?;
+    controller
+        .with_runtime(|rt| {
+            rt.patch_db = Some(Arc::new(db));
+            rt.patch_status = Some(status.clone());
+            rt.cached_meta.clear();
+            Ok(())
+        })
+        .map_err(|err| err.to_string())?;
+    Ok(status)
+}
+
 async fn poll_once(app: &AppHandle) {
     let controller = app.state::<AppController>();
     let Ok((mode, current, active_db)) = controller.with_runtime(|rt| {
@@ -76,11 +131,79 @@ async fn poll_once(app: &AppHandle) {
         return;
     }
 
-    let next = {
+    let (next, client_patch) = {
         let mut coord = controller.coordinator.lock().await;
-        coord.poll_next(&current, Some(active_db.as_ref())).await
+        let next = coord.poll_next(&current, Some(active_db.as_ref())).await;
+        let patch = coord.detected_client_patch().map(str::to_owned);
+        drop(coord);
+        (next, patch)
     };
 
+    if let Some(detected_patch) = client_patch {
+        maybe_trigger_lcu_patch_sync(app, &controller, &detected_patch);
+    }
+
+    apply_and_emit_live(app, &controller, next).await;
+}
+
+pub(crate) fn claim_lcu_patch_sync(controller: &AppController, detected_patch: &str) -> bool {
+    controller
+        .with_runtime(|rt| {
+            if loaded_patch_matches(rt.patch_db.as_deref(), detected_patch)
+                || rt.last_lcu_patch_attempt.as_deref() == Some(detected_patch)
+            {
+                return Ok(false);
+            }
+            rt.last_lcu_patch_attempt = Some(detected_patch.to_owned());
+            Ok(true)
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) async fn sync_lcu_patch_if_needed(
+    controller: &AppController,
+    detected_patch: &str,
+) -> Result<Option<DataSyncStatus>, String> {
+    let sync_guard = controller.patch_sync_lock.lock().await;
+    let already_loaded = controller
+        .with_runtime(|rt| Ok(loaded_patch_matches(rt.patch_db.as_deref(), detected_patch)))
+        .unwrap_or(false);
+    if already_loaded {
+        drop(sync_guard);
+        return Ok(None);
+    }
+    let res = sync_patch_locked(controller, Some(detected_patch)).await;
+    drop(sync_guard);
+    res.map(Some)
+}
+
+fn loaded_patch_matches(patch_db: Option<&PatchDatabase>, detected_patch: &str) -> bool {
+    patch_db.is_some_and(|db| patches_same_cycle(detected_patch, &db.patch))
+}
+
+fn maybe_trigger_lcu_patch_sync(app: &AppHandle, controller: &AppController, detected_patch: &str) {
+    if !claim_lcu_patch_sync(controller, detected_patch) {
+        return;
+    }
+    let app_clone = app.clone();
+    let patch_owned = detected_patch.to_owned();
+    drop(tauri::async_runtime::spawn(async move {
+        let ctrl = app_clone.state::<AppController>();
+        match sync_lcu_patch_if_needed(&ctrl, &patch_owned).await {
+            Ok(Some(status)) => {
+                info!(patch = %status.patch, "nouveau patch client LoL synchronisé");
+            }
+            Ok(None) => {}
+            Err(err) => warn!(%err, "impossible de synchroniser le patch client LoL"),
+        }
+    }));
+}
+
+async fn apply_and_emit_live(
+    app: &AppHandle,
+    controller: &AppController,
+    next: scio_core::state::AppSnapshot,
+) {
     let updated = controller.with_runtime(|rt| {
         if rt.active_data_source != DataSourceMode::Live {
             return Ok(None);
@@ -119,7 +242,7 @@ pub(crate) fn meta_query_for_champ_select(
     mode: GameMode,
     patch: String,
     elo: scio_core::config::EloBracket,
-    context: (Option<&scio_core::data::types::PatchDatabase>, Option<u32>),
+    context: (Option<&PatchDatabase>, Option<u32>),
 ) -> MetaQuery {
     let (db, opponent_override) = context;
     let champion_key = db

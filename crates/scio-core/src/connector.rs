@@ -42,6 +42,11 @@ impl LiveConnectorCoordinator {
         self.lcu.set_override_lockfile(path);
     }
 
+    #[must_use]
+    pub fn detected_client_patch(&self) -> Option<&str> {
+        self.lcu.detected_client_patch()
+    }
+
     pub fn reset(&mut self) {
         self.last_lcu_mode = None;
         self.in_game_miss_streak = 0;
@@ -440,8 +445,7 @@ mod tests {
         r#"{"EventID":6,"EventName":"HordeKill","EventTime":405.0,"KillerName":"Gomerinho"},"#,
         r#"{"EventID":7,"EventName":"HordeKill","EventTime":410.0,"KillerName":"Gomerinho"},"#,
         r#"{"EventID":8,"EventName":"HeraldKill","EventTime":940.0,"KillerName":"Gomerinho"},"#,
-        r#"{"EventID":9,"EventName":"AtakhanKill","EventTime":1250.0,"KillerName":"EnemyMid"},"#,
-        r#"{"EventID":10,"EventName":"BaronKill","EventTime":1520.0,"KillerName":"Gomerinho","Stolen":"False"},"#,
+        r#"{"EventID":10,"EventName":"BaronKill","EventTime":1320.0,"KillerName":"Gomerinho","Stolen":"False"},"#,
         r#"{"EventID":11,"EventName":"ChampionKill","EventTime":500.0,"KillerName":"Gomerinho","VictimName":"EnemyMid"},"#,
         r#"{"EventID":12,"EventName":"TurretKilled","EventTime":800.0,"KillerName":"Minion_T200","TurretKilled":"Turret_T1_C_05_A"}"#
     );
@@ -453,6 +457,12 @@ mod tests {
             &format!("{base}/lol-gameflow/v1/gameflow-phase"),
             200,
             r#""Lobby""#,
+        );
+        api.set(
+            "GET",
+            &format!("{base}/lol-patch/v1/game-version"),
+            200,
+            r#""16.24.714.2312""#,
         );
         api.set(
             "GET",
@@ -550,6 +560,7 @@ mod tests {
             (client_snap.phase, client_snap.game_mode),
             (AppPhase::Client, Some(GameMode::RankedSolo))
         );
+        assert_eq!(coord.detected_client_patch(), Some("16.24.714.2312"));
 
         std::fs::write(&lockfile, "LeagueClient:200:50002:passB:https")?;
         seed_champ_select_routes(&api, 50002, 420);
@@ -679,17 +690,16 @@ mod tests {
         );
         assert_eq!((s.ally_kills, s.ally_turrets_destroyed), (1, 1));
         assert_eq!(s.dragon_soul.as_deref(), Some("Dragon infernal"));
-        assert!(s.herald_killed && s.atakhan_killed && !ig1.at_fountain);
+        assert!(s.herald_killed && !ig1.at_fountain);
+        assert!(!ig1.objectives.iter().any(|o| o.name.contains("Atakhan")));
         assert!(
             ig1.objectives
                 .iter()
                 .any(|o| o.name == "Dragon ancestral" && o.seconds_until_spawn == 60)
         );
-        assert!(
-            ig1.objectives
-                .iter()
-                .any(|o| o.name == "Baron Nashor" && o.seconds_until_spawn == 300)
-        );
+        assert!(ig1.objectives.iter().any(|o| {
+            o.name == "Baron Nashor" && o.seconds_until_spawn == 100 && o.status == "Respawn"
+        }));
 
         api.set(
             "GET",
@@ -957,6 +967,47 @@ mod tests {
             poll_and_apply(&mut coord, &mut sm, &db).await?.phase,
             AppPhase::InGame
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn season_2026_initial_timers_have_8m_voidgrubs_20m_baron_and_no_atakhan()
+    -> Result<(), CoreError> {
+        let api = Arc::new(FakeLocalApi::default());
+        api.set(
+            "GET",
+            LIVE_URL,
+            200,
+            &live_game_payload(400.0, 900.0, 900.0, "CLASSIC", ""),
+        );
+        let mut coord = LiveConnectorCoordinator::new(
+            Arc::<FakeLocalApi>::clone(&api),
+            None,
+            Some(String::from("https://127.0.0.1:2999")),
+        );
+        let snap = coord
+            .poll_next(StateMachine::default().snapshot(), Some(&mini_db()))
+            .await;
+        let ig = snap
+            .in_game
+            .as_ref()
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert!(
+            ig.objectives
+                .iter()
+                .any(|o| o.name == "Larves du Néant" && o.seconds_until_spawn == 80)
+        );
+        assert!(
+            ig.objectives
+                .iter()
+                .any(|o| o.name == "Héraut de la Faille" && o.seconds_until_spawn == 500)
+        );
+        assert!(
+            ig.objectives
+                .iter()
+                .any(|o| o.name == "Baron Nashor" && o.seconds_until_spawn == 800)
+        );
+        assert!(!ig.objectives.iter().any(|o| o.name.contains("Atakhan")));
         Ok(())
     }
 }

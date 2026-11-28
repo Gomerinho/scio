@@ -126,7 +126,6 @@ export interface MatchEventsSummary {
   readonly dragonSoul: string | null;
   readonly voidgrubsKilled: number;
   readonly heraldKilled: boolean;
-  readonly atakhanKilled: boolean;
   readonly baronsKilled: number;
   readonly lastEvent: string | null;
 }
