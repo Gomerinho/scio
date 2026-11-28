@@ -1,6 +1,7 @@
 import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
 
 import {
+  DEFAULT_SECRET_STATUS,
   fetchChampionNames,
   fetchChampSelectBundle,
   fetchConfig,
@@ -209,12 +210,16 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
 export function attachInitialSubscriptions(s: StoreSignals): void {
   onMount(() => {
     const unlisteners: (() => void)[] = [];
+    const loadSecrets = fetchSecretStatus().catch((err: unknown): SecretStatus => {
+      s.setError(errorMessage(err));
+      return DEFAULT_SECRET_STATUS;
+    });
     void Promise.all([
       fetchSnapshot(),
       fetchConfig(),
       fetchOverlayMode(),
       fetchChampionNames(),
-      fetchSecretStatus(),
+      loadSecrets,
       fetchPatchStatus(),
     ])
       .then(async ([snap, cfg, mode, names, secrets, patch]) => {

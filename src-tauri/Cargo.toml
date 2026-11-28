@@ -17,6 +17,7 @@ scio-core = { path = "../crates/scio-core" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["time", "sync"] }
 tracing = "0.1"
