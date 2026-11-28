@@ -6,13 +6,12 @@ use crate::state::{MatchEventsSummary, ObjectiveTimerSnapshot};
 const DRAGON_INITIAL_SPAWN_SEC: u32 = 300;
 const DRAGON_RESPAWN_SEC: u32 = 300;
 const ELDER_RESPAWN_SEC: u32 = 360;
-const VOIDGRUBS_INITIAL_SPAWN_SEC: u32 = 360;
+const VOIDGRUBS_INITIAL_SPAWN_SEC: u32 = 480;
 const VOIDGRUBS_DESPAWN_SEC: u32 = 885;
 const VOIDGRUBS_CAMP_SIZE: u8 = 3;
 const HERALD_INITIAL_SPAWN_SEC: u32 = 900;
 const HERALD_DESPAWN_SEC: u32 = 1185;
-const ATAKHAN_INITIAL_SPAWN_SEC: u32 = 1200;
-const BARON_INITIAL_SPAWN_SEC: u32 = 1500;
+const BARON_INITIAL_SPAWN_SEC: u32 = 1200;
 const BARON_RESPAWN_SEC: u32 = 360;
 const REMINDER_WINDOW_SEC: u32 = 60;
 
@@ -77,10 +76,6 @@ fn apply_event(acc: &mut ObjectiveAccumulator, event: &LiveEvent, ctx: &EventPar
         "HeraldKill" => {
             acc.summary.herald_killed = true;
             acc.summary.last_event = Some(String::from("Héraut de la Faille éliminé"));
-        }
-        "AtakhanKill" => {
-            acc.summary.atakhan_killed = true;
-            acc.summary.last_event = Some(String::from("Atakhan éliminé"));
         }
         "BaronKill" => {
             acc.summary.barons_killed = acc.summary.barons_killed.saturating_add(1);
@@ -211,15 +206,6 @@ fn build_rift_timers(
         let remaining = HERALD_INITIAL_SPAWN_SEC.saturating_sub(game_time_sec);
         timers.push(ObjectiveTimerSnapshot {
             name: String::from("Héraut de la Faille"),
-            seconds_until_spawn: remaining,
-            status: timer_status(remaining, false),
-        });
-    }
-
-    if !acc.summary.atakhan_killed && acc.summary.barons_killed == 0 {
-        let remaining = ATAKHAN_INITIAL_SPAWN_SEC.saturating_sub(game_time_sec);
-        timers.push(ObjectiveTimerSnapshot {
-            name: String::from("Atakhan"),
             seconds_until_spawn: remaining,
             status: timer_status(remaining, false),
         });

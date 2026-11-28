@@ -124,7 +124,6 @@ pub struct MatchEventsSummary {
     pub dragon_soul: Option<String>,
     pub voidgrubs_killed: u8,
     pub herald_killed: bool,
-    pub atakhan_killed: bool,
     pub barons_killed: u8,
     pub last_event: Option<String>,
 }

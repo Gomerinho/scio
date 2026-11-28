@@ -7,7 +7,7 @@ pub mod window;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
@@ -27,7 +27,9 @@ use scio_core::http::{AiHttpClient, HttpClient, JsonHttpClient, ReqwestHttpClien
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments, synergies_for};
-use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery, RunePageRecommendation};
+use scio_core::meta::types::{
+    LaneRole, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
+};
 use scio_core::mock::MockEngine;
 use scio_core::secrets::{
     SecretStatus, clear_api_key, load_secret_status, read_api_key, set_api_key,
@@ -44,7 +46,7 @@ use tracing::{error, info};
 
 use crate::connectors::{
     build_coordinator, effective_data_source, meta_query_for_champ_select, optional_lockfile_path,
-    spawn_poller,
+    spawn_patch_sync_loop, spawn_poller, sync_patch_now,
 };
 use crate::error::AppError;
 use crate::logging::LogGuard;
@@ -60,6 +62,8 @@ const TRAY_OPEN_ID: &str = "tray-open";
 const TRAY_OVERLAY_ID: &str = "tray-overlay";
 const TRAY_QUIT_ID: &str = "tray-quit";
 const META_CACHE_CAPACITY: usize = 16;
+const META_MEMORY_TTL: Duration = Duration::from_mins(30);
+const FALLBACK_META_MEMORY_TTL: Duration = Duration::from_mins(2);
 
 #[derive(Debug, Default)]
 pub(crate) struct OverlayRuntimeState {
@@ -83,7 +87,8 @@ pub(crate) struct AppRuntime {
     pub(crate) patch_db: Option<Arc<PatchDatabase>>,
     pub(crate) builtin_db: Arc<PatchDatabase>,
     pub(crate) patch_status: Option<DataSyncStatus>,
-    pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData)>,
+    pub(crate) last_lcu_patch_attempt: Option<String>,
+    pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant)>,
     pub(crate) _log_guard: Option<LogGuard>,
 }
 
@@ -93,7 +98,8 @@ pub struct AppController {
     pub(crate) coordinator: AsyncMutex<LiveConnectorCoordinator>,
     pub(crate) ai_coordinator: AsyncMutex<AiCoordinator>,
     ai_http: Arc<dyn JsonHttpClient>,
-    sync_service: DataSyncService,
+    pub(crate) sync_service: DataSyncService,
+    pub(crate) patch_sync_lock: AsyncMutex<()>,
     meta_service: MetaService,
 }
 
@@ -134,6 +140,7 @@ impl AppController {
                 patch_db,
                 builtin_db: Arc::new(builtin_fallback_db()),
                 patch_status,
+                last_lcu_patch_attempt: None,
                 cached_meta: Vec::new(),
                 _log_guard: log_guard,
             }),
@@ -141,6 +148,7 @@ impl AppController {
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             ai_http,
             sync_service,
+            patch_sync_lock: AsyncMutex::new(()),
             meta_service,
         })
     }
@@ -345,19 +353,7 @@ async fn sync_patch_data(
     controller: State<'_, AppController>,
     preferred_patch: Option<String>,
 ) -> Result<DataSyncStatus, String> {
-    let (db, status) = controller
-        .sync_service
-        .sync(preferred_patch.as_deref())
-        .await
-        .map_err(|err| err.to_string())?;
-    controller
-        .with_runtime(|rt| {
-            rt.patch_db = Some(Arc::new(db));
-            rt.patch_status = Some(status.clone());
-            rt.cached_meta.clear();
-            Ok(())
-        })
-        .map_err(|err| err.to_string())?;
+    let status = sync_patch_now(&controller, preferred_patch.as_deref()).await?;
     info!(patch = %status.patch, items = status.item_count, "base patch synchronisée");
     Ok(status)
 }
@@ -479,8 +475,16 @@ async fn resolve_cached_meta(
             Ok(rt
                 .cached_meta
                 .iter()
-                .find(|(cached_query, _)| cached_query == query)
-                .map(|(_, data)| data.clone()))
+                .find(|(cached_query, data, stored_at)| {
+                    let ttl = match data.source {
+                        MetaSource::LocalPreset | MetaSource::LcuFallback => {
+                            FALLBACK_META_MEMORY_TTL
+                        }
+                        _ => META_MEMORY_TTL,
+                    };
+                    cached_query == query && stored_at.elapsed() < ttl
+                })
+                .map(|(_, data, _)| data.clone()))
         })
         .map_err(|err| err.to_string())?;
     if let Some(meta) = hit {
@@ -490,10 +494,12 @@ async fn resolve_cached_meta(
     let resolved = controller.meta_service.resolve_meta(query, db).await;
     controller
         .with_runtime(|rt| {
+            rt.cached_meta.retain(|(q, _, _)| q != query);
             if rt.cached_meta.len() >= META_CACHE_CAPACITY {
                 let _ = rt.cached_meta.remove(0);
             }
-            rt.cached_meta.push((query.clone(), resolved.clone()));
+            rt.cached_meta
+                .push((query.clone(), resolved.clone(), Instant::now()));
             Ok(())
         })
         .map_err(|err| err.to_string())?;
@@ -1036,6 +1042,7 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let _ = sync_global_hotkeys(&hotkey_handle, &initial_hotkeys);
     }));
     window::spawn_overlay_watcher(app_handle.clone());
+    spawn_patch_sync_loop(app_handle.clone());
     spawn_poller(app_handle.clone());
     info!("Scio démarré");
     Ok(())
@@ -1090,15 +1097,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use scio_core::ai::coordinator::AiCoordinator;
     use scio_core::config::{AppConfig, DataSourceMode, EloBracket};
     use scio_core::connector::LiveConnectorCoordinator;
     use scio_core::data::DataSyncService;
     use scio_core::data::builtin::builtin_fallback_db;
+    use scio_core::data::types::PatchDatabase;
     use scio_core::error::CoreError;
     use scio_core::http::{
         AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
@@ -1109,7 +1119,11 @@ mod tests {
     use scio_core::state::StateMachine;
     use tokio::sync::Mutex as AsyncMutex;
 
-    use super::{AppController, AppRuntime, OverlayRuntimeState, resolve_cached_meta};
+    use super::{
+        AppController, AppRuntime, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState,
+        resolve_cached_meta,
+    };
+    use crate::connectors::{claim_lcu_patch_sync, sync_lcu_patch_if_needed};
 
     #[derive(Debug, Default)]
     struct FailingCountingHttp {
@@ -1129,21 +1143,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn resolve_cached_meta_hits_memory_on_repeated_offline_ticks() -> Result<(), String> {
-        let http = Arc::new(FailingCountingHttp::default());
-        let http_dyn: Arc<dyn HttpClient> = Arc::<FailingCountingHttp>::clone(&http);
-        let cache_dir = std::env::temp_dir().join("scio_test_meta_cache_mem");
-        let sync_service = DataSyncService::new(cache_dir.clone(), Arc::clone(&http_dyn))
+    fn make_test_controller(
+        http: Arc<dyn HttpClient>,
+        cache_dir: PathBuf,
+    ) -> Result<AppController, String> {
+        let sync_service = DataSyncService::new(cache_dir.clone(), Arc::clone(&http))
             .map_err(|e| e.to_string())?;
         let local_http: Arc<dyn LocalApiClient> = Arc::new(
-            LoopbackHttpClient::new(std::time::Duration::from_millis(500))
-                .map_err(|e| e.to_string())?,
+            LoopbackHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?,
         );
-        let ai_http: Arc<dyn JsonHttpClient> = Arc::new(
-            AiHttpClient::new(std::time::Duration::from_millis(500)).map_err(|e| e.to_string())?,
-        );
-        let controller = AppController {
+        let ai_http: Arc<dyn JsonHttpClient> =
+            Arc::new(AiHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?);
+        Ok(AppController {
             runtime: Mutex::new(AppRuntime {
                 machine: StateMachine::default(),
                 mock: MockEngine::default(),
@@ -1156,6 +1167,7 @@ mod tests {
                 patch_db: None,
                 builtin_db: Arc::new(builtin_fallback_db()),
                 patch_status: None,
+                last_lcu_patch_attempt: None,
                 cached_meta: Vec::new(),
                 _log_guard: None,
             }),
@@ -1163,8 +1175,17 @@ mod tests {
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             ai_http,
             sync_service,
-            meta_service: MetaService::new(cache_dir, http_dyn),
-        };
+            patch_sync_lock: AsyncMutex::new(()),
+            meta_service: MetaService::new(cache_dir, http),
+        })
+    }
+
+    #[test]
+    fn resolve_cached_meta_hits_and_expires_memory_cache() -> Result<(), String> {
+        let http = Arc::new(FailingCountingHttp::default());
+        let http_dyn: Arc<dyn HttpClient> = Arc::<FailingCountingHttp>::clone(&http);
+        let cache_dir = std::env::temp_dir().join("scio_test_meta_cache_mem");
+        let controller = make_test_controller(http_dyn, cache_dir)?;
         let query = MetaQuery {
             patch: String::from("16.23.1"),
             champion_id: 103,
@@ -1173,7 +1194,6 @@ mod tests {
             elo: EloBracket::EmeraldPlus,
             opponent_id: Some(134),
         };
-
         let mut next_query = query.clone();
         next_query.opponent_id = Some(238);
 
@@ -1185,12 +1205,71 @@ mod tests {
             let _ = resolve_cached_meta(&controller, &query, None).await?;
             assert_eq!(http.calls.load(Ordering::Relaxed), after_first);
 
-            let _ = resolve_cached_meta(&controller, &next_query, None).await?;
-            assert!(http.calls.load(Ordering::Relaxed) > after_first);
+            let expired_at = Instant::now()
+                .checked_sub(FALLBACK_META_MEMORY_TTL + Duration::from_secs(1))
+                .ok_or_else(|| String::from("horloge monotone insuffisante"))?;
+            controller
+                .with_runtime(|rt| {
+                    for (cached_query, _, stored_at) in &mut rt.cached_meta {
+                        if cached_query == &query {
+                            *stored_at = expired_at;
+                        }
+                    }
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?;
 
+            let _ = resolve_cached_meta(&controller, &query, None).await?;
+            let after_expired = http.calls.load(Ordering::Relaxed);
+            assert!(after_expired > after_first);
+
+            let _ = resolve_cached_meta(&controller, &next_query, None).await?;
             let after_second = http.calls.load(Ordering::Relaxed);
+            assert!(after_second > after_expired);
+
             let _ = resolve_cached_meta(&controller, &query, None).await?;
             assert_eq!(http.calls.load(Ordering::Relaxed), after_second);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn lcu_patch_sync_deduplicates_and_rechecks_after_lock() -> Result<(), String> {
+        let http = Arc::new(FailingCountingHttp::default());
+        let http_dyn: Arc<dyn HttpClient> = Arc::<FailingCountingHttp>::clone(&http);
+        let cache_dir = std::env::temp_dir().join("scio_test_lcu_patch_sync");
+        let controller = make_test_controller(http_dyn, cache_dir)?;
+
+        assert!(claim_lcu_patch_sync(&controller, "16.24.714.2312"));
+        assert!(!claim_lcu_patch_sync(&controller, "16.24.714.2312"));
+
+        let loaded_db = PatchDatabase {
+            patch: String::from("16.24.1"),
+            locale: String::from("fr_FR"),
+            complete: true,
+            items: BTreeMap::new(),
+            champions: BTreeMap::new(),
+            augments: BTreeMap::new(),
+        };
+        controller
+            .with_runtime(|rt| {
+                rt.patch_db = Some(Arc::new(loaded_db));
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+
+        tauri::async_runtime::block_on(async {
+            let skipped = sync_lcu_patch_if_needed(&controller, "16.24.714.2312").await?;
+            assert!(skipped.is_none());
+            assert_eq!(http.calls.load(Ordering::Relaxed), 0);
+
+            assert!(claim_lcu_patch_sync(&controller, "16.25.100.1"));
+            assert!(
+                sync_lcu_patch_if_needed(&controller, "16.25.100.1")
+                    .await
+                    .is_err()
+            );
+            assert!(http.calls.load(Ordering::Relaxed) > 0);
             Ok(())
         })
     }

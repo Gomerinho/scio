@@ -8,6 +8,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
@@ -17,6 +18,7 @@ use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::synergies_for;
 use crate::meta::opgg::OpGgProvider;
 use crate::meta::types::{MetaBuildData, MetaQuery, MetaSource, elo_tier_slug};
+use crate::{is_file_fresh, sanitize_patch_slug};
 
 pub trait MetaProvider: Send + Sync + fmt::Debug {
     fn fetch_meta<'a>(
@@ -25,12 +27,15 @@ pub trait MetaProvider: Send + Sync + fmt::Debug {
     ) -> BoxFuture<'a, Result<MetaBuildData, CoreError>>;
 }
 
+pub const DEFAULT_META_CACHE_TTL: Duration = Duration::from_hours(6);
+
 #[derive(Debug, Clone)]
 pub struct MetaService {
     cache_dir: PathBuf,
     opgg: Arc<dyn MetaProvider>,
     lolalytics: Arc<dyn MetaProvider>,
     lcu_runes: Arc<dyn LcuRuneProvider>,
+    cache_ttl: Duration,
 }
 
 impl MetaService {
@@ -44,6 +49,7 @@ impl MetaService {
             opgg,
             lolalytics,
             lcu_runes,
+            cache_ttl: DEFAULT_META_CACHE_TTL,
         }
     }
 
@@ -54,12 +60,14 @@ impl MetaService {
     }
 
     #[must_use]
+    pub const fn with_cache_ttl(mut self, ttl: Duration) -> Self {
+        self.cache_ttl = ttl;
+        self
+    }
+
+    #[must_use]
     pub fn cache_path_for(&self, query: &MetaQuery) -> PathBuf {
-        let safe_patch: String = query
-            .patch
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
-            .collect();
+        let safe_patch = sanitize_patch_slug(&query.patch);
         let opp_suffix = query
             .opponent_id
             .map_or_else(String::new, |opp| format!("_vs_{opp}"));
@@ -79,9 +87,15 @@ impl MetaService {
     ) -> MetaBuildData {
         let cacheable_query = can_disk_cache_query(query, db);
         let cache_path = self.cache_path_for(query);
-        if cacheable_query && let Some(cached) = load_meta_cache(&cache_path) {
-            return cached;
-        }
+        let stale_fallback = if cacheable_query {
+            match load_meta_cache(&cache_path, self.cache_ttl) {
+                CachedMeta::Fresh(cached) => return cached,
+                CachedMeta::Stale(stale) => Some(stale),
+                CachedMeta::Miss => None,
+            }
+        } else {
+            None
+        };
 
         let (opgg_res, lola_res) = tokio::join!(
             self.opgg.fetch_meta(query),
@@ -90,11 +104,20 @@ impl MetaService {
 
         let mut resolved = match (opgg_res, lola_res) {
             (Ok(opgg_data), Ok(lola_data)) => merge_opgg_and_lolalytics(opgg_data, lola_data),
-            (Ok(opgg_data), Err(_)) => opgg_data,
-            (Err(_), Ok(lola_data)) => {
-                enrich_with_fallback(lola_data, query, db, self.lcu_runes.as_ref())
+            (Ok(opgg_data), Err(_)) => match stale_fallback {
+                Some(stale) => merge_partial_with_stale(opgg_data, stale, MetaSource::OpGg),
+                None => opgg_data,
+            },
+            (Err(_), Ok(lola_data)) => match stale_fallback {
+                Some(stale) => merge_partial_with_stale(stale, lola_data, MetaSource::Lolalytics),
+                None => enrich_with_fallback(lola_data, query, db, self.lcu_runes.as_ref()),
+            },
+            (Err(_), Err(_)) => {
+                if let Some(stale) = stale_fallback {
+                    return stale;
+                }
+                build_fallback_meta(query, db, self.lcu_runes.as_ref())
             }
-            (Err(_), Err(_)) => build_fallback_meta(query, db, self.lcu_runes.as_ref()),
         };
 
         if query.role.is_aram_like() {
@@ -130,6 +153,16 @@ fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -> Me
     opgg
 }
 
+fn merge_partial_with_stale(
+    opgg: MetaBuildData,
+    lola: MetaBuildData,
+    source: MetaSource,
+) -> MetaBuildData {
+    let mut merged = merge_opgg_and_lolalytics(opgg, lola);
+    merged.source = source;
+    merged
+}
+
 fn enrich_with_fallback(
     mut lola: MetaBuildData,
     query: &MetaQuery,
@@ -155,9 +188,24 @@ fn enrich_with_fallback(
     lola
 }
 
-fn load_meta_cache(path: &Path) -> Option<MetaBuildData> {
-    let raw = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+enum CachedMeta {
+    Fresh(MetaBuildData),
+    Stale(MetaBuildData),
+    Miss,
+}
+
+fn load_meta_cache(path: &Path, ttl: Duration) -> CachedMeta {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return CachedMeta::Miss;
+    };
+    let Ok(data) = serde_json::from_str::<MetaBuildData>(&raw) else {
+        return CachedMeta::Miss;
+    };
+    if is_file_fresh(path, ttl) {
+        CachedMeta::Fresh(data)
+    } else {
+        CachedMeta::Stale(data)
+    }
 }
 
 #[cfg(test)]
@@ -521,6 +569,58 @@ mod tests {
                 .is_some_and(|r| r.name.contains("LCU Recommandé"))
         );
         assert_ne!(fallback.augment_synergies.len(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn expired_meta_cache_refreshes_online_and_serves_stale_when_offline()
+    -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert(OpGgProvider::build_url(&query), sample_opgg_json());
+        let _ = routes.insert(
+            LolalyticsProvider::build_url(&query),
+            sample_lolalytics_html(),
+        );
+        let online_http = Arc::new(CountingStubHttp::new(routes));
+        let online = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::<CountingStubHttp>::clone(&online_http),
+        )
+        .with_cache_ttl(std::time::Duration::ZERO);
+
+        let first = online.resolve_meta(&query, None).await;
+        assert_eq!(first.source, MetaSource::Composite);
+        let after_first = online_http.calls.load(Ordering::Relaxed);
+
+        let refreshed = online.resolve_meta(&query, None).await;
+        assert_eq!(refreshed.source, MetaSource::Composite);
+        assert!(online_http.calls.load(Ordering::Relaxed) > after_first);
+
+        let offline = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(BTreeMap::new())),
+        )
+        .with_cache_ttl(std::time::Duration::ZERO);
+        let stale = offline.resolve_meta(&query, None).await;
+        assert_eq!(stale.source, MetaSource::Composite);
+        assert_eq!(stale.core_items, first.core_items);
+
+        let mut lola_only_routes = BTreeMap::new();
+        let _ = lola_only_routes.insert(
+            LolalyticsProvider::build_url(&query),
+            sample_lolalytics_html(),
+        );
+        let partial = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(lola_only_routes)),
+        )
+        .with_cache_ttl(std::time::Duration::ZERO);
+        let merged = partial.resolve_meta(&query, None).await;
+        assert_eq!(merged.source, MetaSource::Lolalytics);
+        assert_eq!(merged.summoner_spells, Some([4, 14]));
+        assert_eq!(merged.counters.first().map(|c| c.champion_id), Some(517));
         Ok(())
     }
 }
