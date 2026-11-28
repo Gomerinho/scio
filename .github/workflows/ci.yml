@@ -16,24 +16,15 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.1"
 
 jobs:
-  linux:
-    name: Linux — Lint, Tests & Frontend Build
+  frontend:
+    name: Frontend — Policy, Typecheck, Lint & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Install Linux Tauri dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libxtst-dev
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -45,20 +36,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build frontend assets
-        run: pnpm build
 
       - name: Verify tag matches package versions
         if: startsWith(github.ref, 'refs/tags/v')
@@ -85,15 +62,116 @@ jobs:
             }
           '
 
-      - name: Run quality gates and tests
-        run: pnpm lint && pnpm test:rust
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
 
-  windows:
-    name: Windows — Clippy, Tests & NSIS/Portable Packaging
+      - name: Run frontend quality gates and build
+        run: pnpm lint:policy && pnpm typecheck && pnpm lint:ts && pnpm build
+
+  linux:
+    name: Linux — Rust Format, Clippy & Tests
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxtst-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Prepare frontend dist placeholder
+        run: mkdir -p dist
+
+      - name: Run Rust format, clippy and tests
+        run: |
+          cargo fmt --all --check
+          cargo clippy -q --workspace --all-targets -- -D warnings
+          cargo test -q --workspace
+
+  windows-check:
+    name: Windows — Clippy & Tests
+    runs-on: windows-latest
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Exclude build paths from Windows Defender
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath @(
+              $env:GITHUB_WORKSPACE,
+              $env:RUNNER_TEMP,
+              "$env:USERPROFILE\.cargo",
+              "$env:USERPROFILE\.rustup"
+            ) -ErrorAction SilentlyContinue
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          } catch {
+            Write-Host "Windows Defender exclusion skipped: $_"
+          }
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Prepare frontend dist placeholder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+      - name: Run Rust clippy and tests on Windows
+        shell: pwsh
+        run: |
+          cargo clippy -q --workspace --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -q --workspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows-package:
+    name: Windows — NSIS & Portable Packaging
     runs-on: windows-latest
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
+      - name: Exclude build paths from Windows Defender
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath @(
+              $env:GITHUB_WORKSPACE,
+              $env:RUNNER_TEMP,
+              "$env:USERPROFILE\.cargo",
+              "$env:USERPROFILE\.rustup",
+              "D:\.pnpm-store"
+            ) -ErrorAction SilentlyContinue
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          } catch {
+            Write-Host "Windows Defender exclusion skipped: $_"
+          }
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -109,28 +187,15 @@ jobs:
           cache: pnpm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
-          components: rustfmt, clippy
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Build frontend assets
-        run: pnpm build
-
-      - name: Run Rust lint and tests on Windows
-        shell: pwsh
-        run: |
-          cargo fmt --all --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy -q --workspace --all-targets -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -q --workspace
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Tauri NSIS installer
         shell: pwsh
@@ -166,7 +231,7 @@ jobs:
 
   release:
     name: Release — Publish GitHub Release
-    needs: [linux, windows]
+    needs: [frontend, linux, windows-check, windows-package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
