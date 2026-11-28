@@ -252,6 +252,8 @@ pub struct AugmentEntry {
     pub description: String,
     pub tags: Vec<String>,
     pub is_aram_mayhem: bool,
+    #[serde(default)]
+    pub icon: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

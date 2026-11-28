@@ -11,6 +11,7 @@ import {
   isAppSnapshot,
   isAugmentList,
   isChampSelectBundle,
+  isIconManifest,
   isMatchDecision,
   isMayhemAdvice,
   isSecretStatus,
@@ -33,6 +34,7 @@ import type {
   RunePageRecommendation,
   SecretStatus,
 } from "./types";
+import type { IconManifest } from "./icons";
 
 export {
   DEFAULT_CONFIG,
@@ -146,6 +148,17 @@ export function fetchChampionNames(): Promise<readonly string[]> {
         method: "GET",
         fallback: [],
         guard: isStringList,
+      });
+}
+
+export function fetchIconManifest(): Promise<IconManifest | null> {
+  return isTauriRuntime()
+    ? invoke<IconManifest>("get_icon_manifest")
+    : devMockRequest<IconManifest | null>({
+        path: "/icons",
+        method: "GET",
+        fallback: null,
+        guard: (v): v is IconManifest | null => v === null || isIconManifest(v),
       });
 }
 

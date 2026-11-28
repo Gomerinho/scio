@@ -129,7 +129,11 @@ pub fn base_cooldown_for_spell(name: &str, game_time_sec: u32) -> u32 {
         180
     } else if norm.contains("chatiment") || norm.contains("smite") {
         90
-    } else if norm.contains("marquage") || norm.contains("mark") || norm.contains("snowball") {
+    } else if norm.contains("marquage")
+        || norm.contains("mark")
+        || norm.contains("snowball")
+        || norm.contains("bouledeneige")
+    {
         80
     } else {
         240
@@ -187,6 +191,7 @@ mod tests {
         assert_eq!(base_cooldown_for_spell("Téléportation", 300), 300);
         assert_eq!(base_cooldown_for_spell("Téléportation", 700), 240);
         assert_eq!(base_cooldown_for_spell("Mark", 120), 80);
+        assert_eq!(base_cooldown_for_spell("Boule de neige", 0), 80);
 
         let lucidity = ItemSnapshot {
             id: 3158,

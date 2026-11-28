@@ -384,6 +384,7 @@ mod tests {
             description: String::from(desc),
             tags: Vec::new(),
             is_aram_mayhem: true,
+            icon: String::new(),
         }
     }
 

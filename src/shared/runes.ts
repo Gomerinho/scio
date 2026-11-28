@@ -1,83 +1,127 @@
-const RUNE_TREE_NAMES: Readonly<Record<number, string>> = {
-  8000: "Précision",
-  8100: "Domination",
-  8200: "Sorcellerie",
-  8300: "Inspiration",
-  8400: "Volonté",
+const PERK_BASE = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/";
+
+const RUNES: Readonly<Record<number, readonly [string, string]>> = {
+  8000: ["Précision", "styles/7201_precision.png"],
+  8100: ["Domination", "styles/7200_domination.png"],
+  8200: ["Sorcellerie", "styles/7202_sorcery.png"],
+  8300: ["Inspiration", "styles/7203_whimsy.png"],
+  8400: ["Volonté", "styles/7204_resolve.png"],
+  8005: ["Attaque soutenue", "styles/precision/presstheattack/presstheattack.png"],
+  8008: ["Tempo mortel", "styles/precision/lethaltempo/lethaltempotemp.png"],
+  8009: ["Présence d'esprit", "styles/precision/presenceofmind/presenceofmind.png"],
+  8010: ["Conquérant", "styles/precision/conqueror/conqueror.png"],
+  8014: ["Coup de grâce", "styles/precision/coupdegrace/coupdegrace.png"],
+  8017: ["Abattage", "styles/precision/cutdown/cutdown.png"],
+  8021: ["Jeu de jambes", "styles/precision/fleetfootwork/fleetfootwork.png"],
+  8106: ["Chasseur ultime", "styles/domination/ultimatehunter/ultimatehunter.png"],
+  8112: ["Électrocution", "styles/domination/electrocute/electrocute.png"],
+  8124: ["Prédateur", "styles/domination/predator/predator.png"],
+  8128: ["Moisson noire", "styles/domination/darkharvest/darkharvest.png"],
+  8135: ["Chasseur de trésors", "styles/domination/treasurehunter/treasurehunter.png"],
+  8138: ["Arracheur d'œil", "styles/domination/eyeballcollection/eyeballcollection.png"],
+  8139: ["Goût du sang", "styles/domination/tasteofblood/greenterror_tasteofblood.png"],
+  8140: ["Souvenirs épouvantables", "styles/domination/grislymementos/grislymementos.png"],
+  8143: ["Ruée offensive", "styles/domination/suddenimpact/suddenimpact.png"],
+  8210: ["Transcendance", "styles/sorcery/transcendence/transcendence.png"],
+  8214: ["Invocation d'Aery", "styles/sorcery/summonaery/summonaery.png"],
+  8226: ["Ruban de mana", "styles/sorcery/manaflowband/manaflowband.png"],
+  8229: ["Comète arcanique", "styles/sorcery/arcanecomet/arcanecomet.png"],
+  8230: ["Assaut du maraudeur", "styles/sorcery/phaserush/stormraiderssurgeruneicon2.png"],
+  8236: ["Tempête menaçante", "styles/sorcery/gatheringstorm/gatheringstorm.png"],
+  8237: ["Brûlure", "styles/sorcery/scorch/scorch.png"],
+  8299: ["Baroud d'honneur", "styles/sorcery/laststand/laststand.png"],
+  8304: ["Chaussures magiques", "styles/inspiration/magicalfootwear/magicalfootwear.png"],
+  8345: ["Livraison de biscuits", "styles/inspiration/biscuitdelivery/biscuitdelivery.png"],
+  8347: ["Savoir cosmique", "styles/inspiration/cosmicinsight/cosmicinsight.png"],
+  8351: ["Optimisation glaciale", "styles/inspiration/glacialaugment/glacialaugment.png"],
+  8360: ["Grimoire déchaîné", "styles/inspiration/unsealedspellbook/unsealedspellbook.png"],
+  8369: ["Premier coup", "styles/inspiration/firststrike/firststrike.png"],
+  8429: ["Conditionnement", "styles/resolve/conditioning/conditioning.png"],
+  8437: ["Poigne de l'immortel", "styles/resolve/graspoftheundying/graspoftheundying.png"],
+  8439: ["Après-coup", "styles/resolve/veteranaftershock/veteranaftershock.png"],
+  8446: ["Démolition", "styles/resolve/demolish/demolish.png"],
+  8451: ["Surcroissance", "styles/resolve/overgrowth/overgrowth.png"],
+  8463: ["Fontaine de vie", "styles/resolve/fontoflife/fontoflife.png"],
+  8473: ["Plaque d'os", "styles/resolve/boneplating/boneplating.png"],
+  9104: ["Légende : alacrité", "styles/precision/legendalacrity/legendalacrity.png"],
+  9105: ["Légende : accélération", "styles/precision/legendhaste/legendhaste.png"],
+  9111: ["Triomphe", "styles/precision/triumph.png"],
+  5001: ["PV par niveau", "statmods/statmodshealthplusicon.png"],
+  5005: ["+10% Vit. attaque", "statmods/statmodsattackspeedicon.png"],
+  5007: ["+8 Hâte", "statmods/statmodscdrscalingicon.png"],
+  5008: ["+9 Force adaptative", "statmods/statmodsadaptiveforceicon.png"],
+  5010: ["+2% Vit. dépl.", "statmods/statmodsmovementspeedicon.png"],
+  5011: ["+65 PV", "statmods/statmodshealthscalingicon.png"],
+  5013: ["+10% Ténacité", "statmods/statmodstenacityicon.png"],
 };
 
-const RUNE_PERK_NAMES: Readonly<Record<number, string>> = {
-  8005: "Attaque soutenue",
-  8008: "Tempo mortel",
-  8009: "Présence d'esprit",
-  8010: "Conquérant",
-  8014: "Coup de grâce",
-  8017: "Abattage",
-  8021: "Jeu de jambes",
-  8106: "Chasseur ultime",
-  8112: "Électrocution",
-  8124: "Moisson noire",
-  8128: "Moisson noire",
-  8135: "Chasseur de trésors",
-  8138: "Arracheur d'œil",
-  8139: "Goût du sang",
-  8140: "Souvenir macabre",
-  8143: "Ruée offensive",
-  8210: "Transcendance",
-  8214: "Invocation d'Aery",
-  8226: "Ruban de mana",
-  8229: "Comète arcanique",
-  8230: "Rush phasique",
-  8236: "Tempête menaçante",
-  8237: "Brûlure",
-  8304: "Chaussures magiques",
-  8345: "Livraison de biscuits",
-  8347: "Savoir cosmique",
-  8351: "Optimisation glaciale",
-  8360: "Grimoire déchaîné",
-  8369: "Premier coup",
-  8429: "Conditionnement",
-  8437: "Poigne de l'immortel",
-  8439: "Après-coup",
-  8446: "Démolition",
-  8451: "Surcroissance",
-  8463: "Fontaine de vie",
-  8473: "Plaque d'os",
-  9104: "Légende : alacrité",
-  9105: "Légende : hâte",
-  9111: "Triomphe",
-  8299: "Baroud d'honneur",
-  5001: "PV par niveau",
-  5005: "+10% Vit. attaque",
-  5007: "+8 Hâte",
-  5008: "+9 Force adaptative",
-  5010: "+2% Vit. dépl.",
-  5011: "+65 PV",
-  5013: "+10% Ténacité",
+const SUMMONER_SPELLS: Readonly<Record<number, readonly [string, string]>> = {
+  1: ["Purge", "SummonerBoost"],
+  3: ["Fatigue", "SummonerExhaust"],
+  4: ["Saut éclair", "SummonerFlash"],
+  6: ["Fantôme", "SummonerHaste"],
+  7: ["Soins", "SummonerHeal"],
+  11: ["Châtiment", "SummonerSmite"],
+  12: ["Téléportation", "SummonerTeleport"],
+  13: ["Clarté", "SummonerMana"],
+  14: ["Embrasement", "SummonerDot"],
+  21: ["Barrière", "SummonerBarrier"],
+  32: ["Boule de neige", "SummonerSnowball"],
 };
 
-const SUMMONER_SPELL_NAMES: Readonly<Record<number, string>> = {
-  1: "Purge",
-  3: "Épuisement",
-  4: "Saut éclair",
-  6: "Fantôme",
-  7: "Soins",
-  11: "Châtiment",
-  12: "Téléportation",
-  13: "Clarté",
-  14: "Embrasement",
-  21: "Barrière",
-  32: "Marquage",
-};
+const SPELL_KEYWORDS: readonly (readonly [string, string])[] = [
+  ["sauteclair", "SummonerFlash"],
+  ["flash", "SummonerFlash"],
+  ["teleport", "SummonerTeleport"],
+  ["embrasement", "SummonerDot"],
+  ["ignite", "SummonerDot"],
+  ["barriere", "SummonerBarrier"],
+  ["barrier", "SummonerBarrier"],
+  ["chatiment", "SummonerSmite"],
+  ["smite", "SummonerSmite"],
+  ["fantome", "SummonerHaste"],
+  ["ghost", "SummonerHaste"],
+  ["soin", "SummonerHeal"],
+  ["heal", "SummonerHeal"],
+  ["purge", "SummonerBoost"],
+  ["cleanse", "SummonerBoost"],
+  ["fatigue", "SummonerExhaust"],
+  ["epuisement", "SummonerExhaust"],
+  ["exhaust", "SummonerExhaust"],
+  ["bouledeneige", "SummonerSnowball"],
+  ["snowball", "SummonerSnowball"],
+  ["marquage", "SummonerSnowball"],
+  ["mark", "SummonerSnowball"],
+  ["clarte", "SummonerMana"],
+  ["clarity", "SummonerMana"],
+];
 
-export function runeTreeName(id: number): string {
-  return RUNE_TREE_NAMES[id] ?? `Arbre #${String(id)}`;
+export function normalizeKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replaceAll(/\p{Diacritic}/gu, "")
+    .replaceAll(/[^a-z0-9]/giu, "")
+    .toLowerCase();
 }
 
-export function runePerkName(id: number): string {
-  return RUNE_PERK_NAMES[id] ?? `Rune #${String(id)}`;
+export function runeName(id: number): string {
+  return RUNES[id]?.[0] ?? `Rune #${String(id)}`;
+}
+
+export function runeIconUrl(id: number): string | null {
+  const path = RUNES[id]?.[1];
+  return path === undefined ? null : `${PERK_BASE}${path}`;
 }
 
 export function summonerSpellName(id: number): string {
-  return SUMMONER_SPELL_NAMES[id] ?? `Sort #${String(id)}`;
+  return SUMMONER_SPELLS[id]?.[0] ?? `Sort #${String(id)}`;
+}
+
+export function summonerSpellKeyById(id: number): string | null {
+  return SUMMONER_SPELLS[id]?.[1] ?? null;
+}
+
+export function summonerSpellKeyByName(name: string): string | null {
+  const norm = normalizeKey(name);
+  return SPELL_KEYWORDS.find(([keyword]) => norm.includes(keyword))?.[1] ?? null;
 }

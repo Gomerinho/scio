@@ -1,6 +1,8 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { formatRoleLabel } from "../shared/format";
+import { GameIcon } from "../shared/GameIcon";
+import { championIconUrl, roleIconUrl } from "../shared/icons";
 import type { ChampionPoolConfig, PoolRoleKey } from "../shared/types";
 
 const ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
@@ -18,21 +20,26 @@ function PoolHeaderTabs(props: {
 }): JSX.Element {
   return (
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/70">
-        Champion Pool personnel
+      <h2 class="scio-label">
+        Ton champion pool
       </h2>
-      <div class="tabs tabs-box tabs-xs bg-base-100">
+      <div class="flex gap-1">
         <For each={ROLES}>
           {(entry) => (
             <button
               type="button"
-              class="tab"
-              classList={{ "tab-active": props.role === entry }}
+              class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-semibold transition-colors"
+              classList={{
+                "bg-accent/15 text-accent ring-1 ring-accent/50": props.role === entry,
+                "text-base-content/60 hover:text-base-content": props.role !== entry,
+              }}
               onClick={() => {
                 props.onSelectRole(entry);
               }}
             >
-              {formatRoleLabel(entry)} ({props.pool[entry].length})
+              <img src={roleIconUrl(entry)} alt="" class="h-4 w-4" draggable={false} />
+              {formatRoleLabel(entry)}
+              <span class="text-[10px] text-muted tabular-nums">{props.pool[entry].length}</span>
             </button>
           )}
         </For>
@@ -56,14 +63,15 @@ function PoolChips(props: {
         </p>
       }
     >
-      <div class="flex flex-wrap gap-1.5">
+      <div class="flex flex-wrap gap-2">
         <For each={props.champions}>
           {(champ) => (
-            <span class="badge badge-primary gap-1.5 py-2.5 text-xs">
+            <span class="group flex items-center gap-2 rounded-full bg-base-100 py-1 pr-2.5 pl-1 text-sm ring-1 ring-line">
+              <GameIcon src={championIconUrl(champ)} label={champ} size={26} round />
               {champ}
               <button
                 type="button"
-                class="opacity-75 hover:opacity-100"
+                class="text-base-content/40 hover:text-error"
                 aria-label={`Retirer ${champ}`}
                 onClick={() => {
                   props.onRemove(champ);
@@ -120,12 +128,13 @@ function PoolInputRow(props: {
             {(name) => (
               <button
                 type="button"
-                class="btn btn-xs btn-outline"
+                class="flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5 text-xs ring-1 ring-line hover:ring-accent"
                 onClick={() => {
                   props.onAdd(name);
                 }}
               >
-                + {name}
+                <GameIcon src={championIconUrl(name)} label={name} size={20} round />
+                {name}
               </button>
             )}
           </For>
@@ -165,8 +174,8 @@ export function ChampionPoolCard(props: ChampionPoolCardProps): JSX.Element {
   };
 
   return (
-    <div class="card bg-base-200 border border-base-300">
-      <div class="card-body gap-3 p-4">
+    <div class="scio-panel">
+      <div class="flex flex-col gap-3 p-4">
         <PoolHeaderTabs
           role={role()}
           pool={props.pool}

@@ -1,4 +1,4 @@
-import type { AppPhase, GameMode, ItemSlot, OverlayWidget, PoolRoleKey } from "./types";
+import type { AppPhase, GameMode, OverlayWidget, PoolRoleKey } from "./types";
 
 const PHASE_LABELS: Readonly<Record<AppPhase, string>> = {
   idle: "Veille",
@@ -13,15 +13,6 @@ const MODE_LABELS: Readonly<Record<GameMode, string>> = {
   normalDraft: "Draft Normale",
   aram: "ARAM",
   aramMayhem: "ARAM: Mayhem",
-};
-
-const SLOT_LABELS: Readonly<Record<ItemSlot, string>> = {
-  boots: "Bottes",
-  slot1: "Slot 1 (Core)",
-  slot2: "Slot 2 (Core)",
-  slot3: "Slot 3 (Adaptatif)",
-  slot4: "Slot 4 (Adaptatif)",
-  slot5: "Slot 5 (Adaptatif)",
 };
 
 const WIDGET_LABELS: Readonly<Record<OverlayWidget, string>> = {
@@ -61,13 +52,16 @@ export function formatGold(amount: number): string {
   return `${amount.toLocaleString("fr-FR")}g`;
 }
 
-export function formatGoldDiff(diff: number): string {
-  const prefix = diff > 0 ? "+" : "";
-  return `${prefix}${diff.toLocaleString("fr-FR")}g`;
-}
-
-export function formatPercent(ratio: number): string {
-  return `${String(Math.round(ratio * 100))}%`;
+export function formatGoldShort(diff: number): string {
+  let sign = "";
+  if (diff > 0) {
+    sign = "+";
+  } else if (diff < 0) {
+    sign = "−";
+  }
+  const abs = Math.abs(diff);
+  const body = abs >= 1000 ? `${(abs / 1000).toFixed(1).replace(".", ",")}k` : String(abs);
+  return `${sign}${body}`;
 }
 
 export function formatWinRate(ratio: number): string {
@@ -83,10 +77,6 @@ export function formatModeLabel(mode: GameMode | null): string {
     return "Aucun mode";
   }
   return MODE_LABELS[mode];
-}
-
-export function formatSlotLabel(slot: ItemSlot): string {
-  return SLOT_LABELS[slot];
 }
 
 export function formatWidgetLabel(widget: OverlayWidget): string {

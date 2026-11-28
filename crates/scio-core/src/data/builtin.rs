@@ -943,6 +943,10 @@ pub fn builtin_fallback_db() -> PatchDatabase {
                     description: String::from(spec.description),
                     tags: Vec::new(),
                     is_aram_mayhem: true,
+                    icon: format!(
+                        "assets/ux/cherry/augments/icons/{}_small.png",
+                        spec.api_name.replace('_', "")
+                    ),
                 },
             )
         })
