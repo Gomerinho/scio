@@ -15,6 +15,7 @@ pub mod state;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use crate::error::CoreError;
 
@@ -63,4 +64,22 @@ fn write_temp_file(path: &Path, content: &str, restricted: bool) -> Result<(), C
     let _ = restricted;
     fs::write(path, content)?;
     Ok(())
+}
+
+pub(crate) fn is_file_fresh(path: &Path, ttl: Duration) -> bool {
+    if ttl.is_zero() {
+        return false;
+    }
+    fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age < ttl)
+}
+
+pub(crate) fn sanitize_patch_slug(patch: &str) -> String {
+    patch
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.' || *ch == '-' || *ch == '_')
+        .collect()
 }
