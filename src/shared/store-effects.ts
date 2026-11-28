@@ -1,7 +1,6 @@
 import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
 
 import {
-  DEFAULT_SECRET_STATUS,
   fetchChampionNames,
   fetchChampSelectBundle,
   fetchConfig,
@@ -208,43 +207,61 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
 }
 
 export function attachInitialSubscriptions(s: StoreSignals): void {
+  const onError = (err: unknown): void => {
+    s.setError(errorMessage(err));
+  };
+
   onMount(() => {
+    let active = true;
     const unlisteners: (() => void)[] = [];
-    const loadSecrets = fetchSecretStatus().catch((err: unknown): SecretStatus => {
-      s.setError(errorMessage(err));
-      return DEFAULT_SECRET_STATUS;
-    });
-    void Promise.all([
-      fetchSnapshot(),
-      fetchConfig(),
-      fetchOverlayMode(),
-      fetchChampionNames(),
-      loadSecrets,
-      fetchPatchStatus(),
-    ])
-      .then(async ([snap, cfg, mode, names, secrets, patch]) => {
-        s.setSnapshot(snap);
-        s.setConfig(cfg);
-        s.setOverlayMode(mode);
-        s.setChampionNames(names);
-        s.setSecretStatus(secrets);
-        s.setPatchStatus(patch);
-        unlisteners.push(
-          await subscribeState((next) => {
-            s.setSnapshot(next);
-          }),
-          await subscribeConfig((next) => {
-            s.setConfig(next);
-          }),
-          await subscribeOverlayMode((next) => {
-            s.setOverlayMode(next);
-          }),
-        );
+
+    const hydrate = <T>(promise: Promise<T>, apply: (value: T) => void): void => {
+      void promise
+        .then((value) => {
+          if (active) {
+            apply(value);
+          }
+        })
+        .catch(onError);
+    };
+
+    const syncChannel = <T>(
+      subscribe: (cb: (next: T) => void) => Promise<() => void>,
+      initial: Promise<T>,
+      apply: (value: T) => void,
+    ): void => {
+      let receivedLive = false;
+      void subscribe((next) => {
+        if (!active) {
+          return;
+        }
+        receivedLive = true;
+        apply(next);
       })
-      .catch((err: unknown) => {
-        s.setError(errorMessage(err));
+        .then((unlisten) => {
+          if (active) {
+            unlisteners.push(unlisten);
+          } else {
+            unlisten();
+          }
+        })
+        .catch(onError);
+      hydrate(initial, (value) => {
+        if (!receivedLive) {
+          apply(value);
+        }
       });
+    };
+
+    syncChannel(subscribeState, fetchSnapshot(), (snap) => { s.setSnapshot(snap); });
+    syncChannel(subscribeConfig, fetchConfig(), (cfg) => { s.setConfig(cfg); });
+    syncChannel(subscribeOverlayMode, fetchOverlayMode(), (mode) => { s.setOverlayMode(mode); });
+    hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });
+    hydrate(fetchSecretStatus(), (secrets) => { s.setSecretStatus(secrets); });
+    hydrate(fetchPatchStatus(), (patch) => { s.setPatchStatus(patch); });
+
     onCleanup(() => {
+      active = false;
       for (const unlisten of unlisteners) {
         unlisten();
       }
