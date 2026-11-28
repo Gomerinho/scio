@@ -4,6 +4,7 @@ import {
   fetchChampionNames,
   fetchChampSelectBundle,
   fetchConfig,
+  fetchIconManifest,
   fetchMatchDecision,
   fetchOverlayStatus,
   fetchPatchStatus,
@@ -13,6 +14,7 @@ import {
   subscribeOverlayStatus,
   subscribeState,
 } from "./ipc";
+import { setIconManifest } from "./icons";
 import { fetchAiMatchAdvice } from "./ipc-ai";
 import type {
   AppConfig,
@@ -148,6 +150,20 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
   const champSelectPrefsKey = createMemo(
     () => `${s.config().eloBracket}:${JSON.stringify(s.config().championPool)}`,
   );
+  const iconRefreshKey = createMemo(() => `${s.snapshot().phase}:${s.patchStatus()?.patch ?? ""}`);
+
+  let iconSeq = 0;
+  createEffect(() => {
+    iconRefreshKey();
+    const seq = ++iconSeq;
+    void fetchIconManifest()
+      .then((next) => {
+        if (seq === iconSeq && next !== null) {
+          setIconManifest(next);
+        }
+      })
+      .catch(() => {});
+  });
 
   createEffect(() => {
     const snap = s.snapshot();

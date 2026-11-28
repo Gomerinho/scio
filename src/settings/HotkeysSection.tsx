@@ -88,7 +88,7 @@ export function HotkeysSection(props: {
   return (
     <div class="space-y-2 border-t border-base-300 pt-3">
       <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold uppercase tracking-wider text-base-content/65">
+        <span class="scio-label">
           Raccourcis globaux
         </span>
         <button

@@ -1,22 +1,11 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatGold, formatSlotLabel } from "../shared/format";
-import type {
-  BackBasket,
-  ComponentOrderPlan,
-  InGameState,
-  MatchAdvice,
-  MatchDecision,
-  ScoredItemRecommendation,
-  SittingComponentRecommendation,
-  SkillKey,
-} from "../shared/types";
-import {
-  AiIndicativeFooter,
-  indicativeAdvice,
-  ItemCandidateRow,
-  type ItemAdvisorAiProps,
-} from "./ItemAdvisorAi";
+import { formatGold, formatWinRate } from "../shared/format";
+import { GameIcon } from "../shared/GameIcon";
+import { itemIconUrl } from "../shared/icons";
+import type { InGameState, MatchDecision, ScoredItemRecommendation, SkillKey } from "../shared/types";
+import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
+import { BackBasketRow, compactGold, ComponentChain, SittingHint } from "./ItemAdvisorRows";
 
 export type { ItemAdvisorAiProps } from "./ItemAdvisorAi";
 
@@ -30,129 +19,92 @@ interface ItemAdvisorWidgetProps {
   readonly onQuickAction: () => void;
 }
 
-function SkillReminder(props: {
-  readonly priority: readonly SkillKey[];
-  readonly order: readonly SkillKey[];
-}): JSX.Element {
+interface TargetInfo {
+  readonly itemId: number;
+  readonly name: string;
+  readonly remaining: number;
+  readonly total: number | null;
+}
+
+function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
+  const items = decision.itemization.recommendedItems;
+  const scored = items.find((item) => item.itemId === activeId) ?? (activeId === null ? items[0] : undefined);
+  if (scored !== undefined) {
+    return { itemId: scored.itemId, name: scored.name, remaining: scored.remainingCost, total: scored.totalGold };
+  }
+  const order = decision.componentOrder;
+  return order === null
+    ? null
+    : { itemId: order.targetItemId, name: order.targetName, remaining: order.totalRemainingCost, total: null };
+}
+
+function TargetRow(props: { readonly target: TargetInfo }): JSX.Element {
+  const progress = (): number | null => {
+    const total = props.target.total;
+    return total === null || total <= 0 ? null : Math.min(100, Math.max(0, ((total - props.target.remaining) / total) * 100));
+  };
+
+  return (
+    <div class="flex items-center gap-2" title={`Objectif : ${props.target.name} — ${formatGold(props.target.remaining)} manquants`}>
+      <GameIcon src={itemIconUrl(props.target.itemId)} label={props.target.name} size={28} class="ring-1 ring-primary" />
+      <div class="min-w-0 flex-1">
+        <div class="flex items-baseline gap-2">
+          <span class="truncate text-xs font-semibold">{props.target.name}</span>
+          <span class="ml-auto shrink-0 text-[11px] font-bold text-gold tabular-nums">{compactGold(props.target.remaining)}</span>
+        </div>
+        <Show when={progress() !== null}>
+          <div class="mt-1 h-[3px] overflow-hidden rounded-full bg-base-content/15">
+            <div class="h-full bg-primary" style={{ width: `${String(progress() ?? 0)}%` }} />
+          </div>
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+function SkillKeys(props: { readonly priority: readonly SkillKey[] }): JSX.Element {
   return (
     <Show when={props.priority.length > 0}>
-      <span class="badge badge-outline badge-xs font-semibold tabular-nums">
-        {props.priority.join(" > ")}
-        <Show when={props.order.length > 0}>
-          <span class="ml-1 text-base-content/55">({props.order.slice(0, 6).join("")})</span>
-        </Show>
+      <span class="ml-auto text-[10px] font-bold tracking-wider text-accent" title="Priorité de montée des sorts">
+        {props.priority.join(" › ")}
       </span>
     </Show>
   );
 }
 
-function SittingBanner(props: {
-  readonly items: readonly SittingComponentRecommendation[];
-}): JSX.Element {
-  const top = (): SittingComponentRecommendation | undefined => props.items[0];
-  return (
-    <Show when={top()}>
-      {(sitting) => (
-        <div class="mt-2 flex items-center justify-between gap-2 rounded bg-warning/15 px-2 py-1 text-xs border border-warning/35">
-          <span class="font-semibold text-warning">
-            Tampon : {sitting().name} ({formatGold(sitting().remainingCost)})
-          </span>
-          <span class="text-[11px] text-base-content/80">{sitting().shortReason}</span>
-        </div>
-      )}
-    </Show>
-  );
+function alternativeTooltip(item: ScoredItemRecommendation): string {
+  const wr = item.slotWinRate === null ? "" : ` • WR ${formatWinRate(item.slotWinRate)}`;
+  return `${item.name} — ${item.shortReason}${wr} (clic : viser cet item)`;
 }
 
-function ComponentChain(props: {
-  readonly order: ComponentOrderPlan;
-  readonly showDetails: boolean;
+function AlternativesRow(props: {
+  readonly items: readonly ScoredItemRecommendation[];
+  readonly boots: ScoredItemRecommendation | null;
+  readonly activeId: number | null;
+  readonly priority: readonly SkillKey[];
+  readonly onSelect: (itemId: number) => void;
 }): JSX.Element {
   return (
-    <div class="mt-2 rounded bg-base-200/55 px-2 py-1.5 border border-base-300/60">
-      <div class="flex items-center justify-between text-[11px] text-base-content/65">
-        <span>Ordre : {props.order.targetName}</span>
-        <span class="tabular-nums">Reste {formatGold(props.order.totalRemainingCost)}</span>
-      </div>
-      <div class="mt-1 flex flex-wrap items-center gap-1 text-xs">
-        <For each={props.order.steps}>
-          {(step, idx) => (
-            <>
-              <Show when={idx() > 0}>
-                <span class="text-base-content/40">→</span>
-              </Show>
-              <span class="badge badge-neutral badge-xs tabular-nums">
-                {idx() + 1}. {step.name} ({formatGold(step.remainingCost)})
-              </span>
-            </>
-          )}
-        </For>
-        <Show when={props.order.combineCost > 0}>
-          <span class="text-base-content/40">→</span>
-          <span class="text-[11px] text-base-content/70 tabular-nums">
-            Finir ({formatGold(props.order.combineCost)})
-          </span>
-        </Show>
-      </div>
-      <Show when={props.showDetails && props.order.steps.length > 0}>
-        <div class="mt-1.5 space-y-0.5 text-[10px] text-base-content/60">
-          <For each={props.order.steps}>
-            {(step) => (
-              <div>
-                {step.name} : {step.reason}
-                <Show when={step.subComponents.length > 0}>
-                  <span> ({step.subComponents.map((sub) => sub.name).join(" → ")})</span>
-                </Show>
-              </div>
-            )}
-          </For>
-        </div>
+    <div class="flex items-center gap-1">
+      <span class="scio-label mr-1">Autres</span>
+      <For each={props.items}>
+        {(item) => (
+          <button type="button" title={alternativeTooltip(item)} onClick={() => { props.onSelect(item.itemId); }}>
+            <GameIcon
+              src={itemIconUrl(item.itemId)}
+              label={item.name}
+              size={20}
+              class={item.itemId === props.activeId ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame hover:opacity-100"}
+            />
+          </button>
+        )}
+      </For>
+      <Show when={props.boots}>
+        {(boots) => (
+          <GameIcon src={itemIconUrl(boots().itemId)} label={boots().name} size={20} title={`Bottes : ${boots().name}`} class="ml-1 opacity-70 ring-1 ring-frame" />
+        )}
       </Show>
-    </div>
-  );
-}
-
-function BackBasketBox(props: {
-  readonly basket: BackBasket;
-  readonly highlighted: boolean;
-}): JSX.Element {
-  return (
-    <div
-      class="mt-2 rounded px-2.5 py-2 border"
-      classList={{
-        "bg-accent/15 border-accent/60": props.highlighted,
-        "bg-base-100/60 border-base-300/60": !props.highlighted,
-      }}
-    >
-      <div class="flex items-center justify-between text-[11px] tabular-nums">
-        <span class="font-semibold text-accent">
-          Panier ({formatGold(props.basket.startingGold)}){props.highlighted ? " • BACK" : ""}
-        </span>
-        <span class="text-base-content/65">
-          {props.basket.freeSlotsBefore} → {props.basket.freeSlotsAfter} slots
-        </span>
-      </div>
-      <Show
-        when={props.basket.items.length > 0}
-        fallback={
-          <p class="mt-1 text-xs text-base-content/60">
-            Pas encore assez d&apos;or pour un composant utile.
-          </p>
-        }
-      >
-        <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-          <For each={props.basket.items}>
-            {(buy) => (
-              <span class="badge badge-accent badge-sm font-semibold tabular-nums">
-                {buy.name} ({formatGold(buy.cost)})
-              </span>
-            )}
-          </For>
-          <span class="text-[11px] text-base-content/65 tabular-nums">
-            reste {formatGold(props.basket.remainingGold)}
-          </span>
-        </div>
-      </Show>
+      <SkillKeys priority={props.priority} />
     </div>
   );
 }
@@ -163,103 +115,66 @@ function DecisionBody(props: {
   readonly activeTargetId: number | null;
   readonly targetItemId: number | null;
   readonly showDetails: boolean;
+  readonly openBelow: boolean;
   readonly highlightedBack: boolean;
   readonly onSelectTarget: (itemId: number | null) => void;
   readonly onQuickAction: () => void;
 }): JSX.Element {
-  const topThree = (): readonly ScoredItemRecommendation[] =>
-    props.decision.itemization.recommendedItems.slice(0, 3);
-  const activeAi = (): MatchAdvice | null => indicativeAdvice(props.ai.envelope);
+  const topThree = (): readonly ScoredItemRecommendation[] => props.decision.itemization.recommendedItems.slice(0, 3);
 
   return (
-    <>
-      <SittingBanner items={props.decision.itemization.sittingComponents} />
-      <div class="mt-2 space-y-1">
-        <For each={topThree()}>
-          {(item, idx) => (
-            <ItemCandidateRow
-              item={item}
-              rank={idx() + 1}
-              selected={props.activeTargetId === item.itemId}
-              showDetails={props.showDetails}
-              aiMatch={activeAi()?.bestNextItemId === item.itemId ? activeAi() : null}
-              onSelect={() => {
-                props.onSelectTarget(props.targetItemId === item.itemId ? null : item.itemId);
-                props.onQuickAction();
-              }}
-            />
-          )}
-        </For>
-      </div>
-      <AiIndicativeFooter
-        ai={props.ai}
-        topThree={topThree()}
-        showDetails={props.showDetails}
-        onSelectTarget={props.onSelectTarget}
-        onQuickAction={props.onQuickAction}
-      />
-      <Show when={props.decision.itemization.bootsRecommendation}>
-        {(boots) => (
-          <div class="mt-1.5 flex items-center justify-between text-[11px] text-base-content/80">
-            <span>
-              Bottes : <strong>{boots().name}</strong> ({boots().shortReason})
-            </span>
-            <span class="tabular-nums text-accent">{formatGold(boots().remainingCost)}</span>
-          </div>
-        )}
-      </Show>
-      <Show when={props.decision.componentOrder}>
-        {(order) => <ComponentChain order={order()} showDetails={props.showDetails} />}
-      </Show>
+    <div class="space-y-1.5">
+      <Show when={resolveTarget(props.decision, props.activeTargetId)}>{(target) => <TargetRow target={target()} />}</Show>
       <Show when={props.decision.backBasket}>
-        {(basket) => <BackBasketBox basket={basket()} highlighted={props.highlightedBack} />}
+        {(basket) => <BackBasketRow basket={basket()} highlighted={props.highlightedBack} />}
       </Show>
-    </>
+      <Show when={props.showDetails}>
+        <div class={`scio-surface absolute inset-x-0 space-y-1.5 rounded-box px-2 py-1.5 ${props.openBelow ? "top-full mt-1" : "bottom-full mb-1"}`}>
+          <Show when={props.decision.componentOrder}>
+            {(order) => <ComponentChain order={order()} showDetails />}
+          </Show>
+          <SittingHint items={props.decision.itemization.sittingComponents} basket={props.decision.backBasket} />
+          <AlternativesRow
+            items={topThree()}
+            boots={props.decision.itemization.bootsRecommendation}
+            activeId={props.activeTargetId}
+            priority={props.decision.skillPriority}
+            onSelect={(itemId) => {
+              props.onSelectTarget(props.targetItemId === itemId ? null : itemId);
+              props.onQuickAction();
+            }}
+          />
+          <AiIndicativeFooter
+            ai={props.ai}
+            topThree={topThree()}
+            showDetails={props.showDetails}
+            onSelectTarget={props.onSelectTarget}
+            onQuickAction={props.onQuickAction}
+          />
+        </div>
+      </Show>
+    </div>
   );
 }
 
 export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
   const [hovered, setHovered] = createSignal(false);
+  let sectionRef: HTMLElement | undefined;
   const showDetails = (): boolean => props.interactive || hovered();
-  const activeTargetId = (): number | null =>
-    props.targetItemId ?? props.decision?.componentOrder?.targetItemId ?? null;
+  const openBelow = (): boolean =>
+    showDetails() && sectionRef !== undefined && sectionRef.getBoundingClientRect().top < window.innerHeight / 2;
+  const activeTargetId = (): number | null => props.targetItemId ?? props.decision?.componentOrder?.targetItemId ?? null;
 
   return (
     <section
-      class="scio-surface rounded-box p-3"
-      onMouseEnter={() => {
-        setHovered(true);
-      }}
-      onMouseLeave={() => {
-        setHovered(false);
-      }}
+      ref={(el) => { sectionRef = el; }}
+      class="scio-surface relative w-56 rounded-box px-2 py-1.5"
+      onMouseEnter={() => { setHovered(true); }}
+      onMouseLeave={() => { setHovered(false); }}
     >
-      <div class="flex flex-wrap items-center justify-between gap-1.5">
-        <div class="flex items-center gap-1.5">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-base-content/65">
-            Build • {props.game.activeChampion}
-          </span>
-          <Show when={props.decision}>
-            {(dec) => (
-              <span class="badge badge-primary badge-xs">
-                {formatSlotLabel(dec().itemization.targetSlot)}
-              </span>
-            )}
-          </Show>
-        </div>
-        <SkillReminder
-          priority={props.decision?.skillPriority ?? []}
-          order={props.decision?.skillOrder ?? []}
-        />
-      </div>
-
       <Show
         when={props.decision}
-        fallback={
-          <p class="mt-2 text-xs text-base-content/65 tabular-nums">
-            Calcul des recommandations ({formatGold(props.game.currentGold)})…
-          </p>
-        }
+        fallback={<p class="text-xs text-base-content/60 tabular-nums">Calcul… ({formatGold(props.game.currentGold)})</p>}
       >
         {(dec) => (
           <DecisionBody
@@ -268,6 +183,7 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
             activeTargetId={activeTargetId()}
             targetItemId={props.targetItemId}
             showDetails={showDetails()}
+            openBelow={openBelow()}
             highlightedBack={props.game.atFountain || props.game.isDead}
             onSelectTarget={props.onSelectTarget}
             onQuickAction={props.onQuickAction}

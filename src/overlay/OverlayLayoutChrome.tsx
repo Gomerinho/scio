@@ -185,6 +185,7 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
       class="relative"
       classList={{
         "rounded-box ring-1 ring-primary/60 p-1": props.editing,
+        "sm:col-span-2": !props.freePositioned && props.widget === "mayhem",
       }}
     >
       <Show when={props.editing}>

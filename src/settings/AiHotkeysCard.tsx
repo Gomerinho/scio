@@ -151,9 +151,9 @@ function ProviderCredentialsBox(props: {
 
 export function AiHotkeysCard(props: AiHotkeysCardProps): JSX.Element {
   return (
-    <div class="card bg-base-200 border border-base-300">
-      <div class="card-body gap-3 p-4">
-        <h2 class="text-sm font-semibold uppercase tracking-wider text-base-content/70">
+    <div class="scio-panel">
+      <div class="flex flex-col gap-3 p-4">
+        <h2 class="scio-label">
           Couche IA Rapide (Second Avis)
         </h2>
 

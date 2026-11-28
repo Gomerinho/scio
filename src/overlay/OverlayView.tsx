@@ -13,7 +13,7 @@ import type {
 import { GoldThreatWidget } from "./GoldThreatWidget";
 import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import { MayhemWidget } from "./MayhemWidget";
-import { ObjectivesWidget } from "./ObjectivesWidget";
+import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
 import {
   ALL_WIDGETS,
   type CanvasSize,
@@ -44,6 +44,7 @@ function isWidgetVisible(
   config: OverlayConfig,
   game: InGameState | null,
   widget: OverlayWidget,
+  editing: boolean,
 ): boolean {
   if (!config.enabledWidgets.includes(widget)) {
     return false;
@@ -52,7 +53,7 @@ function isWidgetVisible(
     return true;
   }
   if (widget === "objectives") {
-    return game.objectives.length > 0;
+    return editing || upcomingObjectives(game).length > 0;
   }
   if (widget === "mayhem") {
     return game.aramModifiers !== null;
@@ -71,11 +72,8 @@ function WidgetContent(props: {
     <Show
       when={props.game}
       fallback={
-        <section class="scio-surface rounded-box p-3 text-xs text-base-content/75">
-          <div class="font-semibold text-base-content">{formatWidgetLabel(props.widget)}</div>
-          <div class="mt-1 text-[11px] text-base-content/60">
-            Aperçu — glissez l&apos;en-tête ou redimensionnez le bord droit.
-          </div>
+        <section class="scio-surface rounded-box px-3 py-6 text-center">
+          <span class="scio-label">{formatWidgetLabel(props.widget)}</span>
         </section>
       }
     >
@@ -107,6 +105,7 @@ function WidgetContent(props: {
               decision={props.viewProps.decision}
               aiProvider={props.viewProps.ai.provider}
               aiPrefsKey={props.viewProps.ai.prefsKey}
+              interactive={props.interactive}
               onRerollAugments={props.viewProps.onRerollAugments}
             />
           </Match>
@@ -139,12 +138,11 @@ function OverlayModeBanners(props: {
         />
       </Show>
       <Show when={props.mode === "interactive"}>
-        <div class="scio-surface mb-2 flex items-center justify-between rounded-box px-3 py-1.5 text-xs border border-accent/50">
-          <span class="text-accent font-semibold">
-            Mode interactif actif — re-verrouillage auto après action ou Échap
-          </span>
-          <button type="button" class="btn btn-xs btn-ghost" onClick={() => { props.onSetMode("locked"); }}>
-            Verrouiller
+        <div class="scio-surface mb-2 flex w-fit items-center gap-3 rounded-box px-3 py-1 text-xs">
+          <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+          <span class="font-semibold text-primary">Interactif</span>
+          <button type="button" class="text-base-content/70 hover:text-base-content" onClick={() => { props.onSetMode("locked"); }}>
+            Verrouiller <kbd class="scio-kbd">Échap</kbd>
           </button>
         </div>
       </Show>
@@ -186,15 +184,16 @@ function OverlayCanvas(props: {
   return (
     <div
       ref={(el) => { canvasRef = el; }}
+      style={{ opacity: String(props.viewProps.config.opacity) }}
       classList={{
         "relative min-h-[620px] w-full": freePositioned(),
         "min-h-screen": props.viewProps.isStandaloneWindow,
-        "grid gap-3 md:grid-cols-2": !freePositioned(),
+        "grid w-full max-w-[720px] grid-cols-1 items-start gap-3 sm:grid-cols-2": !freePositioned(),
       }}
     >
       <For each={ALL_WIDGETS}>
         {(widget) => (
-          <Show when={isWidgetVisible(props.viewProps.config, props.game, widget)}>
+          <Show when={isWidgetVisible(props.viewProps.config, props.game, widget, editing())}>
             <PositionedWidgetFrame
               widget={widget}
               layout={props.layoutFor(widget)}
@@ -276,8 +275,11 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
       <Show
         when={props.state !== null || props.mode === "edit"}
         fallback={
-          <div class="scio-surface rounded-box p-4 text-sm text-base-content/70">
-            Overlay en veille — aucune partie active. Activez le Mode Édition pour positionner vos widgets.
+          <div class="scio-panel px-6 py-14 text-center">
+            <h2 class="text-base font-semibold">Aucune partie en cours</h2>
+            <p class="mt-1 text-sm text-base-content/60">
+              Les widgets apparaîtront ici et en surimpression du jeu dès le chargement de la partie. Utilise « Disposer » pour les placer à l&apos;avance.
+            </p>
           </div>
         }
       >

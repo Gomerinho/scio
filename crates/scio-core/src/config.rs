@@ -60,46 +60,46 @@ pub fn default_widget_layouts() -> BTreeMap<OverlayWidget, WidgetLayout> {
         (
             OverlayWidget::GoldDiff,
             WidgetLayout {
-                x: 1.5,
-                y: 2.0,
-                width: 24.0,
-                opacity: 0.90,
+                x: 0.8,
+                y: 12.0,
+                width: 20.0,
+                opacity: 0.85,
             },
         ),
         (
             OverlayWidget::Objectives,
             WidgetLayout {
-                x: 76.0,
-                y: 2.0,
-                width: 22.5,
-                opacity: 0.90,
+                x: 80.0,
+                y: 4.0,
+                width: 19.6,
+                opacity: 0.85,
             },
         ),
         (
             OverlayWidget::Items,
             WidgetLayout {
-                x: 1.5,
-                y: 34.0,
-                width: 28.0,
-                opacity: 0.92,
+                x: 2.0,
+                y: 80.0,
+                width: 18.0,
+                opacity: 0.85,
             },
         ),
         (
             OverlayWidget::Summoners,
             WidgetLayout {
-                x: 76.0,
-                y: 34.0,
-                width: 22.5,
-                opacity: 0.88,
+                x: 90.5,
+                y: 30.0,
+                width: 9.0,
+                opacity: 0.85,
             },
         ),
         (
             OverlayWidget::Mayhem,
             WidgetLayout {
-                x: 31.0,
+                x: 32.5,
                 y: 2.0,
-                width: 42.0,
-                opacity: 0.92,
+                width: 36.0,
+                opacity: 0.85,
             },
         ),
     ])
@@ -212,7 +212,7 @@ pub struct OverlayConfig {
 impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
-            opacity: 0.88,
+            opacity: 0.85,
             enabled_widgets: BTreeSet::from([
                 OverlayWidget::GoldDiff,
                 OverlayWidget::Objectives,

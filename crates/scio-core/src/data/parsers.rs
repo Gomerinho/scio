@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::data::icons::normalize_cdragon_asset_path;
 use crate::data::semantics::{
     ItemSemantics, apply_fr_description_stats, extract_passive_summary, strip_html_tags,
     truncate_chars,
@@ -133,6 +134,8 @@ struct RawCherryAugment {
     rarity: String,
     #[serde(default)]
     augment_display_tags: Vec<String>,
+    #[serde(default)]
+    augment_small_icon_path: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +158,8 @@ struct RawArenaAugment {
     tooltip: String,
     #[serde(default)]
     rarity: u8,
+    #[serde(default)]
+    icon_small: String,
     #[serde(default)]
     data_values: BTreeMap<String, Value>,
 }
@@ -650,6 +655,7 @@ fn merge_arena_augments(
                 description,
                 tags: Vec::new(),
                 is_aram_mayhem: false,
+                icon: normalize_cdragon_asset_path(&aug.icon_small),
             },
         );
     }
@@ -702,6 +708,7 @@ fn merge_cherry_augments(
                 description,
                 tags: aug.augment_display_tags,
                 is_aram_mayhem,
+                icon: normalize_cdragon_asset_path(&aug.augment_small_icon_path),
             },
         );
     }
