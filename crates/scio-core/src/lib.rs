@@ -1,3 +1,5 @@
+#![cfg_attr(not(windows), forbid(unsafe_code))]
+
 pub mod ai;
 pub mod config;
 pub mod connector;
