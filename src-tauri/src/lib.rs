@@ -1045,6 +1045,15 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
     Ok(())
 }
 
+fn create_configured_windows(app: &AppHandle) -> Result<(), tauri::Error> {
+    for window_config in &app.config().app.windows {
+        if app.get_webview_window(&window_config.label).is_none() {
+            let _ = tauri::WebviewWindowBuilder::from_config(app, window_config)?.build()?;
+        }
+    }
+    Ok(())
+}
+
 fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let app_handle = app.handle();
     let config_dir = app.path().app_config_dir()?;
@@ -1057,6 +1066,7 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .with_runtime(|rt| Ok((rt.config.autostart, rt.config.hotkeys.clone())))
         .map_err(|err| std::io::Error::other(err.to_string()))?;
     let _ = app.manage(controller);
+    create_configured_windows(app_handle)?;
     if std::env::args().any(|arg| arg == "--minimized")
         && let Some(main_win) = app.get_webview_window("main")
     {
