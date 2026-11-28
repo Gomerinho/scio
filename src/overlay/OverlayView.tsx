@@ -1,5 +1,6 @@
 import { createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
 
+import { formatWidgetLabel } from "../shared/format";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
 import type {
   InGameState,
@@ -23,6 +24,8 @@ import {
 } from "./OverlayLayoutChrome";
 import { SummonersWidget } from "./SummonersWidget";
 
+export type { ItemAdvisorAiProps };
+
 interface OverlayViewProps {
   readonly state: InGameState | null;
   readonly decision: MatchDecision | null;
@@ -37,13 +40,16 @@ interface OverlayViewProps {
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }
 
-function isWidgetVisibleForGame(
+function isWidgetVisible(
   config: OverlayConfig,
-  game: InGameState,
+  game: InGameState | null,
   widget: OverlayWidget,
 ): boolean {
   if (!config.enabledWidgets.includes(widget)) {
     return false;
+  }
+  if (game === null) {
+    return true;
   }
   if (widget === "objectives") {
     return game.objectives.length > 0;
@@ -56,51 +62,57 @@ function isWidgetVisibleForGame(
 
 function WidgetContent(props: {
   readonly widget: OverlayWidget;
-  readonly game: InGameState;
+  readonly game: InGameState | null;
   readonly viewProps: OverlayViewProps;
   readonly interactive: boolean;
   readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
-    <Switch>
-      <Match when={props.widget === "goldDiff"}>
-        <GoldThreatWidget
-          game={props.game}
-          decision={props.viewProps.decision}
-          interactive={props.interactive}
-        />
-      </Match>
-      <Match when={props.widget === "objectives"}>
-        <ObjectivesWidget game={props.game} soundAlerts={props.viewProps.config.soundAlerts} />
-      </Match>
-      <Match when={props.widget === "items"}>
-        <ItemAdvisorWidget
-          game={props.game}
-          decision={props.viewProps.decision}
-          ai={props.viewProps.ai}
-          targetItemId={props.viewProps.targetItemId}
-          interactive={props.interactive}
-          onSelectTarget={props.viewProps.onSelectTargetItem}
-          onQuickAction={props.onQuickAction}
-        />
-      </Match>
-      <Match when={props.widget === "summoners"}>
-        <SummonersWidget
-          game={props.game}
-          decision={props.viewProps.decision}
-          onQuickAction={props.onQuickAction}
-        />
-      </Match>
-      <Match when={props.widget === "mayhem"}>
-        <MayhemWidget
-          game={props.game}
-          decision={props.viewProps.decision}
-          aiProvider={props.viewProps.ai.provider}
-          aiPrefsKey={props.viewProps.ai.prefsKey}
-          onRerollAugments={props.viewProps.onRerollAugments}
-        />
-      </Match>
-    </Switch>
+    <Show
+      when={props.game}
+      fallback={
+        <section class="scio-surface rounded-box p-3 text-xs text-base-content/75">
+          <div class="font-semibold text-base-content">{formatWidgetLabel(props.widget)}</div>
+          <div class="mt-1 text-[11px] text-base-content/60">
+            Aperçu — glissez l&apos;en-tête ou redimensionnez le bord droit.
+          </div>
+        </section>
+      }
+    >
+      {(game) => (
+        <Switch>
+          <Match when={props.widget === "goldDiff"}>
+            <GoldThreatWidget game={game()} decision={props.viewProps.decision} interactive={props.interactive} />
+          </Match>
+          <Match when={props.widget === "objectives"}>
+            <ObjectivesWidget game={game()} soundAlerts={props.viewProps.config.soundAlerts} />
+          </Match>
+          <Match when={props.widget === "items"}>
+            <ItemAdvisorWidget
+              game={game()}
+              decision={props.viewProps.decision}
+              ai={props.viewProps.ai}
+              targetItemId={props.viewProps.targetItemId}
+              interactive={props.interactive}
+              onSelectTarget={props.viewProps.onSelectTargetItem}
+              onQuickAction={props.onQuickAction}
+            />
+          </Match>
+          <Match when={props.widget === "summoners"}>
+            <SummonersWidget game={game()} decision={props.viewProps.decision} onQuickAction={props.onQuickAction} />
+          </Match>
+          <Match when={props.widget === "mayhem"}>
+            <MayhemWidget
+              game={game()}
+              decision={props.viewProps.decision}
+              aiProvider={props.viewProps.ai.provider}
+              aiPrefsKey={props.viewProps.ai.prefsKey}
+              onRerollAugments={props.viewProps.onRerollAugments}
+            />
+          </Match>
+        </Switch>
+      )}
+    </Show>
   );
 }
 
@@ -122,12 +134,8 @@ function OverlayModeBanners(props: {
               : [...props.config.enabledWidgets, widget];
             props.onUpdateOverlayConfig({ ...props.config, enabledWidgets });
           }}
-          onResetLayouts={() => {
-            props.onUpdateOverlayConfig({ ...props.config, widgets: DEFAULT_WIDGET_LAYOUTS });
-          }}
-          onFinish={() => {
-            props.onSetMode("locked");
-          }}
+          onResetLayouts={() => { props.onUpdateOverlayConfig({ ...props.config, widgets: DEFAULT_WIDGET_LAYOUTS }); }}
+          onFinish={() => { props.onSetMode("locked"); }}
         />
       </Show>
       <Show when={props.mode === "interactive"}>
@@ -135,13 +143,7 @@ function OverlayModeBanners(props: {
           <span class="text-accent font-semibold">
             Mode interactif actif — re-verrouillage auto après action ou Échap
           </span>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost"
-            onClick={() => {
-              props.onSetMode("locked");
-            }}
-          >
+          <button type="button" class="btn btn-xs btn-ghost" onClick={() => { props.onSetMode("locked"); }}>
             Verrouiller
           </button>
         </div>
@@ -158,7 +160,7 @@ interface TransformRequest {
 }
 
 function OverlayCanvas(props: {
-  readonly game: InGameState;
+  readonly game: InGameState | null;
   readonly viewProps: OverlayViewProps;
   readonly layoutFor: (widget: OverlayWidget) => WidgetLayout;
   readonly onTransform: (req: TransformRequest) => void;
@@ -183,9 +185,7 @@ function OverlayCanvas(props: {
 
   return (
     <div
-      ref={(el) => {
-        canvasRef = el;
-      }}
+      ref={(el) => { canvasRef = el; }}
       classList={{
         "relative min-h-[620px] w-full": freePositioned(),
         "min-h-screen": props.viewProps.isStandaloneWindow,
@@ -194,21 +194,15 @@ function OverlayCanvas(props: {
     >
       <For each={ALL_WIDGETS}>
         {(widget) => (
-          <Show when={isWidgetVisibleForGame(props.viewProps.config, props.game, widget)}>
+          <Show when={isWidgetVisible(props.viewProps.config, props.game, widget)}>
             <PositionedWidgetFrame
               widget={widget}
               layout={props.layoutFor(widget)}
               editing={editing()}
               freePositioned={freePositioned()}
-              onStartDrag={(origin) => {
-                triggerTransform(widget, "drag", origin);
-              }}
-              onStartResize={(origin) => {
-                triggerTransform(widget, "resize", origin);
-              }}
-              onOpacityChange={(opacity) => {
-                props.onOpacity(widget, opacity);
-              }}
+              onStartDrag={(origin) => { triggerTransform(widget, "drag", origin); }}
+              onStartResize={(origin) => { triggerTransform(widget, "resize", origin); }}
+              onOpacityChange={(opacity) => { props.onOpacity(widget, opacity); }}
               renderBody={() => (
                 <WidgetContent
                   widget={widget}
@@ -216,10 +210,7 @@ function OverlayCanvas(props: {
                   viewProps={props.viewProps}
                   interactive={interactive()}
                   onQuickAction={() => {
-                    if (
-                      props.viewProps.isStandaloneWindow &&
-                      props.viewProps.mode === "interactive"
-                    ) {
+                    if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "interactive") {
                       props.viewProps.onSetMode("locked");
                     }
                   }}
@@ -262,38 +253,42 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
     props.onUpdateOverlayConfig({ ...props.config, widgets: { ...props.config.widgets, [widget]: nextLayout } });
   };
 
+  const handleTransform = (req: TransformRequest): void => {
+    stopTransform?.();
+    stopTransform = startPointerTransform({
+      rect: req.rect,
+      origin: req.origin,
+      base: layoutFor(req.widget),
+      kind: req.kind,
+      onDraft: (layout) => { setDraftLayouts((prev) => ({ ...prev, [req.widget]: layout })); },
+      onCommit: (layout) => { stopTransform = undefined; commitLayout(req.widget, layout); },
+    });
+  };
+
   return (
-    <Show
-      when={props.state}
-      fallback={<div class="scio-surface rounded-box p-4 text-sm text-base-content/70">Overlay en veille — aucune partie active.</div>}
-    >
-      {(game) => (
-        <div class="flex flex-col">
-          <OverlayModeBanners
-            config={props.config}
-            mode={props.mode}
-            onUpdateOverlayConfig={props.onUpdateOverlayConfig}
-            onSetMode={props.onSetMode}
-          />
-          <OverlayCanvas
-            game={game()}
-            viewProps={props}
-            layoutFor={layoutFor}
-            onTransform={(req) => {
-              stopTransform?.();
-              stopTransform = startPointerTransform({
-                rect: req.rect,
-                origin: req.origin,
-                base: layoutFor(req.widget),
-                kind: req.kind,
-                onDraft: (layout) => { setDraftLayouts((prev) => ({ ...prev, [req.widget]: layout })); },
-                onCommit: (layout) => { stopTransform = undefined; commitLayout(req.widget, layout); },
-              });
-            }}
-            onOpacity={(widget, opacity) => { commitLayout(widget, { ...layoutFor(widget), opacity }); }}
-          />
-        </div>
-      )}
-    </Show>
+    <div class="flex flex-col">
+      <OverlayModeBanners
+        config={props.config}
+        mode={props.mode}
+        onUpdateOverlayConfig={props.onUpdateOverlayConfig}
+        onSetMode={props.onSetMode}
+      />
+      <Show
+        when={props.state !== null || props.mode === "edit"}
+        fallback={
+          <div class="scio-surface rounded-box p-4 text-sm text-base-content/70">
+            Overlay en veille — aucune partie active. Activez le Mode Édition pour positionner vos widgets.
+          </div>
+        }
+      >
+        <OverlayCanvas
+          game={props.state}
+          viewProps={props}
+          layoutFor={layoutFor}
+          onTransform={handleTransform}
+          onOpacity={(widget, opacity) => { commitLayout(widget, { ...layoutFor(widget), opacity }); }}
+        />
+      </Show>
+    </div>
   );
 }

@@ -36,7 +36,7 @@ use scio_core::secrets::{
 };
 use scio_core::state::{
     AppPhase, AppSnapshot, ChampSelectState, GameMode, MayhemAugmentSnapshot, MockScenarioId,
-    OverlayInteractionMode, StateMachine,
+    OverlayInteractionMode, OverlayStatus, OverlayVisibilityState, StateMachine,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -58,6 +58,7 @@ use crate::window::hotkeys::{
 const STATE_EVENT: &str = "scio://state";
 const CONFIG_EVENT: &str = "scio://config";
 const OVERLAY_MODE_EVENT: &str = "scio://overlay-mode";
+const OVERLAY_STATUS_EVENT: &str = "scio://overlay-status";
 const TRAY_OPEN_ID: &str = "tray-open";
 const TRAY_OVERLAY_ID: &str = "tray-overlay";
 const TRAY_QUIT_ID: &str = "tray-quit";
@@ -69,9 +70,24 @@ const FALLBACK_META_MEMORY_TTL: Duration = Duration::from_mins(2);
 pub(crate) struct OverlayRuntimeState {
     pub(crate) mode: OverlayInteractionMode,
     pub(crate) user_hidden: bool,
-    pub(crate) mock_visible: bool,
+    pub(crate) preview_visible: bool,
     pub(crate) had_focus: bool,
     pub(crate) applied_click_through: Option<bool>,
+    pub(crate) visibility: OverlayVisibilityState,
+    pub(crate) hotkey_error: Option<String>,
+    pub(crate) last_emitted_status: Option<OverlayStatus>,
+}
+
+impl OverlayRuntimeState {
+    pub(crate) fn status(&self) -> OverlayStatus {
+        OverlayStatus {
+            visibility: self.visibility,
+            mode: self.mode,
+            user_hidden: self.user_hidden,
+            preview_active: self.preview_visible,
+            hotkey_error: self.hotkey_error.clone(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -190,6 +206,11 @@ pub(crate) fn emit_overlay_mode(
         .map_err(|err| err.to_string())
 }
 
+pub(crate) fn emit_overlay_status(app: &AppHandle, status: &OverlayStatus) -> Result<(), String> {
+    app.emit(OVERLAY_STATUS_EVENT, status)
+        .map_err(|err| err.to_string())
+}
+
 #[tauri::command]
 fn get_snapshot(controller: State<'_, AppController>) -> Result<AppSnapshot, String> {
     controller
@@ -220,9 +241,10 @@ fn reset_machine_for_mode(
 const fn reset_overlay_runtime(rt: &mut AppRuntime) {
     rt.overlay.mode = OverlayInteractionMode::Locked;
     rt.overlay.user_hidden = false;
-    rt.overlay.mock_visible = false;
+    rt.overlay.preview_visible = false;
     rt.overlay.had_focus = false;
     rt.overlay.applied_click_through = None;
+    rt.overlay.visibility = OverlayVisibilityState::Hidden;
 }
 
 #[tauri::command]
@@ -330,8 +352,8 @@ async fn set_data_source(
 }
 
 #[tauri::command]
-fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
-    window::toggle_overlay_visibility(&app)
+fn toggle_overlay(app: AppHandle, allow_preview: Option<bool>) -> Result<bool, String> {
+    window::toggle_overlay_visibility(&app, allow_preview.unwrap_or(true))
 }
 
 #[tauri::command]
@@ -344,11 +366,18 @@ fn get_overlay_mode(
 }
 
 #[tauri::command]
+fn get_overlay_status(controller: State<'_, AppController>) -> Result<OverlayStatus, String> {
+    controller
+        .with_runtime(|rt| Ok(rt.overlay.status()))
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn set_overlay_mode(
     app: AppHandle,
     mode: OverlayInteractionMode,
 ) -> Result<OverlayInteractionMode, String> {
-    window::set_overlay_interaction_mode(&app, mode)
+    window::set_overlay_interaction_mode(&app, mode, true)
 }
 
 #[tauri::command]
@@ -989,7 +1018,7 @@ fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         }
         "overlay" => {
             api.prevent_close();
-            let _ = window::toggle_overlay_visibility(window.app_handle());
+            let _ = window::toggle_overlay_visibility(window.app_handle(), false);
         }
         _ => {}
     }
@@ -1019,7 +1048,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
         .on_menu_event(|app_handle, event| match event.id.as_ref() {
             TRAY_OPEN_ID => focus_main_window(app_handle),
             TRAY_OVERLAY_ID => {
-                let _ = window::toggle_overlay_visibility(app_handle);
+                let _ = window::toggle_overlay_visibility(app_handle, true);
             }
             TRAY_QUIT_ID => {
                 app_handle.exit(0);
@@ -1076,7 +1105,9 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     sync_autostart_on_boot(app_handle, initial_autostart);
     let hotkey_handle = app_handle.clone();
     drop(tauri::async_runtime::spawn(async move {
-        let _ = sync_global_hotkeys(&hotkey_handle, &initial_hotkeys);
+        if let Err(err) = sync_global_hotkeys(&hotkey_handle, &initial_hotkeys) {
+            warn!(%err, "enregistrement initial des raccourcis globaux incomplet");
+        }
     }));
     window::spawn_overlay_watcher(app_handle.clone());
     spawn_patch_sync_loop(app_handle.clone());
@@ -1109,6 +1140,7 @@ pub fn run() {
             set_data_source,
             toggle_overlay,
             get_overlay_mode,
+            get_overlay_status,
             set_overlay_mode,
             sync_patch_data,
             get_patch_status,

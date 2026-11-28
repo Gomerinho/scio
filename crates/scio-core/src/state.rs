@@ -44,6 +44,26 @@ pub enum OverlayInteractionMode {
     Edit,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayVisibilityState {
+    Visible,
+    Preview,
+    #[default]
+    Hidden,
+    WaitingForGameFocus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayStatus {
+    pub visibility: OverlayVisibilityState,
+    pub mode: OverlayInteractionMode,
+    pub user_hidden: bool,
+    pub preview_active: bool,
+    pub hotkey_error: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MockScenarioId {

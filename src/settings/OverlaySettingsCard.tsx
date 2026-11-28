@@ -150,9 +150,11 @@ function WidgetTogglesSection(props: {
 
 function OverlayFooterControls(props: {
   readonly autostart: boolean;
+  readonly autoHideMainOnGameStart: boolean;
   readonly patchStatus: DataSyncStatus | null;
   readonly syncingPatch: boolean;
   readonly onToggleAutostart: (checked: boolean) => void;
+  readonly onToggleAutoHideMain: (checked: boolean) => void;
   readonly onSyncPatch: () => void;
 }): JSX.Element {
   return (
@@ -161,10 +163,20 @@ function OverlayFooterControls(props: {
         <input
           type="checkbox"
           class="checkbox checkbox-sm checkbox-primary"
+          checked={props.autoHideMainOnGameStart}
+          onChange={(e) => { props.onToggleAutoHideMain(e.currentTarget.checked); }}
+        />
+        <span class="label-text text-sm">
+          Masquer automatiquement la fenêtre principale au lancement d&apos;une partie
+        </span>
+      </label>
+
+      <label class="label cursor-pointer justify-start gap-3 p-0">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-sm checkbox-primary"
           checked={props.autostart}
-          onChange={(event) => {
-            props.onToggleAutostart(event.currentTarget.checked);
-          }}
+          onChange={(e) => { props.onToggleAutostart(e.currentTarget.checked); }}
         />
         <span class="label-text text-sm">Lancer Scio au démarrage de Windows</span>
       </label>
@@ -180,18 +192,41 @@ function OverlayFooterControls(props: {
             </span>
           )}
         </Show>
-        <button
-          type="button"
-          class="btn btn-xs btn-outline"
-          disabled={props.syncingPatch}
-          onClick={() => {
-            props.onSyncPatch();
-          }}
-        >
+        <button type="button" class="btn btn-xs btn-outline" disabled={props.syncingPatch} onClick={() => { props.onSyncPatch(); }}>
           {props.syncingPatch ? "Sync…" : "Synchroniser le patch"}
         </button>
       </div>
     </>
+  );
+}
+
+function SoundAlertsRow(props: {
+  readonly enabled: boolean;
+  readonly onToggle: (checked: boolean) => void;
+}): JSX.Element {
+  return (
+    <div class="flex items-center justify-between gap-2">
+      <label class="label cursor-pointer justify-start gap-2.5 p-0">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-sm checkbox-primary"
+          checked={props.enabled}
+          onChange={(event) => {
+            props.onToggle(event.currentTarget.checked);
+          }}
+        />
+        <span class="label-text text-sm">Alertes sonores timers (60s / 30s / 10s)</span>
+      </label>
+      <button
+        type="button"
+        class="btn btn-xs btn-ghost"
+        onClick={() => {
+          playObjectiveReminderTone("t30");
+        }}
+      >
+        Tester
+      </button>
+    </div>
   );
 }
 
@@ -233,38 +268,23 @@ export function OverlaySettingsCard(props: {
           />
         </label>
         <WidgetTogglesSection config={props.config} onSave={props.onSave} />
-        <div class="flex items-center justify-between gap-2">
-          <label class="label cursor-pointer justify-start gap-2.5 p-0">
-            <input
-              type="checkbox"
-              class="checkbox checkbox-sm checkbox-primary"
-              checked={props.config.overlay.soundAlerts}
-              onChange={(event) => {
-                props.onSave({
-                  ...props.config,
-                  overlay: { ...props.config.overlay, soundAlerts: event.currentTarget.checked },
-                });
-              }}
-            />
-            <span class="label-text text-sm">Alertes sonores timers (60s / 30s / 10s)</span>
-          </label>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost"
-            onClick={() => {
-              playObjectiveReminderTone("t30");
-            }}
-          >
-            Tester
-          </button>
-        </div>
+        <SoundAlertsRow
+          enabled={props.config.overlay.soundAlerts}
+          onToggle={(soundAlerts) => {
+            props.onSave({ ...props.config, overlay: { ...props.config.overlay, soundAlerts } });
+          }}
+        />
         <DataSourceFields config={props.config} onSave={props.onSave} />
         <OverlayFooterControls
           autostart={props.config.autostart}
+          autoHideMainOnGameStart={props.config.autoHideMainOnGameStart}
           patchStatus={props.patchStatus}
           syncingPatch={props.syncingPatch}
           onToggleAutostart={(autostart) => {
             props.onSave({ ...props.config, autostart });
+          }}
+          onToggleAutoHideMain={(autoHideMainOnGameStart) => {
+            props.onSave({ ...props.config, autoHideMainOnGameStart });
           }}
           onSyncPatch={props.onSyncPatch}
         />
