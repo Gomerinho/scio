@@ -57,7 +57,6 @@ use crate::window::hotkeys::{
 
 const STATE_EVENT: &str = "scio://state";
 const CONFIG_EVENT: &str = "scio://config";
-const OVERLAY_MODE_EVENT: &str = "scio://overlay-mode";
 const OVERLAY_STATUS_EVENT: &str = "scio://overlay-status";
 const TRAY_OPEN_ID: &str = "tray-open";
 const TRAY_OVERLAY_ID: &str = "tray-overlay";
@@ -83,8 +82,6 @@ impl OverlayRuntimeState {
         OverlayStatus {
             visibility: self.visibility,
             mode: self.mode,
-            user_hidden: self.user_hidden,
-            preview_active: self.preview_visible,
             hotkey_error: self.hotkey_error.clone(),
         }
     }
@@ -195,14 +192,6 @@ fn load_initial_cached_db(
 
 pub(crate) fn emit_snapshot(app: &AppHandle, snapshot: &AppSnapshot) -> Result<(), String> {
     app.emit(STATE_EVENT, snapshot)
-        .map_err(|err| err.to_string())
-}
-
-pub(crate) fn emit_overlay_mode(
-    app: &AppHandle,
-    mode: OverlayInteractionMode,
-) -> Result<(), String> {
-    app.emit(OVERLAY_MODE_EVENT, mode)
         .map_err(|err| err.to_string())
 }
 
@@ -326,7 +315,6 @@ async fn apply_config_side_effects(
     if mode_changed {
         controller.ai_coordinator.lock().await.reset();
         window::sync_overlay_window(app);
-        let _ = emit_overlay_mode(app, OverlayInteractionMode::Locked);
     }
 }
 
@@ -346,23 +334,13 @@ async fn set_data_source(
     controller.coordinator.lock().await.reset();
     controller.ai_coordinator.lock().await.reset();
     window::sync_overlay_window(&app);
-    emit_overlay_mode(&app, OverlayInteractionMode::Locked)?;
     emit_snapshot(&app, &snapshot)?;
     Ok(snapshot)
 }
 
 #[tauri::command]
-fn toggle_overlay(app: AppHandle, allow_preview: Option<bool>) -> Result<bool, String> {
+fn toggle_overlay(app: AppHandle, allow_preview: Option<bool>) -> Result<OverlayStatus, String> {
     window::toggle_overlay_visibility(&app, allow_preview.unwrap_or(true))
-}
-
-#[tauri::command]
-fn get_overlay_mode(
-    controller: State<'_, AppController>,
-) -> Result<OverlayInteractionMode, String> {
-    controller
-        .with_runtime(|rt| Ok(rt.overlay.mode))
-        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -373,10 +351,7 @@ fn get_overlay_status(controller: State<'_, AppController>) -> Result<OverlaySta
 }
 
 #[tauri::command]
-fn set_overlay_mode(
-    app: AppHandle,
-    mode: OverlayInteractionMode,
-) -> Result<OverlayInteractionMode, String> {
+fn set_overlay_mode(app: AppHandle, mode: OverlayInteractionMode) -> Result<OverlayStatus, String> {
     window::set_overlay_interaction_mode(&app, mode, true)
 }
 
@@ -945,7 +920,6 @@ async fn mock_select_scenario(
     controller.ai_coordinator.lock().await.reset();
     if switched_from_live {
         window::sync_overlay_window(&app);
-        let _ = emit_overlay_mode(&app, OverlayInteractionMode::Locked);
     }
     info!(?scenario, phase = %snapshot.phase, "scénario mock chargé");
     emit_snapshot(&app, &snapshot)?;
@@ -1139,7 +1113,6 @@ pub fn run() {
             save_config,
             set_data_source,
             toggle_overlay,
-            get_overlay_mode,
             get_overlay_status,
             set_overlay_mode,
             sync_patch_data,

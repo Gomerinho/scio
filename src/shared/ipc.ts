@@ -44,7 +44,6 @@ export {
 
 const STATE_EVENT = "scio://state";
 const CONFIG_EVENT = "scio://config";
-const OVERLAY_MODE_EVENT = "scio://overlay-mode";
 const OVERLAY_STATUS_EVENT = "scio://overlay-status";
 
 export function isTauriRuntime(): boolean {
@@ -197,20 +196,16 @@ export function setDataSourceMode(mode: DataSourceMode): Promise<AppSnapshot> {
   return isTauriRuntime() ? invoke<AppSnapshot>("set_data_source", { mode }) : Promise.resolve({ ...DEFAULT_SNAPSHOT, isMock: mode === "mock" });
 }
 
-export function toggleOverlayWindow(): Promise<boolean> {
-  return isTauriRuntime() ? invoke<boolean>("toggle_overlay", { allowPreview: true }) : Promise.resolve(false);
-}
-
-export function fetchOverlayMode(): Promise<OverlayInteractionMode> {
-  return isTauriRuntime() ? invoke<OverlayInteractionMode>("get_overlay_mode") : Promise.resolve("locked");
+export function toggleOverlayWindow(): Promise<OverlayStatus> {
+  return isTauriRuntime() ? invoke<OverlayStatus>("toggle_overlay", { allowPreview: true }) : Promise.resolve(DEFAULT_OVERLAY_STATUS);
 }
 
 export function fetchOverlayStatus(): Promise<OverlayStatus> {
   return isTauriRuntime() ? invoke<OverlayStatus>("get_overlay_status") : Promise.resolve(DEFAULT_OVERLAY_STATUS);
 }
 
-export function setOverlayInteractionMode(mode: OverlayInteractionMode): Promise<OverlayInteractionMode> {
-  return isTauriRuntime() ? invoke<OverlayInteractionMode>("set_overlay_mode", { mode }) : Promise.resolve(mode);
+export function setOverlayInteractionMode(mode: OverlayInteractionMode): Promise<OverlayStatus> {
+  return isTauriRuntime() ? invoke<OverlayStatus>("set_overlay_mode", { mode }) : Promise.resolve({ ...DEFAULT_OVERLAY_STATUS, mode });
 }
 
 export function selectMockScenario(scenario: MockScenarioId): Promise<AppSnapshot> {
@@ -281,10 +276,6 @@ export function subscribeState(onSnapshot: (snapshot: AppSnapshot) => void): Pro
 
 export function subscribeConfig(onConfig: (config: AppConfig) => void): Promise<UnlistenFn> {
   return isTauriRuntime() ? listen<AppConfig>(CONFIG_EVENT, (ev) => { onConfig(ev.payload); }) : Promise.resolve(() => {});
-}
-
-export function subscribeOverlayMode(onMode: (mode: OverlayInteractionMode) => void): Promise<UnlistenFn> {
-  return isTauriRuntime() ? listen<OverlayInteractionMode>(OVERLAY_MODE_EVENT, (ev) => { onMode(ev.payload); }) : Promise.resolve(() => {});
 }
 
 export function subscribeOverlayStatus(onStatus: (status: OverlayStatus) => void): Promise<UnlistenFn> {

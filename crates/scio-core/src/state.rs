@@ -59,8 +59,6 @@ pub enum OverlayVisibilityState {
 pub struct OverlayStatus {
     pub visibility: OverlayVisibilityState,
     pub mode: OverlayInteractionMode,
-    pub user_hidden: bool,
-    pub preview_active: bool,
     pub hotkey_error: Option<String>,
 }
 

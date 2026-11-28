@@ -106,7 +106,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
   return {
     snapshot: s.snapshot,
     config: s.config,
-    overlayMode: s.overlayMode,
+    overlayMode: () => s.overlayStatus().mode,
     overlayStatus: s.overlayStatus,
     decision: s.decision,
     aiMatchAdvice: s.aiMatchAdvice,
@@ -147,11 +147,11 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
       }),
     setOverlayMode: (mode) =>
       runGuarded(async () => {
-        s.setOverlayMode(await setOverlayInteractionMode(mode));
+        s.setOverlayStatus(await setOverlayInteractionMode(mode));
       }),
     toggleOverlay: () =>
       runGuarded(async () => {
-        await toggleOverlayWindow();
+        s.setOverlayStatus(await toggleOverlayWindow());
       }),
     saveApiKey: (provider, key) =>
       runGuarded(async () => {
@@ -168,7 +168,6 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
 export function createScioStore(): ScioStore {
   const [snapshot, setSnapshot] = createSignal<AppSnapshot>(DEFAULT_SNAPSHOT);
   const [config, setConfig] = createSignal<AppConfig>(DEFAULT_CONFIG);
-  const [overlayMode, setOverlayMode] = createSignal<OverlayInteractionMode>("locked");
   const [overlayStatus, setOverlayStatus] = createSignal<OverlayStatus>(DEFAULT_OVERLAY_STATUS);
   const [decision, setDecision] = createSignal<MatchDecision | null>(null);
   const [aiMatchAdvice, setAiMatchAdvice] = createSignal<MatchAdviceEnvelope | null>(null);
@@ -187,8 +186,6 @@ export function createScioStore(): ScioStore {
     setSnapshot,
     config,
     setConfig,
-    overlayMode,
-    setOverlayMode,
     overlayStatus,
     setOverlayStatus,
     decision,

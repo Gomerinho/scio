@@ -6,14 +6,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use scio_core::config::DataSourceMode;
-use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayVisibilityState};
+use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayStatus, OverlayVisibilityState};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::window::policy::{GameWindowState, OverlayPolicyInput, evaluate_overlay_policy};
+use crate::window::policy::{
+    GameWindowState, OverlayPolicyInput, evaluate_overlay_policy, resolve_live_in_game_toggle,
+    should_auto_hide_main,
+};
 use crate::window::win32::{OverlayDisplayOptions, OverlayFocusAction};
-use crate::{AppController, emit_overlay_mode, emit_overlay_status};
+use crate::{AppController, emit_overlay_status};
 
 const OVERLAY_ANCHOR_TICK: Duration = Duration::from_millis(250);
 
@@ -57,12 +60,10 @@ fn should_poll_overlay_anchor(app: &AppHandle) -> bool {
 pub fn is_scio_window_focused(app: &AppHandle) -> bool {
     let main_focused = app
         .get_webview_window("main")
-        .and_then(|win| win.is_focused().ok())
-        .unwrap_or(false);
+        .is_some_and(|win| win32::is_window_focused(&win));
     let overlay_focused = app
         .get_webview_window("overlay")
-        .and_then(|win| win.is_focused().ok())
-        .unwrap_or(false);
+        .is_some_and(|win| win32::is_window_focused(&win));
     main_focused || overlay_focused
 }
 
@@ -87,7 +88,15 @@ pub fn emit_current_overlay_status(app: &AppHandle) {
 }
 
 pub fn sync_overlay_window(app: &AppHandle) {
-    let _ = sync_overlay_window_with_options(app, false, false);
+    let _ = sync_overlay_window_with_options(app, false, false, None);
+}
+
+fn query_live_game_window(app: &AppHandle) -> GameWindowState {
+    let Some(overlay_win) = app.get_webview_window("overlay") else {
+        return GameWindowState::NotFound;
+    };
+    let main_win = app.get_webview_window("main");
+    win32::query_game_window(&overlay_win, main_win.as_ref())
 }
 
 fn read_policy_input(controller: &AppController) -> Option<(OverlayPolicyInput, Option<bool>)> {
@@ -113,35 +122,36 @@ fn sync_overlay_window_with_options(
     app: &AppHandle,
     request_focus: bool,
     restore_game_focus: bool,
-) -> bool {
+    pre_queried_game: Option<GameWindowState>,
+) -> OverlayStatus {
     let Some(window) = app.get_webview_window("overlay") else {
-        return false;
+        return OverlayStatus::default();
     };
     let Some(controller) = app.try_state::<AppController>() else {
-        return false;
+        return OverlayStatus::default();
     };
     let Some((mut input, applied_click_through)) = read_policy_input(&controller) else {
-        return false;
+        return OverlayStatus::default();
     };
 
     let need_game_query = input.data_source == DataSourceMode::Live
         && (input.phase == AppPhase::InGame || input.preview_visible)
         && (!input.user_hidden || input.preview_visible);
     if need_game_query {
-        let main_win = app.get_webview_window("main");
-        input.game_window = win32::query_game_window(&window, main_win.as_ref());
+        input.game_window = pre_queried_game.unwrap_or_else(|| query_live_game_window(app));
     }
 
     let action = evaluate_overlay_policy(input);
-    let mode_changed = action.next_mode != input.overlay_mode;
     let style_changed = applied_click_through != Some(action.click_through);
-    let _ = controller.with_runtime(|rt| {
-        rt.overlay.mode = action.next_mode;
-        rt.overlay.had_focus = action.next_overlay_had_focus;
-        rt.overlay.visibility = action.visibility;
-        rt.overlay.applied_click_through = action.should_show.then_some(action.click_through);
-        Ok(())
-    });
+    let status = controller
+        .with_runtime(|rt| {
+            rt.overlay.mode = action.next_mode;
+            rt.overlay.had_focus = action.next_overlay_had_focus;
+            rt.overlay.visibility = action.visibility;
+            rt.overlay.applied_click_through = action.should_show.then_some(action.click_through);
+            Ok(rt.overlay.status())
+        })
+        .unwrap_or_default();
 
     let focus = if request_focus && !action.click_through {
         OverlayFocusAction::FocusOverlay
@@ -167,41 +177,14 @@ fn sync_overlay_window_with_options(
             win32::focus_game_window();
         }
     }
-    if mode_changed {
-        let _ = emit_overlay_mode(app, action.next_mode);
-    }
     emit_current_overlay_status(app);
-    action.should_show
+    status
 }
 
-fn should_refocus_game_on_show(app: &AppHandle) -> bool {
-    let Some(overlay_win) = app.get_webview_window("overlay") else {
-        return false;
-    };
-    let main_win = app.get_webview_window("main");
-    matches!(
-        win32::query_game_window(&overlay_win, main_win.as_ref()),
-        GameWindowState::Visible {
-            focused: false,
-            overlay_focused: false,
-            main_focused: false,
-            ..
-        }
-    )
-}
-
-fn game_window_unavailable(app: &AppHandle) -> bool {
-    let Some(overlay_win) = app.get_webview_window("overlay") else {
-        return false;
-    };
-    let main_win = app.get_webview_window("main");
-    matches!(
-        win32::query_game_window(&overlay_win, main_win.as_ref()),
-        GameWindowState::NotFound | GameWindowState::Minimized
-    )
-}
-
-pub fn toggle_overlay_visibility(app: &AppHandle, allow_preview: bool) -> Result<bool, String> {
+pub fn toggle_overlay_visibility(
+    app: &AppHandle,
+    allow_preview: bool,
+) -> Result<OverlayStatus, String> {
     let controller = app.state::<AppController>();
     let (is_live, phase, was_user_hidden, was_preview) = controller
         .with_runtime(|rt| {
@@ -223,41 +206,40 @@ pub fn toggle_overlay_visibility(app: &AppHandle, allow_preview: bool) -> Result
         controller
             .with_runtime(|rt| {
                 rt.overlay.preview_visible = next_preview;
-                if !next_preview {
-                    rt.overlay.mode = OverlayInteractionMode::Locked;
-                    rt.overlay.had_focus = false;
-                }
                 Ok(())
             })
             .map_err(|err| err.to_string())?;
-        return Ok(sync_overlay_window_with_options(app, false, false));
+        return Ok(sync_overlay_window_with_options(app, false, false, None));
     }
 
-    let next_hidden = was_preview || !was_user_hidden;
-    let enable_preview = !next_hidden && allow_preview && game_window_unavailable(app);
-    let refocus_game = !next_hidden && !enable_preview && should_refocus_game_on_show(app);
+    let game_state = query_live_game_window(app);
+    let outcome =
+        resolve_live_in_game_toggle(was_user_hidden, was_preview, allow_preview, game_state);
     controller
         .with_runtime(|rt| {
-            rt.overlay.user_hidden = next_hidden;
-            rt.overlay.preview_visible = enable_preview;
-            if next_hidden {
-                rt.overlay.mode = OverlayInteractionMode::Locked;
-                rt.overlay.had_focus = false;
-            }
+            rt.overlay.user_hidden = outcome.user_hidden;
+            rt.overlay.preview_visible = outcome.preview_visible;
             Ok(())
         })
         .map_err(|err| err.to_string())?;
-    if refocus_game {
+
+    if outcome.refocus_game {
         win32::focus_game_window();
+        return Ok(sync_overlay_window_with_options(app, false, false, None));
     }
-    Ok(sync_overlay_window_with_options(app, false, false))
+    Ok(sync_overlay_window_with_options(
+        app,
+        false,
+        false,
+        Some(game_state),
+    ))
 }
 
 pub fn set_overlay_interaction_mode(
     app: &AppHandle,
     mode: OverlayInteractionMode,
     allow_preview: bool,
-) -> Result<OverlayInteractionMode, String> {
+) -> Result<OverlayStatus, String> {
     let controller = app.state::<AppController>();
     let (is_live, phase, prev_mode, was_preview) = controller
         .with_runtime(|rt| {
@@ -276,14 +258,19 @@ pub fn set_overlay_interaction_mode(
         && !allow_preview
         && !was_preview
     {
-        return Ok(prev_mode);
+        return controller
+            .with_runtime(|rt| Ok(rt.overlay.status()))
+            .map_err(|err| err.to_string());
     }
 
-    let enable_preview_in_game = is_live
-        && phase == AppPhase::InGame
-        && mode != OverlayInteractionMode::Locked
-        && allow_preview
-        && game_window_unavailable(app);
+    let pre_queried =
+        (is_live && phase == AppPhase::InGame && mode != OverlayInteractionMode::Locked)
+            .then(|| query_live_game_window(app));
+    let enable_preview_in_game = allow_preview
+        && matches!(
+            pre_queried,
+            Some(GameWindowState::NotFound | GameWindowState::Minimized)
+        );
     let restore_game_focus = is_live
         && phase == AppPhase::InGame
         && !was_preview
@@ -307,16 +294,12 @@ pub fn set_overlay_interaction_mode(
         })
         .map_err(|err| err.to_string())?;
 
-    let _ = sync_overlay_window_with_options(
+    Ok(sync_overlay_window_with_options(
         app,
         mode != OverlayInteractionMode::Locked,
         restore_game_focus,
-    );
-    let effective = controller
-        .with_runtime(|rt| Ok(rt.overlay.mode))
-        .map_err(|err| err.to_string())?;
-    emit_overlay_mode(app, effective)?;
-    Ok(effective)
+        pre_queried,
+    ))
 }
 
 pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
@@ -330,9 +313,7 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
                 .ok()
         })
         .unwrap_or(false);
-    if auto_hide
-        && prev == AppPhase::ChampSelect
-        && matches!(next, AppPhase::Client | AppPhase::InGame)
+    if should_auto_hide_main(auto_hide, prev, next)
         && let Some(main_win) = app.get_webview_window("main")
     {
         let _ = main_win.hide();
@@ -342,8 +323,8 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
         let _ = controller.with_runtime(|rt| {
             if next == AppPhase::InGame {
                 rt.overlay.user_hidden = false;
-                rt.overlay.preview_visible = false;
             }
+            rt.overlay.preview_visible = false;
             rt.overlay.mode = OverlayInteractionMode::Locked;
             rt.overlay.had_focus = false;
             rt.overlay.applied_click_through = None;
@@ -352,7 +333,4 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
         });
     }
     sync_overlay_window(app);
-    if touches_game {
-        let _ = emit_overlay_mode(app, OverlayInteractionMode::Locked);
-    }
 }

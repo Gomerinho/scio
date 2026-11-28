@@ -49,18 +49,18 @@ function StatusBadges(props: {
 
 export function OverlayControlBar(props: {
   readonly status: OverlayStatus;
-  readonly mode: OverlayInteractionMode;
   readonly hotkeys: HotkeyConfig;
   readonly onToggleOverlay: () => void;
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }): JSX.Element {
+  const mode = (): OverlayInteractionMode => props.status.mode;
   const shown = (): boolean =>
     props.status.visibility === "visible" || props.status.visibility === "preview";
 
   return (
     <div class="border-b border-base-300 bg-base-200/70 px-4 py-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <StatusBadges visibility={props.status.visibility} mode={props.mode} />
+        <StatusBadges visibility={props.status.visibility} mode={mode()} />
         <div class="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
@@ -76,11 +76,11 @@ export function OverlayControlBar(props: {
             type="button"
             class="btn btn-xs"
             classList={{
-              "btn-accent": props.mode === "interactive",
-              "btn-outline": props.mode !== "interactive",
+              "btn-accent": mode() === "interactive",
+              "btn-outline": mode() !== "interactive",
             }}
             onClick={() => {
-              props.onSetMode(props.mode === "interactive" ? "locked" : "interactive");
+              props.onSetMode(mode() === "interactive" ? "locked" : "interactive");
             }}
           >
             Mode Interactif ({props.hotkeys.interactiveUnlock})
@@ -89,11 +89,11 @@ export function OverlayControlBar(props: {
             type="button"
             class="btn btn-xs"
             classList={{
-              "btn-primary": props.mode === "edit",
-              "btn-outline": props.mode !== "edit",
+              "btn-primary": mode() === "edit",
+              "btn-outline": mode() !== "edit",
             }}
             onClick={() => {
-              props.onSetMode(props.mode === "edit" ? "locked" : "edit");
+              props.onSetMode(mode() === "edit" ? "locked" : "edit");
             }}
           >
             Mode Édition ({props.hotkeys.editLayout})
