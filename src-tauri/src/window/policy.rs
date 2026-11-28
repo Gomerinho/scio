@@ -1,7 +1,7 @@
 #![deny(unsafe_code)]
 
 use scio_core::config::DataSourceMode;
-use scio_core::state::{AppPhase, OverlayInteractionMode};
+use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayVisibilityState};
 
 pub const MIN_GAME_WINDOW_WIDTH: u32 = 320;
 pub const MIN_GAME_WINDOW_HEIGHT: u32 = 200;
@@ -30,6 +30,7 @@ pub enum GameWindowState {
         rect: WindowRect,
         focused: bool,
         overlay_focused: bool,
+        main_focused: bool,
     },
 }
 
@@ -38,7 +39,7 @@ pub struct OverlayPolicyInput {
     pub data_source: DataSourceMode,
     pub phase: AppPhase,
     pub user_hidden: bool,
-    pub mock_visible: bool,
+    pub preview_visible: bool,
     pub overlay_mode: OverlayInteractionMode,
     pub overlay_had_focus: bool,
     pub game_window: GameWindowState,
@@ -47,15 +48,17 @@ pub struct OverlayPolicyInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverlayAction {
     pub should_show: bool,
+    pub visibility: OverlayVisibilityState,
     pub anchor_rect: Option<WindowRect>,
     pub next_mode: OverlayInteractionMode,
     pub next_overlay_had_focus: bool,
     pub click_through: bool,
 }
 
-const fn hidden_locked_action() -> OverlayAction {
+const fn hidden_locked_action(visibility: OverlayVisibilityState) -> OverlayAction {
     OverlayAction {
         should_show: false,
+        visibility,
         anchor_rect: None,
         next_mode: OverlayInteractionMode::Locked,
         next_overlay_had_focus: false,
@@ -63,14 +66,22 @@ const fn hidden_locked_action() -> OverlayAction {
     }
 }
 
+const fn usable_game_rect(game_window: GameWindowState) -> Option<WindowRect> {
+    match game_window {
+        GameWindowState::Visible { rect, .. } if rect.is_usable() => Some(rect),
+        _ => None,
+    }
+}
+
 #[must_use]
 pub const fn evaluate_overlay_policy(input: OverlayPolicyInput) -> OverlayAction {
     if !matches!(input.data_source, DataSourceMode::Live) {
-        if !input.mock_visible {
-            return hidden_locked_action();
+        if !input.preview_visible {
+            return hidden_locked_action(OverlayVisibilityState::Hidden);
         }
         return OverlayAction {
             should_show: true,
+            visibility: OverlayVisibilityState::Preview,
             anchor_rect: None,
             next_mode: input.overlay_mode,
             next_overlay_had_focus: false,
@@ -78,24 +89,39 @@ pub const fn evaluate_overlay_policy(input: OverlayPolicyInput) -> OverlayAction
         };
     }
 
+    if input.preview_visible {
+        return OverlayAction {
+            should_show: true,
+            visibility: OverlayVisibilityState::Preview,
+            anchor_rect: usable_game_rect(input.game_window),
+            next_mode: input.overlay_mode,
+            next_overlay_had_focus: false,
+            click_through: matches!(input.overlay_mode, OverlayInteractionMode::Locked),
+        };
+    }
+
     if !matches!(input.phase, AppPhase::InGame) || input.user_hidden {
-        return hidden_locked_action();
+        return hidden_locked_action(OverlayVisibilityState::Hidden);
     }
 
     match input.game_window {
         GameWindowState::UnsupportedPlatform => OverlayAction {
             should_show: true,
+            visibility: OverlayVisibilityState::Visible,
             anchor_rect: None,
             next_mode: input.overlay_mode,
             next_overlay_had_focus: false,
             click_through: matches!(input.overlay_mode, OverlayInteractionMode::Locked),
         },
-        GameWindowState::NotFound | GameWindowState::Minimized => hidden_locked_action(),
+        GameWindowState::NotFound | GameWindowState::Minimized => {
+            hidden_locked_action(OverlayVisibilityState::WaitingForGameFocus)
+        }
         GameWindowState::Visible {
             rect,
             focused,
             overlay_focused,
-        } => evaluate_visible_game_window(input, rect, focused, overlay_focused),
+            main_focused,
+        } => evaluate_visible_game_window(input, rect, focused, overlay_focused, main_focused),
     }
 }
 
@@ -104,14 +130,14 @@ const fn evaluate_visible_game_window(
     rect: WindowRect,
     focused: bool,
     overlay_focused: bool,
+    main_focused: bool,
 ) -> OverlayAction {
     if !rect.is_usable() {
-        return hidden_locked_action();
+        return hidden_locked_action(OverlayVisibilityState::WaitingForGameFocus);
     }
-    let keep_visible = focused
-        || (!matches!(input.overlay_mode, OverlayInteractionMode::Locked) && overlay_focused);
+    let keep_visible = focused || overlay_focused || main_focused;
     if !keep_visible {
-        return hidden_locked_action();
+        return hidden_locked_action(OverlayVisibilityState::WaitingForGameFocus);
     }
     let returned_to_game = matches!(input.overlay_mode, OverlayInteractionMode::Interactive)
         && input.overlay_had_focus
@@ -126,11 +152,61 @@ const fn evaluate_visible_game_window(
     let next_overlay_had_focus = !click_through && (overlay_focused || input.overlay_had_focus);
     OverlayAction {
         should_show: true,
+        visibility: OverlayVisibilityState::Visible,
         anchor_rect: Some(rect),
         next_mode,
         next_overlay_had_focus,
         click_through,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InGameToggleOutcome {
+    pub user_hidden: bool,
+    pub preview_visible: bool,
+    pub refocus_game: bool,
+}
+
+#[must_use]
+pub const fn resolve_live_in_game_toggle(
+    was_user_hidden: bool,
+    was_preview: bool,
+    allow_preview: bool,
+    game_window: GameWindowState,
+) -> InGameToggleOutcome {
+    let game_unavailable = matches!(
+        game_window,
+        GameWindowState::NotFound | GameWindowState::Minimized
+    );
+    let preview_visible = allow_preview && !was_preview && game_unavailable;
+    let user_hidden = if preview_visible {
+        false
+    } else {
+        was_preview || !was_user_hidden
+    };
+    let refocus_game = !user_hidden
+        && !preview_visible
+        && matches!(
+            game_window,
+            GameWindowState::Visible {
+                focused: false,
+                overlay_focused: false,
+                main_focused: false,
+                ..
+            }
+        );
+    InGameToggleOutcome {
+        user_hidden,
+        preview_visible,
+        refocus_game,
+    }
+}
+
+#[must_use]
+pub const fn should_auto_hide_main(enabled: bool, prev: AppPhase, next: AppPhase) -> bool {
+    enabled
+        && matches!(prev, AppPhase::ChampSelect)
+        && matches!(next, AppPhase::Client | AppPhase::InGame)
 }
 
 #[must_use]
@@ -143,11 +219,12 @@ pub fn is_league_game_executable(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use scio_core::config::DataSourceMode;
-    use scio_core::state::{AppPhase, OverlayInteractionMode};
+    use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayVisibilityState};
 
     use super::{
-        GameWindowState, OverlayPolicyInput, WindowRect, evaluate_overlay_policy,
-        is_league_game_executable,
+        GameWindowState, InGameToggleOutcome, OverlayPolicyInput, WindowRect,
+        evaluate_overlay_policy, is_league_game_executable, resolve_live_in_game_toggle,
+        should_auto_hide_main,
     };
 
     const RECT_1440P: WindowRect = WindowRect {
@@ -157,91 +234,120 @@ mod tests {
         height: 1440,
     };
 
-    #[test]
-    fn hides_and_locks_on_alt_tab_and_loading_screen() {
-        let base = OverlayPolicyInput {
+    const fn live_input(
+        mode: OverlayInteractionMode,
+        focused: bool,
+        overlay_focused: bool,
+        main_focused: bool,
+    ) -> OverlayPolicyInput {
+        OverlayPolicyInput {
             data_source: DataSourceMode::Live,
             phase: AppPhase::InGame,
             user_hidden: false,
-            mock_visible: false,
-            overlay_mode: OverlayInteractionMode::Edit,
-            overlay_had_focus: true,
+            preview_visible: false,
+            overlay_mode: mode,
+            overlay_had_focus: false,
             game_window: GameWindowState::Visible {
                 rect: RECT_1440P,
-                focused: false,
-                overlay_focused: false,
+                focused,
+                overlay_focused,
+                main_focused,
             },
+        }
+    }
+
+    #[test]
+    fn hides_and_locks_on_alt_tab_and_loading_screen() {
+        let base = OverlayPolicyInput {
+            overlay_had_focus: true,
+            ..live_input(OverlayInteractionMode::Edit, false, false, false)
         };
         let alt_tab = evaluate_overlay_policy(base);
         assert!(!alt_tab.should_show);
+        assert_eq!(
+            alt_tab.visibility,
+            OverlayVisibilityState::WaitingForGameFocus
+        );
         assert_eq!(alt_tab.next_mode, OverlayInteractionMode::Locked);
         assert!(alt_tab.click_through);
 
         let loading = evaluate_overlay_policy(OverlayPolicyInput {
             phase: AppPhase::Client,
-            game_window: GameWindowState::Visible {
-                rect: RECT_1440P,
-                focused: true,
-                overlay_focused: false,
-            },
-            ..base
+            ..live_input(OverlayInteractionMode::Edit, true, false, false)
         });
         assert!(!loading.should_show);
+        assert_eq!(loading.visibility, OverlayVisibilityState::Hidden);
         assert!(loading.anchor_rect.is_none());
     }
 
     #[test]
-    fn anchors_on_game_focus_and_relocks_after_interactive_return() {
-        let unlocked = evaluate_overlay_policy(OverlayPolicyInput {
-            data_source: DataSourceMode::Live,
-            phase: AppPhase::InGame,
-            user_hidden: false,
-            mock_visible: false,
-            overlay_mode: OverlayInteractionMode::Interactive,
-            overlay_had_focus: false,
-            game_window: GameWindowState::Visible {
-                rect: RECT_1440P,
-                focused: true,
-                overlay_focused: false,
-            },
-        });
-        assert!(unlocked.should_show);
-        assert_eq!(unlocked.anchor_rect, Some(RECT_1440P));
-        assert_eq!(unlocked.next_mode, OverlayInteractionMode::Interactive);
-        assert!(!unlocked.click_through);
+    fn switches_between_locked_interactive_and_edit_and_relocks_on_game_return() {
+        let locked = evaluate_overlay_policy(live_input(
+            OverlayInteractionMode::Locked,
+            true,
+            false,
+            false,
+        ));
+        assert!(locked.should_show && locked.click_through);
+        assert_eq!(locked.visibility, OverlayVisibilityState::Visible);
+        assert_eq!(locked.anchor_rect, Some(RECT_1440P));
 
-        let on_overlay = evaluate_overlay_policy(OverlayPolicyInput {
-            data_source: DataSourceMode::Live,
-            phase: AppPhase::InGame,
-            user_hidden: false,
-            mock_visible: false,
-            overlay_mode: OverlayInteractionMode::Interactive,
-            overlay_had_focus: false,
-            game_window: GameWindowState::Visible {
-                rect: RECT_1440P,
-                focused: false,
-                overlay_focused: true,
-            },
-        });
-        assert!(on_overlay.should_show);
+        let unlocked = evaluate_overlay_policy(live_input(
+            OverlayInteractionMode::Interactive,
+            true,
+            false,
+            false,
+        ));
+        assert!(unlocked.should_show && !unlocked.click_through);
+        assert_eq!(unlocked.next_mode, OverlayInteractionMode::Interactive);
+
+        let on_overlay = evaluate_overlay_policy(live_input(
+            OverlayInteractionMode::Interactive,
+            false,
+            true,
+            false,
+        ));
+        assert!(on_overlay.should_show && !on_overlay.click_through);
         assert!(on_overlay.next_overlay_had_focus);
 
         let back_to_game = evaluate_overlay_policy(OverlayPolicyInput {
-            data_source: DataSourceMode::Live,
-            phase: AppPhase::InGame,
-            user_hidden: false,
-            mock_visible: false,
-            overlay_mode: OverlayInteractionMode::Interactive,
             overlay_had_focus: true,
-            game_window: GameWindowState::Visible {
-                rect: RECT_1440P,
-                focused: true,
-                overlay_focused: false,
-            },
+            ..live_input(OverlayInteractionMode::Interactive, true, false, false)
         });
-        assert!(back_to_game.should_show);
+        assert!(back_to_game.should_show && back_to_game.click_through);
         assert_eq!(back_to_game.next_mode, OverlayInteractionMode::Locked);
-        assert!(back_to_game.click_through);
+
+        let edit_stays_unlocked = evaluate_overlay_policy(OverlayPolicyInput {
+            overlay_had_focus: true,
+            ..live_input(OverlayInteractionMode::Edit, true, false, false)
+        });
+        assert!(edit_stays_unlocked.should_show && !edit_stays_unlocked.click_through);
+        assert_eq!(edit_stays_unlocked.next_mode, OverlayInteractionMode::Edit);
+    }
+
+    #[test]
+    fn keeps_overlay_visible_from_main_window_and_supports_preview_outside_game() {
+        let from_main =
+            evaluate_overlay_policy(live_input(OverlayInteractionMode::Edit, false, false, true));
+        assert!(from_main.should_show && !from_main.click_through);
+        assert_eq!(from_main.visibility, OverlayVisibilityState::Visible);
+        assert_eq!(from_main.anchor_rect, Some(RECT_1440P));
+
+        let preview_out_of_game = evaluate_overlay_policy(OverlayPolicyInput {
+            data_source: DataSourceMode::Live,
+            phase: AppPhase::Client,
+            user_hidden: false,
+            preview_visible: true,
+            overlay_mode: OverlayInteractionMode::Edit,
+            overlay_had_focus: false,
+            game_window: GameWindowState::NotFound,
+        });
+        assert!(preview_out_of_game.should_show && !preview_out_of_game.click_through);
+        assert_eq!(
+            preview_out_of_game.visibility,
+            OverlayVisibilityState::Preview
+        );
+        assert!(preview_out_of_game.anchor_rect.is_none());
     }
 
     #[test]
@@ -260,19 +366,7 @@ mod tests {
 
     #[test]
     fn handles_mock_user_hidden_minimized_and_unusable_rects() {
-        let live_base = OverlayPolicyInput {
-            data_source: DataSourceMode::Live,
-            phase: AppPhase::InGame,
-            user_hidden: false,
-            mock_visible: false,
-            overlay_mode: OverlayInteractionMode::Locked,
-            overlay_had_focus: false,
-            game_window: GameWindowState::Visible {
-                rect: RECT_1440P,
-                focused: true,
-                overlay_focused: false,
-            },
-        };
+        let live_base = live_input(OverlayInteractionMode::Locked, true, false, false);
         let mock_hidden = evaluate_overlay_policy(OverlayPolicyInput {
             data_source: DataSourceMode::Mock,
             overlay_mode: OverlayInteractionMode::Edit,
@@ -280,47 +374,131 @@ mod tests {
             ..live_base
         });
         assert!(
-            !mock_hidden.should_show && mock_hidden.next_mode == OverlayInteractionMode::Locked
+            !mock_hidden.should_show
+                && mock_hidden.visibility == OverlayVisibilityState::Hidden
+                && mock_hidden.next_mode == OverlayInteractionMode::Locked
         );
 
         let mock_visible = evaluate_overlay_policy(OverlayPolicyInput {
             data_source: DataSourceMode::Mock,
-            mock_visible: true,
+            preview_visible: true,
             overlay_mode: OverlayInteractionMode::Edit,
             game_window: GameWindowState::NotFound,
             ..live_base
         });
-        assert!(mock_visible.should_show && !mock_visible.click_through);
+        assert!(
+            mock_visible.should_show
+                && !mock_visible.click_through
+                && mock_visible.visibility == OverlayVisibilityState::Preview
+        );
 
+        let hidden = evaluate_overlay_policy(OverlayPolicyInput {
+            user_hidden: true,
+            ..live_base
+        });
+        assert!(!hidden.should_show && hidden.visibility == OverlayVisibilityState::Hidden);
+
+        let minimized = evaluate_overlay_policy(OverlayPolicyInput {
+            game_window: GameWindowState::Minimized,
+            ..live_base
+        });
         assert!(
-            !evaluate_overlay_policy(OverlayPolicyInput {
-                user_hidden: true,
-                ..live_base
-            })
-            .should_show
+            !minimized.should_show
+                && minimized.visibility == OverlayVisibilityState::WaitingForGameFocus
         );
-        assert!(
-            !evaluate_overlay_policy(OverlayPolicyInput {
-                game_window: GameWindowState::Minimized,
-                ..live_base
-            })
-            .should_show
-        );
-        assert!(
-            !evaluate_overlay_policy(OverlayPolicyInput {
-                game_window: GameWindowState::Visible {
-                    rect: WindowRect {
-                        x: 0,
-                        y: 0,
-                        width: 160,
-                        height: 28,
-                    },
-                    focused: true,
-                    overlay_focused: false,
+
+        let tiny = evaluate_overlay_policy(OverlayPolicyInput {
+            game_window: GameWindowState::Visible {
+                rect: WindowRect {
+                    x: 0,
+                    y: 0,
+                    width: 160,
+                    height: 28,
                 },
-                ..live_base
-            })
-            .should_show
+                focused: true,
+                overlay_focused: false,
+                main_focused: false,
+            },
+            ..live_base
+        });
+        assert!(
+            !tiny.should_show && tiny.visibility == OverlayVisibilityState::WaitingForGameFocus
+        );
+    }
+
+    #[test]
+    fn auto_hides_main_only_when_enabled_and_leaving_champ_select_for_game() {
+        assert!(!should_auto_hide_main(
+            false,
+            AppPhase::ChampSelect,
+            AppPhase::InGame
+        ));
+        assert!(!should_auto_hide_main(
+            false,
+            AppPhase::ChampSelect,
+            AppPhase::Client
+        ));
+        assert!(should_auto_hide_main(
+            true,
+            AppPhase::ChampSelect,
+            AppPhase::InGame
+        ));
+        assert!(should_auto_hide_main(
+            true,
+            AppPhase::ChampSelect,
+            AppPhase::Client
+        ));
+        assert!(!should_auto_hide_main(
+            true,
+            AppPhase::Client,
+            AppPhase::InGame
+        ));
+        assert!(!should_auto_hide_main(
+            true,
+            AppPhase::ChampSelect,
+            AppPhase::Idle
+        ));
+    }
+
+    #[test]
+    fn live_in_game_toggle_opens_preview_when_unavailable_and_refocuses_from_tray() {
+        assert_eq!(
+            resolve_live_in_game_toggle(false, false, true, GameWindowState::Minimized),
+            InGameToggleOutcome {
+                user_hidden: false,
+                preview_visible: true,
+                refocus_game: false,
+            }
+        );
+        assert_eq!(
+            resolve_live_in_game_toggle(false, true, true, GameWindowState::Minimized),
+            InGameToggleOutcome {
+                user_hidden: true,
+                preview_visible: false,
+                refocus_game: false,
+            }
+        );
+        let unfocused_game = GameWindowState::Visible {
+            rect: RECT_1440P,
+            focused: false,
+            overlay_focused: false,
+            main_focused: false,
+        };
+        assert_eq!(
+            resolve_live_in_game_toggle(true, false, true, unfocused_game),
+            InGameToggleOutcome {
+                user_hidden: false,
+                preview_visible: false,
+                refocus_game: true,
+            }
+        );
+        assert_eq!(
+            resolve_live_in_game_toggle(false, false, false, unfocused_game),
+            InGameToggleOutcome {
+                user_hidden: true,
+                preview_visible: false,
+                refocus_game: false,
+            }
         );
     }
 }

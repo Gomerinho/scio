@@ -1,18 +1,15 @@
 import { createSignal, For, type JSX } from "solid-js";
 
-import type { AppPhase, MockScenarioId, OverlayInteractionMode } from "./types";
+import type { AppPhase, MockScenarioId } from "./types";
 
 interface DebugBarProps {
   readonly activeScenario: MockScenarioId;
   readonly isMock: boolean;
   readonly phase: AppPhase;
-  readonly overlayMode: OverlayInteractionMode;
   readonly onSelectScenario: (scenario: MockScenarioId) => void;
   readonly onSwitchToLive: () => void;
   readonly onAdvanceTime: (deltaSec: number) => void;
   readonly onSimulateBack: (gold: number) => void;
-  readonly onToggleOverlay: () => void;
-  readonly onSetOverlayMode: (mode: OverlayInteractionMode) => void;
 }
 
 const SCENARIOS: readonly { readonly id: MockScenarioId; readonly label: string }[] = [
@@ -66,59 +63,10 @@ function ScenarioButtons(props: {
   );
 }
 
-function OverlayModeControls(props: {
-  readonly overlayMode: OverlayInteractionMode;
-  readonly onToggleOverlay: () => void;
-  readonly onSetOverlayMode: (mode: OverlayInteractionMode) => void;
-}): JSX.Element {
-  return (
-    <>
-      <button
-        type="button"
-        class="btn btn-xs"
-        classList={{
-          "btn-primary": props.overlayMode === "edit",
-          "btn-outline": props.overlayMode !== "edit",
-        }}
-        onClick={() => {
-          props.onSetOverlayMode(props.overlayMode === "edit" ? "locked" : "edit");
-        }}
-      >
-        Éditer
-      </button>
-      <button
-        type="button"
-        class="btn btn-xs"
-        classList={{
-          "btn-accent": props.overlayMode === "interactive",
-          "btn-outline": props.overlayMode !== "interactive",
-        }}
-        onClick={() => {
-          props.onSetOverlayMode(props.overlayMode === "interactive" ? "locked" : "interactive");
-        }}
-      >
-        Interactif
-      </button>
-      <button
-        type="button"
-        class="btn btn-xs btn-secondary"
-        onClick={() => {
-          props.onToggleOverlay();
-        }}
-      >
-        Fenêtre Overlay
-      </button>
-    </>
-  );
-}
-
 function SimulationControls(props: {
   readonly disabled: boolean;
-  readonly overlayMode: OverlayInteractionMode;
   readonly onAdvanceTime: (deltaSec: number) => void;
   readonly onSimulateBack: (gold: number) => void;
-  readonly onToggleOverlay: () => void;
-  readonly onSetOverlayMode: (mode: OverlayInteractionMode) => void;
 }): JSX.Element {
   const [customGold, setCustomGold] = createSignal(1420);
 
@@ -169,11 +117,6 @@ function SimulationControls(props: {
       >
         Back
       </button>
-      <OverlayModeControls
-        overlayMode={props.overlayMode}
-        onToggleOverlay={props.onToggleOverlay}
-        onSetOverlayMode={props.onSetOverlayMode}
-      />
     </div>
   );
 }
@@ -190,11 +133,8 @@ export function DebugBar(props: DebugBarProps): JSX.Element {
         />
         <SimulationControls
           disabled={!props.isMock || props.phase !== "inGame"}
-          overlayMode={props.overlayMode}
           onAdvanceTime={props.onAdvanceTime}
           onSimulateBack={props.onSimulateBack}
-          onToggleOverlay={props.onToggleOverlay}
-          onSetOverlayMode={props.onSetOverlayMode}
         />
       </div>
     </footer>

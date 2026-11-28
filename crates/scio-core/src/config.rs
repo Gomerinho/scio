@@ -279,6 +279,8 @@ pub struct AppConfig {
     pub elo_bracket: EloBracket,
     pub autostart: bool,
     #[serde(default)]
+    pub auto_hide_main_on_game_start: bool,
+    #[serde(default)]
     pub data_source: DataSourceMode,
     #[serde(default)]
     pub lcu_lockfile_path: String,
@@ -294,6 +296,7 @@ impl Default for AppConfig {
         Self {
             elo_bracket: EloBracket::EmeraldPlus,
             autostart: false,
+            auto_hide_main_on_game_start: false,
             data_source: DataSourceMode::Live,
             lcu_lockfile_path: String::new(),
             champion_pool: ChampionPoolConfig::default(),
@@ -498,6 +501,34 @@ mod tests {
 
         cfg.ai.base_url = String::from("http://127.0.0.1:8080/v1");
         cfg.save(&file)?;
+        Ok(())
+    }
+
+    #[test]
+    fn auto_hide_main_defaults_to_false_and_deserializes_legacy_config() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("legacy.toml");
+
+        assert!(!AppConfig::default().auto_hide_main_on_game_start);
+
+        let serialized = toml::to_string_pretty(&AppConfig::default())?;
+        let legacy: String = serialized
+            .lines()
+            .filter(|line| !line.starts_with("autoHideMainOnGameStart"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&file, legacy)?;
+
+        let loaded_legacy = AppConfig::load_or_default(&file)?;
+        assert!(!loaded_legacy.auto_hide_main_on_game_start);
+
+        let enabled = AppConfig {
+            auto_hide_main_on_game_start: true,
+            ..AppConfig::default()
+        };
+        enabled.save(&file)?;
+        let reloaded = AppConfig::load_or_default(&file)?;
+        assert!(reloaded.auto_hide_main_on_game_start);
         Ok(())
     }
 }

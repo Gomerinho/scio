@@ -7,6 +7,7 @@ import type {
   MatchAdviceEnvelope,
   MatchDecision,
   MayhemPickAdvice,
+  OverlayStatus,
   OverlayWidget,
   SecretStatus,
   WidgetLayout,
@@ -35,6 +36,7 @@ export const DEFAULT_SNAPSHOT: AppSnapshot = {
 export const DEFAULT_CONFIG: AppConfig = {
   eloBracket: "emeraldPlus",
   autostart: false,
+  autoHideMainOnGameStart: false,
   dataSource: "live",
   lcuLockfilePath: "",
   championPool: {
@@ -70,6 +72,12 @@ export const DEFAULT_SECRET_STATUS: SecretStatus = {
   openAiHint: "",
   jevConfigured: false,
   jevHint: "",
+};
+
+export const DEFAULT_OVERLAY_STATUS: OverlayStatus = {
+  visibility: "hidden",
+  mode: "locked",
+  hotkeyError: null,
 };
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
