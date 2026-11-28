@@ -8,32 +8,39 @@
   default: true;
   prefersdark: true;
   color-scheme: dark;
-  --color-base-100: oklch(15% 0.015 255);
-  --color-base-200: oklch(19% 0.018 255);
-  --color-base-300: oklch(25% 0.02 255);
-  --color-base-content: oklch(93% 0.01 255);
-  --color-primary: oklch(68% 0.16 245);
-  --color-primary-content: oklch(14% 0.02 255);
-  --color-secondary: oklch(72% 0.13 190);
-  --color-secondary-content: oklch(14% 0.02 255);
-  --color-accent: oklch(78% 0.15 75);
-  --color-accent-content: oklch(15% 0.02 75);
-  --color-neutral: oklch(23% 0.018 255);
-  --color-neutral-content: oklch(86% 0.012 255);
-  --color-info: oklch(70% 0.14 235);
-  --color-info-content: oklch(14% 0.02 235);
-  --color-success: oklch(72% 0.17 152);
-  --color-success-content: oklch(14% 0.02 152);
-  --color-warning: oklch(80% 0.16 80);
-  --color-warning-content: oklch(16% 0.02 80);
-  --color-error: oklch(65% 0.21 25);
-  --color-error-content: oklch(96% 0.01 25);
-  --radius-selector: 0.375rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --color-base-100: #010a13;
+  --color-base-200: #08121f;
+  --color-base-300: #1a222b;
+  --color-base-content: #e8e0cc;
+  --color-primary: #0ac8b9;
+  --color-primary-content: #011015;
+  --color-secondary: #3b9fd8;
+  --color-secondary-content: #011015;
+  --color-accent: #c8aa6e;
+  --color-accent-content: #120c02;
+  --color-neutral: #1e2328;
+  --color-neutral-content: #cdbe91;
+  --color-info: #3b9fd8;
+  --color-info-content: #011015;
+  --color-success: #3fbf7f;
+  --color-success-content: #02140a;
+  --color-warning: #f0b232;
+  --color-warning-content: #160e00;
+  --color-error: #e84057;
+  --color-error-content: #fff4f5;
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.375rem;
   --border: 1px;
   --depth: 0;
   --noise: 0;
+}
+
+@theme {
+  --color-gold: #f0c35a;
+  --color-frame: #5b4a2a;
+  --color-line: #232c36;
+  --color-muted: #8f8a7c;
 }
 
 :root {
@@ -46,11 +53,41 @@ html.overlay-window body {
   background: transparent;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+@layer components {
+  .scio-surface {
+    background-color: rgba(1, 10, 19, 0.72);
+    border: 1px solid rgba(200, 170, 110, 0.2);
+    box-shadow: 0 1px 0 rgba(200, 170, 110, 0.08) inset;
+  }
 
-.scio-surface {
-  background-color: rgba(11, 15, 23, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  .scio-panel {
+    background-color: #08121f;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-box);
+  }
+
+  .scio-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(200, 170, 110, 0.85);
+  }
+
+  .scio-kbd {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--color-line);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    padding: 0 0.3rem;
+    font-size: 10px;
+    line-height: 1.4;
+    color: var(--color-muted);
+    background: #0b1622;
+  }
+
+  .scio-cooldown {
+    background: conic-gradient(rgba(1, 10, 19, 0.78) var(--cd), transparent 0);
+  }
 }

@@ -12,15 +12,16 @@ import type {
   SecretStatus,
   WidgetLayout,
 } from "./types";
+import type { IconManifest } from "./icons";
 
 const MOCK_BASE = "/__mock";
 
 export const DEFAULT_WIDGET_LAYOUTS: Readonly<Record<OverlayWidget, WidgetLayout>> = {
-  goldDiff: { x: 1.5, y: 2.0, width: 24.0, opacity: 0.9 },
-  objectives: { x: 76.0, y: 2.0, width: 22.5, opacity: 0.9 },
-  items: { x: 1.5, y: 34.0, width: 28.0, opacity: 0.92 },
-  summoners: { x: 76.0, y: 34.0, width: 22.5, opacity: 0.88 },
-  mayhem: { x: 31.0, y: 2.0, width: 42.0, opacity: 0.92 },
+  goldDiff: { x: 0.8, y: 12.0, width: 20.0, opacity: 0.85 },
+  objectives: { x: 80.0, y: 4.0, width: 19.6, opacity: 0.85 },
+  items: { x: 2.0, y: 80.0, width: 18.0, opacity: 0.85 },
+  summoners: { x: 90.5, y: 30.0, width: 9.0, opacity: 0.85 },
+  mayhem: { x: 32.5, y: 2.0, width: 36.0, opacity: 0.85 },
 };
 
 export const DEFAULT_SNAPSHOT: AppSnapshot = {
@@ -52,7 +53,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     interactiveUnlock: "Alt+Shift+C",
   },
   overlay: {
-    opacity: 0.88,
+    opacity: 0.85,
     enabledWidgets: ["goldDiff", "objectives", "items", "summoners", "mayhem"],
     soundAlerts: true,
     widgets: DEFAULT_WIDGET_LAYOUTS,
@@ -115,6 +116,10 @@ export function isSecretStatus(value: unknown): value is SecretStatus {
 
 export function isAugmentList(value: unknown): value is readonly AugmentEntry[] {
   return Array.isArray(value);
+}
+
+export function isIconManifest(value: unknown): value is IconManifest {
+  return isObjectRecord(value) && typeof value["patch"] === "string" && isObjectRecord(value["champions"]);
 }
 
 export function isStringList(value: unknown): value is readonly string[] {

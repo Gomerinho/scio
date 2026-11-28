@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
-import { formatGold, formatWinRate } from "../shared/format";
+import { GameIcon } from "../shared/GameIcon";
+import { itemIconUrl } from "../shared/icons";
 import type {
   AiBudgetStatus,
   AiProvider,
@@ -25,138 +26,34 @@ export function indicativeAdvice(envelope: MatchAdviceEnvelope | null): MatchAdv
   return adv.source !== "localHeuristic" && adv.meetsConfidenceThreshold ? adv : null;
 }
 
-export function aiConfidenceLabel(advice: MatchAdvice): string {
-  const prefix = advice.source === "mock" ? "IA Mock" : "IA";
-  return `${prefix} ${String(Math.round(advice.confidence * 100))}%`;
+function confidenceLabel(advice: MatchAdvice): string {
+  return `${advice.source === "mock" ? "IA mock" : "IA"} ${String(Math.round(advice.confidence * 100))}%`;
 }
 
-export function AiCandidateBadge(props: { readonly advice: MatchAdvice | null }): JSX.Element {
-  return (
-    <Show when={props.advice}>
-      {(ai) => (
-        <div class="mt-1 flex items-center gap-1.5">
-          <span
-            class="badge badge-xs font-semibold tabular-nums"
-            classList={{
-              "badge-secondary": ai().divergesFromLocal,
-              "badge-info": !ai().divergesFromLocal,
-            }}
-          >
-            {aiConfidenceLabel(ai())} • {ai().microReason}
-          </span>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-export function ItemCandidateRow(props: {
-  readonly item: ScoredItemRecommendation;
-  readonly rank: number;
-  readonly selected: boolean;
-  readonly showDetails: boolean;
-  readonly aiMatch: MatchAdvice | null;
-  readonly onSelect: () => void;
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      class="w-full rounded px-2 py-1 text-left transition-colors"
-      classList={{
-        "bg-primary/15 border border-primary/40": props.selected,
-        "bg-base-200/50 hover:bg-base-200/80 border border-transparent": !props.selected,
-      }}
-      onClick={() => {
-        props.onSelect();
-      }}
-    >
-      <div class="flex items-center justify-between gap-2 text-xs">
-        <span class="truncate font-semibold">
-          {props.rank}. {props.item.name}
-        </span>
-        <span class="shrink-0 text-[11px] text-accent tabular-nums">
-          {formatGold(props.item.remainingCost)}
-        </span>
-      </div>
-      <div class="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-base-content/70">
-        <span class="truncate">{props.item.shortReason}</span>
-        <Show when={props.item.slotWinRate !== null}>
-          <span class="shrink-0 tabular-nums text-success">
-            WR {formatWinRate(props.item.slotWinRate ?? 0.5)}
-          </span>
-        </Show>
-      </div>
-      <AiCandidateBadge advice={props.aiMatch} />
-      <Show when={props.showDetails}>
-        <p class="mt-1 text-[10px] leading-snug text-base-content/65">
-          {props.item.detailedReason} (Core {Math.round(props.item.coreWrScore * 100)} / Menace{" "}
-          {Math.round(props.item.threatMatchScore * 100)})
-        </p>
-      </Show>
-    </button>
-  );
-}
-
-function AiMacroTags(props: {
-  readonly advice: MatchAdvice | null;
-  readonly showDetails: boolean;
-}): JSX.Element {
-  return (
-    <Show when={props.advice}>
-      {(adv) => (
-        <div class="flex flex-wrap items-center gap-1">
-          <span class="badge badge-outline badge-secondary badge-xs">
-            {adv().winConditionLabel}
-          </span>
-          <Show when={adv().focusPriority}>
-            {(focus) => <span class="text-base-content/70">Focus : {focus()}</span>}
-          </Show>
-          <Show when={props.showDetails && adv().componentPriorityName !== null}>
-            <span class="text-base-content/60">• Comp. {adv().componentPriorityName}</span>
-          </Show>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-function formatAiButtonLabel(loading: boolean, budget: AiBudgetStatus | null): string {
+function aiButtonLabel(loading: boolean, budget: AiBudgetStatus | null): string {
   if (loading) {
     return "IA…";
   }
-  if (budget === null) {
-    return "Avis IA";
-  }
-  return `Avis IA (${String(budget.callsUsed)}/${String(budget.maxCalls)})`;
+  return budget === null ? "IA" : `IA ${String(budget.callsUsed)}/${String(budget.maxCalls)}`;
 }
 
-function AiRequestControls(props: { readonly ai: ItemAdvisorAiProps }): JSX.Element {
+function AiRequestButton(props: { readonly ai: ItemAdvisorAiProps }): JSX.Element {
   const budget = (): AiBudgetStatus | null => props.ai.envelope?.budget ?? null;
-  const fallbackNote = (): string | null => {
-    const env = props.ai.envelope;
-    return env?.advice.source === "localHeuristic" ? env.budget.fallbackReason : null;
-  };
   const exhausted = (): boolean => {
     const status = budget();
     return status !== null && status.callsUsed >= status.maxCalls;
   };
 
   return (
-    <div class="ml-auto flex items-center gap-1.5">
-      <Show when={fallbackNote()}>
-        {(reason) => <span class="text-base-content/55">{reason()}</span>}
-      </Show>
-      <button
-        type="button"
-        class="btn btn-xs btn-outline btn-secondary h-5 min-h-0 px-1.5 text-[10px] tabular-nums"
-        disabled={props.ai.loading || exhausted()}
-        onClick={() => {
-          props.ai.onRequest();
-        }}
-      >
-        {formatAiButtonLabel(props.ai.loading, budget())}
-      </button>
-    </div>
+    <button
+      type="button"
+      class="ml-auto rounded-sm border border-secondary/40 px-1.5 text-[10px] font-semibold leading-5 text-secondary tabular-nums hover:bg-secondary/15 disabled:opacity-40"
+      disabled={props.ai.loading || exhausted()}
+      title={props.ai.envelope?.budget.fallbackReason ?? "Demander un avis IA"}
+      onClick={() => { props.ai.onRequest(); }}
+    >
+      {aiButtonLabel(props.ai.loading, budget())}
+    </button>
   );
 }
 
@@ -177,30 +74,34 @@ export function AiIndicativeFooter(props: {
   };
 
   return (
-    <Show when={props.ai.provider !== "off"}>
-      <div class="mt-1.5 space-y-1">
+    <Show when={props.ai.provider !== "off" && (active() !== null || props.showDetails)}>
+      <div class="flex items-center gap-2 text-[10px]">
         <Show when={outsideTopThree()}>
           {(alt) => (
             <button
               type="button"
-              class="w-full rounded border border-secondary/40 bg-secondary/10 px-2 py-1 text-left text-[11px] text-secondary hover:bg-secondary/20"
+              class="flex items-center gap-1 rounded-sm text-secondary hover:bg-secondary/10"
+              title={`${confidenceLabel(alt())} — ${alt().microReason}`}
               onClick={() => {
                 props.onSelectTarget(alt().bestNextItemId);
                 props.onQuickAction();
               }}
             >
-              Alternative {aiConfidenceLabel(alt())} : <strong>{alt().bestNextItemName}</strong> •{" "}
-              {alt().microReason}
+              <GameIcon src={itemIconUrl(alt().bestNextItemId)} label={alt().bestNextItemName} size={18} class="ring-1 ring-secondary/60" />
+              <span class="font-semibold">Alt. IA</span>
             </button>
           )}
         </Show>
-
-        <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
-          <AiMacroTags advice={active()} showDetails={props.showDetails} />
-          <Show when={props.showDetails}>
-            <AiRequestControls ai={props.ai} />
-          </Show>
-        </div>
+        <Show when={active()}>
+          {(adv) => (
+            <span class="truncate text-secondary/90" title={adv().focusPriority ?? adv().winConditionLabel}>
+              {adv().winConditionLabel}
+            </span>
+          )}
+        </Show>
+        <Show when={props.showDetails}>
+          <AiRequestButton ai={props.ai} />
+        </Show>
       </div>
     </Show>
   );

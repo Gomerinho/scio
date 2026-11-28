@@ -1,16 +1,13 @@
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 
 import { ChampSelectView } from "./champ-select/ChampSelectView";
-import { OverlayControlBar } from "./overlay/OverlayControlBar";
+import { AppHeader, type ActiveTab } from "./AppHeader";
+import { OverlayGuide } from "./overlay/OverlayGuide";
 import { OverlayView, type ItemAdvisorAiProps } from "./overlay/OverlayView";
 import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
-import { formatModeLabel, formatPhaseLabel } from "./shared/format";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { createScioStore, type ScioStore } from "./shared/store";
-import type { AppPhase, GameMode } from "./shared/types";
-
-type ActiveTab = "champSelect" | "overlay" | "settings";
 
 function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -69,45 +66,6 @@ function useScioHotkeys(store: ScioStore): void {
   });
 }
 
-function AppHeader(props: {
-  readonly phase: AppPhase;
-  readonly gameMode: GameMode | null;
-  readonly isMock: boolean;
-  readonly tab: ActiveTab;
-  readonly onSelectTab: (tab: ActiveTab) => void;
-}): JSX.Element {
-  return (
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 bg-base-200 px-4 py-3">
-      <div class="flex items-center gap-3">
-        <span class="text-base font-bold tracking-tight">SCIO</span>
-        <span
-          class="badge badge-sm"
-          classList={{
-            "badge-warning": props.isMock,
-            "badge-success": !props.isMock,
-          }}
-        >
-          {props.isMock ? "MOCK" : "LIVE"}
-        </span>
-        <span class="badge badge-primary badge-sm">{formatPhaseLabel(props.phase)}</span>
-        <span class="badge badge-outline badge-sm">{formatModeLabel(props.gameMode)}</span>
-      </div>
-
-      <nav class="tabs tabs-box tabs-sm bg-base-100">
-        <button type="button" class="tab" classList={{ "tab-active": props.tab === "champSelect" }} onClick={() => { props.onSelectTab("champSelect"); }}>
-          Champ Select
-        </button>
-        <button type="button" class="tab" classList={{ "tab-active": props.tab === "overlay" }} onClick={() => { props.onSelectTab("overlay"); }}>
-          Overlay
-        </button>
-        <button type="button" class="tab" classList={{ "tab-active": props.tab === "settings" }} onClick={() => { props.onSelectTab("settings"); }}>
-          Paramètres
-        </button>
-      </nav>
-    </header>
-  );
-}
-
 function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
   return {
     provider: store.config().ai.provider,
@@ -144,23 +102,30 @@ function TabContent(props: {
         />
       </Match>
       <Match when={props.tab === "overlay"}>
-        <OverlayView
-          state={props.store.snapshot().inGame}
-          decision={props.store.decision()}
-          ai={overlayAiProps(props.store)}
-          config={props.store.config().overlay}
-          mode={props.store.overlayMode()}
-          targetItemId={props.store.targetItemId()}
-          isStandaloneWindow={false}
-          onSelectTargetItem={(id) => {
-            props.store.selectTargetItem(id);
-          }}
-          onRerollAugments={() => void props.store.rerollAugments()}
-          onUpdateOverlayConfig={(overlay) => {
-            void props.store.updateConfig({ ...props.store.config(), overlay });
-          }}
-          onSetMode={(mode) => void props.store.setOverlayMode(mode)}
-        />
+        <div class="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <OverlayView
+            state={props.store.snapshot().inGame}
+            decision={props.store.decision()}
+            ai={overlayAiProps(props.store)}
+            config={props.store.config().overlay}
+            mode={props.store.overlayMode()}
+            targetItemId={props.store.targetItemId()}
+            isStandaloneWindow={false}
+            onSelectTargetItem={(id) => {
+              props.store.selectTargetItem(id);
+            }}
+            onRerollAugments={() => void props.store.rerollAugments()}
+            onUpdateOverlayConfig={(overlay) => {
+              void props.store.updateConfig({ ...props.store.config(), overlay });
+            }}
+            onSetMode={(mode) => void props.store.setOverlayMode(mode)}
+          />
+          <Show when={props.store.overlayMode() !== "edit"}>
+            <div class="lg:ml-auto lg:w-[340px] lg:shrink-0">
+              <OverlayGuide />
+            </div>
+          </Show>
+        </div>
       </Match>
       <Match when={props.tab === "settings"}>
         <SettingsView
@@ -195,37 +160,32 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   return (
     <div class="flex min-h-screen flex-col bg-base-100 text-base-content">
       <AppHeader
+        store={props.store}
         phase={phase()}
-        gameMode={props.store.snapshot().gameMode}
-        isMock={props.store.snapshot().isMock}
         tab={tab()}
         onSelectTab={(next) => {
           setTab(next);
         }}
       />
 
-      <OverlayControlBar
-        status={props.store.overlayStatus()}
-        hotkeys={props.store.config().hotkeys}
-        onToggleOverlay={() => void props.store.toggleOverlay()}
-        onSetMode={(mode) => void props.store.setOverlayMode(mode)}
-      />
-
-      <main class="flex-1 space-y-3 p-4">
+      <main class="mx-auto w-full max-w-[1400px] flex-1 space-y-4 px-5 py-4">
+        <Show when={props.store.overlayStatus().hotkeyError}>
+          {(err) => (
+            <div role="alert" class="rounded-sm border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+              {err()}
+            </div>
+          )}
+        </Show>
         <Show when={props.store.error()}>
           {(msg) => (
-            <div role="alert" class="alert alert-error py-2 text-sm">
-              <span>{msg()}</span>
+            <div role="alert" class="rounded-sm border border-error/40 bg-error/10 px-3 py-2 text-sm text-error">
+              {msg()}
             </div>
           )}
         </Show>
 
         <Show when={props.store.snapshot().lastEventNote}>
-          {(note) => (
-            <div class="rounded-box border border-base-300 bg-base-200/70 px-3 py-1.5 text-xs text-base-content/75">
-              {note()}
-            </div>
-          )}
+          {(note) => <p class="text-xs text-muted">{note()}</p>}
         </Show>
 
         <TabContent tab={tab()} store={props.store} />

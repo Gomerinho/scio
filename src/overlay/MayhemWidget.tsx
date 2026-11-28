@@ -23,6 +23,7 @@ interface MayhemWidgetProps {
   readonly decision: MatchDecision | null;
   readonly aiProvider: AiProvider;
   readonly aiPrefsKey: string;
+  readonly interactive: boolean;
   readonly onRerollAugments: () => void;
 }
 
@@ -190,43 +191,47 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
   const activeAdvice = (): MayhemPickAdvice | null => s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
 
   return (
-    <section class="scio-surface rounded-box p-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-[11px] font-semibold uppercase tracking-wider text-base-content/65">
-          ARAM {props.game.mayhem === null ? "" : "& Mayhem"}
-        </span>
-        <Show when={props.game.aramModifiers}>{(mods) => <AramModifiersBar mods={mods()} />}</Show>
-      </div>
-      <Show when={props.game.mayhem !== null}>
-        <div class="mt-2.5 space-y-2">
-          <MayhemStatusBanner
-            picked={s.picked()}
-            rerolls={s.rerolls()}
-            advice={activeAdvice()}
-            aiAdvice={ai.advice()}
-            aiFallback={ai.fallbackReason()}
-            aiExhausted={ai.exhausted()}
-            aiProvider={props.aiProvider}
-            aiLoading={ai.loading()}
-            onRequestAi={ai.requestManual}
-            onReroll={props.onRerollAugments}
-          />
-          <div class="grid gap-2 sm:grid-cols-3">
-            <For each={s.offered()}>
-              {(aug, idx) => (
-                <OfferedAugmentCard
-                  augment={aug}
-                  evaluation={activeAdvice()?.evaluations[idx()]}
-                  aiScore={ai.advice()?.scores[idx()]}
-                  isAiPick={ai.advice()?.recommendedIndex === idx()}
-                  activeSlot={s.activeSlot() === idx()}
-                  isBest={activeAdvice()?.bestIndex === idx() && activeAdvice()?.shouldReroll === false}
-                  onFocusSlot={() => { s.onFocusSlot(idx()); }}
-                  onPick={() => { s.onPickAugment(aug); }}
-                />
-              )}
-            </For>
+    <section class="scio-surface w-max space-y-1.5 rounded-box px-2 py-1.5">
+      <Show
+        when={props.game.mayhem !== null}
+        fallback={
+          <div class="flex items-center gap-2">
+            <span class="scio-label">ARAM</span>
+            <Show when={props.game.aramModifiers}>{(mods) => <AramModifiersBar mods={mods()} />}</Show>
           </div>
+        }
+      >
+        <MayhemStatusBanner
+          picked={s.picked()}
+          rerolls={s.rerolls()}
+          advice={activeAdvice()}
+          aiAdvice={ai.advice()}
+          aiFallback={ai.fallbackReason()}
+          aiExhausted={ai.exhausted()}
+          aiProvider={props.aiProvider}
+          aiLoading={ai.loading()}
+          mods={props.game.aramModifiers}
+          onRequestAi={ai.requestManual}
+          onReroll={props.onRerollAugments}
+        />
+        <div class="grid grid-cols-[repeat(3,8.5rem)] gap-1.5 pt-1">
+          <For each={s.offered()}>
+            {(aug, idx) => (
+              <OfferedAugmentCard
+                augment={aug}
+                evaluation={activeAdvice()?.evaluations[idx()]}
+                aiScore={ai.advice()?.scores[idx()]}
+                isAiPick={ai.advice()?.recommendedIndex === idx()}
+                activeSlot={s.activeSlot() === idx()}
+                isBest={activeAdvice()?.bestIndex === idx() && activeAdvice()?.shouldReroll === false}
+                interactive={props.interactive}
+                onFocusSlot={() => { s.onFocusSlot(idx()); }}
+                onPick={() => { s.onPickAugment(aug); }}
+              />
+            )}
+          </For>
+        </div>
+        <Show when={props.interactive}>
           <AugmentSearchBox
             activeSlot={s.activeSlot()}
             query={s.query()}
@@ -235,7 +240,7 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
             onSelectSlot={s.onFocusSlot}
             onPickResult={s.onAssignResult}
           />
-        </div>
+        </Show>
       </Show>
     </section>
   );

@@ -1,7 +1,8 @@
-import { createEffect, For, Show, type JSX } from "solid-js";
+import { createEffect, For, type JSX } from "solid-js";
 
 import { playObjectiveReminderTone, type AlertUrgency } from "../shared/audio";
-import { formatGameTime } from "../shared/format";
+import { formatCooldown } from "../shared/format";
+import { objectiveIconUrl } from "../shared/icons";
 import type { InGameState, ObjectiveTimerSnapshot } from "../shared/types";
 
 interface ObjectivesWidgetProps {
@@ -22,55 +23,46 @@ function reminderLevel(seconds: number): AlertUrgency | null {
   return "t60";
 }
 
-function reminderTag(seconds: number): string {
+function urgencyClass(seconds: number): string {
   if (seconds === 0) {
-    return "ACTIF";
+    return "bg-success/20 text-success ring-success/60";
   }
   if (seconds <= 10) {
-    return "10s";
+    return "bg-error/25 text-error ring-error/70";
   }
   if (seconds <= 30) {
-    return "30s";
+    return "bg-warning/20 text-warning ring-warning/60";
   }
   if (seconds <= 60) {
-    return "60s";
+    return "bg-info/15 text-info ring-info/50";
   }
-  return "";
+  return "text-base-content/85 ring-transparent";
 }
 
-function ObjectiveRow(props: { readonly objective: ObjectiveTimerSnapshot }): JSX.Element {
+const UPCOMING_WINDOW_SEC = 120;
+
+export function upcomingObjectives(game: InGameState): readonly ObjectiveTimerSnapshot[] {
+  return game.objectives.filter((obj) => obj.secondsUntilSpawn <= UPCOMING_WINDOW_SEC);
+}
+
+function liveLabel(status: string): string {
+  return status.includes("/") ? status.split(" ")[0] ?? "LIVE" : "LIVE";
+}
+
+function ObjectiveChip(props: { readonly objective: ObjectiveTimerSnapshot }): JSX.Element {
   const sec = (): number => props.objective.secondsUntilSpawn;
-  const tag = (): string => reminderTag(sec());
 
   return (
-    <div
-      class="flex items-center justify-between gap-2 rounded px-2 py-1 text-xs"
-      classList={{
-        "bg-error/15 border border-error/40": sec() > 0 && sec() <= 10,
-        "bg-warning/15 border border-warning/35": sec() > 10 && sec() <= 30,
-        "bg-info/10 border border-info/25": sec() > 30 && sec() <= 60,
-        "bg-success/10 border border-success/30": sec() === 0,
-      }}
-    >
-      <span class="truncate font-medium">{props.objective.name}</span>
-      <div class="flex shrink-0 items-center gap-1.5 tabular-nums">
-        <Show when={tag().length > 0}>
-          <span
-            class="badge badge-xs font-semibold"
-            classList={{
-              "badge-success": sec() === 0,
-              "badge-error": sec() > 0 && sec() <= 10,
-              "badge-warning": sec() > 10 && sec() <= 30,
-              "badge-info": sec() > 30 && sec() <= 60,
-            }}
-          >
-            {tag()}
-          </span>
-        </Show>
-        <span class="font-semibold">
-          {sec() === 0 ? props.objective.status : formatGameTime(sec())}
-        </span>
-      </div>
+    <div class="flex items-center gap-1" title={`${props.objective.name} — ${props.objective.status}`}>
+      <img
+        src={objectiveIconUrl(props.objective.name)}
+        alt={props.objective.name}
+        draggable={false}
+        class="h-[22px] w-[22px]"
+      />
+      <span class={`rounded-sm px-1 text-[11px] font-bold leading-[18px] tabular-nums ring-1 ${urgencyClass(sec())}`}>
+        {sec() === 0 ? liveLabel(props.objective.status) : formatCooldown(sec())}
+      </span>
     </div>
   );
 }
@@ -106,20 +98,10 @@ export function ObjectivesWidget(props: ObjectivesWidgetProps): JSX.Element {
   });
 
   return (
-    <section class="scio-surface rounded-box p-3">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-semibold uppercase tracking-wider text-base-content/65">
-          Objectifs épiques
-        </span>
-        <Show when={props.game.eventsSummary.dragonSoul}>
-          {(soul) => <span class="badge badge-accent badge-xs">Âme : {soul()}</span>}
-        </Show>
-      </div>
-      <div class="mt-2 space-y-1.5">
-        <For each={props.game.objectives}>
-          {(obj) => <ObjectiveRow objective={obj} />}
-        </For>
-      </div>
+    <section class="scio-surface ml-auto flex w-fit max-w-full items-center gap-2.5 rounded-box px-2 py-1">
+      <For each={upcomingObjectives(props.game)} fallback={<span class="scio-label py-1">Objectifs</span>}>
+        {(obj) => <ObjectiveChip objective={obj} />}
+      </For>
     </section>
   );
 }
