@@ -1,9 +1,15 @@
 pub mod timers;
 pub mod types;
 
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::data::types::{GameMap, PatchDatabase};
+use crate::data::types::{
+    GameMap, PatchDatabase, canonical_champion_alias, normalize_lookup, normalized_champion_lookup,
+};
 use crate::engine::gold::normalize_role;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, validate_loopback_url};
 use crate::live_client::timers::{
@@ -107,11 +113,104 @@ impl FountainTracker {
     }
 }
 
+#[derive(Debug, Clone)]
+struct LockedChampion {
+    name: String,
+    from_db: bool,
+}
+
+#[derive(Debug, Default)]
+struct ChampionSessionLock {
+    prev_game_time_sec: Option<u32>,
+    champ_select_local: Option<String>,
+    locked_players: BTreeMap<String, LockedChampion>,
+}
+
+impl ChampionSessionLock {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn set_champ_select_local(&mut self, champion: Option<String>) {
+        self.champ_select_local = champion
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+    }
+
+    fn begin_tick(&mut self, game_time_sec: u32) {
+        if self
+            .prev_game_time_sec
+            .is_some_and(|prev| game_time_sec < prev)
+        {
+            self.locked_players.clear();
+        }
+        self.prev_game_time_sec = Some(game_time_sec);
+    }
+
+    fn resolve_player(
+        &mut self,
+        all_players: &[LivePlayer],
+        idx: usize,
+        is_local_player: bool,
+        db: Option<&PatchDatabase>,
+    ) -> String {
+        let Some(raw) = all_players.get(idx) else {
+            return String::new();
+        };
+        let key = player_session_key(raw, idx);
+        if let Some(locked) = self.locked_players.get_mut(&key) {
+            if !locked.from_db
+                && let Some(profile) =
+                    db.and_then(|database| database.champion_by_name(&locked.name))
+            {
+                locked.name.clone_from(&profile.name);
+                locked.from_db = true;
+            }
+            return locked.name.clone();
+        }
+
+        let resolved = resolve_live_champion(raw, db);
+        if is_local_player && let Some(cs_champ) = self.champ_select_local.clone() {
+            let cs_profile = db.and_then(|database| database.champion_by_name(&cs_champ));
+            let cs_canonical = cs_profile.map_or(cs_champ, |profile| profile.name.clone());
+            if should_prefer_champ_select_hint(&cs_canonical, &resolved, all_players, idx, db) {
+                let _ = self.locked_players.insert(
+                    key,
+                    LockedChampion {
+                        name: cs_canonical.clone(),
+                        from_db: cs_profile.is_some(),
+                    },
+                );
+                self.champ_select_local = None;
+                return cs_canonical;
+            }
+        }
+
+        let should_lock = resolved.known_in_db
+            || resolved.from_alias
+            || (!resolved.name.is_empty() && db.is_none_or(|database| !database.complete));
+        if should_lock {
+            let _ = self.locked_players.insert(
+                key,
+                LockedChampion {
+                    name: resolved.name.clone(),
+                    from_db: resolved.known_in_db,
+                },
+            );
+            if is_local_player {
+                self.champ_select_local = None;
+            }
+        }
+        resolved.name
+    }
+}
+
 #[derive(Debug)]
 pub struct LiveClientConnector {
     http: Arc<dyn LocalApiClient>,
     endpoint_url: String,
     fountain: FountainTracker,
+    champions: ChampionSessionLock,
 }
 
 impl LiveClientConnector {
@@ -126,11 +225,17 @@ impl LiveClientConnector {
             http,
             endpoint_url,
             fountain: FountainTracker::default(),
+            champions: ChampionSessionLock::default(),
         }
     }
 
     pub fn reset_session(&mut self) {
         self.fountain.reset();
+        self.champions.reset();
+    }
+
+    pub fn set_champ_select_champion(&mut self, champion: Option<String>) {
+        self.champions.set_champ_select_local(champion);
     }
 
     pub async fn poll(
@@ -188,7 +293,7 @@ impl LiveClientConnector {
             },
         );
         if parsed_events.game_ended {
-            self.fountain.reset();
+            self.reset_session();
             return LivePollResult::GameEnded;
         }
 
@@ -217,18 +322,22 @@ impl LiveClientConnector {
         parsed_events: timers::ParsedMatchEvents,
         db: Option<&PatchDatabase>,
     ) -> InGameState {
+        self.champions.begin_tick(meta.game_time_sec);
+        let ctx = PlayerNormalizeCtx {
+            active: &raw.active_player,
+            mode: meta.game_mode,
+            db,
+        };
         let players: Vec<PlayerSnapshot> = raw
             .all_players
             .iter()
             .enumerate()
             .map(|(idx, player)| {
-                normalize_player(
-                    player,
-                    meta.local_idx == Some(idx),
-                    &raw.active_player,
-                    meta.game_mode,
-                    db,
-                )
+                let is_local = meta.local_idx == Some(idx);
+                let champion = self
+                    .champions
+                    .resolve_player(&raw.all_players, idx, is_local, db);
+                normalize_player(player, champion, is_local, &ctx)
             })
             .collect();
 
@@ -328,18 +437,29 @@ fn find_local_player_index(active: &LiveActivePlayer, players: &[LivePlayer]) ->
     players.first().map(|_| 0)
 }
 
+#[derive(Clone, Copy)]
+struct PlayerNormalizeCtx<'a> {
+    active: &'a LiveActivePlayer,
+    mode: GameMode,
+    db: Option<&'a PatchDatabase>,
+}
+
+struct ResolvedChampion {
+    name: String,
+    known_in_db: bool,
+    from_alias: bool,
+}
+
 fn normalize_player(
     raw: &LivePlayer,
+    champion: String,
     is_local_player: bool,
-    active: &LiveActivePlayer,
-    mode: GameMode,
-    db: Option<&PatchDatabase>,
+    ctx: &PlayerNormalizeCtx<'_>,
 ) -> PlayerSnapshot {
-    let champion = resolve_live_champion_name(raw, db);
-    let role = normalize_live_role(&raw.position, mode);
+    let role = normalize_live_role(&raw.position, ctx.mode);
     let mut items = Vec::with_capacity(raw.items.len());
     for item in raw.items.iter().filter(|it| is_inventory_item(it)) {
-        let snap = normalize_item(item, db);
+        let snap = normalize_item(item, ctx.db);
         let copies = usize::try_from(item.count.clamp(1, 5)).unwrap_or(1);
         for _ in 0..copies {
             items.push(snap.clone());
@@ -350,12 +470,12 @@ fn normalize_player(
         .map(|it| it.total_gold)
         .fold(0_u32, u32::saturating_add);
     let summoners = extract_summoners(raw);
-    let (keystone_rune, secondary_rune_tree) = extract_runes(raw, is_local_player, active);
+    let (keystone_rune, secondary_rune_tree) = extract_runes(raw, is_local_player, ctx.active);
     let respawn_timer_sec =
         u16::try_from(non_negative_f64_to_u32(raw.respawn_timer.ceil())).unwrap_or(u16::MAX);
     let is_dead = raw.is_dead || respawn_timer_sec > 0;
-    let level = if is_local_player && active.level > raw.level {
-        active.level
+    let level = if is_local_player && ctx.active.level > raw.level {
+        ctx.active.level
     } else {
         raw.level
     };
@@ -380,21 +500,87 @@ fn normalize_player(
     }
 }
 
-fn resolve_live_champion_name(raw: &LivePlayer, db: Option<&PatchDatabase>) -> String {
-    if let Some(database) = db {
-        if let Some(profile) = database.champion_by_name(&raw.champion_name) {
-            return profile.name.clone();
-        }
-        let stripped = raw
-            .raw_champion_name
-            .trim()
-            .strip_prefix("game_character_displayname_")
-            .unwrap_or(&raw.raw_champion_name);
-        if let Some(profile) = database.champion_by_name(stripped) {
-            return profile.name.clone();
-        }
+fn player_session_key(player: &LivePlayer, idx: usize) -> String {
+    let identity = [
+        player.riot_id.as_str(),
+        player.summoner_name.as_str(),
+        player.riot_id_game_name.as_str(),
+    ]
+    .into_iter()
+    .map(str::trim)
+    .find(|value| !value.is_empty());
+    let team = player.team.trim().to_ascii_uppercase();
+    identity.map_or_else(
+        || format!("{team}:#{idx}"),
+        |name| format!("{team}:{}", name.to_ascii_lowercase()),
+    )
+}
+
+fn should_prefer_champ_select_hint(
+    cs_canonical: &str,
+    resolved: &ResolvedChampion,
+    all_players: &[LivePlayer],
+    local_idx: usize,
+    db: Option<&PatchDatabase>,
+) -> bool {
+    let cs_norm = normalize_lookup(cs_canonical);
+    if cs_norm.is_empty() {
+        return false;
     }
-    raw.champion_name.clone()
+    if resolved.name.is_empty() || cs_norm == normalize_lookup(&resolved.name) {
+        return true;
+    }
+    let local_team = all_players.get(local_idx).map_or("", |p| p.team.as_str());
+    let ally_took_hint = all_players.iter().enumerate().any(|(idx, p)| {
+        idx != local_idx
+            && p.team.eq_ignore_ascii_case(local_team)
+            && normalize_lookup(&resolve_live_champion(p, db).name) == cs_norm
+    });
+    if ally_took_hint {
+        return false;
+    }
+    let unrecognized_in_complete_db =
+        !resolved.known_in_db && !resolved.from_alias && db.is_some_and(|d| d.complete);
+    unrecognized_in_complete_db || matches!(cs_norm.as_str(), "viego" | "neeko" | "sylas")
+}
+
+fn resolve_live_champion(raw: &LivePlayer, db: Option<&PatchDatabase>) -> ResolvedChampion {
+    if let Some(database) = db
+        && let Some(profile) = database
+            .champion_by_name(&raw.champion_name)
+            .or_else(|| database.champion_by_name(&raw.raw_champion_name))
+    {
+        return ResolvedChampion {
+            name: profile.name.clone(),
+            known_in_db: true,
+            from_alias: false,
+        };
+    }
+    if let Some(alias) =
+        canonical_champion_alias(&normalized_champion_lookup(&raw.raw_champion_name))
+            .or_else(|| canonical_champion_alias(&normalized_champion_lookup(&raw.champion_name)))
+    {
+        return ResolvedChampion {
+            name: String::from(alias),
+            known_in_db: false,
+            from_alias: true,
+        };
+    }
+    let fallback = raw.champion_name.trim();
+    let name = if fallback.is_empty() {
+        let raw_trimmed = raw.raw_champion_name.trim();
+        raw_trimmed
+            .strip_prefix("game_character_displayname_")
+            .unwrap_or(raw_trimmed)
+            .to_owned()
+    } else {
+        fallback.to_owned()
+    };
+    ResolvedChampion {
+        name,
+        known_in_db: false,
+        from_alias: false,
+    }
 }
 
 fn normalize_live_role(position: &str, mode: GameMode) -> String {
