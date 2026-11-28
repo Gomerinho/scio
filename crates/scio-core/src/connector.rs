@@ -102,6 +102,7 @@ impl LiveConnectorCoordinator {
             LcuPollResult::Disconnected => {
                 self.last_lcu_mode = None;
                 self.imported_rune_key = None;
+                self.live.set_champ_select_champion(None);
                 live_idle_snapshot()
             }
             LcuPollResult::Client {
@@ -110,6 +111,7 @@ impl LiveConnectorCoordinator {
             } => {
                 self.last_lcu_mode = game_mode;
                 self.imported_rune_key = None;
+                self.live.set_champ_select_champion(None);
                 client_snapshot(game_mode, format_client_phase_note(&raw_phase))
             }
             LcuPollResult::InProgress { game_mode } => {
@@ -121,6 +123,8 @@ impl LiveConnectorCoordinator {
             }
             LcuPollResult::ChampSelect { game_mode, state } => {
                 self.last_lcu_mode = Some(game_mode);
+                self.live
+                    .set_champ_select_champion(extract_champ_select_champion(&state));
                 self.champ_select_snapshot(game_mode, state)
             }
         }
@@ -168,6 +172,15 @@ impl LiveConnectorCoordinator {
         });
         Ok(imported_name)
     }
+}
+
+fn extract_champ_select_champion(state: &ChampSelectState) -> Option<String> {
+    let name = state.local_champion.trim();
+    (state.local_champion_id > 0
+        && !name.is_empty()
+        && name != "En attente"
+        && !name.starts_with("Champion #"))
+    .then(|| name.to_owned())
 }
 
 const fn client_snapshot(game_mode: Option<GameMode>, note: String) -> AppSnapshot {
@@ -342,7 +355,7 @@ mod tests {
         let _ = items.insert(6655, make_item(6655, "Compagnon de Luden", 2850));
 
         let mut champions = BTreeMap::new();
-        for (id, key) in [(103, "Ahri"), (134, "Syndra"), (238, "Zed")] {
+        for (id, key) in [(103, "Ahri"), (134, "Syndra"), (234, "Viego"), (238, "Zed")] {
             let _ = champions.insert(
                 id,
                 ChampionProfile {
@@ -1008,6 +1021,74 @@ mod tests {
                 .any(|o| o.name == "Baron Nashor" && o.seconds_until_spawn == 800)
         );
         assert!(!ig.objectives.iter().any(|o| o.name.contains("Atakhan")));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn coordinator_carries_champ_select_hint_through_loading_and_clears_on_dodge()
+    -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let lockfile = dir.path().join("lockfile");
+        std::fs::write(&lockfile, "LeagueClient:77:54444:pw:https")?;
+        let base = "https://127.0.0.1:54444";
+        let phase_url = format!("{base}/lol-gameflow/v1/gameflow-phase");
+        let api = Arc::new(FakeLocalApi::default());
+        let db = mini_db();
+        seed_champ_select_routes(&api, 54444, 420);
+        api.set(
+            "GET",
+            &format!("{base}/lol-champ-select/v1/session"),
+            200,
+            r#"{"localPlayerCellId":2,"myTeam":[{"cellId":2,"championId":234,"assignedPosition":"jungle"}],"theirTeam":[{"cellId":7,"championId":103,"assignedPosition":"middle"}],"actions":[]}"#,
+        );
+
+        let mut coord = LiveConnectorCoordinator::new(
+            Arc::<FakeLocalApi>::clone(&api),
+            Some(lockfile),
+            Some(String::from("https://127.0.0.1:2999")),
+        );
+        let mut sm = StateMachine::default();
+        let cs = poll_and_apply(&mut coord, &mut sm, &db).await?;
+        assert_eq!(
+            cs.champ_select.as_ref().map(|c| c.local_champion.as_str()),
+            Some("Viego")
+        );
+
+        api.set("GET", &phase_url, 200, r#""Lobby""#);
+        let _ = poll_and_apply(&mut coord, &mut sm, &db).await?;
+        api.set(
+            "GET",
+            LIVE_URL,
+            200,
+            &live_game_payload(60.0, 500.0, 900.0, "CLASSIC", ""),
+        );
+        let after_dodge = poll_and_apply(&mut coord, &mut sm, &db).await?;
+        assert_eq!(
+            after_dodge
+                .in_game
+                .as_ref()
+                .map(|g| g.active_champion.as_str()),
+            Some("Ahri")
+        );
+
+        coord.reset();
+        sm = StateMachine::default();
+        api.remove("GET", LIVE_URL);
+        api.set("GET", &phase_url, 200, r#""ChampSelect""#);
+        let _ = poll_and_apply(&mut coord, &mut sm, &db).await?;
+        api.set("GET", &phase_url, 200, r#""InProgress""#);
+        let _ = poll_and_apply(&mut coord, &mut sm, &db).await?;
+        api.set(
+            "GET",
+            LIVE_URL,
+            200,
+            &live_game_payload(500.0, 1200.0, 900.0, "CLASSIC", ""),
+        );
+        let ig = poll_and_apply(&mut coord, &mut sm, &db).await?;
+        assert_eq!(
+            ig.in_game.as_ref().map(|g| g.active_champion.as_str()),
+            Some("Viego")
+        );
         Ok(())
     }
 }
