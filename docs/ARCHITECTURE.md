@@ -68,7 +68,7 @@ Contrairement aux overlays génériques qui surchargent l'écran avec des stats 
 - **Badge Menace #1** : met en évidence le champion ennemi le plus dangereux à l'instant T (inventaire + niveau + snowball + scaling) et les alertes clés (`Anti-heal requis`, `Double Tank HP`, `Burst AP`).
 
 ### Widget 2 — Timers d'Objectifs Épiques avec Rappels *(Faille de l'invocateur)*
-- Compte à rebours précis pour **Dragon / Âme**, **Larves du Néant (Voidgrubs)**, **Héraut de la Faille**, **Baron Nashor** et **Atakhan**.
+- Compte à rebours précis pour **Dragon / Âme**, **Larves du Néant (Voidgrubs)**, **Héraut de la Faille** et **Baron Nashor**.
 - **Rappels pré-spawn** visuels (à `60s`, `30s`, `10s`) et signal sonore discret optionnel pour anticiper le tempo de back et la prise de vision.
 
 ### Widget 3 — Conseiller d'Itemisation Adaptative & Ordre des Composants *(Tous modes — Cœur de Scio)*

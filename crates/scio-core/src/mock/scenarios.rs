@@ -421,17 +421,12 @@ fn rift_objectives() -> Vec<ObjectiveTimerSnapshot> {
         },
         ObjectiveTimerSnapshot {
             name: String::from("Héraut de la Faille"),
-            seconds_until_spawn: 110,
-            status: String::from("À venir"),
-        },
-        ObjectiveTimerSnapshot {
-            name: String::from("Atakhan"),
-            seconds_until_spawn: 340,
-            status: String::from("À venir"),
+            seconds_until_spawn: 40,
+            status: String::from("Rappel imminent"),
         },
         ObjectiveTimerSnapshot {
             name: String::from("Baron Nashor"),
-            seconds_until_spawn: 640,
+            seconds_until_spawn: 340,
             status: String::from("Verrouillé"),
         },
     ]

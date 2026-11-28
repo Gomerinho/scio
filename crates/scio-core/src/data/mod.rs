@@ -6,6 +6,7 @@ pub mod types;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,7 @@ use crate::data::semantics::ItemSemantics;
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::HttpClient;
+use crate::{is_file_fresh, sanitize_patch_slug};
 
 const DDRAGON_VERSIONS_URL: &str = "https://ddragon.leagueoflegends.com/api/versions.json";
 const CDRAGON_ITEMS_URL: &str = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/items.json";
@@ -23,6 +25,8 @@ const CDRAGON_CHERRY_AUGMENTS_URL: &str = "https://raw.communitydragon.org/lates
 const CDRAGON_ARENA_URL: &str = "https://raw.communitydragon.org/latest/cdragon/arena/fr_fr.json";
 const MERAKI_CHAMPIONS_URL: &str =
     "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/champions.json";
+pub const DEFAULT_PATCH_CACHE_TTL: Duration = Duration::from_hours(24);
+const MAX_RETAINED_PATCH_CACHES: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +60,7 @@ pub struct DataSyncService {
     cache_dir: PathBuf,
     http: Arc<dyn HttpClient>,
     semantics: ItemSemantics,
+    cache_ttl: Duration,
 }
 
 impl DataSyncService {
@@ -65,15 +70,19 @@ impl DataSyncService {
             cache_dir,
             http,
             semantics,
+            cache_ttl: DEFAULT_PATCH_CACHE_TTL,
         })
     }
 
     #[must_use]
+    pub const fn with_cache_ttl(mut self, ttl: Duration) -> Self {
+        self.cache_ttl = ttl;
+        self
+    }
+
+    #[must_use]
     pub fn cache_path_for(&self, patch: &str) -> PathBuf {
-        let safe_patch: String = patch
-            .chars()
-            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.' || *ch == '-' || *ch == '_')
-            .collect();
+        let safe_patch = sanitize_patch_slug(patch);
         self.cache_dir.join(format!("item_db_{safe_patch}.json"))
     }
 
@@ -87,22 +96,32 @@ impl DataSyncService {
         };
 
         let target_cache = self.cache_path_for(&patch);
-        let existing_incomplete = load_complete_or_partial(&target_cache);
-        if let Some(Ok(db)) = existing_incomplete {
+        let cached = load_cached_patch(&target_cache, self.cache_ttl);
+        if let CachedPatch::Fresh(db) = cached {
             let status = status_for(&db, SyncSource::PatchCacheHit, &target_cache);
             return Ok((db, status));
         }
 
-        let partial_same_patch = existing_incomplete.and_then(Result::err);
+        let fallback_same_patch = match cached {
+            CachedPatch::StaleOrPartial(db) => Some(db),
+            CachedPatch::Fresh(_) | CachedPatch::Missing => None,
+        };
         if let Ok(db) = self.download_and_compile(&patch).await {
-            if db.complete || partial_same_patch.is_none() {
-                db.save_to_file(&target_cache)?;
+            if !db.complete
+                && let Some(prev) = fallback_same_patch.filter(|prev| prev.complete)
+            {
+                let status = status_for(&prev, SyncSource::OfflineCacheFallback, &target_cache);
+                return Ok((prev, status));
+            }
+            db.save_to_file(&target_cache)?;
+            if db.complete {
+                prune_stale_caches(&self.cache_dir, &patch);
             }
             let status = status_for(&db, SyncSource::RemoteSynced, &target_cache);
             return Ok((db, status));
         }
 
-        if let Some(db) = partial_same_patch {
+        if let Some(db) = fallback_same_patch {
             let status = status_for(&db, SyncSource::OfflineCacheFallback, &target_cache);
             return Ok((db, status));
         }
@@ -196,15 +215,69 @@ pub fn status_for(db: &PatchDatabase, source: SyncSource, path: &Path) -> DataSy
     }
 }
 
-fn load_complete_or_partial(path: &Path) -> Option<Result<PatchDatabase, PatchDatabase>> {
+enum CachedPatch {
+    Fresh(PatchDatabase),
+    StaleOrPartial(PatchDatabase),
+    Missing,
+}
+
+fn load_cached_patch(path: &Path, ttl: Duration) -> CachedPatch {
     if !path.exists() {
-        return None;
+        return CachedPatch::Missing;
     }
-    let db = PatchDatabase::load_from_file(path).ok()?;
-    if db.complete {
-        Some(Ok(db))
+    let Ok(db) = PatchDatabase::load_from_file(path) else {
+        return CachedPatch::Missing;
+    };
+    if db.complete && is_file_fresh(path, ttl) {
+        CachedPatch::Fresh(db)
     } else {
-        Some(Err(db))
+        CachedPatch::StaleOrPartial(db)
+    }
+}
+
+#[must_use]
+pub fn patches_same_cycle(a: &str, b: &str) -> bool {
+    let cycle = |raw: &str| -> Option<(u32, u32)> {
+        let mut parts = raw.trim().split('.');
+        let major = parts.next()?.parse::<u32>().ok()?;
+        let minor = parts.next()?.parse::<u32>().ok()?;
+        Some((major, minor))
+    };
+    match (cycle(a), cycle(b)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn prune_stale_caches(cache_dir: &Path, active_patch: &str) {
+    let active_slug = sanitize_patch_slug(active_patch);
+    if let Ok(mut dbs) = list_cached_db_files(cache_dir) {
+        dbs.sort_by(|a, b| compare_patch_versions(&b.0, &a.0));
+        let mut kept = 0_usize;
+        for (patch, path) in dbs {
+            if patch == active_slug || kept < MAX_RETAINED_PATCH_CACHES {
+                kept = kept.saturating_add(1);
+            } else {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    let active_meta_prefix = format!("meta_{active_slug}_");
+    let Ok(entries) = fs::read_dir(cache_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Some(name) = path.file_name().and_then(|n| n.to_str())
+            && name.starts_with("meta_")
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            && !name.starts_with(&active_meta_prefix)
+        {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -471,6 +544,57 @@ mod tests {
 
         let (_, resolved) = svc.sync(Some("16.23.714.2312")).await?;
         assert_eq!(resolved.patch, "16.23.1");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sync_refreshes_expired_cache_prunes_old_files_and_checks_cycle()
+    -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let old_db = dir.path().join("item_db_16.20.1.json");
+        let prev_db = dir.path().join("item_db_16.22.1.json");
+        let old_meta = dir.path().join("meta_16.22.1_103_mid_emerald_plus.json");
+        let cur_meta = dir.path().join("meta_16.23.1_103_mid_emerald_plus.json");
+        for path in [&old_db, &prev_db, &old_meta, &cur_meta] {
+            fs::write(path, "{}")?;
+        }
+
+        let online = DataSyncService::new(
+            dir.path().to_path_buf(),
+            Arc::new(StubHttp {
+                routes: sample_routes(),
+            }),
+        )?
+        .with_cache_ttl(std::time::Duration::ZERO);
+
+        let (_, first) = online.sync(None).await?;
+        assert_eq!(first.source, SyncSource::RemoteSynced);
+        assert!(!old_db.exists());
+        assert!(prev_db.exists());
+        assert!(!old_meta.exists());
+        assert!(cur_meta.exists());
+
+        let (_, refreshed) = online.sync(None).await?;
+        assert_eq!(refreshed.source, SyncSource::RemoteSynced);
+
+        let mut degraded_routes = sample_routes();
+        let _ = degraded_routes.remove(
+            "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json",
+        );
+        let degraded = DataSyncService::new(
+            dir.path().to_path_buf(),
+            Arc::new(StubHttp {
+                routes: degraded_routes,
+            }),
+        )?
+        .with_cache_ttl(std::time::Duration::ZERO);
+        let (kept_db, kept_status) = degraded.sync(None).await?;
+        assert_eq!(kept_status.source, SyncSource::OfflineCacheFallback);
+        assert!(kept_status.complete && kept_db.complete);
+        assert_eq!(kept_db.search_augments("adapt", true).len(), 1);
+
+        assert!(super::patches_same_cycle("16.23.714.2312", "16.23.1"));
+        assert!(!super::patches_same_cycle("16.24.100.1", "16.23.1"));
         Ok(())
     }
 }
