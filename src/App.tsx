@@ -1,8 +1,8 @@
-import { createEffect, createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 
 import { ChampSelectView } from "./champ-select/ChampSelectView";
-import type { ItemAdvisorAiProps } from "./overlay/ItemAdvisorWidget";
-import { OverlayView } from "./overlay/OverlayView";
+import { OverlayControlBar } from "./overlay/OverlayControlBar";
+import { OverlayView, type ItemAdvisorAiProps } from "./overlay/OverlayView";
 import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { formatModeLabel, formatPhaseLabel } from "./shared/format";
@@ -33,7 +33,7 @@ function handleGlobalHotkey(store: ScioStore, event: GlobalKeyEvent): void {
     void store.setOverlayMode("locked");
     return;
   }
-  if (isEditableTarget(event.target)) {
+  if ("__TAURI_INTERNALS__" in window || isEditableTarget(event.target)) {
     return;
   }
   const hotkeys = store.config().hotkeys;
@@ -94,34 +94,13 @@ function AppHeader(props: {
       </div>
 
       <nav class="tabs tabs-box tabs-sm bg-base-100">
-        <button
-          type="button"
-          class="tab"
-          classList={{ "tab-active": props.tab === "champSelect" }}
-          onClick={() => {
-            props.onSelectTab("champSelect");
-          }}
-        >
+        <button type="button" class="tab" classList={{ "tab-active": props.tab === "champSelect" }} onClick={() => { props.onSelectTab("champSelect"); }}>
           Champ Select
         </button>
-        <button
-          type="button"
-          class="tab"
-          classList={{ "tab-active": props.tab === "overlay" }}
-          onClick={() => {
-            props.onSelectTab("overlay");
-          }}
-        >
+        <button type="button" class="tab" classList={{ "tab-active": props.tab === "overlay" }} onClick={() => { props.onSelectTab("overlay"); }}>
           Overlay
         </button>
-        <button
-          type="button"
-          class="tab"
-          classList={{ "tab-active": props.tab === "settings" }}
-          onClick={() => {
-            props.onSelectTab("settings");
-          }}
-        >
+        <button type="button" class="tab" classList={{ "tab-active": props.tab === "settings" }} onClick={() => { props.onSelectTab("settings"); }}>
           Paramètres
         </button>
       </nav>
@@ -202,12 +181,13 @@ function TabContent(props: {
 
 function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   const [tab, setTab] = createSignal<ActiveTab>("champSelect");
+  const phase = createMemo(() => props.store.snapshot().phase);
 
   createEffect(() => {
-    const phase = props.store.snapshot().phase;
-    if (phase === "champSelect") {
+    const current = phase();
+    if (current === "champSelect") {
       setTab("champSelect");
-    } else if (phase === "inGame") {
+    } else if (current === "inGame") {
       setTab("overlay");
     }
   });
@@ -215,13 +195,20 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   return (
     <div class="flex min-h-screen flex-col bg-base-100 text-base-content">
       <AppHeader
-        phase={props.store.snapshot().phase}
+        phase={phase()}
         gameMode={props.store.snapshot().gameMode}
         isMock={props.store.snapshot().isMock}
         tab={tab()}
         onSelectTab={(next) => {
           setTab(next);
         }}
+      />
+
+      <OverlayControlBar
+        status={props.store.overlayStatus()}
+        hotkeys={props.store.config().hotkeys}
+        onToggleOverlay={() => void props.store.toggleOverlay()}
+        onSetMode={(mode) => void props.store.setOverlayMode(mode)}
       />
 
       <main class="flex-1 space-y-3 p-4">
@@ -248,14 +235,11 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
         <DebugBar
           activeScenario={props.store.snapshot().activeScenario}
           isMock={props.store.snapshot().isMock}
-          phase={props.store.snapshot().phase}
-          overlayMode={props.store.overlayMode()}
+          phase={phase()}
           onSelectScenario={(scenario) => void props.store.loadScenario(scenario)}
           onSwitchToLive={() => void props.store.setDataSource("live")}
           onAdvanceTime={(delta) => void props.store.advanceTime(delta)}
           onSimulateBack={(gold) => void props.store.simulateBack(gold)}
-          onToggleOverlay={() => void props.store.toggleOverlay()}
-          onSetOverlayMode={(mode) => void props.store.setOverlayMode(mode)}
         />
       </Show>
     </div>

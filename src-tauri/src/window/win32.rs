@@ -1,11 +1,18 @@
 use crate::window::policy::WindowRect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayFocusAction {
+    None,
+    FocusOverlay,
+    RestoreGame,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverlayDisplayOptions {
     pub rect: Option<WindowRect>,
     pub click_through: bool,
     pub style_changed: bool,
-    pub focus_window: bool,
+    pub focus: OverlayFocusAction,
 }
 
 #[cfg(windows)]
@@ -28,17 +35,17 @@ mod imp {
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-        EVENT_SYSTEM_MINIMIZESTART, EnumWindows, FindWindowW, GWL_EXSTYLE, GetClassNameW,
-        GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-        GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MSG, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOW_EX_STYLE,
-        WINEVENT_OUTOFCONTEXT, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT,
+        EVENT_SYSTEM_MINIMIZESTART, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
+        GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW,
+        GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsChild,
+        IsIconic, IsWindowVisible, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowPos, TranslateMessage, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
     use windows::core::{BOOL, PWSTR, w};
 
-    use super::OverlayDisplayOptions;
+    use super::{OverlayDisplayOptions, OverlayFocusAction};
     use crate::window::policy::{GameWindowState, WindowRect, is_league_game_executable};
 
     static FOCUS_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
@@ -54,6 +61,16 @@ mod imp {
 
     fn style_bits(flag: WINDOW_EX_STYLE) -> isize {
         isize::try_from(flag.0).unwrap_or(0)
+    }
+
+    fn is_same_or_descendant(parent: HWND, candidate: HWND) -> bool {
+        if candidate.is_invalid() {
+            return false;
+        }
+        candidate == parent
+            || unsafe { IsChild(parent, candidate) }.as_bool()
+            || unsafe { GetAncestor(candidate, GA_ROOT) } == parent
+            || unsafe { GetAncestor(candidate, GA_ROOTOWNER) } == parent
     }
 
     fn process_image_path(pid: u32) -> Option<String> {
@@ -187,7 +204,16 @@ mod imp {
     }
 
     #[must_use]
-    pub fn query_game_window(overlay: &WebviewWindow) -> GameWindowState {
+    pub fn is_window_focused(window: &WebviewWindow) -> bool {
+        let foreground = unsafe { GetForegroundWindow() };
+        tauri_hwnd(window).is_some_and(|hwnd| is_same_or_descendant(hwnd, foreground))
+    }
+
+    #[must_use]
+    pub fn query_game_window(
+        overlay: &WebviewWindow,
+        main: Option<&WebviewWindow>,
+    ) -> GameWindowState {
         let Some(game_hwnd) = find_league_window() else {
             return GameWindowState::NotFound;
         };
@@ -199,14 +225,17 @@ mod imp {
         };
         let foreground = unsafe { GetForegroundWindow() };
         let overlay_hwnd = tauri_hwnd(overlay);
+        let main_hwnd = main.and_then(tauri_hwnd);
         GameWindowState::Visible {
             rect,
-            focused: foreground == game_hwnd,
-            overlay_focused: overlay_hwnd.is_some_and(|hwnd| foreground == hwnd),
+            focused: is_same_or_descendant(game_hwnd, foreground),
+            overlay_focused: overlay_hwnd
+                .is_some_and(|hwnd| is_same_or_descendant(hwnd, foreground)),
+            main_focused: main_hwnd.is_some_and(|hwnd| is_same_or_descendant(hwnd, foreground)),
         }
     }
 
-    fn apply_win32_overlay_frame(hwnd: HWND, rect: Option<WindowRect>, click_through: bool) {
+    fn apply_win32_ex_style(hwnd: HWND, click_through: bool) {
         let current = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
         let tool_flag = style_bits(WS_EX_TOOLWINDOW);
         let locked_flags = style_bits(WS_EX_LAYERED)
@@ -232,8 +261,11 @@ mod imp {
                 )
             };
         }
+    }
+
+    fn apply_win32_position(hwnd: HWND, rect: Option<WindowRect>, force_topmost: bool) {
         if let Some(target) = rect
-            && !window_rect_matches(hwnd, target)
+            && (force_topmost || !window_rect_matches(hwnd, target))
         {
             let cx = i32::try_from(target.width).unwrap_or(i32::MAX);
             let cy = i32::try_from(target.height).unwrap_or(i32::MAX);
@@ -248,36 +280,73 @@ mod imp {
                     SWP_NOACTIVATE | SWP_NOOWNERZORDER,
                 )
             };
+        } else if force_topmost {
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                )
+            };
+        }
+    }
+
+    fn apply_overlay_on_main_thread(win: &WebviewWindow, opts: OverlayDisplayOptions) {
+        let was_visible = win.is_visible().unwrap_or(false);
+        let focus_overlay = opts.focus == OverlayFocusAction::FocusOverlay && !opts.click_through;
+        if opts.style_changed || !was_visible || focus_overlay {
+            let _ = win.set_focusable(!opts.click_through);
+            let _ = win.set_ignore_cursor_events(opts.click_through);
+        }
+        if let Some(hwnd) = tauri_hwnd(win) {
+            apply_win32_ex_style(hwnd, opts.click_through);
+        }
+        if !was_visible {
+            let _ = win.show();
+        }
+        if let Some(hwnd) = tauri_hwnd(win) {
+            apply_win32_position(hwnd, opts.rect, !was_visible || opts.style_changed);
+            if focus_overlay {
+                let _ = unsafe { SetForegroundWindow(hwnd) };
+                let _ = win.set_focus();
+            }
+        } else if focus_overlay {
+            let _ = win.set_focus();
+        }
+        if opts.focus == OverlayFocusAction::RestoreGame {
+            focus_game_window();
         }
     }
 
     pub fn anchor_and_show(window: &WebviewWindow, opts: OverlayDisplayOptions) {
-        let was_visible = window.is_visible().unwrap_or(false);
-        let needs_reposition = opts.rect.is_some_and(|target| {
+        let outer_visible = window.is_visible().unwrap_or(false);
+        let outer_reposition = opts.rect.is_some_and(|target| {
             tauri_hwnd(window).is_none_or(|hwnd| !window_rect_matches(hwnd, target))
         });
-        if opts.style_changed || !was_visible {
-            let _ = window.set_focusable(!opts.click_through);
-            let _ = window.set_ignore_cursor_events(opts.click_through);
+        if !opts.style_changed
+            && outer_visible
+            && !outer_reposition
+            && opts.focus == OverlayFocusAction::None
+        {
+            return;
         }
-        if !was_visible {
-            let _ = window.show();
-        }
-        if opts.style_changed || !was_visible || needs_reposition {
-            let win_clone = window.clone();
-            let _ = window.run_on_main_thread(move || {
-                if let Some(hwnd) = tauri_hwnd(&win_clone) {
-                    apply_win32_overlay_frame(hwnd, opts.rect, opts.click_through);
-                }
-            });
-        }
-        if opts.focus_window {
-            let _ = window.set_focus();
-        }
+        let win_clone = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            apply_overlay_on_main_thread(&win_clone, opts);
+        });
     }
 
     pub fn hide_native(window: &WebviewWindow) {
-        let _ = window.hide();
+        let win_clone = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if win_clone.is_visible().unwrap_or(false) {
+                let _ = win_clone.hide();
+            }
+        });
     }
 
     pub fn focus_game_window() {
@@ -357,11 +426,19 @@ mod imp {
     use tauri::WebviewWindow;
     use tokio::sync::Notify;
 
-    use super::OverlayDisplayOptions;
+    use super::{OverlayDisplayOptions, OverlayFocusAction};
     use crate::window::policy::GameWindowState;
 
     #[must_use]
-    pub const fn query_game_window(_overlay: &WebviewWindow) -> GameWindowState {
+    pub fn is_window_focused(window: &WebviewWindow) -> bool {
+        window.is_focused().unwrap_or(false)
+    }
+
+    #[must_use]
+    pub const fn query_game_window(
+        _overlay: &WebviewWindow,
+        _main: Option<&WebviewWindow>,
+    ) -> GameWindowState {
         GameWindowState::UnsupportedPlatform
     }
 
@@ -373,7 +450,7 @@ mod imp {
         if !was_visible {
             let _ = window.show();
         }
-        if opts.focus_window {
+        if opts.focus == OverlayFocusAction::FocusOverlay && !opts.click_through {
             let _ = window.set_focus();
         }
     }
@@ -388,5 +465,6 @@ mod imp {
 }
 
 pub use imp::{
-    anchor_and_show, focus_game_window, hide_native, query_game_window, spawn_focus_watcher,
+    anchor_and_show, focus_game_window, hide_native, is_window_focused, query_game_window,
+    spawn_focus_watcher,
 };
