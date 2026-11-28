@@ -291,7 +291,18 @@ impl PatchDatabase {
 
     #[must_use]
     pub fn champion_by_name(&self, name: &str) -> Option<&ChampionProfile> {
-        let needle = normalize_lookup(name);
+        let needle = normalized_champion_lookup(name);
+        if needle.is_empty() {
+            return None;
+        }
+        if let Some(found) = self.find_champion_by_normalized(&needle) {
+            return Some(found);
+        }
+        let alias = canonical_champion_alias(&needle)?;
+        self.find_champion_by_normalized(&normalize_lookup(alias))
+    }
+
+    fn find_champion_by_normalized(&self, needle: &str) -> Option<&ChampionProfile> {
         self.champions.values().find(|champ| {
             normalize_lookup(&champ.key) == needle || normalize_lookup(&champ.name) == needle
         })
@@ -438,6 +449,37 @@ pub fn normalize_lookup(input: &str) -> String {
         .filter(|ch| ch.is_alphanumeric())
         .map(strip_french_accent)
         .collect()
+}
+
+#[must_use]
+pub(crate) fn normalized_champion_lookup(input: &str) -> String {
+    let mut normalized = normalize_lookup(input);
+    if normalized.starts_with("gamecharacterdisplayname") {
+        let _ = normalized.drain(.."gamecharacterdisplayname".len());
+    }
+    normalized
+}
+
+#[must_use]
+pub(crate) fn canonical_champion_alias(normalized: &str) -> Option<&'static str> {
+    match normalized {
+        "gnarbig" | "megagnar" | "minignar" => Some("Gnar"),
+        "kledrider" | "kledmount" | "kledskaarl" | "kledetskaarl" => Some("Kled"),
+        "elisespider" | "elisehuman" | "spiderelise" => Some("Elise"),
+        "nidaleecougar" | "nidaleehuman" | "cougarnidalee" => Some("Nidalee"),
+        "shyvanadragon" | "dragonshyvana" => Some("Shyvana"),
+        "kaynass" | "kaynassassin" | "kaynslayer" | "rhaast" | "shadowassassin"
+        | "assassindelombre" => Some("Kayn"),
+        "jayceranged" | "jaycemelee" => Some("Jayce"),
+        "quinnvalor" => Some("Quinn"),
+        "swaindemon" => Some("Swain"),
+        "aniviaegg" | "eggnivia" | "oeufnivia" | "oufnivia" | "cryophoenixegg" => Some("Anivia"),
+        "reksaiburrowed" => Some("Rek'Sai"),
+        "ksanteallout" => Some("K'Sante"),
+        "monkeyking" => Some("Wukong"),
+        "nunuwillump" | "nunuetwillump" => Some("Nunu"),
+        _ => None,
+    }
 }
 
 fn strip_french_accent(ch: char) -> char {
