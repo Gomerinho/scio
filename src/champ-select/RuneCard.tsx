@@ -1,6 +1,6 @@
-import { For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatWinRate } from "../shared/format";
+import { formatGamesCount, formatPickRate, formatWinRate, isLowSample } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { runeIconUrl, runeName } from "../shared/runes";
 import type { ChampSelectState, RunePageRecommendation } from "../shared/types";
@@ -64,40 +64,119 @@ function RuneTrees(props: { readonly page: RunePageRecommendation }): JSX.Elemen
   );
 }
 
+function RuneMetricsBar(props: { readonly page: RunePageRecommendation }): JSX.Element {
+  return (
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums">
+      <span
+        class="font-semibold"
+        classList={{ "text-success": props.page.winRate >= 0.5, "text-warning": props.page.winRate < 0.5 }}
+      >
+        {formatWinRate(props.page.winRate)} WR
+      </span>
+      <Show when={props.page.pickRate > 0}>
+        <span class="text-muted">• {formatPickRate(props.page.pickRate)} pick</span>
+      </Show>
+      <span class="text-muted">
+        • {props.page.games > 0 ? formatGamesCount(props.page.games) : "Preset local"}
+      </span>
+      <Show when={isLowSample(props.page.games)}>
+        <span class="rounded-sm bg-warning/15 px-1.5 text-[10px] font-semibold text-warning">
+          Échantillon faible
+        </span>
+      </Show>
+    </div>
+  );
+}
+
+function RuneVariantTabs(props: {
+  readonly pages: readonly RunePageRecommendation[];
+  readonly selectedIdx: number;
+  readonly onSelect: (idx: number) => void;
+}): JSX.Element {
+  return (
+    <Show when={props.pages.length > 1}>
+      <div class="flex flex-wrap gap-1.5">
+        <For each={props.pages}>
+          {(page, idx) => (
+            <button
+              type="button"
+              class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-[11px] font-semibold transition-colors"
+              classList={{
+                "bg-accent/20 text-accent ring-1 ring-accent/60": props.selectedIdx === idx(),
+                "bg-base-100 text-base-content/70 ring-1 ring-line hover:text-base-content": props.selectedIdx !== idx(),
+              }}
+              onClick={() => { props.onSelect(idx()); }}
+            >
+              <Show when={page.selectedPerkIds[0]}>
+                {(keystone) => <RuneIcon id={keystone()} size={16} />}
+              </Show>
+              <span>{idx() === 0 ? "Recommandée" : `Alt #${String(idx() + 1)}`}</span>
+              <span class="text-[10px] opacity-80 tabular-nums">{formatWinRate(page.winRate)}</span>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
 export function RuneCard(props: {
   readonly state: ChampSelectState;
-  readonly runePage: RunePageRecommendation | null;
+  readonly resolvedRole: string;
+  readonly runePages: readonly RunePageRecommendation[];
   readonly onImportRunes: (page: RunePageRecommendation | null) => void;
 }): JSX.Element {
+  const [selectedIdx, setSelectedIdx] = createSignal(0);
+  const resetKey = createMemo(
+    () => `${String(props.state.localChampionId)}:${props.resolvedRole}:${props.runePages[0]?.name ?? ""}`,
+  );
+
+  createEffect(() => {
+    resetKey();
+    setSelectedIdx(0);
+  });
+
+  const activePage = (): RunePageRecommendation | null =>
+    props.runePages[selectedIdx()] ?? props.runePages[0] ?? null;
+
   const isImported = (): boolean => {
     if (!props.state.runesImported) {
       return false;
     }
-    return props.runePage === null || normalizeRunePageName(props.state.runePageName) === normalizeRunePageName(props.runePage.name);
+    const page = activePage();
+    return page === null || normalizeRunePageName(props.state.runePageName) === normalizeRunePageName(page.name);
   };
 
   return (
-    <div class="scio-panel flex flex-col gap-4 p-4">
+    <div class="scio-panel flex flex-col gap-3 p-4">
       <div class="flex items-center justify-between gap-2">
         <span class="scio-label">Runes</span>
-        <div class="flex items-center gap-2 text-[11px]">
-          <Show when={props.runePage?.matchupSpecific === true}>
-            <span class="rounded-sm bg-accent/15 px-1.5 font-semibold text-accent">Spécifique au matchup</span>
-          </Show>
-          <Show when={props.runePage}>
-            {(page) => <span class="font-semibold text-success tabular-nums">{formatWinRate(page().winRate)} WR</span>}
-          </Show>
-        </div>
+        <Show when={activePage()?.matchupSpecific === true}>
+          <span class="rounded-sm bg-accent/15 px-1.5 text-[11px] font-semibold text-accent">
+            Spécifique au matchup
+          </span>
+        </Show>
       </div>
-      <Show when={props.runePage} fallback={<p class="text-sm text-base-content/60">{props.state.runePageName}</p>}>
-        {(page) => <RuneTrees page={page()} />}
+      <RuneVariantTabs
+        pages={props.runePages}
+        selectedIdx={selectedIdx()}
+        onSelect={(idx) => { setSelectedIdx(idx); }}
+      />
+      <Show when={activePage()} fallback={<p class="text-sm text-base-content/60">{props.state.runePageName}</p>}>
+        {(page) => (
+          <>
+            <RuneMetricsBar page={page()} />
+            <RuneTrees page={page()} />
+          </>
+        )}
       </Show>
-      <div class="mt-auto space-y-1.5">
+      <div class="mt-auto space-y-1.5 pt-1">
         <button
           type="button"
           class="btn btn-sm w-full"
           classList={{ "btn-success btn-outline": isImported(), "btn-primary": !isImported() }}
-          onClick={() => { props.onImportRunes(props.runePage); }}
+          disabled={props.state.localChampionId === 0 || activePage() === null}
+          onClick={() => { props.onImportRunes(activePage()); }}
         >
           {isImported() ? "✓ Runes importées" : "Importer dans le client"}
         </button>

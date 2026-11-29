@@ -11,9 +11,10 @@ use crate::data::semantics::{
 use crate::data::types::{
     AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
     DamageProfile, ExclusivityGroup, FunctionalTag, ItemEntry, ItemGold, ItemTier, MapMask,
-    NormalizedStats, ScalingCurve, normalize_lookup,
+    NormalizedStats, ScalingCurve, known_champion_primary_role, normalize_lookup,
 };
 use crate::error::CoreError;
+use crate::meta::types::LaneRole;
 
 #[derive(Debug, Deserialize)]
 struct RawDDragonItemsResponse {
@@ -90,6 +91,8 @@ struct RawChampionInfo {
 struct RawMerakiChampion {
     #[serde(default)]
     adaptive_type: Option<String>,
+    #[serde(default)]
+    positions: Vec<String>,
     #[serde(default)]
     stats: Option<RawMerakiStats>,
 }
@@ -436,6 +439,13 @@ pub fn parse_champions(
             .filter_map(|tag| parse_archetype(tag))
             .collect::<Vec<_>>();
         let meraki = meraki_map.get(&normalize_lookup(&raw.id));
+        let primary_role = meraki
+            .and_then(|m| {
+                m.positions
+                    .iter()
+                    .find_map(|pos| LaneRole::parse_rift_role(pos))
+            })
+            .or_else(|| known_champion_primary_role(&raw.id));
         let damage_profile = infer_damage_profile(&raw.info, &archetypes, meraki);
         let scaling = infer_scaling_curve(&raw.id, &archetypes);
         let aram_modifiers = extract_aram_modifiers(meraki);
@@ -447,6 +457,7 @@ pub fn parse_champions(
                 key: raw.id,
                 name: raw.name,
                 archetypes,
+                primary_role,
                 damage_profile,
                 scaling,
                 aram_modifiers,

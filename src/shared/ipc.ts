@@ -25,13 +25,15 @@ import type {
   ChampSelectBundle,
   DataSourceMode,
   DataSyncStatus,
+  ImportItemSetRequest,
+  ImportRunesRequest,
   MatchDecision,
   MayhemAugmentSnapshot,
   MayhemPickAdvice,
   MockScenarioId,
   OverlayInteractionMode,
   OverlayStatus,
-  RunePageRecommendation,
+  PoolRoleKey,
   SecretStatus,
 } from "./types";
 import type { IconManifest } from "./icons";
@@ -52,38 +54,32 @@ export function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
+function mockSnapPost(path: string, body?: unknown): Promise<AppSnapshot> {
+  return devMockRequest({
+    path,
+    method: "POST",
+    fallback: DEFAULT_SNAPSHOT,
+    guard: isAppSnapshot,
+    body,
+  });
+}
+
 export function fetchSnapshot(): Promise<AppSnapshot> {
   return isTauriRuntime()
     ? invoke<AppSnapshot>("get_snapshot")
-    : devMockRequest({
-        path: "/snapshot",
-        method: "GET",
-        fallback: DEFAULT_SNAPSHOT,
-        guard: isAppSnapshot,
-      });
+    : devMockRequest({ path: "/snapshot", method: "GET", fallback: DEFAULT_SNAPSHOT, guard: isAppSnapshot });
 }
 
 export function fetchConfig(): Promise<AppConfig> {
   return isTauriRuntime()
     ? invoke<AppConfig>("get_config")
-    : devMockRequest({
-        path: "/config",
-        method: "GET",
-        fallback: DEFAULT_CONFIG,
-        guard: isAppConfig,
-      });
+    : devMockRequest({ path: "/config", method: "GET", fallback: DEFAULT_CONFIG, guard: isAppConfig });
 }
 
 export function persistConfig(config: AppConfig): Promise<AppConfig> {
   return isTauriRuntime()
     ? invoke<AppConfig>("save_config", { config })
-    : devMockRequest({
-        path: "/config",
-        method: "POST",
-        fallback: config,
-        guard: isAppConfig,
-        body: config,
-      });
+    : devMockRequest({ path: "/config", method: "POST", fallback: config, guard: isAppConfig, body: config });
 }
 
 export function fetchMatchDecision(targetItemId: number | null): Promise<MatchDecision | null> {
@@ -100,28 +96,23 @@ export function fetchMatchDecision(targetItemId: number | null): Promise<MatchDe
 
 export function fetchChampSelectBundle(
   opponentOverride: string | null,
+  roleOverride: PoolRoleKey | null,
 ): Promise<ChampSelectBundle | null> {
   return isTauriRuntime()
-    ? invoke<ChampSelectBundle>("get_champ_select_bundle", { opponentOverride })
+    ? invoke<ChampSelectBundle>("get_champ_select_bundle", { opponentOverride, roleOverride })
     : devMockRequest<ChampSelectBundle | null>({
         path: "/champ-select/bundle",
         method: "POST",
         fallback: null,
         guard: (v): v is ChampSelectBundle | null => v === null || isChampSelectBundle(v),
-        body: { opponentOverride },
+        body: { opponentOverride, roleOverride },
       });
 }
 
 export function searchAugments(query: string): Promise<readonly AugmentEntry[]> {
   return isTauriRuntime()
     ? invoke<readonly AugmentEntry[]>("search_augments", { query })
-    : devMockRequest({
-        path: "/augments/search",
-        method: "POST",
-        fallback: [],
-        guard: isAugmentList,
-        body: { query },
-      });
+    : devMockRequest({ path: "/augments/search", method: "POST", fallback: [], guard: isAugmentList, body: { query } });
 }
 
 export function evaluateMayhemAugments(
@@ -143,12 +134,7 @@ export function evaluateMayhemAugments(
 export function fetchChampionNames(): Promise<readonly string[]> {
   return isTauriRuntime()
     ? invoke<readonly string[]>("list_champions")
-    : devMockRequest({
-        path: "/champions",
-        method: "GET",
-        fallback: [],
-        guard: isStringList,
-      });
+    : devMockRequest({ path: "/champions", method: "GET", fallback: [], guard: isStringList });
 }
 
 export function fetchIconManifest(): Promise<IconManifest | null> {
@@ -165,12 +151,7 @@ export function fetchIconManifest(): Promise<IconManifest | null> {
 export function fetchSecretStatus(): Promise<SecretStatus> {
   return isTauriRuntime()
     ? invoke<SecretStatus>("get_secret_status")
-    : devMockRequest({
-        path: "/secrets",
-        method: "GET",
-        fallback: DEFAULT_SECRET_STATUS,
-        guard: isSecretStatus,
-      });
+    : devMockRequest({ path: "/secrets", method: "GET", fallback: DEFAULT_SECRET_STATUS, guard: isSecretStatus });
 }
 
 export function saveAiApiKey(provider: AiProvider, apiKey: string): Promise<SecretStatus> {
@@ -224,63 +205,37 @@ export function setOverlayInteractionMode(mode: OverlayInteractionMode): Promise
 export function selectMockScenario(scenario: MockScenarioId): Promise<AppSnapshot> {
   return isTauriRuntime()
     ? invoke<AppSnapshot>("mock_select_scenario", { scenario })
-    : devMockRequest({
-        path: "/mock/scenario",
-        method: "POST",
-        fallback: DEFAULT_SNAPSHOT,
-        guard: isAppSnapshot,
-        body: { scenario },
-      });
+    : mockSnapPost("/mock/scenario", { scenario });
 }
 
 export function advanceMockTime(deltaSec: number): Promise<AppSnapshot> {
   return isTauriRuntime()
     ? invoke<AppSnapshot>("mock_advance_time", { deltaSec })
-    : devMockRequest({
-        path: "/mock/advance",
-        method: "POST",
-        fallback: DEFAULT_SNAPSHOT,
-        guard: isAppSnapshot,
-        body: { deltaSec },
-      });
+    : mockSnapPost("/mock/advance", { deltaSec });
 }
 
 export function simulateMockBack(gold: number): Promise<AppSnapshot> {
   return isTauriRuntime()
     ? invoke<AppSnapshot>("mock_simulate_back", { gold })
-    : devMockRequest({
-        path: "/mock/back",
-        method: "POST",
-        fallback: DEFAULT_SNAPSHOT,
-        guard: isAppSnapshot,
-        body: { gold },
-      });
+    : mockSnapPost("/mock/back", { gold });
 }
 
-export function importRunes(
-  page: RunePageRecommendation | null,
-  opponentOverride: string | null,
-): Promise<AppSnapshot> {
+export function importRunes(request: ImportRunesRequest): Promise<AppSnapshot> {
   return isTauriRuntime()
-    ? invoke<AppSnapshot>("import_runes", { page, opponentOverride })
-    : devMockRequest({
-        path: "/mock/import-runes",
-        method: "POST",
-        fallback: DEFAULT_SNAPSHOT,
-        guard: isAppSnapshot,
-        body: { page, opponentOverride },
-      });
+    ? invoke<AppSnapshot>("import_runes", { request })
+    : mockSnapPost("/mock/import-runes", request);
+}
+
+export function importItemSet(request: ImportItemSetRequest): Promise<AppSnapshot> {
+  return isTauriRuntime()
+    ? invoke<AppSnapshot>("import_item_set", { request })
+    : mockSnapPost("/mock/import-item-set", request);
 }
 
 export function rerollMockAugments(): Promise<AppSnapshot> {
   return isTauriRuntime()
     ? invoke<AppSnapshot>("mock_reroll_augments")
-    : devMockRequest({
-        path: "/mock/reroll-augments",
-        method: "POST",
-        fallback: DEFAULT_SNAPSHOT,
-        guard: isAppSnapshot,
-      });
+    : mockSnapPost("/mock/reroll-augments");
 }
 
 export function subscribeState(onSnapshot: (snapshot: AppSnapshot) => void): Promise<UnlistenFn> {

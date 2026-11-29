@@ -1,30 +1,15 @@
 import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
 
-import {
-  fetchChampionNames,
-  fetchChampSelectBundle,
-  fetchConfig,
-  fetchIconManifest,
-  fetchMatchDecision,
-  fetchOverlayStatus,
-  fetchPatchStatus,
-  fetchSecretStatus,
-  fetchSnapshot,
-  subscribeConfig,
-  subscribeOverlayStatus,
-  subscribeState,
-} from "./ipc";
 import { setIconManifest } from "./icons";
+import {
+  fetchChampionNames, fetchChampSelectBundle, fetchConfig, fetchIconManifest, fetchMatchDecision,
+  fetchOverlayStatus, fetchPatchStatus, fetchSecretStatus, fetchSnapshot,
+  subscribeConfig, subscribeOverlayStatus, subscribeState,
+} from "./ipc";
 import { fetchAiMatchAdvice } from "./ipc-ai";
 import type {
-  AppConfig,
-  AppSnapshot,
-  ChampSelectBundle,
-  DataSyncStatus,
-  MatchAdviceEnvelope,
-  MatchDecision,
-  OverlayStatus,
-  SecretStatus,
+  AppConfig, AppSnapshot, ChampSelectBundle, DataSyncStatus,
+  MatchAdviceEnvelope, MatchDecision, OverlayStatus, PoolRoleKey, SecretStatus,
 } from "./types";
 
 export interface StoreSignals {
@@ -46,6 +31,14 @@ export interface StoreSignals {
   readonly setChampSelectBundle: Setter<ChampSelectBundle | null>;
   readonly opponentOverride: Accessor<string | null>;
   readonly setOpponentOverride: Setter<string | null>;
+  readonly roleOverride: Accessor<PoolRoleKey | null>;
+  readonly setRoleOverride: Setter<PoolRoleKey | null>;
+  readonly selectedBuildVariantIdx: Accessor<number>;
+  readonly setSelectedBuildVariantIdx: Setter<number>;
+  readonly importedItemSetKey: Accessor<string | null>;
+  readonly setImportedItemSetKey: Setter<string | null>;
+  readonly importingItemSet: Accessor<boolean>;
+  readonly setImportingItemSet: Setter<boolean>;
   readonly championNames: Accessor<readonly string[]>;
   readonly setChampionNames: Setter<readonly string[]>;
   readonly secretStatus: Accessor<SecretStatus>;
@@ -75,21 +68,9 @@ function buildAiTriggerKey(s: StoreSignals, aiPrefsKey: string): string | null {
   }
   const ig = snap.inGame;
   const buying = ig.atFountain || ig.isDead;
-  const localItems = ig.players
-    .find((p) => p.isLocalPlayer)
-    ?.items.map((it) => it.id)
-    .join(",");
+  const localItems = ig.players.find((p) => p.isLocalPlayer)?.items.map((it) => it.id).join(",") ?? "";
   const clockBucket = buying ? Math.floor(ig.gameTimeSec / 15) : Math.floor(ig.gameTimeSec / 120);
-  return [
-    ig.activeChampion,
-    buying ? "1" : "0",
-    String(Math.floor(ig.currentGold / 200)),
-    String(ig.freeItemSlots),
-    localItems ?? "",
-    String(s.targetItemId() ?? ""),
-    String(clockBucket),
-    aiPrefsKey,
-  ].join("|");
+  return `${ig.activeChampion}|${buying ? "1" : "0"}|${String(Math.floor(ig.currentGold / 200))}|${String(ig.freeItemSlots)}|${localItems}|${String(s.targetItemId() ?? "")}|${String(clockBucket)}|${aiPrefsKey}`;
 }
 
 function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
@@ -100,6 +81,11 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
     return `${ai.provider}:${ai.model}:${ai.baseUrl}:${String(ai.maxCallsPerGame)}:${String(sec.geminiConfigured)}:${String(sec.openAiConfigured)}:${String(sec.jevConfigured)}`;
   });
   const triggerKey = createMemo(() => buildAiTriggerKey(s, aiPrefsKey()));
+  const cancelAi = (): void => {
+    aiSeq += 1;
+    s.setAiMatchAdvice(null);
+    s.setAiLoading(false);
+  };
 
   const runFetch = async (force: boolean): Promise<void> => {
     const key = aiPrefsKey();
@@ -123,33 +109,83 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
 
   createEffect(() => {
     if (triggerKey() === null) {
-      aiSeq += 1;
-      s.setAiMatchAdvice(null);
-      s.setAiLoading(false);
+      cancelAi();
       return;
     }
     void runFetch(false);
   });
 
-  return {
-    aiPrefsKey,
-    requestAiMatchAdvice: () => runFetch(true),
-    cancelAiMatchRequests: () => {
-      aiSeq += 1;
-      s.setAiMatchAdvice(null);
-      s.setAiLoading(false);
-    },
-  };
+  return { aiPrefsKey, requestAiMatchAdvice: () => runFetch(true), cancelAiMatchRequests: cancelAi };
+}
+
+function resetChampSelectState(s: StoreSignals, clearOverrides: boolean): void {
+  s.setChampSelectBundle(null);
+  s.setSelectedBuildVariantIdx(0);
+  s.setImportedItemSetKey(null);
+  if (clearOverrides) {
+    s.setOpponentOverride(null);
+    s.setRoleOverride(null);
+  }
+}
+
+function attachChampSelectEffect(s: StoreSignals): void {
+  let csSeq = 0;
+  let lastChampSelectChamp = 0;
+  const prefsKey = createMemo(
+    () => `${s.config().eloBracket}:${JSON.stringify(s.config().championPool)}`,
+  );
+  const champId = createMemo((): number => {
+    const snap = s.snapshot();
+    return snap.phase === "champSelect" && snap.champSelect !== null ? snap.champSelect.localChampionId : 0;
+  });
+  const lobbyKey = createMemo((): string | null => {
+    const snap = s.snapshot();
+    if (snap.phase !== "champSelect" || snap.champSelect === null) {
+      return null;
+    }
+    const cs = snap.champSelect;
+    return `${snap.gameMode ?? ""}|${String(cs.localChampionId)}|${cs.assignedRole}|${String(cs.detectedOpponentId ?? "")}|${cs.detectedOpponent}`;
+  });
+
+  createEffect(() => {
+    const key = lobbyKey();
+    const prefs = prefsKey();
+    const opp = s.opponentOverride();
+    const role = s.roleOverride();
+    if (key === null) {
+      csSeq += 1;
+      lastChampSelectChamp = 0;
+      resetChampSelectState(s, true);
+      return;
+    }
+    const currentChamp = champId();
+    if (currentChamp !== lastChampSelectChamp) {
+      lastChampSelectChamp = currentChamp;
+      csSeq += 1;
+      resetChampSelectState(s, opp !== null || role !== null);
+      if (opp !== null || role !== null) {
+        return;
+      }
+    }
+    s.setSelectedBuildVariantIdx(0);
+    const seq = ++csSeq;
+    void fetchChampSelectBundle(opp, role)
+      .then((bundle) => {
+        if (seq === csSeq && prefs === prefsKey() && lobbyKey() === key) {
+          s.setChampSelectBundle(bundle);
+        }
+      })
+      .catch((err: unknown) => {
+        if (seq === csSeq) {
+          s.setError(errorMessage(err));
+        }
+      });
+  });
 }
 
 export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
   let decisionSeq = 0;
-  let csSeq = 0;
-  let lastChampSelectChamp = 0;
   const eloBracket = createMemo(() => s.config().eloBracket);
-  const champSelectPrefsKey = createMemo(
-    () => `${s.config().eloBracket}:${JSON.stringify(s.config().championPool)}`,
-  );
   const iconRefreshKey = createMemo(() => `${s.snapshot().phase}:${s.patchStatus()?.patch ?? ""}`);
 
   let iconSeq = 0;
@@ -187,39 +223,8 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
       });
   });
 
-  const aiHandles = attachAiMatchEffect(s);
-
-  createEffect(() => {
-    const snap = s.snapshot();
-    const prefsKey = champSelectPrefsKey();
-    const opp = s.opponentOverride();
-    if (snap.phase !== "champSelect" || snap.champSelect === null) {
-      s.setChampSelectBundle(null);
-      lastChampSelectChamp = 0;
-      return;
-    }
-    if (snap.champSelect.localChampionId !== lastChampSelectChamp) {
-      lastChampSelectChamp = snap.champSelect.localChampionId;
-      if (opp !== null) {
-        s.setOpponentOverride(null);
-        return;
-      }
-    }
-    const seq = ++csSeq;
-    void fetchChampSelectBundle(opp)
-      .then((bundle) => {
-        if (seq === csSeq && prefsKey === champSelectPrefsKey()) {
-          s.setChampSelectBundle(bundle);
-        }
-      })
-      .catch((err: unknown) => {
-        if (seq === csSeq) {
-          s.setError(errorMessage(err));
-        }
-      });
-  });
-
-  return aiHandles;
+  attachChampSelectEffect(s);
+  return attachAiMatchEffect(s);
 }
 
 export function attachInitialSubscriptions(s: StoreSignals): void {

@@ -15,6 +15,7 @@ pub trait HttpClient: Send + Sync + fmt::Debug {
 pub enum HttpMethod {
     Get,
     Post,
+    Put,
     Delete,
 }
 
@@ -158,6 +159,7 @@ impl LocalApiClient for LoopbackHttpClient {
             let mut builder = match method {
                 HttpMethod::Get => self.client.get(parsed_url),
                 HttpMethod::Post => self.client.post(parsed_url),
+                HttpMethod::Put => self.client.put(parsed_url),
                 HttpMethod::Delete => self.client.delete(parsed_url),
             };
             if let Some((user, pass)) = auth_owned {

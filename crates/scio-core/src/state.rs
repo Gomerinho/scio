@@ -92,6 +92,10 @@ pub struct ChampSelectState {
     pub detected_opponent_id: Option<u32>,
     pub rune_page_name: String,
     pub runes_imported: bool,
+    #[serde(default)]
+    pub item_set_name: String,
+    #[serde(default)]
+    pub item_set_imported: bool,
     pub allies: Vec<DraftPick>,
     pub enemies: Vec<DraftPick>,
     pub bans: Vec<String>,

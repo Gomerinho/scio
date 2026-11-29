@@ -16,12 +16,14 @@ use scio_core::data::icons::icon_manifest;
 use scio_core::data::types::{GameMap, PatchDatabase};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
-    build_champ_select_bundle, evaluate_match_for_target, lane_role_from_mode, meta_query_for_match,
+    ChampSelectContext, build_champ_select_bundle, evaluate_match_for_target, meta_query_for_match,
+    resolve_lane_role,
 };
 use scio_core::http::{AiHttpClient, JsonHttpClient};
+use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
-use scio_core::meta::types::{MetaQuery, RunePageRecommendation};
+use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::MockEngine;
 use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
@@ -92,13 +94,8 @@ struct DecisionPayload {
 struct ChampSelectPayload {
     #[serde(default)]
     opponent_override: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImportRunesPayload {
     #[serde(default)]
-    page: Option<RunePageRecommendation>,
+    role_override: Option<LaneRole>,
 }
 
 #[derive(Deserialize)]
@@ -265,34 +262,68 @@ fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
     }
 }
 
+fn fallback_meta_for(
+    rt: &DevRuntime,
+    champ_id: u32,
+    key: String,
+    role: LaneRole,
+    opp: Option<u32>,
+) -> MetaBuildData {
+    let query = MetaQuery {
+        patch: rt.db.patch.clone(),
+        champion_id: champ_id,
+        champion_key: key,
+        role,
+        elo: rt.config.elo_bracket,
+        opponent_id: opp,
+    };
+    if champ_id == 0 {
+        return MetaBuildData::empty_for(&query);
+    }
+    let mut meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
+    if role.is_aram_like() {
+        meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
+    }
+    meta
+}
+
 fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
     let payload: ChampSelectPayload = serde_json::from_str(body).unwrap_or(ChampSelectPayload {
         opponent_override: None,
+        role_override: None,
     });
     let snap = rt.machine.snapshot();
     let Some(cs) = snap.champ_select.as_ref() else {
         return json_ok(&Option::<()>::None);
     };
     let mode = snap.game_mode.unwrap_or(GameMode::RankedSolo);
-    let role = lane_role_from_mode(mode, &cs.assigned_role);
+    let champ_profile = rt
+        .db
+        .champion_by_id(cs.local_champion_id)
+        .or_else(|| rt.db.champion_by_name(&cs.local_champion));
+    let (role, _) = resolve_lane_role(
+        mode,
+        &cs.assigned_role,
+        payload.role_override,
+        (
+            &cs.local_champion,
+            champ_profile,
+            Some(&rt.config.champion_pool),
+        ),
+    );
     let override_id = payload
         .opponent_override
         .as_deref()
         .and_then(|name| rt.db.champion_by_name(name))
         .map(|champ| champ.id);
     let effective_opp = override_id.or(cs.detected_opponent_id);
-    let local_query = MetaQuery {
-        patch: rt.db.patch.clone(),
-        champion_id: cs.local_champion_id,
-        champion_key: cs.local_champion.clone(),
+    let local_meta = fallback_meta_for(
+        rt,
+        cs.local_champion_id,
+        cs.local_champion.clone(),
         role,
-        elo: rt.config.elo_bracket,
-        opponent_id: effective_opp,
-    };
-    let mut local_meta = build_fallback_meta(&local_query, Some(&rt.db), &NoopLcuRuneProvider);
-    if role.is_aram_like() {
-        local_meta.augment_synergies = synergies_for(&cs.local_champion, Some(&rt.db));
-    }
+        effective_opp,
+    );
     let opp_meta = effective_opp
         .filter(|_| !role.is_aram_like())
         .map(|opp_id| {
@@ -300,31 +331,21 @@ fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
                 .db
                 .champion_by_id(opp_id)
                 .map_or_else(|| cs.detected_opponent.clone(), |c| c.key.clone());
-            build_fallback_meta(
-                &MetaQuery {
-                    patch: rt.db.patch.clone(),
-                    champion_id: opp_id,
-                    champion_key: opp_key,
-                    role,
-                    elo: rt.config.elo_bracket,
-                    opponent_id: None,
-                },
-                Some(&rt.db),
-                &NoopLcuRuneProvider,
-            )
+            fallback_meta_for(rt, opp_id, opp_key, role, None)
         });
-    let bundle = build_champ_select_bundle(
+    let ctx = ChampSelectContext {
+        db: &rt.db,
+        pool: &rt.config.champion_pool,
+        opponent_override: payload.opponent_override.as_deref(),
+        role_override: payload.role_override,
+    };
+    json_ok(&build_champ_select_bundle(
         cs,
         mode,
         local_meta,
         opp_meta.as_ref(),
-        (
-            &rt.db,
-            &rt.config.champion_pool,
-            payload.opponent_override.as_deref(),
-        ),
-    );
-    json_ok(&bundle)
+        ctx,
+    ))
 }
 
 fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
@@ -352,10 +373,19 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         }),
         "/mock/import-runes" => {
-            let parsed: ImportRunesPayload =
-                serde_json::from_str(body).unwrap_or(ImportRunesPayload { page: None });
+            let parsed: ImportRunesRequest = serde_json::from_str(body).unwrap_or_default();
             let custom_name = parsed.page.as_ref().map(|p| p.name.as_str());
             let next = rt.mock.simulate_rune_import_with_name(custom_name);
+            Some(apply_snapshot(rt, next))
+        }
+        "/mock/import-item-set" => {
+            let title = rt
+                .machine
+                .snapshot()
+                .champ_select
+                .as_ref()
+                .map(|cs| format!("Scio • {}", cs.local_champion));
+            let next = rt.mock.simulate_item_set_import(title.as_deref());
             Some(apply_snapshot(rt, next))
         }
         "/mock/reroll-augments" => {
@@ -615,6 +645,37 @@ mod tests {
 
         let (missing_status, _) = route(&mut rt, "GET", "/unknown", "");
         assert_eq!(missing_status, 404);
+        Ok(())
+    }
+
+    #[test]
+    fn http_routes_support_role_override_and_item_set_import() -> std::io::Result<()> {
+        let mut rt = DevRuntime::new()?;
+        let (cs_status, _) = route(
+            &mut rt,
+            "POST",
+            "/mock/scenario",
+            r#"{"scenario":"champSelectRanked"}"#,
+        );
+        assert_eq!(cs_status, 200);
+        let (bundle_status, bundle_body) = route(
+            &mut rt,
+            "POST",
+            "/champ-select/bundle",
+            r#"{"opponentOverride":"Zed","roleOverride":"top"}"#,
+        );
+        assert_eq!(bundle_status, 200);
+        assert!(bundle_body.contains(r#""resolvedRole":"top""#));
+        assert!(bundle_body.contains(r#""roleOverridden":true"#));
+
+        let (set_status, set_body) = route(
+            &mut rt,
+            "POST",
+            "/mock/import-item-set",
+            r#"{"variantLabel":"Alternative #2"}"#,
+        );
+        assert_eq!(set_status, 200);
+        assert!(set_body.contains(r#""itemSetImported":true"#));
         Ok(())
     }
 }

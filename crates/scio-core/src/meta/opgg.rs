@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -8,10 +8,13 @@ use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::MetaProvider;
 use crate::meta::types::{
-    CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, MetaBuildData, MetaQuery, MetaSource,
-    RunePageRecommendation, SkillKey, SlotItemStat, bayesian_smooth_win_rate, elo_tier_slug,
-    ratio_from_counts,
+    BuildVariant, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot,
+    META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
+    SkillKey, SlotItemStat, bayesian_smooth_win_rate, dedup_ranked_rune_pages, elo_tier_slug,
+    is_valid_rune_setup, pick_rate_from_fraction, ratio_from_counts, weighted_meta_score,
 };
+
+const MAX_VARIANTS: usize = 3;
 
 #[derive(Debug, Deserialize)]
 struct OpGgEnvelope {
@@ -114,6 +117,13 @@ struct OpGgCounter {
     win: u32,
 }
 
+struct RankedCombo<'a> {
+    combo: &'a OpGgItemCombo,
+    win_rate: f32,
+    pick_rate: f32,
+    score: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct OpGgProvider {
     http: Arc<dyn HttpClient>,
@@ -150,27 +160,40 @@ impl OpGgProvider {
         let data = envelope.data;
         let baseline_wr = data
             .summary
-            .and_then(|s| s.average_stats)
+            .as_ref()
+            .and_then(|s| s.average_stats.as_ref())
             .and_then(|avg| avg.win_rate)
             .filter(|wr| *wr > 0.0 && *wr <= 1.0)
             .unwrap_or(0.5);
 
-        let starter_items = data
-            .starter_items
+        let ranked_starters = rank_combos(&data.starter_items, baseline_wr);
+        let ranked_summoners = rank_combos(&data.summoner_spells, baseline_wr);
+        let build_variants =
+            extract_build_variants(&data, &ranked_starters, &ranked_summoners, baseline_wr);
+        let starter_items = build_variants.first().map_or_else(
+            || {
+                ranked_starters
+                    .first()
+                    .map_or_default(|entry| entry.combo.ids.clone())
+            },
+            |variant| variant.starter_items.clone(),
+        );
+        let core_items = build_variants
             .first()
-            .map_or_default(|entry| entry.ids.clone());
-        let core_items = data
-            .core_items
+            .map_or_default(|variant| variant.core_items.clone());
+        let summoner_spells = build_variants
             .first()
-            .map_or_default(|entry| entry.ids.iter().copied().take(3).collect());
+            .and_then(|variant| variant.summoner_spells)
+            .or_else(|| ranked_summoners.first().and_then(|s| spell_pair(s.combo)));
         let slot_priors =
             build_opgg_slot_priors(&data.boots, &data.core_items, &data.last_items, baseline_wr);
-        let rune_page = extract_rune_page(&data.rune_pages, &data.runes, query);
+        let rune_pages = extract_rune_pages(&data.rune_pages, &data.runes, query, baseline_wr);
+        let rune_page = rune_pages.first().cloned();
         let (skill_priority, skill_order) = extract_skills(&data.skill_masteries, &data.skills);
-        let summoner_spells = extract_summoners(&data.summoner_spells);
         let counters = extract_counters(&data.counters, baseline_wr);
 
         Ok(MetaBuildData {
+            schema_version: META_CACHE_SCHEMA_VERSION,
             source: MetaSource::OpGg,
             patch: query.patch.clone(),
             champion_id: query.champion_id,
@@ -182,6 +205,8 @@ impl OpGgProvider {
             core_items,
             slot_priors,
             rune_page,
+            rune_pages,
+            build_variants,
             skill_priority,
             skill_order,
             summoner_spells,
@@ -202,6 +227,105 @@ impl MetaProvider for OpGgProvider {
             Self::parse_response(&raw, query)
         })
     }
+}
+
+fn rank_combos(combos: &[OpGgItemCombo], baseline_wr: f32) -> Vec<RankedCombo<'_>> {
+    let total_play = combos
+        .iter()
+        .map(|entry| entry.play)
+        .fold(0_u32, u32::saturating_add);
+    let mut ranked: Vec<RankedCombo<'_>> = combos
+        .iter()
+        .filter(|entry| !entry.ids.is_empty() && (entry.play > 0 || entry.pick_rate > 0.0))
+        .map(|combo| {
+            let win_rate = ratio_from_counts(combo.win, combo.play);
+            let pick_rate = pick_rate_from_fraction(combo.pick_rate, combo.play, total_play);
+            let score = weighted_meta_score(win_rate, pick_rate, combo.play, baseline_wr);
+            RankedCombo {
+                combo,
+                win_rate,
+                pick_rate,
+                score,
+            }
+        })
+        .collect();
+    ranked.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| b.combo.play.cmp(&a.combo.play))
+    });
+    ranked
+}
+
+fn spell_pair(combo: &OpGgItemCombo) -> Option<[u32; 2]> {
+    (combo.ids.len() >= 2).then(|| [combo.ids[0], combo.ids[1]])
+}
+
+fn variant_label(index: usize) -> String {
+    match index {
+        0 => String::from("Recommandé"),
+        n => format!("Alternative #{}", n + 1),
+    }
+}
+
+fn pick_variant_starters(starters: &[RankedCombo<'_>], idx: usize) -> Vec<u32> {
+    starters
+        .get(idx)
+        .filter(|entry| entry.pick_rate >= 0.12 && entry.combo.play >= 100)
+        .or_else(|| starters.first())
+        .map_or_default(|entry| entry.combo.ids.clone())
+}
+
+fn pick_variant_summoners(summoners: &[RankedCombo<'_>], idx: usize) -> Option<[u32; 2]> {
+    summoners
+        .get(idx)
+        .filter(|entry| entry.pick_rate >= 0.15 && entry.combo.play >= 100)
+        .or_else(|| summoners.first())
+        .and_then(|entry| spell_pair(entry.combo))
+}
+
+fn extract_build_variants(
+    data: &OpGgData,
+    ranked_starters: &[RankedCombo<'_>],
+    ranked_summoners: &[RankedCombo<'_>],
+    baseline_wr: f32,
+) -> Vec<BuildVariant> {
+    let ranked_cores = rank_combos(&data.core_items, baseline_wr);
+    let ranked_boots = rank_combos(&data.boots, baseline_wr);
+    let top_boots: Vec<u32> = ranked_boots
+        .iter()
+        .filter_map(|entry| entry.combo.ids.first().copied())
+        .fold(Vec::new(), |mut acc, id| {
+            if !acc.contains(&id) && acc.len() < 2 {
+                acc.push(id);
+            }
+            acc
+        });
+
+    let mut seen_cores: BTreeSet<Vec<u32>> = BTreeSet::new();
+    let mut variants = Vec::new();
+    for entry in ranked_cores {
+        let core_items: Vec<u32> = entry.combo.ids.iter().copied().take(3).collect();
+        if core_items.is_empty() || !seen_cores.insert(core_items.clone()) {
+            continue;
+        }
+        let idx = variants.len();
+        variants.push(BuildVariant {
+            label: variant_label(idx),
+            starter_items: pick_variant_starters(ranked_starters, idx),
+            boots_items: top_boots.clone(),
+            core_items,
+            summoner_spells: pick_variant_summoners(ranked_summoners, idx),
+            win_rate: entry.win_rate,
+            pick_rate: entry.pick_rate,
+            games: entry.combo.play,
+            score: entry.score,
+        });
+        if variants.len() >= MAX_VARIANTS {
+            break;
+        }
+    }
+    variants
 }
 
 fn build_opgg_slot_priors(
@@ -243,10 +367,12 @@ fn combos_to_single_slot(
     baseline_wr: f32,
 ) -> Vec<SlotItemStat> {
     let mut agg: BTreeMap<u32, (u32, u32, f32)> = BTreeMap::new();
+    let mut total_games = 0_u32;
     for combo in combos {
         let Some(&item_id) = combo.ids.get(index) else {
             continue;
         };
+        total_games = total_games.saturating_add(combo.play);
         let entry = agg.entry(item_id).or_insert((0, 0, 0.0));
         entry.0 = entry.0.saturating_add(combo.win);
         entry.1 = entry.1.saturating_add(combo.play);
@@ -256,50 +382,87 @@ fn combos_to_single_slot(
     let mut stats: Vec<SlotItemStat> = agg
         .into_iter()
         .filter(|(_, (_, games, _))| *games > 0)
-        .map(|(item_id, (wins, games, pick_rate))| {
+        .map(|(item_id, (wins, games, raw_pick))| {
             let raw_wr = ratio_from_counts(wins, games);
             let smoothed =
                 bayesian_smooth_win_rate(raw_wr, games, baseline_wr, DEFAULT_BAYESIAN_PRIOR_WEIGHT);
+            let pick_rate = pick_rate_from_fraction(raw_pick, games, total_games);
+            let score = weighted_meta_score(raw_wr, pick_rate, games, baseline_wr);
             SlotItemStat {
                 item_id,
                 raw_win_rate: raw_wr,
                 smoothed_win_rate: smoothed,
-                pick_rate: pick_rate.clamp(0.0, 1.0),
+                pick_rate,
                 games,
+                score,
             }
         })
         .collect();
-    stats.sort_by(|a, b| b.smoothed_win_rate.total_cmp(&a.smoothed_win_rate));
+    stats.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| b.games.cmp(&a.games))
+    });
     stats
 }
 
-fn extract_rune_page(
+fn extract_rune_pages(
     pages: &[OpGgRunePage],
     runes: &[OpGgRuneBuild],
     query: &MetaQuery,
-) -> Option<RunePageRecommendation> {
-    let best = pages
+    baseline_wr: f32,
+) -> Vec<RunePageRecommendation> {
+    let candidates: Vec<&OpGgRuneBuild> = pages
         .iter()
         .flat_map(|page| page.builds.iter())
         .chain(runes.iter())
-        .next()?;
+        .filter(|build| {
+            let mut perks = build.primary_rune_ids.clone();
+            perks.extend_from_slice(&build.secondary_rune_ids);
+            build.play > 0
+                && is_valid_rune_setup(
+                    build.primary_page_id,
+                    build.secondary_page_id,
+                    &perks,
+                    &build.stat_mod_ids,
+                )
+        })
+        .collect();
 
-    let mut selected = best.primary_rune_ids.clone();
-    selected.extend_from_slice(&best.secondary_rune_ids);
-    let name = query.opponent_id.map_or_else(
-        || format!("OP.GG {} ({})", query.champion_key, query.role.cache_slug()),
-        |opp| format!("OP.GG {} vs #{opp}", query.champion_key),
+    let total_play = candidates
+        .iter()
+        .map(|build| build.play)
+        .fold(0_u32, u32::saturating_add);
+    let role_slug = query.role.cache_slug();
+    let base_name = query.opponent_id.map_or_else(
+        || format!("OP.GG {} ({role_slug})", query.champion_key),
+        |opp| format!("OP.GG {} ({role_slug}) vs #{opp}", query.champion_key),
     );
-    Some(RunePageRecommendation {
-        name,
-        primary_style_id: best.primary_page_id,
-        sub_style_id: best.secondary_page_id,
-        selected_perk_ids: selected,
-        stat_shard_ids: best.stat_mod_ids.clone(),
-        win_rate: ratio_from_counts(best.win, best.play),
-        pick_rate: best.pick_rate.clamp(0.0, 1.0),
-        matchup_specific: query.opponent_id.is_some(),
-    })
+
+    let ranked: Vec<RunePageRecommendation> = candidates
+        .into_iter()
+        .map(|build| {
+            let mut selected = build.primary_rune_ids.clone();
+            selected.extend_from_slice(&build.secondary_rune_ids);
+            let win_rate = ratio_from_counts(build.win, build.play);
+            let pick_rate = pick_rate_from_fraction(build.pick_rate, build.play, total_play);
+            let score = weighted_meta_score(win_rate, pick_rate, build.play, baseline_wr);
+            RunePageRecommendation {
+                name: base_name.clone(),
+                primary_style_id: build.primary_page_id,
+                sub_style_id: build.secondary_page_id,
+                selected_perk_ids: selected,
+                stat_shard_ids: build.stat_mod_ids.clone(),
+                win_rate,
+                pick_rate,
+                games: build.play,
+                score,
+                matchup_specific: query.opponent_id.is_some(),
+            }
+        })
+        .collect();
+
+    dedup_ranked_rune_pages(ranked, &base_name, MAX_VARIANTS)
 }
 
 fn extract_skills(
@@ -327,15 +490,14 @@ fn extract_skills(
     (priority, order)
 }
 
-fn extract_summoners(spells: &[OpGgItemCombo]) -> Option<[u32; 2]> {
-    let first = spells.first()?;
-    (first.ids.len() >= 2).then(|| [first.ids[0], first.ids[1]])
-}
-
 fn extract_counters(counters: &[OpGgCounter], baseline_wr: f32) -> Vec<CounterMatchup> {
+    let total_games = counters
+        .iter()
+        .map(|entry| entry.play)
+        .fold(0_u32, u32::saturating_add);
     let mut out: Vec<CounterMatchup> = counters
         .iter()
-        .filter(|entry| entry.play >= 30)
+        .filter(|entry| entry.play > 0)
         .map(|entry| {
             let raw_wr = ratio_from_counts(entry.win, entry.play);
             let smoothed = bayesian_smooth_win_rate(
@@ -344,14 +506,23 @@ fn extract_counters(counters: &[OpGgCounter], baseline_wr: f32) -> Vec<CounterMa
                 baseline_wr,
                 DEFAULT_BAYESIAN_PRIOR_WEIGHT,
             );
+            let pick_rate = ratio_from_counts(entry.play, total_games);
+            let counter_wr = (1.0 - raw_wr).clamp(0.0, 1.0);
+            let score = weighted_meta_score(counter_wr, pick_rate, entry.play, 1.0 - baseline_wr);
             CounterMatchup {
                 champion_id: entry.champion_id,
                 win_rate: smoothed,
+                pick_rate,
                 games: entry.play,
+                score,
             }
         })
         .collect();
-    out.sort_by(|a, b| a.win_rate.total_cmp(&b.win_rate));
+    out.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| b.games.cmp(&a.games))
+    });
     out.truncate(12);
     out
 }

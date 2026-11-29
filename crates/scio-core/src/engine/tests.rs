@@ -785,6 +785,7 @@ fn fixture_db() -> Result<PatchDatabase, CoreError> {
                 key: String::from(spec.key),
                 name: String::from(spec.key),
                 archetypes: spec.archetypes.to_vec(),
+                primary_role: None,
                 damage_profile: DamageProfile {
                     physical: spec.damage.0,
                     magic: spec.damage.1,
@@ -852,6 +853,7 @@ fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
         smoothed_win_rate: wr,
         pick_rate: pr,
         games: 5000,
+        score: wr,
     }
 }
 
@@ -863,6 +865,7 @@ fn build_meta(
 ) -> MetaBuildData {
     let slot_priors = priors.iter().cloned().collect();
     MetaBuildData {
+        schema_version: 2,
         source: MetaSource::Composite,
         patch: String::from("16.23.1"),
         champion_id,
@@ -874,6 +877,8 @@ fn build_meta(
         core_items,
         slot_priors,
         rune_page: None,
+        rune_pages: Vec::new(),
+        build_variants: Vec::new(),
         skill_priority: Vec::new(),
         skill_order: Vec::new(),
         summoner_spells: None,
@@ -2084,6 +2089,7 @@ fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
         smoothed_win_rate: 0.49,
         pick_rate: 0.02,
         games: 80,
+        score: 0.49,
     };
     let high_vol = SlotItemStat {
         item_id: 3157,
@@ -2091,6 +2097,7 @@ fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
         smoothed_win_rate: 0.56,
         pick_rate: 0.28,
         games: 25_000,
+        score: 0.56,
     };
     let meta = build_meta(
         103,
@@ -2137,7 +2144,7 @@ fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
 fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<(), CoreError> {
     use crate::config::ChampionPoolConfig;
     use crate::data::builtin::builtin_fallback_db;
-    use crate::engine::build_champ_select_bundle;
+    use crate::engine::{ChampSelectContext, build_champ_select_bundle};
     use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
     use crate::meta::types::MetaQuery;
     use crate::mock::MockEngine;
@@ -2148,36 +2155,33 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
         .load_scenario(MockScenarioId::ChampSelectRanked)
         .champ_select
         .ok_or(CoreError::OfflineCacheUnavailable)?;
-    let make_query = |champion_id, key, opponent_id| MetaQuery {
+    let query = |id, key: &str, opp| MetaQuery {
         patch: String::from("offline"),
-        champion_id,
+        champion_id: id,
         champion_key: String::from(key),
         role: LaneRole::Mid,
         elo: EloBracket::EmeraldPlus,
-        opponent_id,
+        opponent_id: opp,
     };
     let local_meta = build_fallback_meta(
-        &make_query(103, "Ahri", Some(238)),
+        &query(103, "Ahri", Some(238)),
         Some(&db),
         &NoopLcuRuneProvider,
     );
-    let opp_meta = build_fallback_meta(
-        &make_query(238, "Zed", None),
-        Some(&db),
-        &NoopLcuRuneProvider,
-    );
+    let opp_meta = build_fallback_meta(&query(238, "Zed", None), Some(&db), &NoopLcuRuneProvider);
     let pool = ChampionPoolConfig {
         mid: vec![String::from("Orianna")],
         ..ChampionPoolConfig::default()
     };
 
-    let bundle = build_champ_select_bundle(
-        &cs,
-        GameMode::RankedSolo,
-        local_meta,
-        Some(&opp_meta),
-        (&db, &pool, Some("Zed")),
-    );
+    let ctx = ChampSelectContext {
+        db: &db,
+        pool: &pool,
+        opponent_override: Some("Zed"),
+        role_override: None,
+    };
+    let bundle =
+        build_champ_select_bundle(&cs, GameMode::RankedSolo, local_meta, Some(&opp_meta), ctx);
     assert!(bundle.opponent_overridden && bundle.opponent_name == "Zed");
     assert!(
         bundle
@@ -2189,13 +2193,11 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
     assert_eq!(bundle.counters[0].champion_name, "Orianna");
     assert!(bundle.counters[0].in_pool && bundle.aram_modifiers.is_none());
 
-    let aram = build_champ_select_bundle(
-        &cs,
-        GameMode::AramMayhem,
-        bundle.meta,
-        None,
-        (&db, &pool, None),
-    );
+    let aram_ctx = ChampSelectContext {
+        opponent_override: None,
+        ..ctx
+    };
+    let aram = build_champ_select_bundle(&cs, GameMode::AramMayhem, bundle.meta, None, aram_ctx);
     assert!(aram.aram_modifiers.is_some());
     Ok(())
 }
@@ -2228,4 +2230,68 @@ fn builtin_fallback_evaluates_all_mock_ingame_scenarios() -> Result<(), CoreErro
         }
     }
     Ok(())
+}
+
+#[test]
+fn role_resolution_infers_champion_role_without_blind_mid_fallback() {
+    use crate::config::ChampionPoolConfig;
+    use crate::engine::resolve_lane_role;
+
+    let gnar_profile = ChampionProfile {
+        id: 150,
+        key: String::from("Gnar"),
+        name: String::from("Gnar"),
+        archetypes: vec![ChampionArchetype::Fighter, ChampionArchetype::Tank],
+        primary_role: None,
+        damage_profile: DamageProfile::default(),
+        scaling: ScalingCurve::default(),
+        aram_modifiers: AramBalanceModifiers::default(),
+    };
+    let (gnar_role, gnar_overridden) = resolve_lane_role(
+        GameMode::NormalDraft,
+        "FLEX",
+        None,
+        ("Gnar", Some(&gnar_profile), None),
+    );
+    assert_eq!(gnar_role, LaneRole::Top);
+    assert!(!gnar_overridden);
+
+    let (swapped_role, swapped_overridden) = resolve_lane_role(
+        GameMode::RankedSolo,
+        "TOP",
+        Some(LaneRole::Mid),
+        ("Gnar", Some(&gnar_profile), None),
+    );
+    assert_eq!(swapped_role, LaneRole::Mid);
+    assert!(swapped_overridden);
+
+    let pool = ChampionPoolConfig {
+        jungle: vec![String::from("Gnar")],
+        ..ChampionPoolConfig::default()
+    };
+    let (pool_role, _) = resolve_lane_role(
+        GameMode::NormalDraft,
+        "FLEX",
+        None,
+        ("Gnar", Some(&gnar_profile), Some(&pool)),
+    );
+    assert_eq!(pool_role, LaneRole::Jungle);
+
+    let meraki_support = ChampionProfile {
+        id: 999,
+        key: String::from("CustomMage"),
+        name: String::from("CustomMage"),
+        archetypes: vec![ChampionArchetype::Mage],
+        primary_role: Some(LaneRole::Support),
+        damage_profile: DamageProfile::default(),
+        scaling: ScalingCurve::default(),
+        aram_modifiers: AramBalanceModifiers::default(),
+    };
+    let (meraki_role, _) = resolve_lane_role(
+        GameMode::NormalDraft,
+        "",
+        None,
+        ("CustomMage", Some(&meraki_support), None),
+    );
+    assert_eq!(meraki_role, LaneRole::Support);
 }
