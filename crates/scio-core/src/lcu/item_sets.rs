@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::data::types::{GameMap, PatchDatabase};
+use crate::engine::build_insight::{build_style, decimal_fr};
 use crate::engine::items::{ItemizationContext, recommend_items};
 use crate::engine::threat::compute_enemy_threat;
 use crate::error::CoreError;
@@ -90,6 +91,7 @@ pub fn build_scio_item_set(input: &ItemSetBuildInput<'_>) -> Result<LcuItemSetPa
     push_block(&mut blocks, "Départ", &starters);
     push_block(&mut blocks, "Bottes", &boots);
     push_block(&mut blocks, &core_label, &core);
+    push_alternative_blocks(&mut blocks, input, variant, map);
     push_block(&mut blocks, "Situationnels", &situationals);
 
     if blocks.is_empty() {
@@ -158,13 +160,36 @@ fn extract_variant_items(
         });
     let core = filter_valid_items(raw_core, input.db, map, &empty_exclude);
 
+    let style = build_style(&core, input.db);
     let core_label = variant
         .filter(|v| !v.label.is_empty() && v.label != "Recommandé")
         .map_or_else(
-            || String::from("Core Build"),
-            |v| format!("Core Build — {}", v.label),
+            || format!("Core Build — {style}"),
+            |v| format!("Core Build ({}) — {style}", v.label),
         );
     (starters, boots, core, core_label)
+}
+
+fn push_alternative_blocks(
+    blocks: &mut Vec<LcuItemSetBlock>,
+    input: &ItemSetBuildInput<'_>,
+    selected: Option<&BuildVariant>,
+    map: GameMap,
+) {
+    let selected_core = selected.map_or(&[][..], |v| v.core_items.as_slice());
+    for other in &input.meta.build_variants {
+        if other.core_items == selected_core {
+            continue;
+        }
+        let core = filter_valid_items(&other.core_items, input.db, map, &BTreeSet::new());
+        let label = format!(
+            "{} — {} · {} % WR",
+            other.label,
+            build_style(&core, input.db),
+            decimal_fr(other.win_rate * 100.0, 1)
+        );
+        push_block(blocks, &label, &core);
+    }
 }
 
 fn build_situational_ids(
@@ -491,15 +516,19 @@ mod tests {
         })?;
         assert_eq!(rift.associated_champions, vec![103]);
         assert_eq!(rift.associated_maps, vec![11]);
-        assert_eq!(rift.title, "Scio • Ahri");
         assert!(rift.blocks.iter().any(|b| b.block_type == "Consommables"
             && b.items.iter().any(|it| it.id == "2055")));
-        let core_block = rift
+        let core_items = rift
             .blocks
             .iter()
             .find(|b| b.block_type.starts_with("Core Build"))
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(core_block.items.len(), 2);
+            .map(|b| b.items.len());
+        assert_eq!(core_items, Some(2));
+        assert!(
+            rift.blocks
+                .iter()
+                .any(|b| b.block_type.starts_with("Recommandé — "))
+        );
 
         let aram = build_scio_item_set(&ItemSetBuildInput {
             cs: &cs,

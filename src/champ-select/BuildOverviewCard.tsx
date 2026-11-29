@@ -5,6 +5,7 @@ import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl, summonerIconById } from "../shared/icons";
 import { summonerSpellName } from "../shared/runes";
 import type {
+  BuildInsight,
   BuildVariant,
   ChampSelectBundle,
   ChampSelectState,
@@ -87,6 +88,49 @@ function SkillOrderGrid(props: { readonly priority: readonly SkillKey[]; readonl
   );
 }
 
+function InsightList(props: { readonly items: readonly string[]; readonly positive: boolean }): JSX.Element {
+  return (
+    <ul class="space-y-0.5">
+      <For each={props.items}>
+        {(item) => (
+          <li class="flex gap-1.5 text-xs leading-snug">
+            <span class="font-bold" classList={{ "text-success": props.positive, "text-error": !props.positive }}>
+              {props.positive ? "+" : "−"}
+            </span>
+            <span class="text-base-content/85">{item}</span>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
+
+function BuildInsightPanel(props: { readonly insight: BuildInsight; readonly hasAlternatives: boolean }): JSX.Element {
+  return (
+    <div class="space-y-2 rounded-sm bg-base-100/60 p-2.5 ring-1 ring-line">
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
+        <span class="font-semibold text-accent">{props.insight.style}</span>
+        <Show when={props.insight.signatureItems.length > 0}>
+          <span class="text-muted">se distingue par {props.insight.signatureItems.join(", ")}</span>
+        </Show>
+      </div>
+      <Show
+        when={props.insight.pros.length > 0 || props.insight.cons.length > 0}
+        fallback={
+          <Show when={props.hasAlternatives}>
+            <span class="text-xs text-muted">Pas de différence marquée avec les autres builds.</span>
+          </Show>
+        }
+      >
+        <div class="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+          <InsightList items={props.insight.pros} positive />
+          <InsightList items={props.insight.cons} positive={false} />
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 function BuildVariantHeader(props: {
   readonly variants: readonly ResolvedBuildVariant[];
   readonly activeVariant: ResolvedBuildVariant | null;
@@ -114,6 +158,7 @@ function BuildVariantHeader(props: {
                   onClick={() => { props.onSelect(idx()); }}
                 >
                   <span>{variant.label}</span>
+                  <span class="text-[11px] font-normal opacity-80">{variant.insight.style}</span>
                   <span class="text-[11px] opacity-80 tabular-nums">{formatWinRate(variant.winRate)}</span>
                 </button>
               )}
@@ -156,7 +201,9 @@ function BuildVariantHeader(props: {
             {props.imported ? "✓ Set importé" : "Importer le set d'items (1 clic)"}
           </Show>
         </button>
-        <span class="text-[10px] text-muted">Boutique LoL • préserve tes sets perso</span>
+        <span class="text-[10px] text-muted">
+          Boutique LoL • {props.variants.length > 1 ? "inclut les alternatives • " : ""}préserve tes sets perso
+        </span>
       </div>
     </div>
   );
@@ -213,6 +260,11 @@ export function BuildOverviewCard(props: {
         onSelect={(idx) => { props.onSelectVariant(idx); }}
         onImport={() => { void props.onImportItemSet(activeRawVariant(), variantKey()); }}
       />
+      <Show when={activeVariant()}>
+        {(variant) => (
+          <BuildInsightPanel insight={variant().insight} hasAlternatives={props.bundle.buildVariants.length > 1} />
+        )}
+      </Show>
       <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
         <Show when={starters().length > 0}>
           <ItemStep label="Départ" items={starters()} />
