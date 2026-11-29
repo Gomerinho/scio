@@ -31,33 +31,33 @@ const MODES: readonly (readonly [string, string])[] = [
 
 export function OverlayGuide(): JSX.Element {
   return (
-    <aside class="scio-panel space-y-4 p-4 text-[13px] leading-relaxed">
-      <div>
-        <h2 class="scio-label">Lire l&apos;overlay</h2>
-        <p class="mt-1 text-base-content/60">
-          En jeu, chaque widget se lit d&apos;un coup d&apos;œil. Les détails apparaissent au survol ou en mode interactif.
-        </p>
+    <details class="scio-panel text-[13px] leading-relaxed">
+      <summary class="cursor-pointer px-4 py-2.5">
+        <span class="scio-label">Lire l&apos;overlay</span>
+        <span class="ml-3 text-xs text-muted">Chaque widget se lit d&apos;un coup d&apos;œil ; les détails apparaissent au survol ou en mode interactif.</span>
+      </summary>
+      <div class="grid gap-4 border-t border-line p-4 md:grid-cols-2 xl:grid-cols-3">
+        <For each={SECTIONS}>
+          {([title, body]) => (
+            <section>
+              <h3 class="font-semibold">{title}</h3>
+              <p class="text-base-content/65">{body}</p>
+            </section>
+          )}
+        </For>
+        <section>
+          <h3 class="font-semibold">Modes</h3>
+          <ul class="mt-1 space-y-1 text-base-content/65">
+            <For each={MODES}>
+              {([mode, body]) => (
+                <li>
+                  <span class="font-semibold text-base-content/85">{mode}</span> : {body}
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
       </div>
-      <For each={SECTIONS}>
-        {([title, body]) => (
-          <section>
-            <h3 class="font-semibold">{title}</h3>
-            <p class="text-base-content/65">{body}</p>
-          </section>
-        )}
-      </For>
-      <section class="border-t border-line pt-3">
-        <h3 class="font-semibold">Modes</h3>
-        <ul class="mt-1 space-y-1 text-base-content/65">
-          <For each={MODES}>
-            {([mode, body]) => (
-              <li>
-                <span class="font-semibold text-base-content/85">{mode}</span> : {body}
-              </li>
-            )}
-          </For>
-        </ul>
-      </section>
-    </aside>
+    </details>
   );
 }

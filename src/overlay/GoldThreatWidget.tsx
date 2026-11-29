@@ -1,6 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatGold, formatGoldShort } from "../shared/format";
+import { formatGold, formatGoldCompact, formatGoldShort, formatPercent, goldDiffTone } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl } from "../shared/icons";
 import type {
@@ -17,19 +17,8 @@ interface GoldThreatWidgetProps {
   readonly interactive: boolean;
 }
 
-function diffClass(diff: number): string {
-  if (diff > 0) {
-    return "text-success";
-  }
-  return diff < 0 ? "text-error" : "text-base-content";
-}
-
-function pct(ratio: number): string {
-  return `${String(Math.round(ratio * 100))}%`;
-}
-
 function damageTitle(threat: EnemyThreatProfile): string {
-  return `Dégâts ennemis : ${pct(threat.magicShare)} AP • ${pct(threat.physicalShare)} AD • ${pct(threat.trueShare)} brut`;
+  return `Dégâts ennemis : ${formatPercent(threat.magicShare)} AP • ${formatPercent(threat.physicalShare)} AD • ${formatPercent(threat.trueShare)} brut`;
 }
 
 function DamageEdge(props: { readonly threat: EnemyThreatProfile }): JSX.Element {
@@ -92,7 +81,7 @@ function EnemyGoldRow(props: { readonly players: readonly PlayerGoldBreakdown[] 
                 <span class="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-gold" />
               </Show>
             </div>
-            <span class="text-[9px] tabular-nums text-base-content/70">{formatGoldShort(enemy.equippedGold).replace("+", "")}</span>
+            <span class="text-[9px] tabular-nums text-base-content/70">{formatGoldCompact(enemy.equippedGold)}</span>
           </div>
         )}
       </For>
@@ -113,13 +102,13 @@ export function GoldThreatWidget(props: GoldThreatWidgetProps): JSX.Element {
       <div class="flex items-center gap-3">
         <div class="flex items-baseline gap-1" title="Écart d'or équipé entre les équipes">
           <span class="text-[9px] font-semibold uppercase tracking-wider text-muted">Éq.</span>
-          <span class={`text-[15px] font-bold tabular-nums ${diffClass(teamDiff())}`}>{formatGoldShort(teamDiff())}</span>
+          <span class={`text-[15px] font-bold tabular-nums ${goldDiffTone(teamDiff())}`}>{formatGoldShort(teamDiff())}</span>
         </div>
         <Show when={props.decision?.gold.laneDiff}>
           {(lane) => (
             <div class="ml-auto flex items-center gap-1" title={`Écart d'or avec ${lane().opponentChampion}`}>
               <GameIcon src={championIconUrl(lane().opponentChampion)} label={lane().opponentChampion} size={16} round />
-              <span class={`text-[13px] font-bold tabular-nums ${diffClass(lane().diff)}`}>{formatGoldShort(lane().diff)}</span>
+              <span class={`text-[13px] font-bold tabular-nums ${goldDiffTone(lane().diff)}`}>{formatGoldShort(lane().diff)}</span>
             </div>
           )}
         </Show>
