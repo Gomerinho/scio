@@ -130,12 +130,13 @@ Pousser un tag `v*` (ex. `git tag v0.1.0 && git push origin v0.1.0`) exécute la
 La clé publique Ed25519 est dans `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). La clé privée n'est **jamais** versionnée ; elle est fournie à la CI via deux secrets GitHub Actions :
 
 ```bash
-gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/scio.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/scio.key.password
+gh secret set TAURI_SIGNING_PRIVATE_KEY --env release < ~/.tauri/scio.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release < ~/.tauri/scio.key.password
 ```
 
+- Les secrets sont des secrets de l'environnement GitHub `release`, limité aux tags `v*` : seules les releases signent ; PR et branches construisent sans signature.
 - Avec le secret, le job Windows produit `Scio_<version>_x64-setup.exe.sig` et le job `release` publie `latest.json` (version, notes, `pub_date`, URL et signature de l'installeur).
-- Sans secret (PR externes), l'installeur est construit sans artefacts de mise à jour ; un tag `v*` sans secret échoue volontairement.
+- Sans secret (PR, branches), l'installeur est construit sans artefacts de mise à jour ; un tag `v*` sans secret échoue volontairement.
 - Build local signé : `TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/scio.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/scio.key.password)" pnpm tauri:build`. Sans clé : `pnpm tauri:build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
 - Perdre la clé privée empêche toute mise à jour des installations existantes : sauvegardez-la hors du dépôt.
 
@@ -144,3 +145,9 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/scio.key.password
 ## Documentation technique
 - [Architecture & Spécification Produit](docs/ARCHITECTURE.md)
 - [Moteur Décisionnel & Itemisation](docs/DECISION_ENGINE.md)
+
+---
+
+## Licence & mentions légales
+- Code distribué sous licence [MIT](LICENSE).
+- Scio isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

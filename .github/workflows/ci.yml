@@ -153,6 +153,7 @@ jobs:
   windows-package:
     name: Windows — NSIS & Portable Packaging
     runs-on: windows-latest
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
@@ -225,6 +226,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target/release/scio.exe" (Join-Path $stage "Scio.exe")
           Copy-Item "README.md" (Join-Path $stage "README.md")
+          Copy-Item "LICENSE" (Join-Path $stage "LICENSE")
           $zipPath = Join-Path $outDir "Scio_${version}_x64_portable.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Force
 
