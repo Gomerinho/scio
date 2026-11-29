@@ -139,6 +139,8 @@ struct RawCherryAugment {
     augment_display_tags: Vec<String>,
     #[serde(default)]
     augment_small_icon_path: String,
+    #[serde(default)]
+    augment_large_icon_path: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -163,6 +165,8 @@ struct RawArenaAugment {
     rarity: u8,
     #[serde(default)]
     icon_small: String,
+    #[serde(default)]
+    icon_large: String,
     #[serde(default)]
     data_values: BTreeMap<String, Value>,
 }
@@ -667,6 +671,7 @@ fn merge_arena_augments(
                 tags: Vec::new(),
                 is_aram_mayhem: false,
                 icon: normalize_cdragon_asset_path(&aug.icon_small),
+                icon_large: normalize_cdragon_asset_path(&aug.icon_large),
             },
         );
     }
@@ -720,6 +725,7 @@ fn merge_cherry_augments(
                 tags: aug.augment_display_tags,
                 is_aram_mayhem,
                 icon: normalize_cdragon_asset_path(&aug.augment_small_icon_path),
+                icon_large: normalize_cdragon_asset_path(&aug.augment_large_icon_path),
             },
         );
     }

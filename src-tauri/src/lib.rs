@@ -1,5 +1,6 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
+pub mod augment_watcher;
 pub mod connectors;
 pub mod error;
 pub mod logging;
@@ -14,6 +15,7 @@ use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
 use scio_core::ai::coordinator::AiCoordinator;
 use scio_core::ai::types::{AugmentAdviceEnvelope, DecisionAdvisor, MatchAdviceEnvelope};
+use scio_core::augment_vision::watch::DetectedAugments;
 use scio_core::config::{
     AiConfig, AiProvider, AppConfig, ChampionPoolConfig, DataSourceMode, EloBracket,
 };
@@ -122,6 +124,7 @@ pub(crate) struct AppRuntime {
     pub(crate) auto_item_set: AutoItemSetState,
     pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant)>,
     pub(crate) champ_select_build: Option<ChampSelectBuildPin>,
+    pub(crate) detected_augments: Option<DetectedAugments>,
     pub(crate) _log_guard: Option<LogGuard>,
 }
 
@@ -180,6 +183,7 @@ impl AppController {
                 auto_item_set: AutoItemSetState::default(),
                 cached_meta: Vec::new(),
                 champ_select_build: None,
+                detected_augments: None,
                 _log_guard: log_guard,
             }),
             coordinator: AsyncMutex::new(coordinator),
@@ -1373,8 +1377,9 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let cache_dir = app.path().app_cache_dir()?;
     let log_dir = app.path().app_log_dir()?;
     let log_guard = logging::init(&log_dir).ok();
-    let controller = AppController::new(config_dir.join("config.toml"), cache_dir, log_guard)
-        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    let controller =
+        AppController::new(config_dir.join("config.toml"), cache_dir.clone(), log_guard)
+            .map_err(|err| std::io::Error::other(err.to_string()))?;
     let (initial_autostart, initial_hotkeys) = controller
         .with_runtime(|rt| Ok((rt.config.autostart, rt.config.hotkeys.clone())))
         .map_err(|err| std::io::Error::other(err.to_string()))?;
@@ -1396,6 +1401,7 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     window::spawn_overlay_watcher(app_handle.clone());
     spawn_patch_sync_loop(app_handle.clone());
     spawn_poller(app_handle.clone());
+    augment_watcher::spawn(app_handle.clone(), cache_dir);
     info!("Scio démarré");
     Ok(())
 }
@@ -1534,6 +1540,7 @@ mod tests {
                 auto_item_set: AutoItemSetState::default(),
                 cached_meta: Vec::new(),
                 champ_select_build: None,
+                detected_augments: None,
                 _log_guard: None,
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),

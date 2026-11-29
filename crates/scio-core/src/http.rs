@@ -69,29 +69,44 @@ impl ReqwestHttpClient {
             })?;
         Ok(Self { client })
     }
+
+    async fn get_ok(&self, url: &str) -> Result<reqwest::Response, CoreError> {
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|err| CoreError::Http {
+                url: url.to_owned(),
+                message: err.to_string(),
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(CoreError::Http {
+                url: url.to_owned(),
+                message: format!("statut HTTP {}", status.as_u16()),
+            });
+        }
+        Ok(response)
+    }
+
+    pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>, CoreError> {
+        let response = self.get_ok(url).await?;
+        response
+            .bytes()
+            .await
+            .map(|bytes| bytes.to_vec())
+            .map_err(|err| CoreError::Http {
+                url: url.to_owned(),
+                message: err.to_string(),
+            })
+    }
 }
 
 impl HttpClient for ReqwestHttpClient {
     fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
         Box::pin(async move {
-            let response = self
-                .client
-                .get(url)
-                .send()
-                .await
-                .map_err(|err| CoreError::Http {
-                    url: url.to_owned(),
-                    message: err.to_string(),
-                })?;
-
-            let status = response.status();
-            if !status.is_success() {
-                return Err(CoreError::Http {
-                    url: url.to_owned(),
-                    message: format!("statut HTTP {}", status.as_u16()),
-                });
-            }
-
+            let response = self.get_ok(url).await?;
             response.text().await.map_err(|err| CoreError::Http {
                 url: url.to_owned(),
                 message: err.to_string(),

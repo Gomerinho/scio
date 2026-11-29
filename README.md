@@ -12,9 +12,9 @@
   - **Timers d'objectifs épiques** *(Faille de l'invocateur)* : Dragon / Âme, Larves du Néant, Héraut de la Faille et Baron Nashor avec rappels visuels à `60s`, `30s` et `10s` et alerte sonore discrète optionnelle.
   - **Conseiller d'itemisation adaptative & panier au back** : ancrage sur le Core Build + winrates par slot, ordre prioritaire des composants et panier optimal calculé sur votre or exact en poche.
   - **Tracker des sorts d'invocateur ennemis** : calcul automatique des cooldowns réels (Bottes de lucidité, Savoir cosmique, +70 Haste en ARAM/Mayhem), clic gauche pour démarrer, `-10s`, clic droit pour réinitialiser.
-  - **ARAM & ARAM: Mayhem** : modificateurs d'équilibrage du champion et aide au choix parmi 3 augments (+ décision *Reroll*).
+  - **ARAM & ARAM: Mayhem** : modificateurs d'équilibrage du champion et aide au choix parmi 3 augments (+ décision *Reroll*). Les augments proposés sont **détectés automatiquement** par capture de la fenêtre du jeu (`PrintWindow`, sans lecture mémoire) et comparaison avec les icônes officielles du patch, uniquement quand un choix est attendu (début de partie, niveaux 7, 11 et 15) ; l'augment choisi est déduit de la carte restante à l'écran. La saisie manuelle reste disponible en secours.
 - **System Tray & instance unique** : fermer la fenêtre principale masque Scio dans la zone de notification Windows. Un clic sur l'icône, *« Ouvrir Scio »* ou une relance de l'exécutable réaffiche la fenêtre existante sans dupliquer le processus.
-- **Conforme Riot Games & Vanguard** : aucune lecture/écriture mémoire, aucune injection DirectX/DLL, aucune automatisation de draft ou matchmaking, aucune clé API Riot requise. Scio utilise uniquement l'API LCU locale et la Live Client Data API (`127.0.0.1:2999`).
+- **Conforme Riot Games & Vanguard** : aucune lecture/écriture mémoire, aucune injection DirectX/DLL, aucune automatisation de draft ou matchmaking, aucune clé API Riot requise. Scio utilise uniquement l'API LCU locale, la Live Client Data API (`127.0.0.1:2999`) et, en *ARAM: Mayhem*, une capture d'image de la fenêtre du jeu pour reconnaître les augments.
 
 ---
 
@@ -66,7 +66,7 @@ Par défaut, l'overlay est **100 % click-through** afin de n'intercepter aucun c
 | --- | --- |
 | `F8` | Afficher / Masquer l'overlay complet |
 | `Alt+Shift+E` | **Mode Édition** : déplacer, redimensionner et ajuster l'opacité de chaque widget (sauvegardé en `%` relatifs) |
-| `Alt+Shift+C` | **Mode Interactif** : déverrouillage ponctuel pour cliquer un timer de sort d'invocateur, inspecter un item ou saisir les 3 augments Mayhem (re-verrouillage automatique ou via `Échap`) |
+| `Alt+Shift+C` | **Mode Interactif** : déverrouillage ponctuel pour cliquer un timer de sort d'invocateur, inspecter un item ou corriger les 3 augments Mayhem (re-verrouillage automatique ou via `Échap`) |
 
 ---
 
