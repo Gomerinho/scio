@@ -7,7 +7,7 @@ import { OverlayView, type ItemAdvisorAiProps } from "./overlay/OverlayView";
 import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
-import { createScioStore, type ScioStore } from "./shared/store";
+import { createScioStore, createUpdater, type ScioStore, type Updater } from "./shared/store";
 import type { BuildVariant, RunePageRecommendation } from "./shared/types";
 
 function isOverlayWindow(): boolean {
@@ -105,6 +105,7 @@ function importChampSelectItemSet(
 function TabContent(props: {
   readonly tab: ActiveTab;
   readonly store: ScioStore;
+  readonly updater: Updater;
 }): JSX.Element {
   const isLoading = (): boolean =>
     props.store.snapshot().phase === "client" &&
@@ -159,6 +160,7 @@ function TabContent(props: {
           secretStatus={props.store.secretStatus()}
           patchStatus={props.store.patchStatus()}
           syncingPatch={props.store.syncingPatch()}
+          updater={props.updater}
           onSave={(next) => void props.store.updateConfig(next)}
           onSaveApiKey={(provider, key) => void props.store.saveApiKey(provider, key)}
           onClearApiKey={(provider) => void props.store.clearApiKey(provider)}
@@ -172,6 +174,7 @@ function TabContent(props: {
 function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   const [tab, setTab] = createSignal<ActiveTab>("champSelect");
   const phase = createMemo(() => props.store.snapshot().phase);
+  const updater = createUpdater(phase);
 
   createEffect(() => {
     const current = phase();
@@ -187,6 +190,7 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
       <AppHeader
         store={props.store}
         phase={phase()}
+        updater={updater}
         tab={tab()}
         onSelectTab={(next) => {
           setTab(next);
@@ -213,7 +217,7 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           {(note) => <p class="text-xs text-muted">{note()}</p>}
         </Show>
 
-        <TabContent tab={tab()} store={props.store} />
+        <TabContent tab={tab()} store={props.store} updater={updater} />
       </main>
 
       <Show when={import.meta.env.DEV}>

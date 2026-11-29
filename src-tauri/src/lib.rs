@@ -3,6 +3,7 @@
 pub mod connectors;
 pub mod error;
 pub mod logging;
+pub mod updater;
 pub mod window;
 
 use std::path::PathBuf;
@@ -1332,6 +1333,7 @@ pub fn run() {
                 .arg("--minimized")
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(handle_global_shortcut)
@@ -1366,7 +1368,9 @@ pub fn run() {
             mock_select_scenario,
             mock_advance_time,
             mock_simulate_back,
-            mock_reroll_augments
+            mock_reroll_augments,
+            updater::check_for_update,
+            updater::install_update
         ])
         .run(tauri::generate_context!());
 

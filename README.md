@@ -31,6 +31,13 @@ Téléchargez la dernière version depuis la page **GitHub Releases** :
 ### 2. Archive portable (`.zip`)
 - Décompressez `Scio_<version>_x64_portable.zip` dans le dossier de votre choix puis lancez `Scio.exe`.
 - Requiert **Microsoft Edge WebView2 Runtime** (déjà préinstallé sur Windows 11 et sur la majorité des installations Windows 10 à jour).
+- Pas de mise à jour automatique : téléchargez la nouvelle archive depuis GitHub Releases.
+
+### Mises à jour automatiques (installeur NSIS)
+- Au démarrage (option désactivable dans *Paramètres → Mises à jour*) et via le bouton *« Rechercher une mise à jour »*, Scio interroge `latest.json` de la dernière GitHub Release (les pré-releases sont ignorées).
+- Un bandeau propose *« Mettre à jour et redémarrer »* : l'installeur est téléchargé, sa signature Ed25519 vérifiée, puis installé en mode passif (sans UAC) avant de relancer Scio.
+- **Jamais en partie** : aucune vérification, aucun téléchargement ni redémarrage pendant le Champ Select ou une partie ; l'installation attend le retour au client.
+- La configuration (`config.toml`, Champion Pool, `ai_secrets.json`) vit dans `%APPDATA%` et est conservée.
 
 > **Note SmartScreen & intégrité** : les binaires publiés ne sont pas signés Authenticode ; Windows SmartScreen peut afficher un avertissement au premier lancement (*Informations complémentaires → Exécuter quand même*). Un fichier `SHA256SUMS.txt` est joint à chaque release pour vérifier l'empreinte des archives.
 
@@ -119,8 +126,28 @@ pnpm smoke:tauri
 ### Publication d'une GitHub Release
 Pousser un tag `v*` (ex. `git tag v0.1.0 && git push origin v0.1.0`) exécute la CI complète (Linux + Windows), génère l'installeur NSIS, l'archive portable `.zip` (embarquant ce `README.md`) et `SHA256SUMS.txt`, puis publie automatiquement la GitHub Release.
 
+#### Signature des mises à jour
+La clé publique Ed25519 est dans `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). La clé privée n'est **jamais** versionnée ; elle est fournie à la CI via deux secrets GitHub Actions :
+
+```bash
+gh secret set TAURI_SIGNING_PRIVATE_KEY --env release < ~/.tauri/scio.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release < ~/.tauri/scio.key.password
+```
+
+- Les secrets sont des secrets de l'environnement GitHub `release`, limité aux tags `v*` : seules les releases signent ; PR et branches construisent sans signature.
+- Avec le secret, le job Windows produit `Scio_<version>_x64-setup.exe.sig` et le job `release` publie `latest.json` (version, notes, `pub_date`, URL et signature de l'installeur).
+- Sans secret (PR, branches), l'installeur est construit sans artefacts de mise à jour ; un tag `v*` sans secret échoue volontairement.
+- Build local signé : `TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/scio.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/scio.key.password)" pnpm tauri:build`. Sans clé : `pnpm tauri:build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
+- Perdre la clé privée empêche toute mise à jour des installations existantes : sauvegardez-la hors du dépôt.
+
 ---
 
 ## Documentation technique
 - [Architecture & Spécification Produit](docs/ARCHITECTURE.md)
 - [Moteur Décisionnel & Itemisation](docs/DECISION_ENGINE.md)
+
+---
+
+## Licence & mentions légales
+- Code distribué sous licence [MIT](LICENSE).
+- Scio isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

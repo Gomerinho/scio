@@ -45,6 +45,8 @@ import type {
   SecretStatus,
 } from "./types";
 
+export { createUpdater, type Updater } from "./updater";
+
 export interface ScioStore {
   readonly snapshot: Accessor<AppSnapshot>;
   readonly config: Accessor<AppConfig>;

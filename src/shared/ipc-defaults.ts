@@ -38,6 +38,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   eloBracket: "emeraldPlus",
   autostart: false,
   autoHideMainOnGameStart: false,
+  autoCheckUpdates: true,
   dataSource: "live",
   lcuLockfilePath: "",
   championPool: {
