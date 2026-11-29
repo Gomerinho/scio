@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { resolveTarget, type TargetInfo } from "../overlay/ItemAdvisorWidget";
+import { bootsTiming, resolveTarget, type TargetInfo } from "../overlay/ItemAdvisorWidget";
 import { formatGold, formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl } from "../shared/icons";
@@ -62,11 +62,16 @@ function OptionRow(props: {
   );
 }
 
-function BootsRow(props: { readonly boots: readonly ScoredItemRecommendation[]; readonly bestId: number | null }): JSX.Element {
+function BootsRow(props: {
+  readonly boots: readonly ScoredItemRecommendation[];
+  readonly bestId: number | null;
+  readonly timing: string;
+}): JSX.Element {
   return (
     <Show when={props.boots.length > 0}>
       <div class="space-y-1.5 border-t border-line px-4 py-3">
         <h3 class="scio-label">Bottes</h3>
+        <p class="text-xs font-semibold text-primary">{props.timing}</p>
         <For each={props.boots}>
           {(boots) => (
             <div class="flex items-center gap-2 text-xs" classList={{ "opacity-60": boots.itemId !== props.bestId }}>
@@ -94,7 +99,7 @@ export function ItemPlanPanel(props: {
       <PanelHeader title="Prochain item" aside={() => <span>Clique une option pour la viser</span>} />
       <Show when={target()} fallback={<p class="px-4 py-3 text-sm text-muted">Build complet.</p>}>
         {(info) => (
-          <TargetCard target={info()} reason={items().find((item) => item.itemId === info().itemId)?.detailedReason ?? null} />
+          <TargetCard target={info()} reason={items().find((item) => item.itemId === info().itemId)?.detailedReason ?? info().reason} />
         )}
       </Show>
       <div class="space-y-0.5 border-t border-line px-2 py-2">
@@ -112,6 +117,7 @@ export function ItemPlanPanel(props: {
       <BootsRow
         boots={props.decision.itemization.bootsCandidates}
         bestId={props.decision.itemization.bootsRecommendation?.itemId ?? null}
+        timing={bootsTiming(props.decision.itemization)}
       />
     </section>
   );

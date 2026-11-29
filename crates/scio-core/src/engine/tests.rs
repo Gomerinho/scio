@@ -1246,6 +1246,48 @@ fn slot1_preserves_core_while_boots_adapt_to_enemy_threat() -> Result<(), CoreEr
 }
 
 #[test]
+fn started_item_stays_target_and_boots_come_right_after_first_item() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let evaluate = |ahri_items: &[u32]| {
+        let players = vec![
+            player(("Ahri", "ORDER", "MID"), 9, (2, 1, 1, 90), ahri_items, true),
+            player(("Syndra", "CHAOS", "MID"), 9, (1, 2, 1, 85), &[6655], false),
+        ];
+        evaluate_match(
+            &make_in_game("Ahri", 700, 400, 4, players),
+            GameMode::RankedSolo,
+            &db,
+            &ahri_meta(),
+        )
+    };
+
+    let started = evaluate(&[3145, 1001]);
+    let first = started.itemization.recommended_items.first();
+    assert_eq!(first.map(|r| r.item_id), Some(6655));
+    assert_eq!(
+        first.map(|r| r.short_reason.as_str()),
+        Some("Item en cours")
+    );
+    assert!(!started.itemization.boots_due);
+
+    let after_first_item = evaluate(&[3118, 1001]);
+    assert!(after_first_item.itemization.boots_due);
+    let boots_id = after_first_item
+        .itemization
+        .boots_recommendation
+        .as_ref()
+        .map(|b| b.item_id);
+    assert_eq!(
+        after_first_item
+            .component_order
+            .as_ref()
+            .map(|o| o.target_item_id),
+        boots_id
+    );
+    Ok(())
+}
+
+#[test]
 fn slot3_pivots_to_liandry_for_double_hp_tanks() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let tank_players = vec![

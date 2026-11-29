@@ -41,8 +41,8 @@ use scio_core::secrets::{
     SecretStatus, clear_api_key, load_secret_status, read_api_key, set_api_key,
 };
 use scio_core::state::{
-    AppPhase, AppSnapshot, ChampSelectState, GameMode, MayhemAugmentSnapshot, MockScenarioId,
-    OverlayInteractionMode, OverlayStatus, OverlayVisibilityState, StateMachine,
+    AppPhase, AppSnapshot, ChampSelectState, GameMode, InGameState, MayhemAugmentSnapshot,
+    MockScenarioId, OverlayInteractionMode, OverlayStatus, OverlayVisibilityState, StateMachine,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -99,6 +99,12 @@ pub(crate) struct AutoItemSetState {
     pub(crate) in_flight: bool,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct ChampSelectBuildPin {
+    pub(crate) query: MetaQuery,
+    pub(crate) core_items: Option<Vec<u32>>,
+}
+
 #[derive(Debug)]
 pub(crate) struct AppRuntime {
     pub(crate) machine: StateMachine,
@@ -115,6 +121,7 @@ pub(crate) struct AppRuntime {
     pub(crate) last_lcu_patch_attempt: Option<String>,
     pub(crate) auto_item_set: AutoItemSetState,
     pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant)>,
+    pub(crate) champ_select_build: Option<ChampSelectBuildPin>,
     pub(crate) _log_guard: Option<LogGuard>,
 }
 
@@ -172,6 +179,7 @@ impl AppController {
                 last_lcu_patch_attempt: None,
                 auto_item_set: AutoItemSetState::default(),
                 cached_meta: Vec::new(),
+                champ_select_build: None,
                 _log_guard: log_guard,
             }),
             coordinator: AsyncMutex::new(coordinator),
@@ -547,6 +555,54 @@ async fn get_champion_meta(
     resolve_meta_with_policy(&controller, &query, &db, local_only).await
 }
 
+fn pin_champ_select_build(
+    controller: &AppController,
+    query: &MetaQuery,
+    core_items: Option<Vec<u32>>,
+) {
+    let _ = controller.with_runtime(|rt| {
+        let kept = rt
+            .champ_select_build
+            .take()
+            .filter(|pin| {
+                pin.query.champion_id == query.champion_id && pin.query.role == query.role
+            })
+            .and_then(|pin| pin.core_items);
+        rt.champ_select_build = Some(ChampSelectBuildPin {
+            query: query.clone(),
+            core_items: core_items.or(kept),
+        });
+        Ok(())
+    });
+}
+
+async fn resolve_match_meta(
+    controller: &AppController,
+    in_game: &InGameState,
+    mode: GameMode,
+) -> Result<(Arc<PatchDatabase>, MetaBuildData), String> {
+    let (elo, patch, db, local_only) = resolve_active_db(controller)?;
+    let live_query = meta_query_for_match(in_game, mode, patch, elo, &db);
+    let pin = controller
+        .with_runtime(|rt| Ok(rt.champ_select_build.clone()))
+        .ok()
+        .flatten()
+        .filter(|pin| {
+            pin.query.champion_id == live_query.champion_id
+                && pin.query.patch == live_query.patch
+                && pin.query.elo == live_query.elo
+        });
+    let query = pin.as_ref().map_or(live_query, |p| p.query.clone());
+    let mut meta = resolve_meta_with_policy(controller, &query, &db, local_only).await?;
+    if let Some(core) = pin
+        .and_then(|p| p.core_items)
+        .filter(|core| !core.is_empty())
+    {
+        meta.core_items = core;
+    }
+    Ok((db, meta))
+}
+
 #[tauri::command]
 async fn get_match_decision(
     controller: State<'_, AppController>,
@@ -565,9 +621,7 @@ async fn get_match_decision(
         return Err(String::from("aucune partie active"));
     };
 
-    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
-    let query = meta_query_for_match(&in_game, mode, patch, elo, &db);
-    let meta = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
+    let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
     Ok(evaluate_match_for_target(
         &in_game,
         mode,
@@ -620,9 +674,7 @@ async fn get_ai_match_advice(
     let Some(in_game) = in_game else {
         return Err(String::from("aucune partie active"));
     };
-    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
-    let query = meta_query_for_match(&in_game, mode, patch, elo, &db);
-    let meta = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
+    let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
     let decision = evaluate_match_for_target(&in_game, mode, &db, &meta, target_item_id);
     let ctx = build_match_context(&in_game, mode, &decision, &db);
     let (ai_cfg, advisor) = resolve_ai_runtime(&controller)?;
@@ -789,6 +841,9 @@ async fn get_champ_select_bundle(
         )?
     };
 
+    if cs.local_champion_id != 0 {
+        pin_champ_select_build(&controller, &resolved.local_query, None);
+    }
     let ctx = ChampSelectContext {
         db: &resolved.db,
         pool: &pool,
@@ -1081,6 +1136,11 @@ async fn build_live_item_set(
         resolved.local_only,
     )
     .await?;
+    let core = req
+        .variant
+        .as_ref()
+        .map_or_else(|| meta.core_items.clone(), |v| v.core_items.clone());
+    pin_champ_select_build(controller, &resolved.local_query, Some(core));
     build_scio_item_set(&ItemSetBuildInput {
         cs,
         mode,
@@ -1422,7 +1482,7 @@ mod tests {
 
     use super::{
         AppController, AppRuntime, AutoItemSetState, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState,
-        resolve_cached_meta,
+        pin_champ_select_build, resolve_cached_meta,
     };
     use crate::connectors::{
         claim_auto_item_set_import, claim_lcu_patch_sync, sync_lcu_patch_if_needed,
@@ -1473,6 +1533,7 @@ mod tests {
                 last_lcu_patch_attempt: None,
                 auto_item_set: AutoItemSetState::default(),
                 cached_meta: Vec::new(),
+                champ_select_build: None,
                 _log_guard: None,
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
@@ -1551,6 +1612,43 @@ mod tests {
         assert_eq!(claim_auto_item_set_import(&controller), None);
         enter_live_champ_select(&controller, 103)?;
         assert_eq!(claim_auto_item_set_import(&controller), Some(103));
+        Ok(())
+    }
+
+    #[test]
+    fn champ_select_pin_keeps_imported_core_only_for_same_champion_and_role() -> Result<(), String>
+    {
+        let http: Arc<dyn HttpClient> = Arc::new(FailingCountingHttp::default());
+        let controller =
+            make_test_controller(http, std::env::temp_dir().join("scio_test_champ_pin"))?;
+        let mid = MetaQuery {
+            patch: String::from("16.23.1"),
+            champion_id: 103,
+            champion_key: String::from("Ahri"),
+            role: LaneRole::Mid,
+            elo: EloBracket::EmeraldPlus,
+            opponent_id: None,
+        };
+        let pinned_core = |c: &AppController| {
+            c.with_runtime(|rt| Ok(rt.champ_select_build.clone()))
+                .map_err(|e| e.to_string())
+                .map(|pin| pin.and_then(|p| p.core_items))
+        };
+
+        pin_champ_select_build(&controller, &mid, Some(vec![6655, 4645, 3089]));
+        let with_opponent = MetaQuery {
+            opponent_id: Some(134),
+            ..mid.clone()
+        };
+        pin_champ_select_build(&controller, &with_opponent, None);
+        assert_eq!(pinned_core(&controller)?, Some(vec![6655, 4645, 3089]));
+
+        let top = MetaQuery {
+            role: LaneRole::Top,
+            ..mid
+        };
+        pin_champ_select_build(&controller, &top, None);
+        assert_eq!(pinned_core(&controller)?, None);
         Ok(())
     }
 
