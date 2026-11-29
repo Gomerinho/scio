@@ -1415,9 +1415,7 @@ fn itemization_enforces_lifeline_and_map_exclusivity() -> Result<(), CoreError> 
     Ok(())
 }
 
-#[test]
-fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError> {
-    let db = fixture_db()?;
+fn jinx_vs_healers_and_suppression() -> InGameState {
     let players = vec![
         player(
             ("Jinx", "ORDER", "BOTTOM"),
@@ -1448,12 +1446,33 @@ fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError>
             false,
         ),
     ];
-    let dec = evaluate_match(
-        &make_in_game("Jinx", 1500, 1400, 3, players),
-        GameMode::RankedSolo,
-        &db,
-        &jinx_meta(),
+    make_in_game("Jinx", 1500, 1400, 3, players)
+}
+
+#[test]
+fn qss_is_skipped_when_champion_pool_never_builds_it() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let game = jinx_vs_healers_and_suppression();
+    let without_mercurial = evaluate_match(&game, GameMode::RankedSolo, &db, &jinx_meta());
+    assert!(
+        without_mercurial
+            .itemization
+            .sitting_components
+            .iter()
+            .all(|s| s.kind != SittingComponentKind::QuicksilverSash)
     );
+    Ok(())
+}
+
+#[test]
+fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let game = jinx_vs_healers_and_suppression();
+    let mut meta = jinx_meta();
+    let _ = meta
+        .slot_priors
+        .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
+    let dec = evaluate_match(&game, GameMode::RankedSolo, &db, &meta);
     assert_eq!(
         dec.itemization.recommended_items.first().map(|r| r.item_id),
         Some(3033)

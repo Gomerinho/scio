@@ -191,7 +191,9 @@ export function BuildOverviewCard(props: {
   const variantKey = createMemo(
     () => `${contextKey()}:${String(effectiveIdx())}:${activeVariant()?.label ?? "default"}`,
   );
-  const isSetImported = (): boolean => props.state.itemSetImported && props.importedKey === variantKey();
+  const isSetImported = (): boolean =>
+    props.state.itemSetImported &&
+    (props.importedKey === variantKey() || (props.importedKey === null && effectiveIdx() === 0));
 
   const starters = (): readonly ResolvedItemRef[] => pickItems(activeVariant()?.starterItems, props.bundle.starterItems);
   const boots = (): readonly ResolvedItemRef[] => pickItems(activeVariant()?.bootsItems, props.bundle.bootsItems);

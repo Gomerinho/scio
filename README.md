@@ -6,7 +6,7 @@
 
 ## Fonctionnalités
 
-- **Compagnon Champ Select** : détection automatique du mode de jeu, du champion, du rôle et du vis-à-vis probable (corrigeable en 1 clic), counters filtrés sur votre **Champion Pool** personnel, runes de matchup avec **import en 1 clic** dans le client LoL (sur clic explicite uniquement), modificateurs ARAM et synergies d'augments *ARAM: Mayhem*.
+- **Compagnon Champ Select** : détection automatique du mode de jeu, du champion, du rôle et du vis-à-vis probable (corrigeable en 1 clic), counters filtrés sur votre **Champion Pool** personnel, runes de matchup avec **import en 1 clic** dans le client LoL (sur clic explicite uniquement), set d'items importé automatiquement pour le champion final (suit les échanges ARAM), modificateurs ARAM et synergies d'augments *ARAM: Mayhem*.
 - **Overlay In-Game épuré (1 fenêtre transparente unique)** :
   - **Différence d'or d'équipe & Menace #1** : écart d'or calculé sur les inventaires réels, profil de dégâts ennemis pondéré et alertes prioritaires (*Anti-heal*, *Double Tank HP*, *Burst AP*).
   - **Timers d'objectifs épiques** *(Faille de l'invocateur)* : Dragon / Âme, Larves du Néant, Héraut de la Faille et Baron Nashor avec rappels visuels à `60s`, `30s` et `10s` et alerte sonore discrète optionnelle.
