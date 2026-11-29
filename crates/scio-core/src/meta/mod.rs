@@ -467,6 +467,7 @@ mod tests {
             tags: Vec::new(),
             is_aram_mayhem: true,
             icon: String::new(),
+            icon_large: String::new(),
         }
     }
 

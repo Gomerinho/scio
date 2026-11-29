@@ -1,6 +1,7 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 pub mod ai;
+pub mod augment_vision;
 pub mod config;
 pub mod connector;
 pub mod data;

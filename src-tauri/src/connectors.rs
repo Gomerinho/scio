@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use scio_core::augment_vision::watch::DetectedAugments;
 use scio_core::config::{AppConfig, DataSourceMode};
 use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::types::PatchDatabase;
@@ -259,15 +260,29 @@ fn maybe_trigger_lcu_patch_sync(app: &AppHandle, controller: &AppController, det
     }));
 }
 
+fn merge_detected_augments(
+    next: &mut scio_core::state::AppSnapshot,
+    detected: Option<&DetectedAugments>,
+) {
+    if let (Some((offered, picked)), Some(mayhem)) = (
+        detected,
+        next.in_game.as_mut().and_then(|game| game.mayhem.as_mut()),
+    ) {
+        mayhem.offered_augments.clone_from(offered);
+        mayhem.picked_augments.clone_from(picked);
+    }
+}
+
 async fn apply_and_emit_live(
     app: &AppHandle,
     controller: &AppController,
-    next: scio_core::state::AppSnapshot,
+    mut next: scio_core::state::AppSnapshot,
 ) {
     let updated = controller.with_runtime(|rt| {
         if rt.active_data_source != DataSourceMode::Live {
             return Ok(None);
         }
+        merge_detected_augments(&mut next, rt.detected_augments.as_ref());
         let prev_phase = rt.machine.snapshot().phase;
         let changed = apply_live_snapshot(&mut rt.machine, next)?;
         if !changed {

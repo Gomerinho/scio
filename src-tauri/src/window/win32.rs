@@ -7,6 +7,13 @@ pub enum OverlayFocusAction {
     RestoreGame,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturedFrame {
+    pub width: usize,
+    pub height: usize,
+    pub bgra: Vec<u8>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverlayDisplayOptions {
     pub rect: Option<WindowRect>,
@@ -27,8 +34,12 @@ mod imp {
     use tracing::warn;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
+        CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
+        GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        ReleaseDC, SelectObject,
     };
+    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PW_CLIENTONLY, PrintWindow};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -43,16 +54,16 @@ mod imp {
         EVENT_SYSTEM_MINIMIZESTART, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
         GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW,
         GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsChild,
-        IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-        SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
-        WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP,
-        WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT, MSG, PW_RENDERFULLCONTENT, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN,
+        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TRANSPARENT,
     };
     use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
-    use super::{OverlayDisplayOptions, OverlayFocusAction};
+    use super::{CapturedFrame, OverlayDisplayOptions, OverlayFocusAction};
     use crate::window::hotkeys::{
         CHORD_ALT, CHORD_CTRL, CHORD_SHIFT, CHORD_SUPER, HotkeyAction, KeyChord, run_hotkey_action,
     };
@@ -362,6 +373,73 @@ mod imp {
         });
     }
 
+    fn read_bitmap(dc: HDC, bitmap: HBITMAP, width: i32, height: i32) -> Option<CapturedFrame> {
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).ok()?,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..BITMAPINFOHEADER::default()
+            },
+            ..BITMAPINFO::default()
+        };
+        let frame_width = usize::try_from(width).ok()?;
+        let frame_height = usize::try_from(height).ok()?;
+        let mut bgra = vec![0_u8; frame_width * frame_height * 4];
+        let lines = unsafe {
+            GetDIBits(
+                dc,
+                bitmap,
+                0,
+                u32::try_from(height).ok()?,
+                Some(bgra.as_mut_ptr().cast()),
+                &raw mut info,
+                DIB_RGB_COLORS,
+            )
+        };
+        (lines == height).then_some(CapturedFrame {
+            width: frame_width,
+            height: frame_height,
+            bgra,
+        })
+    }
+
+    #[must_use]
+    pub fn capture_game_client() -> Option<CapturedFrame> {
+        let hwnd = find_league_window()?;
+        if unsafe { IsIconic(hwnd) }.as_bool() {
+            return None;
+        }
+        let mut client = RECT::default();
+        unsafe { GetClientRect(hwnd, &raw mut client) }.ok()?;
+        let (width, height) = (client.right - client.left, client.bottom - client.top);
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let window_dc = unsafe { GetDC(Some(hwnd)) };
+        if window_dc.is_invalid() {
+            return None;
+        }
+        let memory_dc = unsafe { CreateCompatibleDC(Some(window_dc)) };
+        let bitmap = unsafe { CreateCompatibleBitmap(window_dc, width, height) };
+        let previous = unsafe { SelectObject(memory_dc, bitmap.into()) };
+        let flags = PRINT_WINDOW_FLAGS(PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT);
+        let printed = unsafe { PrintWindow(hwnd, memory_dc, flags) }.as_bool();
+        let _ = unsafe { SelectObject(memory_dc, previous) };
+        let frame = if printed {
+            read_bitmap(memory_dc, bitmap, width, height)
+        } else {
+            None
+        };
+        let _ = unsafe { DeleteObject(bitmap.into()) };
+        let _ = unsafe { DeleteDC(memory_dc) };
+        let _ = unsafe { ReleaseDC(Some(hwnd), window_dc) };
+        frame
+    }
+
     pub fn focus_game_window() {
         if let Some(game_hwnd) = find_league_window()
             && !unsafe { IsIconic(game_hwnd) }.as_bool()
@@ -550,8 +628,13 @@ mod imp {
     use tauri::WebviewWindow;
     use tokio::sync::Notify;
 
-    use super::{OverlayDisplayOptions, OverlayFocusAction};
+    use super::{CapturedFrame, OverlayDisplayOptions, OverlayFocusAction};
     use crate::window::policy::GameWindowState;
+
+    #[must_use]
+    pub const fn capture_game_client() -> Option<CapturedFrame> {
+        None
+    }
 
     #[must_use]
     pub fn is_window_focused(window: &WebviewWindow) -> bool {
@@ -593,6 +676,6 @@ mod imp {
 #[cfg(windows)]
 pub use imp::set_keyboard_hook_bindings;
 pub use imp::{
-    anchor_and_show, focus_game_window, hide_native, is_window_focused, query_game_window,
-    spawn_focus_watcher, spawn_keyboard_hook,
+    anchor_and_show, capture_game_client, focus_game_window, hide_native, is_window_focused,
+    query_game_window, spawn_focus_watcher, spawn_keyboard_hook,
 };
