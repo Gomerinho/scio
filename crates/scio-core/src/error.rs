@@ -27,4 +27,6 @@ pub enum CoreError {
     LcuUnavailable { reason: String },
     #[error("page de runes invalide : {reason}")]
     InvalidRunePage { reason: String },
+    #[error("set d'items invalide : {reason}")]
+    InvalidItemSet { reason: String },
 }

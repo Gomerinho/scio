@@ -1,24 +1,48 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { AugmentIcon } from "../overlay/MayhemParts";
-import { formatModifierPercent, formatWinRate } from "../shared/format";
+import {
+  formatGamesCount,
+  formatModifierPercent,
+  formatPickRate,
+  formatWinRate,
+  isLowSample,
+} from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl } from "../shared/icons";
 import type { AramBalanceModifiers, AugmentSynergy, ResolvedCounter } from "../shared/types";
 
 export function CountersPanel(props: {
+  readonly localChampion: string;
+  readonly hasOpponent: boolean;
   readonly opponentName: string;
   readonly counters: readonly ResolvedCounter[];
 }): JSX.Element {
   return (
     <div class="scio-panel space-y-3 p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="scio-label">Meilleurs picks contre</span>
-          <GameIcon src={championIconUrl(props.opponentName)} label={props.opponentName} size={20} round />
-          <span class="text-sm font-semibold text-error">{props.opponentName}</span>
-        </div>
-        <span class="text-[11px] text-muted">Les champions de ton pool sont encadrés en or.</span>
+        <Show
+          when={props.hasOpponent}
+          fallback={
+            <div class="flex items-center gap-2">
+              <GameIcon src={championIconUrl(props.localChampion)} label={props.localChampion} size={20} round />
+              <span class="scio-label">
+                Matchups de {props.localChampion} (sélectionnez un ennemi)
+              </span>
+            </div>
+          }
+        >
+          <div class="flex items-center gap-2">
+            <span class="scio-label">Counters contre</span>
+            <GameIcon src={championIconUrl(props.opponentName)} label={props.opponentName} size={20} round />
+            <span class="text-sm font-semibold text-error">{props.opponentName}</span>
+          </div>
+        </Show>
+        <span class="text-[11px] text-muted">
+          {props.hasOpponent
+            ? "Les champions de ton pool sont encadrés en or."
+            : "Clique un ennemi dans la draft pour voir les counters dédiés."}
+        </span>
       </div>
       <Show
         when={props.counters.length > 0}
@@ -33,8 +57,20 @@ export function CountersPanel(props: {
               >
                 <GameIcon src={championIconUrl(counter.championName)} label={counter.championName} size={38} round />
                 <div class="min-w-0 flex-1">
-                  <div class="truncate text-sm font-semibold">{counter.championName}</div>
-                  <div class="text-[11px] text-muted tabular-nums">{counter.games.toLocaleString("fr-FR")} parties</div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="truncate text-sm font-semibold">{counter.championName}</span>
+                    <Show when={isLowSample(counter.games)}>
+                      <span class="shrink-0 rounded-sm bg-warning/15 px-1 text-[10px] font-semibold text-warning">
+                        Échantillon faible
+                      </span>
+                    </Show>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted tabular-nums">
+                    <span>{formatGamesCount(counter.games)}</span>
+                    <Show when={counter.pickRate > 0}>
+                      <span>• {formatPickRate(counter.pickRate)} pick</span>
+                    </Show>
+                  </div>
                 </div>
                 <div class="text-right">
                   <div

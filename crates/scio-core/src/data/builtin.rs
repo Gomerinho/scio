@@ -4,7 +4,7 @@ use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
     AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
     DamageProfile, FunctionalTag, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats,
-    PatchDatabase, ScalingCurve,
+    PatchDatabase, ScalingCurve, known_champion_primary_role,
 };
 
 struct BuiltinItem {
@@ -1011,6 +1011,7 @@ fn build_champion(spec: &BuiltinChamp) -> ChampionProfile {
         key: String::from(spec.key),
         name: String::from(spec.name),
         archetypes: spec.archetypes.to_vec(),
+        primary_role: known_champion_primary_role(spec.key),
         damage_profile: DamageProfile {
             physical: spec.damage.0,
             magic: spec.damage.1,

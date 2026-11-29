@@ -96,6 +96,24 @@ impl MockEngine {
         self.snapshot.clone()
     }
 
+    pub fn simulate_item_set_import(&mut self, custom_name: Option<&str>) -> AppSnapshot {
+        let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
+            return self.snapshot.clone();
+        };
+
+        let title = custom_name
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map_or_else(
+                || format!("Scio • {}", champ_select.local_champion),
+                str::to_owned,
+            );
+        champ_select.item_set_name.clone_from(&title);
+        champ_select.item_set_imported = true;
+        self.snapshot.last_event_note = Some(format!("Set d'items importé (simulé) : {title}"));
+        self.snapshot.clone()
+    }
+
     pub fn simulate_mayhem_reroll(&mut self) -> AppSnapshot {
         let Some(in_game) = self.snapshot.in_game.as_mut() else {
             return self.snapshot.clone();

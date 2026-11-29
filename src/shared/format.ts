@@ -68,6 +68,25 @@ export function formatWinRate(ratio: number): string {
   return `${(ratio * 100).toFixed(1)}%`;
 }
 
+export function formatPickRate(ratio: number): string {
+  if (ratio > 0 && ratio < 0.001) {
+    return "< 0,1%";
+  }
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
+export function formatGamesCount(games: number): string {
+  const safe = Math.max(0, Math.floor(games));
+  if (safe >= 1000) {
+    return `${(safe / 1000).toFixed(1).replace(".", ",")}k parties`;
+  }
+  return `${String(safe)} ${safe <= 1 ? "partie" : "parties"}`;
+}
+
+export function isLowSample(games: number): boolean {
+  return games > 0 && games < 100;
+}
+
 export function formatPhaseLabel(phase: AppPhase): string {
   return PHASE_LABELS[phase];
 }

@@ -3,8 +3,9 @@ use std::fmt;
 
 use crate::data::types::{ChampionArchetype, PatchDatabase};
 use crate::meta::types::{
-    CounterMatchup, ItemSlot, LaneRole, MetaBuildData, MetaQuery, MetaSource,
-    RunePageRecommendation, SkillKey, SlotItemStat,
+    BuildVariant, CounterMatchup, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaBuildData,
+    MetaQuery, MetaSource, RunePageRecommendation, SkillKey, SlotItemStat, ratio_from_counts,
+    weighted_meta_score,
 };
 
 pub trait LcuRuneProvider: Send + Sync + fmt::Debug {
@@ -195,7 +196,8 @@ pub fn build_fallback_meta(
     } else {
         MetaSource::LocalPreset
     };
-    let rune_page = lcu_runes.or_else(|| Some(default_rune_page(preset, query, db)));
+    let rune_pages = build_fallback_rune_pages(lcu_runes, preset, query, db);
+    let rune_page = rune_pages.first().cloned();
     let counters = fallback_counters(query.role, query.champion_id);
 
     let summoners = match query.role {
@@ -203,8 +205,11 @@ pub fn build_fallback_meta(
         LaneRole::Aram | LaneRole::AramMayhem => [4, 32],
         _ => preset.rift_summoners,
     };
+    let build_variants =
+        build_fallback_variants(&starters, &boots, &core, &situational, Some(summoners));
 
     MetaBuildData {
+        schema_version: META_CACHE_SCHEMA_VERSION,
         source,
         patch: query.patch.clone(),
         champion_id: query.champion_id,
@@ -216,11 +221,90 @@ pub fn build_fallback_meta(
         core_items: core,
         slot_priors,
         rune_page,
+        rune_pages,
+        build_variants,
         skill_priority: preset.skill_priority.to_vec(),
         skill_order: preset.skill_order.to_vec(),
         summoner_spells: Some(summoners),
         counters,
         augment_synergies: Vec::new(),
+    }
+}
+
+fn build_fallback_variants(
+    starters: &[u32],
+    boots: &[u32],
+    core: &[u32],
+    situational: &[u32],
+    summoners: Option<[u32; 2]>,
+) -> Vec<BuildVariant> {
+    if core.is_empty() {
+        return Vec::new();
+    }
+    let top_boots: Vec<u32> = boots.iter().copied().take(2).collect();
+    let mut variants = vec![BuildVariant {
+        label: String::from("Recommandé"),
+        starter_items: starters.to_vec(),
+        boots_items: top_boots.clone(),
+        core_items: core.to_vec(),
+        summoner_spells: summoners,
+        win_rate: 0.52,
+        pick_rate: 0.54,
+        games: 0,
+        score: weighted_meta_score(0.52, 0.54, 0, 0.50),
+    }];
+    if let Some(&alt_third) = situational.first()
+        && core.len() >= 2
+        && !core.contains(&alt_third)
+    {
+        let alt_core = vec![core[0], core[1], alt_third];
+        variants.push(BuildVariant {
+            label: String::from("Alternative #2"),
+            starter_items: starters.to_vec(),
+            boots_items: top_boots,
+            core_items: alt_core,
+            summoner_spells: summoners,
+            win_rate: 0.51,
+            pick_rate: 0.24,
+            games: 0,
+            score: weighted_meta_score(0.51, 0.24, 0, 0.50),
+        });
+    }
+    variants
+}
+
+fn alt_secondary_tree(primary_style: u32, current_sub: u32) -> (u32, [u32; 2]) {
+    let options: [(u32, [u32; 2]); 3] = [
+        (8400, [8473, 8451]),
+        (8300, [8345, 8347]),
+        (8200, [8226, 8210]),
+    ];
+    options
+        .into_iter()
+        .find(|&(style, _)| style != primary_style && style != current_sub)
+        .unwrap_or((8200, [8226, 8210]))
+}
+
+fn build_fallback_rune_pages(
+    lcu_runes: Option<RunePageRecommendation>,
+    preset: &ArchetypePreset,
+    query: &MetaQuery,
+    db: Option<&PatchDatabase>,
+) -> Vec<RunePageRecommendation> {
+    let primary = default_rune_page(preset, query, db);
+    let mut alt = primary.clone();
+    alt.name = format!("{} #2", primary.name);
+    let (alt_sub, alt_perks) = alt_secondary_tree(primary.primary_style_id, primary.sub_style_id);
+    alt.sub_style_id = alt_sub;
+    alt.selected_perk_ids.truncate(4);
+    alt.selected_perk_ids.extend_from_slice(&alt_perks);
+    alt.win_rate = 0.508;
+    alt.pick_rate = 0.22;
+    alt.score = weighted_meta_score(alt.win_rate, alt.pick_rate, 0, 0.50);
+
+    match lcu_runes {
+        Some(lcu_page) => vec![lcu_page, primary],
+        None => vec![primary, alt],
     }
 }
 
@@ -285,12 +369,14 @@ fn synthetic_priors(ids: &[u32], base_wr: f32) -> Vec<SlotItemStat> {
         .map(|(idx, &item_id)| {
             let decay = f32::from(u8::try_from(idx).unwrap_or(10)) * 0.005;
             let wr = (base_wr - decay).clamp(0.45, 0.55);
+            let pick_rate = decay.mul_add(-4.0, 0.40).clamp(0.05, 0.40);
             SlotItemStat {
                 item_id,
                 raw_win_rate: wr,
                 smoothed_win_rate: wr,
-                pick_rate: decay.mul_add(-4.0, 0.40).clamp(0.05, 0.40),
+                pick_rate,
                 games: 0,
+                score: weighted_meta_score(wr, pick_rate, 0, 0.50),
             }
         })
         .collect()
@@ -301,23 +387,26 @@ fn default_rune_page(
     query: &MetaQuery,
     db: Option<&PatchDatabase>,
 ) -> RunePageRecommendation {
+    let role_slug = query.role.cache_slug();
     let mut sub_style_id = preset.sub_style;
     let mut selected_perk_ids = preset.perks.to_vec();
     let mut stat_shard_ids = preset.shards.to_vec();
     let mut matchup_specific = false;
-    let mut name = format!("Preset local — {}", query.champion_key);
+    let mut name = format!("Preset local — {} ({role_slug})", query.champion_key);
 
     if let Some(opp_id) = query.opponent_id {
         matchup_specific = true;
         let opp_profile = db.and_then(|database| database.champion_by_id(opp_id));
         let opp_label = opp_profile.map_or_else(|| format!("#{opp_id}"), |p| p.name.clone());
-        name = format!("Scio • {} vs {opp_label}", query.champion_key);
+        name = format!("Scio • {} ({role_slug}) vs {opp_label}", query.champion_key);
         if let Some(opp) = opp_profile
             && opp.archetypes.contains(&ChampionArchetype::Assassin)
         {
-            sub_style_id = 8400;
-            selected_perk_ids.truncate(4);
-            selected_perk_ids.extend_from_slice(&[8473, 8451]);
+            if preset.primary_style != 8400 {
+                sub_style_id = 8400;
+                selected_perk_ids.truncate(4);
+                selected_perk_ids.extend_from_slice(&[8473, 8451]);
+            }
             stat_shard_ids = vec![5005, 5001, 5001];
         } else if opp_profile.is_some_and(|opp| opp.damage_profile.magic >= 0.65) {
             stat_shard_ids = vec![5008, 5010, 5001];
@@ -332,6 +421,8 @@ fn default_rune_page(
         stat_shard_ids,
         win_rate: 0.515,
         pick_rate: 0.48,
+        games: 0,
+        score: weighted_meta_score(0.515, 0.48, 0, 0.50),
         matchup_specific,
     }
 }
@@ -363,13 +454,70 @@ fn fallback_counters(role: LaneRole, champion_id: u32) -> Vec<CounterMatchup> {
         LaneRole::Aram | LaneRole::AramMayhem => &[],
     };
 
-    entries
+    let filtered: Vec<(u32, f32, u32)> = entries
         .iter()
-        .filter(|&&(id, _, _)| id != champion_id)
-        .map(|&(id, win_rate, games)| CounterMatchup {
-            champion_id: id,
-            win_rate,
-            games,
+        .copied()
+        .filter(|&(id, _, _)| id != champion_id)
+        .collect();
+    let total_games = filtered
+        .iter()
+        .map(|&(_, _, games)| games)
+        .fold(0_u32, u32::saturating_add);
+    let mut out: Vec<CounterMatchup> = filtered
+        .into_iter()
+        .map(|(id, win_rate, games)| {
+            let pick_rate = ratio_from_counts(games, total_games);
+            let score = weighted_meta_score(1.0 - win_rate, pick_rate, games, 0.50);
+            CounterMatchup {
+                champion_id: id,
+                win_rate,
+                pick_rate,
+                games,
+                score,
+            }
         })
-        .collect()
+        .collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::config::EloBracket;
+    use crate::data::builtin::builtin_fallback_db;
+    use crate::lcu::collect_valid_perks;
+    use crate::meta::types::{LaneRole, MetaQuery};
+
+    #[test]
+    fn all_archetype_fallback_rune_pages_pass_lcu_validation() {
+        let db = builtin_fallback_db();
+        let cases: &[(u32, &str, LaneRole)] = &[
+            (103, "Ahri", LaneRole::Mid),
+            (222, "Jinx", LaneRole::Bottom),
+            (58, "Renekton", LaneRole::Top),
+            (238, "Zed", LaneRole::Mid),
+            (111, "Nautilus", LaneRole::Support),
+            (16, "Soraka", LaneRole::Support),
+            (36, "Dr. Mundo", LaneRole::Top),
+        ];
+        for &(champion_id, key, role) in cases {
+            for opponent_id in [None, Some(238)] {
+                let query = MetaQuery {
+                    patch: String::from("offline"),
+                    champion_id,
+                    champion_key: String::from(key),
+                    role,
+                    elo: EloBracket::EmeraldPlus,
+                    opponent_id,
+                };
+                let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+                assert!(meta.rune_pages.len() >= 2);
+                for page in &meta.rune_pages {
+                    assert!(collect_valid_perks(page).is_ok());
+                    assert!(page.name.contains(role.cache_slug()));
+                }
+            }
+        }
+    }
 }

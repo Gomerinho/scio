@@ -17,7 +17,10 @@ use crate::meta::fallback::{LcuRuneProvider, NoopLcuRuneProvider, build_fallback
 use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::synergies_for;
 use crate::meta::opgg::OpGgProvider;
-use crate::meta::types::{MetaBuildData, MetaQuery, MetaSource, elo_tier_slug};
+use crate::meta::types::{
+    BuildVariant, ItemSlot, META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource,
+    elo_tier_slug, weighted_meta_score,
+};
 use crate::{is_file_fresh, sanitize_patch_slug};
 
 pub trait MetaProvider: Send + Sync + fmt::Debug {
@@ -102,29 +105,31 @@ impl MetaService {
             self.lolalytics.fetch_meta(query)
         );
 
+        let usable_stale = stale_fallback
+            .as_ref()
+            .is_some_and(|stale| stale.schema_version >= META_CACHE_SCHEMA_VERSION);
         let mut resolved = match (opgg_res, lola_res) {
             (Ok(opgg_data), Ok(lola_data)) => merge_opgg_and_lolalytics(opgg_data, lola_data),
-            (Ok(opgg_data), Err(_)) => match stale_fallback {
+            (Ok(opgg_data), Err(_)) => match stale_fallback.filter(|_| usable_stale) {
                 Some(stale) => merge_partial_with_stale(opgg_data, stale, MetaSource::OpGg),
                 None => opgg_data,
             },
-            (Err(_), Ok(lola_data)) => match stale_fallback {
+            (Err(_), Ok(lola_data)) => match stale_fallback.filter(|_| usable_stale) {
                 Some(stale) => merge_partial_with_stale(stale, lola_data, MetaSource::Lolalytics),
                 None => enrich_with_fallback(lola_data, query, db, self.lcu_runes.as_ref()),
             },
-            (Err(_), Err(_)) => {
-                if let Some(stale) = stale_fallback {
-                    return stale;
-                }
-                build_fallback_meta(query, db, self.lcu_runes.as_ref())
-            }
+            (Err(_), Err(_)) => stale_fallback
+                .unwrap_or_else(|| build_fallback_meta(query, db, self.lcu_runes.as_ref())),
         };
 
         if query.role.is_aram_like() {
             resolved.augment_synergies = synergies_for(&query.champion_key, db);
         }
 
-        if cacheable_query && resolved.source == MetaSource::Composite {
+        if cacheable_query
+            && resolved.source == MetaSource::Composite
+            && resolved.schema_version >= META_CACHE_SCHEMA_VERSION
+        {
             let serialized_ok = serde_json::to_string(&resolved);
             if let Ok(payload) = serialized_ok {
                 let _ = crate::write_atomic(&cache_path, &payload);
@@ -142,15 +147,52 @@ fn can_disk_cache_query(query: &MetaQuery, db: Option<&PatchDatabase>) -> bool {
 }
 
 fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -> MetaBuildData {
+    opgg.schema_version = META_CACHE_SCHEMA_VERSION;
     opgg.source = MetaSource::Composite;
     opgg.baseline_win_rate = lola.baseline_win_rate;
     for (slot, stats) in lola.slot_priors {
         let _ = opgg.slot_priors.insert(slot, stats);
     }
+    if opgg.rune_pages.is_empty() && !lola.rune_pages.is_empty() {
+        opgg.rune_pages = lola.rune_pages;
+        opgg.rune_page = opgg.rune_pages.first().cloned();
+    }
+    merge_build_variants(&mut opgg, lola.build_variants);
     if opgg.core_items.is_empty() {
-        opgg.core_items = lola.core_items;
+        opgg.core_items = opgg
+            .build_variants
+            .first()
+            .map_or(lola.core_items, |v| v.core_items.clone());
     }
     opgg
+}
+
+fn merge_build_variants(target: &mut MetaBuildData, extras: Vec<BuildVariant>) {
+    for mut variant in extras {
+        if target.build_variants.len() >= 3 {
+            break;
+        }
+        if target
+            .build_variants
+            .iter()
+            .any(|existing| existing.core_items == variant.core_items)
+        {
+            continue;
+        }
+        if variant.starter_items.is_empty() {
+            variant.starter_items.clone_from(&target.starter_items);
+        }
+        if variant.summoner_spells.is_none() {
+            variant.summoner_spells = target.summoner_spells;
+        }
+        let idx = target.build_variants.len();
+        variant.label = if idx == 0 {
+            String::from("Recommandé")
+        } else {
+            format!("Alternative #{}", idx + 1)
+        };
+        target.build_variants.push(variant);
+    }
 }
 
 fn merge_partial_with_stale(
@@ -170,8 +212,11 @@ fn enrich_with_fallback(
     lcu: &dyn LcuRuneProvider,
 ) -> MetaBuildData {
     let fb = build_fallback_meta(query, db, lcu);
+    if lola.rune_pages.is_empty() {
+        lola.rune_pages = fb.rune_pages;
+    }
     if lola.rune_page.is_none() {
-        lola.rune_page = fb.rune_page;
+        lola.rune_page = lola.rune_pages.first().cloned().or(fb.rune_page);
     }
     if lola.starter_items.is_empty() {
         lola.starter_items = fb.starter_items;
@@ -184,6 +229,17 @@ fn enrich_with_fallback(
     }
     if lola.summoner_spells.is_none() {
         lola.summoner_spells = fb.summoner_spells;
+    }
+    for variant in &mut lola.build_variants {
+        if variant.starter_items.is_empty() {
+            variant.starter_items.clone_from(&lola.starter_items);
+        }
+        if variant.summoner_spells.is_none() {
+            variant.summoner_spells = lola.summoner_spells;
+        }
+    }
+    if lola.build_variants.is_empty() {
+        lola.build_variants = fb.build_variants;
     }
     lola
 }
@@ -198,10 +254,33 @@ fn load_meta_cache(path: &Path, ttl: Duration) -> CachedMeta {
     let Ok(raw) = fs::read_to_string(path) else {
         return CachedMeta::Miss;
     };
-    let Ok(data) = serde_json::from_str::<MetaBuildData>(&raw) else {
+    let Ok(mut data) = serde_json::from_str::<MetaBuildData>(&raw) else {
         return CachedMeta::Miss;
     };
-    if is_file_fresh(path, ttl) {
+    let legacy = data.schema_version < META_CACHE_SCHEMA_VERSION;
+    if data.rune_pages.is_empty()
+        && let Some(page) = data.rune_page.clone()
+    {
+        data.rune_pages.push(page);
+    }
+    if data.build_variants.is_empty() && !data.core_items.is_empty() {
+        let boots: Vec<u32> = data
+            .slot_priors
+            .get(&ItemSlot::Boots)
+            .map_or_default(|list| list.iter().take(2).map(|st| st.item_id).collect());
+        data.build_variants.push(BuildVariant {
+            label: String::from("Recommandé"),
+            starter_items: data.starter_items.clone(),
+            boots_items: boots,
+            core_items: data.core_items.clone(),
+            summoner_spells: data.summoner_spells,
+            win_rate: data.baseline_win_rate,
+            pick_rate: 0.0,
+            games: 0,
+            score: weighted_meta_score(data.baseline_win_rate, 0.0, 0, data.baseline_win_rate),
+        });
+    }
+    if !legacy && is_file_fresh(path, ttl) {
         CachedMeta::Fresh(data)
     } else {
         CachedMeta::Stale(data)
@@ -274,6 +353,8 @@ mod tests {
                 stat_shard_ids: vec![5005, 5008, 5001],
                 win_rate: 0.51,
                 pick_rate: 0.65,
+                games: 400,
+                score: 0.55,
                 matchup_specific: false,
             })
         }
@@ -359,6 +440,7 @@ mod tests {
             key: String::from(key),
             name: String::from(key),
             archetypes: vec![archetype],
+            primary_role: None,
             damage_profile: DamageProfile {
                 physical,
                 magic,
@@ -622,6 +704,168 @@ mod tests {
         assert_eq!(merged.source, MetaSource::Lolalytics);
         assert_eq!(merged.summoner_spells, Some([4, 14]));
         assert_eq!(merged.counters.first().map(|c| c.champion_id), Some(517));
+        Ok(())
+    }
+
+    fn multi_opgg_payload() -> &'static str {
+        r#"{
+          "data": {
+            "summary": {"average_stats": {"win_rate": 0.54}},
+            "summoner_spells": [
+              {"ids": [4, 12], "play": 1, "win": 1, "pick_rate": 0.01},
+              {"ids": [4, 14], "play": 2000, "win": 1060, "pick_rate": 0.68}
+            ],
+            "starter_items": [
+              {"ids": [1082], "play": 1, "win": 1, "pick_rate": 0.01},
+              {"ids": [1056, 2003], "play": 2000, "win": 1060, "pick_rate": 0.85}
+            ],
+            "boots": [
+              {"ids": [3009], "play": 1, "win": 1, "pick_rate": 0.01},
+              {"ids": [3020], "play": 2000, "win": 1060, "pick_rate": 0.62},
+              {"ids": [3158], "play": 1500, "win": 780, "pick_rate": 0.28}
+            ],
+            "core_items": [
+              {"ids": [3100, 3089, 3157], "play": 1, "win": 1, "pick_rate": 0.001},
+              {"ids": [3118, 4645, 3157], "play": 2000, "win": 1060, "pick_rate": 0.42},
+              {"ids": [6655, 4645, 3089], "play": 1400, "win": 730, "pick_rate": 0.28},
+              {"ids": [6653, 3157, 3089], "play": 900, "win": 465, "pick_rate": 0.16}
+            ],
+            "rune_pages": [{"builds": [
+              {"primary_page_id": 8200, "secondary_page_id": 8300, "primary_rune_ids": [8214, 8226, 8210, 8237], "secondary_rune_ids": [8304, 8345], "stat_mod_ids": [5005, 5008, 5001], "play": 1, "win": 1, "pick_rate": 0.001},
+              {"primary_page_id": 8100, "secondary_page_id": 8200, "primary_rune_ids": [8112, 8139, 8140, 8106], "secondary_rune_ids": [8210, 8226], "stat_mod_ids": [5005, 5008, 5001], "play": 2000, "win": 1060, "pick_rate": 0.52},
+              {"primary_page_id": 8200, "secondary_page_id": 8100, "primary_rune_ids": [8229, 8226, 8210, 8237], "secondary_rune_ids": [8139, 8106], "stat_mod_ids": [5005, 5008, 5001], "play": 1200, "win": 624, "pick_rate": 0.30},
+              {"primary_page_id": 8000, "secondary_page_id": 8400, "primary_rune_ids": [8010, 9111, 9104, 8299], "secondary_rune_ids": [8473, 8451], "stat_mod_ids": [5005, 5008, 5001], "play": 700, "win": 360, "pick_rate": 0.15}
+            ]}],
+            "counters": [
+              {"champion_id": 90, "play": 1, "win": 0},
+              {"champion_id": 517, "play": 2000, "win": 940}
+            ]
+          }
+        }"#
+    }
+
+    #[test]
+    fn weighted_scoring_ranks_established_options_above_one_game_hundred_wr()
+    -> Result<(), CoreError> {
+        let query = sample_query(LaneRole::Mid, None);
+        let parsed = OpGgProvider::parse_response(multi_opgg_payload(), &query)?;
+
+        assert_eq!(parsed.rune_pages.len(), 3);
+        assert_eq!(parsed.rune_pages[0].games, 2000);
+        assert_eq!(parsed.rune_pages[0].primary_style_id, 8100);
+        assert_ne!(parsed.rune_pages[0].name, parsed.rune_pages[1].name);
+
+        assert_eq!(parsed.build_variants.len(), 3);
+        assert_eq!(parsed.build_variants[0].core_items, vec![3118, 4645, 3157]);
+        assert_eq!(parsed.build_variants[0].games, 2000);
+        assert_eq!(parsed.starter_items, vec![1056, 2003]);
+        assert_eq!(parsed.summoner_spells, Some([4, 14]));
+
+        let slot1 = parsed
+            .slot_priors
+            .get(&ItemSlot::Slot1)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(slot1[0].item_id, 3118);
+
+        assert_eq!(parsed.counters[0].champion_id, 517);
+        assert_eq!(parsed.counters[0].games, 2000);
+        assert!(parsed.counters[0].score > parsed.counters[1].score);
+        Ok(())
+    }
+
+    #[test]
+    fn lolalytics_parses_multi_builds_and_multi_runes_with_weighted_score() -> Result<(), CoreError>
+    {
+        let html = r#"<!doctype html><html><script type="qwik/json">{
+          "objs": [
+            {"avgWr": "1", "boots": "2", "item1": "4", "item2": "8", "item3": "a", "runePages": "c"},
+            51.0,
+            ["3"],
+            [3020, 53.0, 60.0, 5000, 12],
+            ["5", "6", "7"],
+            [3100, 100.0, 0.1, 1, 12],
+            [3118, 53.0, 48.0, 2000, 11],
+            [6655, 52.2, 31.0, 1400, 11],
+            ["9"],
+            [4645, 53.5, 42.0, 1900, 18],
+            ["b"],
+            [3157, 55.0, 28.0, 1300, 25],
+            ["d", "e"],
+            [8200, 8300, [8214, 8226, 8210, 8237, 8304, 8345], [5005, 5008, 5001], 100.0, 0.1, 1],
+            [8100, 8200, [8112, 8139, 8140, 8106, 8210, 8226], [5005, 5008, 5001], 53.0, 55.0, 2000]
+          ]
+        }</script></html>"#;
+        let query = sample_query(LaneRole::Mid, None);
+        let parsed = LolalyticsProvider::parse_html(html, &query)?;
+
+        assert_eq!(parsed.build_variants.len(), 3);
+        assert_eq!(parsed.build_variants[0].core_items, vec![3118, 4645, 3157]);
+        assert_eq!(parsed.build_variants[1].core_items, vec![6655, 4645, 3157]);
+        assert_eq!(parsed.rune_pages.len(), 2);
+        assert_eq!(parsed.rune_pages[0].primary_style_id, 8100);
+        assert_eq!(parsed.rune_pages[0].games, 2000);
+        assert!(parsed.rune_pages[1].pick_rate < 0.01);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn legacy_v1_meta_cache_migrates_offline_and_refreshes_online() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::AramMayhem, None);
+        let offline = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(BTreeMap::new())),
+        );
+        let cache_path = offline.cache_path_for(&query);
+        let v1_json = r#"{
+          "source": "composite",
+          "patch": "16.23.1",
+          "championId": 103,
+          "role": "aramMayhem",
+          "elo": "emeraldPlus",
+          "opponentId": null,
+          "baselineWinRate": 0.51,
+          "starterItems": [1056],
+          "coreItems": [3118, 4645],
+          "slotPriors": {},
+          "runePage": {
+            "name": "OP.GG Ahri (mayhem)",
+            "primaryStyleId": 8100,
+            "subStyleId": 8200,
+            "selectedPerkIds": [8112, 8139, 8140, 8106, 8210, 8226],
+            "statShardIds": [5005, 5008, 5001],
+            "winRate": 0.52,
+            "pickRate": 0.6,
+            "matchupSpecific": false
+          },
+          "skillPriority": ["Q", "W", "E"],
+          "skillOrder": ["Q"],
+          "summonerSpells": [4, 32],
+          "counters": [],
+          "augmentSynergies": []
+        }"#;
+        std::fs::write(&cache_path, v1_json)?;
+
+        let db = sample_mayhem_db();
+        let migrated = offline.resolve_meta(&query, Some(&db)).await;
+        assert_eq!(migrated.rune_pages.len(), 1);
+        assert_eq!(migrated.build_variants.len(), 1);
+        assert!(migrated.build_variants[0].pick_rate.abs() < f32::EPSILON);
+        assert_ne!(migrated.augment_synergies.len(), 0);
+
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert(OpGgProvider::build_url(&query), sample_opgg_json());
+        let _ = routes.insert(
+            LolalyticsProvider::build_url(&query),
+            sample_lolalytics_html(),
+        );
+        let online = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(routes)),
+        );
+        let refreshed = online.resolve_meta(&query, Some(&db)).await;
+        assert_eq!(refreshed.schema_version, 2);
+        assert_eq!(refreshed.source, MetaSource::Composite);
         Ok(())
     }
 }

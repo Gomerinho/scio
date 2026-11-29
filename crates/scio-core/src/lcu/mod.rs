@@ -1,3 +1,4 @@
+pub mod item_sets;
 pub mod lockfile;
 pub mod types;
 
@@ -11,10 +12,11 @@ use crate::data::types::PatchDatabase;
 use crate::engine::gold::normalize_role;
 use crate::error::CoreError;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
+use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
 use crate::lcu::types::{
-    LcuAction, LcuChampSelectSession, LcuCreatePerkPage, LcuGameflowSession, LcuPerkInventory,
-    LcuPerkPage, LcuTeamMember,
+    LcuAction, LcuChampSelectSession, LcuCreatePerkPage, LcuCurrentSummoner, LcuGameflowSession,
+    LcuPerkInventory, LcuPerkPage, LcuTeamMember,
 };
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{ChampSelectState, DraftPick, GameMode};
@@ -276,6 +278,58 @@ impl LcuClient {
         }
         Ok(formatted_name)
     }
+
+    pub async fn import_item_set(
+        &mut self,
+        item_set: &LcuItemSetPayload,
+    ) -> Result<String, CoreError> {
+        if item_set.blocks.is_empty() || item_set.associated_champions.is_empty() {
+            return Err(CoreError::InvalidItemSet {
+                reason: String::from("set d'items vide ou champion manquant"),
+            });
+        }
+        let lockfile = self
+            .refresh_lockfile()
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            })?;
+        let summoner: LcuCurrentSummoner = self
+            .get_optional_json(&lockfile, "/lol-summoner/v1/current-summoner")
+            .await?
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("invocateur courant introuvable dans le client LoL"),
+            })?;
+        let summoner_id = summoner
+            .summoner_id
+            .filter(|&id| id > 0)
+            .or_else(|| summoner.account_id.filter(|&id| id > 0))
+            .unwrap_or(0);
+        if summoner_id == 0 {
+            return Err(CoreError::LcuUnavailable {
+                reason: String::from("identifiant d'invocateur LCU manquant"),
+            });
+        }
+        let account_id = summoner
+            .account_id
+            .filter(|&id| id > 0)
+            .unwrap_or(summoner_id);
+
+        let endpoint = format!("/lol-item-sets/v1/item-sets/{summoner_id}/sets");
+        let existing: Option<serde_json::Value> =
+            self.get_optional_json(&lockfile, &endpoint).await?;
+        let merged = merge_item_sets_payload(existing, account_id, item_set, now_epoch_ms())?;
+        let body = serde_json::to_string(&merged)?;
+        let resp = self
+            .send_lcu(&lockfile, HttpMethod::Put, &endpoint, Some(&body))
+            .await?;
+        if !(200..300).contains(&resp.status) {
+            return Err(CoreError::Http {
+                url: endpoint,
+                message: format!("import set d'items refusé ({})", resp.status),
+            });
+        }
+        Ok(item_set.title.clone())
+    }
 }
 
 #[must_use]
@@ -353,37 +407,8 @@ pub fn normalize_champ_select(
         |m| map_assigned_role(&m.assigned_position, default_role),
     );
 
-    let allies: Vec<DraftPick> = session
-        .my_team
-        .iter()
-        .map(|m| {
-            let champ_id = resolve_member_champion_id(m, &flat_actions, true);
-            DraftPick {
-                role: map_assigned_role(&m.assigned_position, default_role),
-                champion: resolve_champion_name(champ_id, db),
-                is_local_player: m.cell_id == session.local_player_cell_id,
-            }
-        })
-        .collect();
-
-    let enemies_with_ids: Vec<(u32, DraftPick)> = session
-        .their_team
-        .iter()
-        .filter_map(|m| {
-            let champ_id = resolve_member_champion_id(m, &flat_actions, false);
-            if champ_id == 0 {
-                return None;
-            }
-            Some((
-                champ_id,
-                DraftPick {
-                    role: map_assigned_role(&m.assigned_position, default_role),
-                    champion: resolve_champion_name(champ_id, db),
-                    is_local_player: false,
-                },
-            ))
-        })
-        .collect();
+    let allies = collect_allies(session, &flat_actions, default_role, db);
+    let enemies_with_ids = collect_enemies(session, &flat_actions, default_role, db);
 
     let (detected_opponent_id, detected_opponent) =
         detect_opponent(&assigned_role, mode, &enemies_with_ids);
@@ -399,10 +424,57 @@ pub fn normalize_champ_select(
         detected_opponent_id,
         rune_page_name,
         runes_imported: false,
+        item_set_name: String::new(),
+        item_set_imported: false,
         allies,
         enemies,
         bans,
     }
+}
+
+fn collect_allies(
+    session: &LcuChampSelectSession,
+    actions: &[&LcuAction],
+    default_role: &str,
+    db: Option<&PatchDatabase>,
+) -> Vec<DraftPick> {
+    session
+        .my_team
+        .iter()
+        .map(|m| {
+            let champ_id = resolve_member_champion_id(m, actions, true);
+            DraftPick {
+                role: map_assigned_role(&m.assigned_position, default_role),
+                champion: resolve_champion_name(champ_id, db),
+                is_local_player: m.cell_id == session.local_player_cell_id,
+            }
+        })
+        .collect()
+}
+
+fn collect_enemies(
+    session: &LcuChampSelectSession,
+    actions: &[&LcuAction],
+    default_role: &str,
+    db: Option<&PatchDatabase>,
+) -> Vec<(u32, DraftPick)> {
+    session
+        .their_team
+        .iter()
+        .filter_map(|m| {
+            let champ_id = resolve_member_champion_id(m, actions, false);
+            (champ_id > 0).then(|| {
+                (
+                    champ_id,
+                    DraftPick {
+                        role: map_assigned_role(&m.assigned_position, default_role),
+                        champion: resolve_champion_name(champ_id, db),
+                        is_local_player: false,
+                    },
+                )
+            })
+        })
+        .collect()
 }
 
 fn resolve_member_champion_id(
@@ -500,14 +572,22 @@ fn build_rune_page_label(local_champ: &str, opponent: &str) -> String {
     format!("Scio • {local_champ} vs {opponent}")
 }
 
-fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u32>, CoreError> {
-    if page.primary_style_id == 0 || page.sub_style_id == 0 {
+pub(crate) fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u32>, CoreError> {
+    if page.primary_style_id == 0
+        || page.sub_style_id == 0
+        || page.primary_style_id == page.sub_style_id
+    {
         return Err(CoreError::InvalidRunePage {
-            reason: String::from("arbres de runes principal ou secondaire manquants"),
+            reason: String::from("arbres de runes principal et secondaire invalides ou identiques"),
         });
     }
     let mut perks = page.selected_perk_ids.clone();
     if perks.len() == 6 {
+        if page.stat_shard_ids.len() != 3 {
+            return Err(CoreError::InvalidRunePage {
+                reason: format!("3 éclats attendus, reçu {}", page.stat_shard_ids.len()),
+            });
+        }
         perks.extend_from_slice(&page.stat_shard_ids);
     }
     if perks.len() != 9 || perks.contains(&0) {
@@ -516,6 +596,12 @@ fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u32>, CoreEr
                 "9 runes attendues (6 runes + 3 éclats), reçu {}",
                 perks.len()
             ),
+        });
+    }
+    let unique_runes: BTreeSet<u32> = perks[..6].iter().copied().collect();
+    if unique_runes.len() != 6 {
+        return Err(CoreError::InvalidRunePage {
+            reason: String::from("runes en double détectées dans la page"),
         });
     }
     Ok(perks)
