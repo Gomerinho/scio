@@ -7,7 +7,7 @@ use crate::data::types::{
 };
 use crate::engine::gold::normalize_role;
 use crate::engine::threat::EnemyThreatProfile;
-use crate::meta::types::{ItemSlot, MetaBuildData, SlotItemStat};
+use crate::meta::types::{ItemSlot, MetaBuildData, MetaSource, SlotItemStat};
 use crate::state::InGameState;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +67,8 @@ pub struct ItemizationContext<'a> {
     pub meta: &'a MetaBuildData,
 }
 
+const MIN_TRUSTED_POOL: usize = 6;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DamageAffinity {
     Magic,
@@ -109,10 +111,12 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
     let local_role = local_player.map_or("", |p| p.role.as_str());
     let champ = db.champion_by_name(&ctx.in_game.active_champion);
     let identity = resolve_identity(champ, &owned_ids, local_role, db);
+    let pool = champion_item_pool(ctx.meta);
 
     let completed_legendaries = count_completed_legendaries(&owned_ids, db);
     let target_slot = slot_from_completed_count(completed_legendaries);
-    let recommended_items = score_legendaries(ctx, db, &owned_ids, identity, target_slot);
+    let recommended_items =
+        score_legendaries(ctx, db, &owned_ids, (identity, pool.as_ref()), target_slot);
 
     let has_completed_boots = owned_ids.iter().any(|&id| is_completed_boots(id, db));
     let boots_candidates = if has_completed_boots {
@@ -128,7 +132,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         db,
         &owned_ids,
         (identity, local_level, completed_legendaries),
-        top_target,
+        (top_target, pool.as_ref()),
     );
 
     ItemizationAdvice {
@@ -138,6 +142,27 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         boots_candidates,
         sitting_components,
     }
+}
+
+fn champion_item_pool(meta: &MetaBuildData) -> Option<BTreeSet<u32>> {
+    if matches!(
+        meta.source,
+        MetaSource::LocalPreset | MetaSource::LcuFallback
+    ) {
+        return None;
+    }
+    let pool: BTreeSet<u32> = meta
+        .core_items
+        .iter()
+        .chain(meta.slot_priors.values().flatten().map(|s| &s.item_id))
+        .chain(
+            meta.build_variants
+                .iter()
+                .flat_map(|v| v.core_items.iter().chain(&v.boots_items)),
+        )
+        .copied()
+        .collect();
+    (pool.len() >= MIN_TRUSTED_POOL).then_some(pool)
 }
 
 const fn slot_weights(slot: ItemSlot) -> (f32, f32) {
@@ -227,10 +252,11 @@ fn score_legendaries(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
-    identity: ChampionIdentity,
+    champion: (ChampionIdentity, Option<&BTreeSet<u32>>),
     slot: ItemSlot,
 ) -> Vec<ScoredItemRecommendation> {
-    let candidates = collect_legendary_candidates(ctx, db, owned_ids, identity, slot);
+    let (identity, pool) = champion;
+    let candidates = collect_legendary_candidates(ctx, db, owned_ids, (identity, pool), slot);
     let next_core = ctx
         .meta
         .core_items
@@ -310,9 +336,10 @@ fn collect_legendary_candidates(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
-    identity: ChampionIdentity,
+    champion: (ChampionIdentity, Option<&BTreeSet<u32>>),
     slot: ItemSlot,
 ) -> BTreeSet<u32> {
+    let (identity, pool) = champion;
     let mut ids = BTreeSet::new();
     for &id in &ctx.meta.core_items {
         let _ = ids.insert(id);
@@ -332,7 +359,10 @@ fn collect_legendary_candidates(
         }
     }
     for entry in db.purchasable_items(ctx.map) {
-        if entry.tier == ItemTier::Legendary && is_situational_fit(entry, identity) {
+        if entry.tier == ItemTier::Legendary
+            && pool.is_none_or(|p| p.contains(&entry.id))
+            && is_situational_fit(entry, identity)
+        {
             let _ = ids.insert(entry.id);
         }
     }
@@ -686,23 +716,20 @@ fn detect_sitting_components(
     db: &PatchDatabase,
     owned_ids: &[u32],
     player_state: (ChampionIdentity, u8, usize),
-    top_target: Option<u32>,
+    targets: (Option<u32>, Option<&BTreeSet<u32>>),
 ) -> Vec<SittingComponentRecommendation> {
     let (identity, level, completed_legendaries) = player_state;
-    let mut out = Vec::new();
-
-    if let Some(anti_heal) = maybe_anti_heal_sitting(ctx, db, owned_ids, identity) {
-        out.push(anti_heal);
-    }
-    if let Some(hex) = maybe_hexdrinker_sitting(ctx, db, owned_ids, identity) {
-        out.push(hex);
-    }
-    if let Some(seekers) = maybe_seekers_sitting(ctx, db, owned_ids, identity) {
-        out.push(seekers);
-    }
-    if let Some(qss) = maybe_qss_sitting(ctx, db, owned_ids, identity, level) {
-        out.push(qss);
-    }
+    let (top_target, pool) = targets;
+    let mut out: Vec<SittingComponentRecommendation> = [
+        maybe_anti_heal_sitting(ctx, db, owned_ids, (identity, pool)),
+        maybe_hexdrinker_sitting(ctx, db, owned_ids, identity),
+        maybe_seekers_sitting(ctx, db, owned_ids, identity),
+        maybe_qss_sitting(ctx, db, owned_ids, identity, level),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|sitting| fits_champion_pool(pool, sitting.item_id, sitting.upgrades_into))
+    .collect();
     if completed_legendaries == 0
         && let Some(mana) = maybe_early_mana_sitting(ctx, db, owned_ids, top_target)
     {
@@ -715,6 +742,10 @@ fn detect_sitting_components(
             .then_with(|| a.item_id.cmp(&b.item_id))
     });
     out
+}
+
+fn fits_champion_pool(pool: Option<&BTreeSet<u32>>, item_id: u32, upgrade: Option<u32>) -> bool {
+    pool.is_none_or(|p| p.contains(&item_id) || upgrade.is_some_and(|u| p.contains(&u)))
 }
 
 fn build_sitting(
@@ -745,8 +776,9 @@ fn maybe_anti_heal_sitting(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
-    identity: ChampionIdentity,
+    champion: (ChampionIdentity, Option<&BTreeSet<u32>>),
 ) -> Option<SittingComponentRecommendation> {
+    let (identity, pool) = champion;
     if ctx.threat.healing < 0.48 {
         return None;
     }
@@ -757,11 +789,16 @@ fn maybe_anti_heal_sitting(
     if already_has {
         return None;
     }
-    let (comp_id, upgrade_id) = match identity.affinity {
-        DamageAffinity::Magic | DamageAffinity::Support => (3916, Some(3165)),
-        DamageAffinity::Tank => (3076, Some(3075)),
-        DamageAffinity::Physical | DamageAffinity::Hybrid => (3123, Some(3033)),
+    let (magic, tank, physical) = ((3916, 3165), (3076, 3075), (3123, 3033));
+    let preference = match identity.affinity {
+        DamageAffinity::Magic | DamageAffinity::Support => [magic, tank, physical],
+        DamageAffinity::Tank => [tank, physical, magic],
+        DamageAffinity::Physical | DamageAffinity::Hybrid => [physical, tank, magic],
     };
+    let (comp_id, upgrade) = preference
+        .into_iter()
+        .find(|&(comp, upgrade)| fits_champion_pool(pool, comp, Some(upgrade)))?;
+    let upgrade_id = Some(upgrade);
     let priority = ctx.threat.healing.mul_add(0.45, 0.50);
     build_sitting(
         db,

@@ -93,6 +93,12 @@ impl OverlayRuntimeState {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct AutoItemSetState {
+    pub(crate) attempted_champion_id: Option<u32>,
+    pub(crate) in_flight: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct AppRuntime {
     pub(crate) machine: StateMachine,
@@ -107,6 +113,7 @@ pub(crate) struct AppRuntime {
     pub(crate) builtin_db: Arc<PatchDatabase>,
     pub(crate) patch_status: Option<DataSyncStatus>,
     pub(crate) last_lcu_patch_attempt: Option<String>,
+    pub(crate) auto_item_set: AutoItemSetState,
     pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant)>,
     pub(crate) _log_guard: Option<LogGuard>,
 }
@@ -163,6 +170,7 @@ impl AppController {
                 builtin_db: Arc::new(builtin_fallback_db()),
                 patch_status,
                 last_lcu_patch_attempt: None,
+                auto_item_set: AutoItemSetState::default(),
                 cached_meta: Vec::new(),
                 _log_guard: log_guard,
             }),
@@ -892,7 +900,7 @@ fn ensure_same_live_champ_select(
     Ok(())
 }
 
-fn read_champ_select_import_state(
+pub(crate) fn read_champ_select_import_state(
     controller: &AppController,
 ) -> Result<(bool, GameMode, Option<ChampSelectState>, ChampionPoolConfig), String> {
     controller
@@ -1011,14 +1019,23 @@ async fn import_item_set(
     if is_mock {
         return simulate_mock_item_set_import(&app, &controller, cs_opt.as_ref());
     }
+    import_live_item_set(&app, &controller, (mode, cs_opt, &pool), &req).await
+}
 
+pub(crate) async fn import_live_item_set(
+    app: &AppHandle,
+    controller: &AppController,
+    import_state: (GameMode, Option<ChampSelectState>, &ChampionPoolConfig),
+    req: &ImportItemSetRequest,
+) -> Result<AppSnapshot, String> {
+    let (mode, cs_opt, pool) = import_state;
     let cs = validate_live_import_target(
         cs_opt,
         req.expected_champion_id,
         "sélectionnez d'abord un champion avant d'importer le set d'items",
     )?;
-    let item_set = build_live_item_set(&controller, &cs, mode, &pool, &req).await?;
-    ensure_same_live_champ_select(&controller, cs.local_champion_id)?;
+    let item_set = build_live_item_set(controller, &cs, mode, pool, req).await?;
+    ensure_same_live_champ_select(controller, cs.local_champion_id)?;
     let imported_title = {
         let mut coord = controller.coordinator.lock().await;
         coord
@@ -1028,7 +1045,7 @@ async fn import_item_set(
     };
 
     let (snapshot, changed) = mark_live_champ_select_import(
-        &controller,
+        controller,
         cs.local_champion_id,
         format!("Set d'items importé dans le client : {imported_title}"),
         |active_cs| {
@@ -1036,9 +1053,9 @@ async fn import_item_set(
             imported_title.clone_into(&mut active_cs.item_set_name);
         },
     )?;
-    info!(set = %imported_title, "set d'items importé sur clic explicite");
+    info!(set = %imported_title, "set d'items importé");
     if changed {
-        emit_snapshot(&app, &snapshot)?;
+        emit_snapshot(app, &snapshot)?;
     }
     Ok(snapshot)
 }
@@ -1400,14 +1417,16 @@ mod tests {
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;
-    use scio_core::state::StateMachine;
+    use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState, StateMachine};
     use tokio::sync::Mutex as AsyncMutex;
 
     use super::{
-        AppController, AppRuntime, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState,
+        AppController, AppRuntime, AutoItemSetState, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState,
         resolve_cached_meta,
     };
-    use crate::connectors::{claim_lcu_patch_sync, sync_lcu_patch_if_needed};
+    use crate::connectors::{
+        claim_auto_item_set_import, claim_lcu_patch_sync, sync_lcu_patch_if_needed,
+    };
 
     #[derive(Debug, Default)]
     struct FailingCountingHttp {
@@ -1452,6 +1471,7 @@ mod tests {
                 builtin_db: Arc::new(builtin_fallback_db()),
                 patch_status: None,
                 last_lcu_patch_attempt: None,
+                auto_item_set: AutoItemSetState::default(),
                 cached_meta: Vec::new(),
                 _log_guard: None,
             }),
@@ -1462,6 +1482,76 @@ mod tests {
             patch_sync_lock: AsyncMutex::new(()),
             meta_service: MetaService::new(cache_dir, http),
         })
+    }
+
+    fn enter_live_champ_select(controller: &AppController, champion_id: u32) -> Result<(), String> {
+        controller
+            .with_runtime(|rt| {
+                rt.active_data_source = DataSourceMode::Live;
+                let champ_select = (champion_id > 0).then(|| ChampSelectState {
+                    local_champion: String::from("Champion"),
+                    local_champion_id: champion_id,
+                    assigned_role: String::from("ARAM"),
+                    detected_opponent: String::new(),
+                    detected_opponent_id: None,
+                    rune_page_name: String::new(),
+                    runes_imported: false,
+                    item_set_name: String::new(),
+                    item_set_imported: false,
+                    allies: Vec::new(),
+                    enemies: Vec::new(),
+                    bans: Vec::new(),
+                });
+                let phase = if champ_select.is_some() {
+                    AppPhase::ChampSelect
+                } else {
+                    AppPhase::Idle
+                };
+                let _ = rt.machine.transition_to(AppSnapshot {
+                    phase,
+                    is_mock: false,
+                    champ_select,
+                    ..AppSnapshot::default()
+                })?;
+                Ok(())
+            })
+            .map_err(|err| err.to_string())
+    }
+
+    fn finish_auto_import(controller: &AppController) -> Result<(), String> {
+        controller
+            .with_runtime(|rt| {
+                rt.auto_item_set.in_flight = false;
+                Ok(())
+            })
+            .map_err(|err| err.to_string())
+    }
+
+    #[test]
+    fn auto_item_set_claims_once_per_champion_and_follows_swaps() -> Result<(), String> {
+        let http: Arc<dyn HttpClient> = Arc::new(FailingCountingHttp::default());
+        let controller =
+            make_test_controller(http, std::env::temp_dir().join("scio_test_auto_item_set"))?;
+
+        enter_live_champ_select(&controller, 103)?;
+        assert_eq!(claim_auto_item_set_import(&controller), Some(103));
+        assert_eq!(claim_auto_item_set_import(&controller), None);
+        finish_auto_import(&controller)?;
+        assert_eq!(claim_auto_item_set_import(&controller), None);
+
+        enter_live_champ_select(&controller, 16)?;
+        assert_eq!(claim_auto_item_set_import(&controller), Some(16));
+        enter_live_champ_select(&controller, 103)?;
+        assert_eq!(claim_auto_item_set_import(&controller), None);
+        finish_auto_import(&controller)?;
+        assert_eq!(claim_auto_item_set_import(&controller), Some(103));
+        finish_auto_import(&controller)?;
+
+        enter_live_champ_select(&controller, 0)?;
+        assert_eq!(claim_auto_item_set_import(&controller), None);
+        enter_live_champ_select(&controller, 103)?;
+        assert_eq!(claim_auto_item_set_import(&controller), Some(103));
+        Ok(())
     }
 
     #[test]
@@ -1564,12 +1654,12 @@ mod tests {
         let live = super::reset_machine_for_mode(&mut sm, DataSourceMode::Live)
             .map_err(|e| e.to_string())?;
         assert!(!live.is_mock);
-        assert_eq!(live.phase, scio_core::state::AppPhase::Idle);
+        assert_eq!(live.phase, AppPhase::Idle);
 
         let mock = super::reset_machine_for_mode(&mut sm, DataSourceMode::Mock)
             .map_err(|e| e.to_string())?;
         assert!(mock.is_mock);
-        assert_eq!(mock.phase, scio_core::state::AppPhase::Idle);
+        assert_eq!(mock.phase, AppPhase::Idle);
         Ok(())
     }
 

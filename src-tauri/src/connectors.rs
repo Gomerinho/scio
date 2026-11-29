@@ -9,13 +9,16 @@ use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::types::PatchDatabase;
 use scio_core::data::{DataSyncStatus, patches_same_cycle};
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
+use scio_core::lcu::item_sets::ImportItemSetRequest;
 use scio_core::meta::types::{LaneRole, MetaQuery};
 use scio_core::state::{AppPhase, ChampSelectState};
 use tauri::{AppHandle, Manager};
 use tokio::time::{MissedTickBehavior, interval};
 use tracing::{debug, info, warn};
 
-use crate::{AppController, emit_snapshot, window};
+use crate::{
+    AppController, emit_snapshot, import_live_item_set, read_champ_select_import_state, window,
+};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const PATCH_REFRESH_INTERVAL: Duration = Duration::from_hours(6);
@@ -143,6 +146,64 @@ async fn poll_once(app: &AppHandle) {
     }
 
     apply_and_emit_live(app, &controller, next).await;
+    maybe_auto_import_item_set(app, &controller);
+}
+
+pub(crate) fn claim_auto_item_set_import(controller: &AppController) -> Option<u32> {
+    controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            let in_live_champ_select = rt.active_data_source == DataSourceMode::Live
+                && !snap.is_mock
+                && snap.phase == AppPhase::ChampSelect;
+            if !in_live_champ_select {
+                rt.auto_item_set.attempted_champion_id = None;
+                return Ok(None);
+            }
+            let target = snap
+                .champ_select
+                .as_ref()
+                .filter(|cs| cs.local_champion_id > 0 && !cs.item_set_imported)
+                .map(|cs| cs.local_champion_id);
+            if rt.auto_item_set.in_flight
+                || target.is_none()
+                || rt.auto_item_set.attempted_champion_id == target
+            {
+                return Ok(None);
+            }
+            rt.auto_item_set.attempted_champion_id = target;
+            rt.auto_item_set.in_flight = true;
+            Ok(target)
+        })
+        .ok()
+        .flatten()
+}
+
+fn maybe_auto_import_item_set(app: &AppHandle, controller: &AppController) {
+    let Some(champion_id) = claim_auto_item_set_import(controller) else {
+        return;
+    };
+    let app_clone = app.clone();
+    drop(tauri::async_runtime::spawn(async move {
+        let ctrl = app_clone.state::<AppController>();
+        let request = ImportItemSetRequest {
+            expected_champion_id: Some(champion_id),
+            ..ImportItemSetRequest::default()
+        };
+        let result = match read_champ_select_import_state(&ctrl) {
+            Ok((_, mode, cs, pool)) => {
+                import_live_item_set(&app_clone, &ctrl, (mode, cs, &pool), &request).await
+            }
+            Err(err) => Err(err),
+        };
+        if let Err(err) = result {
+            warn!(%err, champion_id, "import automatique du set d'items échoué");
+        }
+        let _ = ctrl.with_runtime(|rt| {
+            rt.auto_item_set.in_flight = false;
+            Ok(())
+        });
+    }));
 }
 
 pub(crate) fn claim_lcu_patch_sync(controller: &AppController, detected_patch: &str) -> bool {
