@@ -306,8 +306,8 @@ mod tests {
     use crate::meta::mayhem::synergies_for;
     use crate::meta::opgg::OpGgProvider;
     use crate::meta::types::{
-        DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole, MetaQuery, MetaSource,
-        RunePageRecommendation, SkillKey, bayesian_smooth_win_rate,
+        DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaQuery,
+        MetaSource, RunePageRecommendation, SkillKey, bayesian_smooth_win_rate,
     };
 
     #[derive(Debug)]
@@ -717,6 +717,7 @@ mod tests {
             ],
             "starter_items": [
               {"ids": [1082], "play": 1, "win": 1, "pick_rate": 0.01},
+              {"ids": [1036, 1036, 1056, 2003], "play": 900, "win": 560, "pick_rate": 0.006},
               {"ids": [1056, 2003], "play": 2000, "win": 1060, "pick_rate": 0.85}
             ],
             "boots": [
@@ -864,7 +865,7 @@ mod tests {
             Arc::new(CountingStubHttp::new(routes)),
         );
         let refreshed = online.resolve_meta(&query, Some(&db)).await;
-        assert_eq!(refreshed.schema_version, 2);
+        assert_eq!(refreshed.schema_version, META_CACHE_SCHEMA_VERSION);
         assert_eq!(refreshed.source, MetaSource::Composite);
         Ok(())
     }

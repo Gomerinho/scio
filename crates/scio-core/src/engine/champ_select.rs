@@ -5,6 +5,7 @@ use crate::data::types::{
     AramBalanceModifiers, ChampionArchetype, ChampionProfile, PatchDatabase,
     known_champion_primary_role, normalize_lookup,
 };
+use crate::engine::build_insight::{BuildInsight, build_style, describe_build_variants};
 use crate::meta::types::{BuildVariant, ItemSlot, LaneRole, MetaBuildData, weighted_meta_score};
 use crate::state::{ChampSelectState, GameMode};
 
@@ -28,6 +29,7 @@ pub struct ResolvedBuildVariant {
     pub pick_rate: f32,
     pub games: u32,
     pub score: f32,
+    pub insight: BuildInsight,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -187,7 +189,8 @@ fn resolve_build_variants(
         return meta
             .build_variants
             .iter()
-            .map(|variant| resolve_single_variant(variant, fallback_boots, db))
+            .zip(describe_build_variants(&meta.build_variants, db))
+            .map(|(variant, insight)| resolve_single_variant(variant, insight, fallback_boots, db))
             .collect();
     }
     if meta.core_items.is_empty() {
@@ -203,11 +206,16 @@ fn resolve_build_variants(
         pick_rate: 0.0,
         games: 0,
         score: weighted_meta_score(meta.baseline_win_rate, 0.0, 0, meta.baseline_win_rate),
+        insight: BuildInsight {
+            style: build_style(&meta.core_items, db),
+            ..BuildInsight::default()
+        },
     }]
 }
 
 fn resolve_single_variant(
     variant: &BuildVariant,
+    insight: BuildInsight,
     fallback_boots: &[u32],
     db: &PatchDatabase,
 ) -> ResolvedBuildVariant {
@@ -226,6 +234,7 @@ fn resolve_single_variant(
         pick_rate: variant.pick_rate,
         games: variant.games,
         score: variant.score,
+        insight,
     }
 }
 

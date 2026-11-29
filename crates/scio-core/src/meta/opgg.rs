@@ -166,7 +166,8 @@ impl OpGgProvider {
             .filter(|wr| *wr > 0.0 && *wr <= 1.0)
             .unwrap_or(0.5);
 
-        let ranked_starters = rank_combos(&data.starter_items, baseline_wr);
+        let mut ranked_starters = rank_combos(&data.starter_items, baseline_wr);
+        ranked_starters.sort_by_key(|entry| std::cmp::Reverse(entry.combo.play));
         let ranked_summoners = rank_combos(&data.summoner_spells, baseline_wr);
         let build_variants =
             extract_build_variants(&data, &ranked_starters, &ranked_summoners, baseline_wr);

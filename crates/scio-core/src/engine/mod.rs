@@ -1,3 +1,4 @@
+pub mod build_insight;
 pub mod champ_select;
 pub mod components;
 pub mod gold;

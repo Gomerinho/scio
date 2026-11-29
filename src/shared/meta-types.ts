@@ -59,6 +59,13 @@ export interface ResolvedItemRef {
   readonly totalGold: number;
 }
 
+export interface BuildInsight {
+  readonly style: string;
+  readonly signatureItems: readonly string[];
+  readonly pros: readonly string[];
+  readonly cons: readonly string[];
+}
+
 export interface ResolvedBuildVariant {
   readonly label: string;
   readonly starterItems: readonly ResolvedItemRef[];
@@ -69,6 +76,7 @@ export interface ResolvedBuildVariant {
   readonly pickRate: number;
   readonly games: number;
   readonly score: number;
+  readonly insight: BuildInsight;
 }
 
 export interface ResolvedCounter {
