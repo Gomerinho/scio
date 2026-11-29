@@ -55,6 +55,7 @@ pub struct ItemizationAdvice {
     pub recommended_items: Vec<ScoredItemRecommendation>,
     pub boots_recommendation: Option<ScoredItemRecommendation>,
     pub boots_candidates: Vec<ScoredItemRecommendation>,
+    pub boots_due: bool,
     pub sitting_components: Vec<SittingComponentRecommendation>,
 }
 
@@ -125,6 +126,11 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         score_boots(ctx, db, &owned_ids, identity)
     };
     let boots_recommendation = boots_candidates.first().cloned();
+    let legendary_in_progress = recommended_items
+        .first()
+        .is_some_and(|r| committed_gold(r) > 0);
+    let boots_due =
+        completed_legendaries >= 1 && boots_recommendation.is_some() && !legendary_in_progress;
 
     let top_target = recommended_items.first().map(|r| r.item_id);
     let sitting_components = detect_sitting_components(
@@ -140,8 +146,15 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         recommended_items,
         boots_recommendation,
         boots_candidates,
+        boots_due,
         sitting_components,
     }
+}
+
+const fn committed_gold(item: &ScoredItemRecommendation) -> u32 {
+    let spent = item.total_gold.saturating_sub(item.remaining_cost);
+    let started = spent > 0 && spent.saturating_mul(10) >= item.total_gold.saturating_mul(3);
+    if started { spent } else { 0 }
 }
 
 fn champion_item_pool(meta: &MetaBuildData) -> Option<BTreeSet<u32>> {
@@ -323,12 +336,23 @@ fn score_candidate_pool(
         })
         .collect();
 
+    let commitment = |item: &ScoredItemRecommendation| {
+        if params.is_boots {
+            0
+        } else {
+            committed_gold(item)
+        }
+    };
     scored.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
+        commitment(b)
+            .cmp(&commitment(a))
+            .then_with(|| b.score.total_cmp(&a.score))
             .then_with(|| a.item_id.cmp(&b.item_id))
     });
     scored.truncate(params.limit);
+    if let Some(first) = scored.first_mut().filter(|item| commitment(item) > 0) {
+        first.short_reason = String::from("Item en cours");
+    }
     scored
 }
 

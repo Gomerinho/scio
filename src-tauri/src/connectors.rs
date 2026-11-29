@@ -284,6 +284,12 @@ async fn apply_and_emit_live(
 
     match updated {
         Ok(Some((prev_phase, snapshot))) => {
+            if prev_phase != AppPhase::ChampSelect && snapshot.phase == AppPhase::ChampSelect {
+                let _ = controller.with_runtime(|rt| {
+                    rt.champ_select_build = None;
+                    Ok(())
+                });
+            }
             if prev_phase == AppPhase::InGame && snapshot.phase != AppPhase::InGame {
                 controller.ai_coordinator.lock().await.reset();
             }

@@ -104,6 +104,7 @@ export interface ItemizationAdvice {
   readonly recommendedItems: readonly ScoredItemRecommendation[];
   readonly bootsRecommendation: ScoredItemRecommendation | null;
   readonly bootsCandidates: readonly ScoredItemRecommendation[];
+  readonly bootsDue: boolean;
   readonly sittingComponents: readonly SittingComponentRecommendation[];
 }
 

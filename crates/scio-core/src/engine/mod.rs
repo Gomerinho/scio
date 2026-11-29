@@ -123,6 +123,13 @@ fn build_component_and_basket(
     let champion = db.champion_by_name(&in_game.active_champion);
     let chosen_target = target_override
         .filter(|&id| db.can_purchase_item(id, &local_owned, map).is_ok())
+        .or_else(|| {
+            itemization
+                .boots_recommendation
+                .as_ref()
+                .filter(|_| itemization.boots_due)
+                .map(|b| b.item_id)
+        })
         .or_else(|| itemization.recommended_items.first().map(|r| r.item_id))
         .or_else(|| itemization.boots_recommendation.as_ref().map(|b| b.item_id));
     let comp_ctx = ComponentContext {

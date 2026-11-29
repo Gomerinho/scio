@@ -24,18 +24,33 @@ export interface TargetInfo {
   readonly name: string;
   readonly remaining: number;
   readonly total: number | null;
+  readonly reason: string | null;
+}
+
+const BOOTS_NOW = "Bottes : à finir maintenant, avant ton 2e item";
+const BOOTS_AFTER_FIRST = "Bottes : à finir juste après ton 1er item";
+const BOOTS_AFTER_CURRENT = "Bottes : à finir dès que l'item en cours est fini";
+
+export function bootsTiming(itemization: MatchDecision["itemization"]): string {
+  if (itemization.bootsDue) {
+    return BOOTS_NOW;
+  }
+  return itemization.targetSlot === "slot1" ? BOOTS_AFTER_FIRST : BOOTS_AFTER_CURRENT;
 }
 
 export function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
-  const items = decision.itemization.recommendedItems;
-  const scored = items.find((item) => item.itemId === activeId) ?? (activeId === null ? items[0] : undefined);
+  const { recommendedItems, bootsCandidates } = decision.itemization;
+  const boots = bootsCandidates.find((item) => item.itemId === activeId);
+  const scored =
+    boots ?? recommendedItems.find((item) => item.itemId === activeId) ?? (activeId === null ? recommendedItems[0] : undefined);
   if (scored !== undefined) {
-    return { itemId: scored.itemId, name: scored.name, remaining: scored.remainingCost, total: scored.totalGold };
+    const reason = boots === undefined ? scored.shortReason : bootsTiming(decision.itemization);
+    return { itemId: scored.itemId, name: scored.name, remaining: scored.remainingCost, total: scored.totalGold, reason };
   }
   const order = decision.componentOrder;
   return order === null
     ? null
-    : { itemId: order.targetItemId, name: order.targetName, remaining: order.totalRemainingCost, total: null };
+    : { itemId: order.targetItemId, name: order.targetName, remaining: order.totalRemainingCost, total: null, reason: null };
 }
 
 function TargetRow(props: { readonly target: TargetInfo }): JSX.Element {
@@ -52,6 +67,9 @@ function TargetRow(props: { readonly target: TargetInfo }): JSX.Element {
           <span class="truncate text-xs font-semibold">{props.target.name}</span>
           <span class="ml-auto shrink-0 text-[11px] font-bold text-gold tabular-nums">{compactGold(props.target.remaining)}</span>
         </div>
+        <Show when={props.target.reason}>
+          {(reason) => <p class="truncate text-[10px] text-base-content/70">{reason()}</p>}
+        </Show>
         <Show when={progress() !== null}>
           <div class="mt-1 h-[3px] overflow-hidden rounded-full bg-base-content/15">
             <div class="h-full bg-primary" style={{ width: `${String(progress() ?? 0)}%` }} />
@@ -77,9 +95,19 @@ function alternativeTooltip(item: ScoredItemRecommendation): string {
   return `${item.name} — ${item.shortReason}${wr} (clic : viser cet item)`;
 }
 
+function BootsRow(props: { readonly boots: ScoredItemRecommendation; readonly due: boolean; readonly timing: string }): JSX.Element {
+  return (
+    <div class="flex items-center gap-1.5" title={`${props.boots.name} — ${props.boots.shortReason}`}>
+      <GameIcon src={itemIconUrl(props.boots.itemId)} label={props.boots.name} size={18} class={props.due ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame"} />
+      <span class={`truncate text-[10px] ${props.due ? "font-semibold text-primary" : "text-base-content/70"}`}>
+        {props.timing}
+      </span>
+    </div>
+  );
+}
+
 function AlternativesRow(props: {
   readonly items: readonly ScoredItemRecommendation[];
-  readonly boots: ScoredItemRecommendation | null;
   readonly activeId: number | null;
   readonly priority: readonly SkillKey[];
   readonly onSelect: (itemId: number) => void;
@@ -99,11 +127,6 @@ function AlternativesRow(props: {
           </button>
         )}
       </For>
-      <Show when={props.boots}>
-        {(boots) => (
-          <GameIcon src={itemIconUrl(boots().itemId)} label={boots().name} size={20} title={`Bottes : ${boots().name}`} class="ml-1 opacity-70 ring-1 ring-frame" />
-        )}
-      </Show>
       <SkillKeys priority={props.priority} />
     </div>
   );
@@ -134,9 +157,13 @@ function DecisionBody(props: {
             {(order) => <ComponentChain order={order()} showDetails />}
           </Show>
           <SittingHint items={props.decision.itemization.sittingComponents} basket={props.decision.backBasket} />
+          <Show when={props.decision.itemization.bootsRecommendation}>
+            {(boots) => (
+              <BootsRow boots={boots()} due={props.decision.itemization.bootsDue} timing={bootsTiming(props.decision.itemization)} />
+            )}
+          </Show>
           <AlternativesRow
             items={topThree()}
-            boots={props.decision.itemization.bootsRecommendation}
             activeId={props.activeTargetId}
             priority={props.decision.skillPriority}
             onSelect={(itemId) => {
