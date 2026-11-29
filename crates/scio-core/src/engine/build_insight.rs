@@ -170,7 +170,8 @@ fn mean(values: impl Iterator<Item = f32>) -> f32 {
     if count > 0.0 { sum / count } else { 0.0 }
 }
 
-fn decimal_fr(value: f32, precision: usize) -> String {
+#[must_use]
+pub fn decimal_fr(value: f32, precision: usize) -> String {
     format!("{value:.precision$}").replace('.', ",")
 }
 

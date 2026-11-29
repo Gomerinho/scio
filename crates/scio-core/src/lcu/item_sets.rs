@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::data::types::{GameMap, PatchDatabase};
-use crate::engine::build_insight::build_style;
+use crate::engine::build_insight::{build_style, decimal_fr};
 use crate::engine::items::{ItemizationContext, recommend_items};
 use crate::engine::threat::compute_enemy_threat;
 use crate::error::CoreError;
@@ -183,12 +183,11 @@ fn push_alternative_blocks(
         }
         let core = filter_valid_items(&other.core_items, input.db, map, &BTreeSet::new());
         let label = format!(
-            "{} — {} · {:.1} % WR",
+            "{} — {} · {} % WR",
             other.label,
             build_style(&core, input.db),
-            other.win_rate * 100.0
-        )
-        .replace('.', ",");
+            decimal_fr(other.win_rate * 100.0, 1)
+        );
         push_block(blocks, &label, &core);
     }
 }
