@@ -199,8 +199,21 @@ jobs:
 
       - name: Build Tauri NSIS installer
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          pnpm exec tauri build --bundles nsis
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            pnpm exec tauri build --bundles nsis
+          } elseif ($env:IS_TAG -eq "true") {
+            Write-Error "TAURI_SIGNING_PRIVATE_KEY manquant : impossible de publier une release signée"
+            exit 1
+          } else {
+            $unsigned = Join-Path $env:RUNNER_TEMP "tauri.unsigned.json"
+            Set-Content -Path $unsigned -Value '{"bundle":{"createUpdaterArtifacts":false}}'
+            pnpm exec tauri build --bundles nsis --config $unsigned
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package portable Windows archive
@@ -219,7 +232,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: scio-windows-nsis
-          path: target/release/bundle/nsis/*-setup.exe
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/*-setup.exe.sig
           if-no-files-found: error
 
       - name: Upload portable archive artifact
@@ -268,3 +283,23 @@ jobs:
               --generate-notes \
               "${EXTRA_ARGS[@]}"
           fi
+
+      - name: Publish updater manifest (latest.json)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        working-directory: release-assets
+        run: |
+          SETUP="$(ls *-setup.exe)"
+          test -s "$SETUP.sig"
+          NOTES="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
+          jq -n \
+            --arg version "${TAG#v}" \
+            --arg notes "$NOTES" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg signature "$(cat "$SETUP.sig")" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$SETUP" \
+            '{version: $version, notes: $notes, pub_date: $pub_date, platforms: {"windows-x86_64": {signature: $signature, url: $url}}}' \
+            > latest.json
+          cat latest.json
+          gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber

@@ -220,6 +220,10 @@ const fn default_sound_alerts() -> bool {
     true
 }
 
+const fn default_auto_check_updates() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
@@ -302,6 +306,8 @@ pub struct AppConfig {
     pub autostart: bool,
     #[serde(default)]
     pub auto_hide_main_on_game_start: bool,
+    #[serde(default = "default_auto_check_updates")]
+    pub auto_check_updates: bool,
     #[serde(default)]
     pub data_source: DataSourceMode,
     #[serde(default)]
@@ -319,6 +325,7 @@ impl Default for AppConfig {
             elo_bracket: EloBracket::EmeraldPlus,
             autostart: false,
             auto_hide_main_on_game_start: false,
+            auto_check_updates: true,
             data_source: DataSourceMode::Live,
             lcu_lockfile_path: String::new(),
             champion_pool: ChampionPoolConfig::default(),

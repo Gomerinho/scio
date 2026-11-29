@@ -250,12 +250,24 @@ export interface AppConfig {
   readonly eloBracket: EloBracket;
   readonly autostart: boolean;
   readonly autoHideMainOnGameStart: boolean;
+  readonly autoCheckUpdates: boolean;
   readonly dataSource: DataSourceMode;
   readonly lcuLockfilePath: string;
   readonly championPool: ChampionPoolConfig;
   readonly hotkeys: HotkeyConfig;
   readonly overlay: OverlayConfig;
   readonly ai: AiConfig;
+}
+
+export interface UpdateInfo {
+  readonly currentVersion: string;
+  readonly version: string;
+  readonly notes: string | null;
+}
+
+export interface UpdateProgress {
+  readonly downloaded: number;
+  readonly total: number | null;
 }
 
 export interface SecretStatus {

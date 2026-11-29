@@ -4,6 +4,8 @@ import { OverlayControls } from "./overlay/OverlayControls";
 import { formatModeLabel, formatPhaseLabel } from "./shared/format";
 import type { ScioStore } from "./shared/store";
 import type { AppPhase, GameMode } from "./shared/types";
+import type { Updater } from "./shared/updater";
+import { UpdateBanner } from "./UpdateBanner";
 
 export type ActiveTab = "champSelect" | "overlay" | "settings";
 
@@ -39,6 +41,7 @@ function PhaseStatus(props: { readonly phase: AppPhase; readonly gameMode: GameM
 export function AppHeader(props: {
   readonly store: ScioStore;
   readonly phase: AppPhase;
+  readonly updater: Updater;
   readonly tab: ActiveTab;
   readonly onSelectTab: (tab: ActiveTab) => void;
 }): JSX.Element {
@@ -73,6 +76,7 @@ export function AppHeader(props: {
           />
         </div>
       </div>
+      <UpdateBanner updater={props.updater} />
     </header>
   );
 }

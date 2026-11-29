@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import {
@@ -35,6 +36,8 @@ import type {
   OverlayStatus,
   PoolRoleKey,
   SecretStatus,
+  UpdateInfo,
+  UpdateProgress,
 } from "./types";
 import type { IconManifest } from "./icons";
 
@@ -248,4 +251,21 @@ export function subscribeConfig(onConfig: (config: AppConfig) => void): Promise<
 
 export function subscribeOverlayStatus(onStatus: (status: OverlayStatus) => void): Promise<UnlistenFn> {
   return isTauriRuntime() ? listen<OverlayStatus>(OVERLAY_STATUS_EVENT, (ev) => { onStatus(ev.payload); }) : Promise.resolve(() => {});
+}
+
+export function fetchAppVersion(): Promise<string> {
+  return isTauriRuntime() ? getVersion() : Promise.resolve("dev");
+}
+
+export function checkForUpdate(automatic: boolean): Promise<UpdateInfo | null> {
+  return isTauriRuntime()
+    ? invoke<UpdateInfo | null>("check_for_update", { automatic })
+    : Promise.reject(new Error("Mises à jour indisponibles hors application Tauri."));
+}
+
+export function installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void> {
+  if (!isTauriRuntime()) {
+    return Promise.reject(new Error("Mises à jour indisponibles hors application Tauri."));
+  }
+  return invoke("install_update", { onProgress: new Channel<UpdateProgress>(onProgress) });
 }

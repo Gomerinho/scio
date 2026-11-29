@@ -1,9 +1,11 @@
 import type { JSX } from "solid-js";
 
 import type { AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
+import type { Updater } from "../shared/updater";
 import { AiHotkeysCard } from "./AiHotkeysCard";
 import { ChampionPoolCard } from "./ChampionPoolCard";
 import { OverlaySettingsCard } from "./OverlaySettingsCard";
+import { UpdaterCard } from "./UpdaterCard";
 
 interface SettingsViewProps {
   readonly config: AppConfig;
@@ -11,6 +13,7 @@ interface SettingsViewProps {
   readonly secretStatus: SecretStatus;
   readonly patchStatus: DataSyncStatus | null;
   readonly syncingPatch: boolean;
+  readonly updater: Updater;
   readonly onSave: (next: AppConfig) => void;
   readonly onSaveApiKey: (provider: AiProvider, key: string) => void;
   readonly onClearApiKey: (provider: AiProvider) => void;
@@ -47,6 +50,13 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
         championNames={props.championNames}
         onChange={(championPool) => {
           props.onSave({ ...props.config, championPool });
+        }}
+      />
+      <UpdaterCard
+        updater={props.updater}
+        autoCheck={props.config.autoCheckUpdates}
+        onToggleAutoCheck={(autoCheckUpdates) => {
+          props.onSave({ ...props.config, autoCheckUpdates });
         }}
       />
     </div>

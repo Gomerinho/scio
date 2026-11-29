@@ -13,6 +13,13 @@ pub enum AppPhase {
     InGame,
 }
 
+impl AppPhase {
+    #[must_use]
+    pub const fn allows_update(self) -> bool {
+        matches!(self, Self::Idle | Self::Client)
+    }
+}
+
 impl fmt::Display for AppPhase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let label = match self {
@@ -301,5 +308,13 @@ mod tests {
         });
         assert!(matches!(invalid, Err(CoreError::InvalidTransition { .. })));
         Ok(())
+    }
+
+    #[test]
+    fn update_is_deferred_during_champ_select_and_game() {
+        assert!(AppPhase::Idle.allows_update());
+        assert!(AppPhase::Client.allows_update());
+        assert!(!AppPhase::ChampSelect.allows_update());
+        assert!(!AppPhase::InGame.allows_update());
     }
 }
