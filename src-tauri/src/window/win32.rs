@@ -31,8 +31,8 @@ mod imp {
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
+        AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -308,6 +308,22 @@ mod imp {
         }
     }
 
+    fn take_foreground(hwnd: HWND) {
+        if unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+            return;
+        }
+        let foreground = unsafe { GetForegroundWindow() };
+        let foreground_thread = unsafe { GetWindowThreadProcessId(foreground, None) };
+        let current_thread = unsafe { GetCurrentThreadId() };
+        let attached = foreground_thread != 0
+            && foreground_thread != current_thread
+            && unsafe { AttachThreadInput(current_thread, foreground_thread, true) }.as_bool();
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+        if attached {
+            let _ = unsafe { AttachThreadInput(current_thread, foreground_thread, false) };
+        }
+    }
+
     fn apply_overlay_on_main_thread(win: &WebviewWindow, opts: OverlayDisplayOptions) {
         let was_visible = win.is_visible().unwrap_or(false);
         let focus_overlay = opts.focus == OverlayFocusAction::FocusOverlay && !opts.click_through;
@@ -324,7 +340,7 @@ mod imp {
         if let Some(hwnd) = tauri_hwnd(win) {
             apply_win32_position(hwnd, opts.rect, !was_visible || opts.style_changed);
             if focus_overlay {
-                let _ = unsafe { SetForegroundWindow(hwnd) };
+                take_foreground(hwnd);
                 let _ = win.set_focus();
             }
         } else if focus_overlay {
