@@ -48,6 +48,14 @@
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+* {
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
 html.overlay-window,
 html.overlay-window body {
   background: transparent;
