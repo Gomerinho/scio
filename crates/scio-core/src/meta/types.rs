@@ -6,6 +6,8 @@ use crate::config::EloBracket;
 use crate::data::types::GameMap;
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
+pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +72,29 @@ impl LaneRole {
             Self::AramMayhem => "mayhem",
         }
     }
+
+    #[must_use]
+    pub const fn pool_key(self) -> &'static str {
+        match self {
+            Self::Top => "TOP",
+            Self::Jungle => "JUNGLE",
+            Self::Bottom => "BOTTOM",
+            Self::Support => "UTILITY",
+            Self::Mid | Self::Aram | Self::AramMayhem => "MID",
+        }
+    }
+
+    #[must_use]
+    pub fn parse_rift_role(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "TOP" => Some(Self::Top),
+            "JUNGLE" | "JGL" => Some(Self::Jungle),
+            "MID" | "MIDDLE" => Some(Self::Mid),
+            "BOTTOM" | "BOT" | "ADC" => Some(Self::Bottom),
+            "UTILITY" | "SUPPORT" | "SUP" => Some(Self::Support),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +137,8 @@ pub struct SlotItemStat {
     pub smoothed_win_rate: f32,
     pub pick_rate: f32,
     pub games: u32,
+    #[serde(default)]
+    pub score: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,7 +173,25 @@ pub struct RunePageRecommendation {
     pub stat_shard_ids: Vec<u32>,
     pub win_rate: f32,
     pub pick_rate: f32,
+    #[serde(default)]
+    pub games: u32,
+    #[serde(default)]
+    pub score: f32,
     pub matchup_specific: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildVariant {
+    pub label: String,
+    pub starter_items: Vec<u32>,
+    pub boots_items: Vec<u32>,
+    pub core_items: Vec<u32>,
+    pub summoner_spells: Option<[u32; 2]>,
+    pub win_rate: f32,
+    pub pick_rate: f32,
+    pub games: u32,
+    pub score: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -154,7 +199,11 @@ pub struct RunePageRecommendation {
 pub struct CounterMatchup {
     pub champion_id: u32,
     pub win_rate: f32,
+    #[serde(default)]
+    pub pick_rate: f32,
     pub games: u32,
+    #[serde(default)]
+    pub score: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -171,6 +220,8 @@ pub struct AugmentSynergy {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaBuildData {
+    #[serde(default)]
+    pub schema_version: u8,
     pub source: MetaSource,
     pub patch: String,
     pub champion_id: u32,
@@ -182,11 +233,48 @@ pub struct MetaBuildData {
     pub core_items: Vec<u32>,
     pub slot_priors: BTreeMap<ItemSlot, Vec<SlotItemStat>>,
     pub rune_page: Option<RunePageRecommendation>,
+    #[serde(default)]
+    pub rune_pages: Vec<RunePageRecommendation>,
+    #[serde(default)]
+    pub build_variants: Vec<BuildVariant>,
     pub skill_priority: Vec<SkillKey>,
     pub skill_order: Vec<SkillKey>,
     pub summoner_spells: Option<[u32; 2]>,
     pub counters: Vec<CounterMatchup>,
     pub augment_synergies: Vec<AugmentSynergy>,
+}
+
+impl MetaBuildData {
+    #[must_use]
+    pub fn empty_for(query: &MetaQuery) -> Self {
+        Self {
+            schema_version: META_CACHE_SCHEMA_VERSION,
+            source: MetaSource::LocalPreset,
+            patch: query.patch.clone(),
+            champion_id: query.champion_id,
+            role: query.role,
+            elo: query.elo,
+            opponent_id: query.opponent_id,
+            baseline_win_rate: 0.50,
+            starter_items: Vec::new(),
+            core_items: Vec::new(),
+            slot_priors: BTreeMap::new(),
+            rune_page: None,
+            rune_pages: Vec::new(),
+            build_variants: Vec::new(),
+            skill_priority: Vec::new(),
+            skill_order: Vec::new(),
+            summoner_spells: None,
+            counters: Vec::new(),
+            augment_synergies: Vec::new(),
+        }
+    }
+}
+
+fn u32_count_to_f32(val: u32) -> f32 {
+    let high = f32::from(u16::try_from(val >> 16).unwrap_or(u16::MAX));
+    let low = f32::from(u16::try_from(val & 0xFFFF).unwrap_or(u16::MAX));
+    high.mul_add(65_536.0, low)
 }
 
 #[must_use]
@@ -199,8 +287,98 @@ pub fn bayesian_smooth_win_rate(
     let clamped_raw = raw_win_rate.clamp(0.0, 1.0);
     let clamped_prior = prior_win_rate.clamp(0.0, 1.0);
     let weight = prior_weight.max(1.0);
-    let sample = f32::from(u16::try_from(games).unwrap_or(u16::MAX));
+    let sample = u32_count_to_f32(games);
     clamped_prior.mul_add(weight, clamped_raw * sample) / (sample + weight)
+}
+
+#[must_use]
+pub fn weighted_meta_score(
+    raw_win_rate: f32,
+    pick_rate: f32,
+    games: u32,
+    prior_win_rate: f32,
+) -> f32 {
+    const LN_REF_GAMES: f32 = 9.210_44;
+    const LN_REF_PICK: f32 = 3.931_825_6;
+    let smoothed = bayesian_smooth_win_rate(
+        raw_win_rate,
+        games,
+        prior_win_rate,
+        DEFAULT_BAYESIAN_PRIOR_WEIGHT,
+    );
+    let sample = u32_count_to_f32(games);
+    let low_sample_gap = 1.0 - (sample / 100.0).min(1.0);
+    let low_sample_penalty = low_sample_gap * low_sample_gap * 0.14;
+    let volume_bonus = (sample.ln_1p() / LN_REF_GAMES).clamp(0.0, 1.15) * 0.05;
+    let clamped_pick = pick_rate.clamp(0.0, 1.0);
+    let pick_bonus = ((clamped_pick * 50.0).ln_1p() / LN_REF_PICK) * 0.045;
+    (smoothed + volume_bonus + pick_bonus - low_sample_penalty).clamp(0.0, 1.0)
+}
+
+#[must_use]
+pub(crate) fn dedup_ranked_rune_pages(
+    mut pages: Vec<RunePageRecommendation>,
+    base_name: &str,
+    limit: usize,
+) -> Vec<RunePageRecommendation> {
+    pages.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| b.games.cmp(&a.games))
+    });
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for mut page in pages {
+        let key = (
+            page.primary_style_id,
+            page.sub_style_id,
+            page.selected_perk_ids.clone(),
+            page.stat_shard_ids.clone(),
+        );
+        if !seen.insert(key) {
+            continue;
+        }
+        if !out.is_empty() {
+            page.name = format!("{base_name} #{}", out.len() + 1);
+        }
+        out.push(page);
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+#[must_use]
+pub fn pick_rate_from_fraction(raw: f32, games: u32, total_games: u32) -> f32 {
+    if raw.is_finite() && raw > 0.0 {
+        return raw.clamp(0.0, 1.0);
+    }
+    if total_games > 0 {
+        return ratio_from_counts(games, total_games);
+    }
+    0.0
+}
+
+#[must_use]
+pub fn pick_rate_from_percent(pct: f32) -> f32 {
+    if pct.is_finite() && pct > 0.0 {
+        (pct / 100.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+#[must_use]
+pub fn is_valid_rune_setup(primary: u32, sub: u32, perks: &[u32], shards: &[u32]) -> bool {
+    if primary == 0 || sub == 0 || primary == sub || perks.len() != 6 || shards.len() != 3 {
+        return false;
+    }
+    if perks.contains(&0) || shards.contains(&0) {
+        return false;
+    }
+    let unique: std::collections::BTreeSet<u32> = perks.iter().copied().collect();
+    unique.len() == perks.len()
 }
 
 #[must_use]

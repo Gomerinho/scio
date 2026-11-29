@@ -8,6 +8,7 @@ import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { createScioStore, type ScioStore } from "./shared/store";
+import type { BuildVariant, RunePageRecommendation } from "./shared/types";
 
 function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -76,6 +77,31 @@ function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
   };
 }
 
+function importChampSelectRunes(store: ScioStore, page: RunePageRecommendation | null): void {
+  void store.importRunes({
+    page,
+    opponentOverride: store.opponentOverride(),
+    roleOverride: store.roleOverride(),
+    expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
+  });
+}
+
+function importChampSelectItemSet(
+  store: ScioStore,
+  variant: BuildVariant | null,
+  variantKey: string,
+): Promise<boolean> {
+  return store.importItemSet(
+    {
+      variant,
+      opponentOverride: store.opponentOverride(),
+      roleOverride: store.roleOverride(),
+      expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
+    },
+    variantKey,
+  );
+}
+
 function TabContent(props: {
   readonly tab: ActiveTab;
   readonly store: ScioStore;
@@ -92,13 +118,16 @@ function TabContent(props: {
           gameMode={props.store.snapshot().gameMode}
           bundle={props.store.champSelectBundle()}
           opponentOverride={props.store.opponentOverride()}
+          roleOverride={props.store.roleOverride()}
+          selectedBuildVariantIdx={props.store.selectedBuildVariantIdx()}
+          importedItemSetKey={props.store.importedItemSetKey()}
+          importingItemSet={props.store.importingItemSet()}
           isLoadingScreen={isLoading()}
-          onSelectOpponent={(name) => {
-            props.store.selectOpponentOverride(name);
-          }}
-          onImportRunes={(page) =>
-            void props.store.importRunes(page, props.store.opponentOverride())
-          }
+          onSelectOpponent={(name) => { props.store.selectOpponentOverride(name); }}
+          onSelectRole={(role) => { props.store.selectRoleOverride(role); }}
+          onSelectBuildVariant={(idx) => { props.store.selectBuildVariantIdx(idx); }}
+          onImportRunes={(page) => { importChampSelectRunes(props.store, page); }}
+          onImportItemSet={(variant, key) => importChampSelectItemSet(props.store, variant, key)}
         />
       </Match>
       <Match when={props.tab === "overlay"}>
@@ -111,13 +140,9 @@ function TabContent(props: {
             mode={props.store.overlayMode()}
             targetItemId={props.store.targetItemId()}
             isStandaloneWindow={false}
-            onSelectTargetItem={(id) => {
-              props.store.selectTargetItem(id);
-            }}
+            onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
             onRerollAugments={() => void props.store.rerollAugments()}
-            onUpdateOverlayConfig={(overlay) => {
-              void props.store.updateConfig({ ...props.store.config(), overlay });
-            }}
+            onUpdateOverlayConfig={(overlay) => { void props.store.updateConfig({ ...props.store.config(), overlay }); }}
             onSetMode={(mode) => void props.store.setOverlayMode(mode)}
           />
           <Show when={props.store.overlayMode() !== "edit"}>

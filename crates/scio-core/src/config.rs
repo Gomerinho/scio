@@ -4,7 +4,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::types::normalize_lookup;
 use crate::error::CoreError;
+use crate::meta::types::LaneRole;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +127,26 @@ impl ChampionPoolConfig {
             "UTILITY" | "SUPPORT" | "SUP" => &self.support,
             _ => &self.mid,
         }
+    }
+
+    #[must_use]
+    pub fn role_for_champion(&self, champion_name: &str) -> Option<LaneRole> {
+        let needle = normalize_lookup(champion_name);
+        if needle.is_empty() {
+            return None;
+        }
+        let buckets: [(LaneRole, &[String]); 5] = [
+            (LaneRole::Top, &self.top),
+            (LaneRole::Jungle, &self.jungle),
+            (LaneRole::Mid, &self.mid),
+            (LaneRole::Bottom, &self.bottom),
+            (LaneRole::Support, &self.support),
+        ];
+        buckets.into_iter().find_map(|(role, list)| {
+            list.iter()
+                .any(|entry| normalize_lookup(entry) == needle)
+                .then_some(role)
+        })
     }
 
     fn sanitize(&mut self) {

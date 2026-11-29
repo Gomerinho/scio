@@ -11,11 +11,8 @@ export type {
   WinCondition,
 } from "./ai-types";
 export type {
-  AugmentEntry,
-  AugmentSynergy,
   BackBasket,
   BasketItem,
-  ChampSelectBundle,
   ComponentOrderPlan,
   ComponentPriorityStep,
   DamageProfile,
@@ -27,18 +24,27 @@ export type {
   MatchDecision,
   MayhemAugmentEvaluation,
   MayhemPickAdvice,
-  MetaBuildData,
   PlayerGoldBreakdown,
   PurchaseKind,
-  ResolvedCounter,
-  ResolvedItemRef,
-  RunePageRecommendation,
   ScoredItemRecommendation,
   SittingComponentKind,
   SittingComponentRecommendation,
   SummonerSpellCooldown,
   TeamGoldSummary,
 } from "./decision-types";
+export type {
+  AugmentEntry,
+  AugmentSynergy,
+  BuildVariant,
+  ChampSelectBundle,
+  ImportItemSetRequest,
+  ImportRunesRequest,
+  MetaBuildData,
+  ResolvedBuildVariant,
+  ResolvedCounter,
+  ResolvedItemRef,
+  RunePageRecommendation,
+} from "./meta-types";
 
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
 
@@ -94,6 +100,8 @@ export interface ChampSelectState {
   readonly detectedOpponentId: number | null;
   readonly runePageName: string;
   readonly runesImported: boolean;
+  readonly itemSetName: string;
+  readonly itemSetImported: boolean;
   readonly allies: readonly DraftPick[];
   readonly enemies: readonly DraftPick[];
   readonly bans: readonly string[];

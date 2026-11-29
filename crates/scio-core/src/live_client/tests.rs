@@ -41,6 +41,7 @@ fn champ_profile(id: u32, key: &str, name: &str, arch: ChampionArchetype) -> Cha
         key: String::from(key),
         name: String::from(name),
         archetypes: vec![arch],
+        primary_role: None,
         damage_profile: DamageProfile::default(),
         scaling: ScalingCurve::default(),
         aram_modifiers: AramBalanceModifiers::default(),

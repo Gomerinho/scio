@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::LocalApiClient;
+use crate::lcu::item_sets::LcuItemSetPayload;
 use crate::lcu::{LcuClient, LcuPollResult};
 use crate::live_client::{LiveClientConnector, LivePollResult};
 use crate::meta::types::RunePageRecommendation;
@@ -20,6 +21,7 @@ pub struct LiveConnectorCoordinator {
     last_lcu_mode: Option<GameMode>,
     in_game_miss_streak: u8,
     imported_rune_key: Option<(u32, Option<u32>, String)>,
+    imported_item_set_key: Option<(u32, String)>,
 }
 
 impl LiveConnectorCoordinator {
@@ -35,6 +37,7 @@ impl LiveConnectorCoordinator {
             last_lcu_mode: None,
             in_game_miss_streak: 0,
             imported_rune_key: None,
+            imported_item_set_key: None,
         }
     }
 
@@ -51,6 +54,7 @@ impl LiveConnectorCoordinator {
         self.last_lcu_mode = None;
         self.in_game_miss_streak = 0;
         self.imported_rune_key = None;
+        self.imported_item_set_key = None;
         self.live.reset_session();
     }
 
@@ -63,6 +67,7 @@ impl LiveConnectorCoordinator {
             LivePollResult::Active { game_mode, state } => {
                 self.in_game_miss_streak = 0;
                 self.imported_rune_key = None;
+                self.imported_item_set_key = None;
                 let note = state
                     .events_summary
                     .last_event
@@ -102,6 +107,7 @@ impl LiveConnectorCoordinator {
             LcuPollResult::Disconnected => {
                 self.last_lcu_mode = None;
                 self.imported_rune_key = None;
+                self.imported_item_set_key = None;
                 self.live.set_champ_select_champion(None);
                 live_idle_snapshot()
             }
@@ -111,6 +117,7 @@ impl LiveConnectorCoordinator {
             } => {
                 self.last_lcu_mode = game_mode;
                 self.imported_rune_key = None;
+                self.imported_item_set_key = None;
                 self.live.set_champ_select_champion(None);
                 client_snapshot(game_mode, format_client_phase_note(&raw_phase))
             }
@@ -142,6 +149,12 @@ impl LiveConnectorCoordinator {
             state.runes_imported = true;
             state.rune_page_name.clone_from(page_name);
         }
+        if let Some((champ_id, set_name)) = &self.imported_item_set_key
+            && *champ_id == state.local_champion_id
+        {
+            state.item_set_imported = true;
+            state.item_set_name.clone_from(set_name);
+        }
         let note = format!(
             "Champ Select • {} vs {}",
             state.local_champion, state.detected_opponent
@@ -171,6 +184,16 @@ impl LiveConnectorCoordinator {
             )
         });
         Ok(imported_name)
+    }
+
+    pub async fn import_item_set(
+        &mut self,
+        item_set: &LcuItemSetPayload,
+        current_cs: Option<&ChampSelectState>,
+    ) -> Result<String, CoreError> {
+        let title = self.lcu.import_item_set(item_set).await?;
+        self.imported_item_set_key = current_cs.map(|cs| (cs.local_champion_id, title.clone()));
+        Ok(title)
     }
 }
 
@@ -294,6 +317,7 @@ mod tests {
             let method = match req.method {
                 HttpMethod::Get => "GET",
                 HttpMethod::Post => "POST",
+                HttpMethod::Put => "PUT",
                 HttpMethod::Delete => "DELETE",
             }
             .to_owned();
@@ -363,6 +387,7 @@ mod tests {
                     key: String::from(key),
                     name: String::from(key),
                     archetypes: vec![ChampionArchetype::Mage],
+                    primary_role: None,
                     damage_profile: DamageProfile::default(),
                     scaling: ScalingCurve::default(),
                     aram_modifiers: AramBalanceModifiers::default(),
@@ -388,6 +413,8 @@ mod tests {
             stat_shard_ids: vec![5005, 5008, 5001],
             win_rate: 0.53,
             pick_rate: 0.42,
+            games: 1200,
+            score: 0.60,
             matchup_specific: true,
         }
     }
@@ -1089,6 +1116,93 @@ mod tests {
             ig.in_game.as_ref().map(|g| g.active_champion.as_str()),
             Some("Viego")
         );
+        Ok(())
+    }
+
+    fn seed_item_set_routes(api: &FakeLocalApi, port: u16) {
+        let base = format!("https://127.0.0.1:{port}");
+        api.set(
+            "GET",
+            &format!("{base}/lol-summoner/v1/current-summoner"),
+            200,
+            r#"{"summonerId":777,"accountId":888}"#,
+        );
+        api.set(
+            "GET",
+            &format!("{base}/lol-item-sets/v1/item-sets/777/sets"),
+            200,
+            r#"{"accountId":888,"timestamp":1,"itemSets":[{"uid":"perso-1","title":"Perso"},{"uid":"scio-active-item-set","title":"Scio • Old"}]}"#,
+        );
+        api.set(
+            "PUT",
+            &format!("{base}/lol-item-sets/v1/item-sets/777/sets"),
+            200,
+            "{}",
+        );
+    }
+
+    #[tokio::test]
+    async fn item_set_import_merges_non_destructively_and_tracks_champ_state()
+    -> Result<(), CoreError> {
+        use crate::data::builtin::builtin_fallback_db;
+        use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_set};
+        use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+        use crate::meta::types::{LaneRole, MetaQuery};
+
+        let dir = tempfile::tempdir()?;
+        let lockfile = dir.path().join("lockfile");
+        std::fs::write(&lockfile, "LeagueClient:99:53333:pw:https")?;
+        let api = Arc::new(FakeLocalApi::default());
+        seed_champ_select_routes(&api, 53333, 420);
+        seed_item_set_routes(&api, 53333);
+
+        let db = builtin_fallback_db();
+        let mut coord =
+            LiveConnectorCoordinator::new(Arc::<FakeLocalApi>::clone(&api), Some(lockfile), None);
+        let snap = coord
+            .poll_next(StateMachine::default().snapshot(), Some(&db))
+            .await;
+        let cs = snap
+            .champ_select
+            .as_ref()
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        let query = MetaQuery {
+            patch: String::from("offline"),
+            champion_id: 103,
+            champion_key: String::from("Ahri"),
+            role: LaneRole::Mid,
+            elo: crate::config::EloBracket::EmeraldPlus,
+            opponent_id: Some(134),
+        };
+        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let payload = build_scio_item_set(&ItemSetBuildInput {
+            cs,
+            mode: GameMode::RankedSolo,
+            meta: &meta,
+            variant: None,
+            db: &db,
+        })?;
+
+        assert_eq!(
+            coord.import_item_set(&payload, Some(cs)).await?,
+            "Scio • Ahri"
+        );
+        let after = coord.poll_next(&snap, Some(&db)).await;
+        assert!(
+            after
+                .champ_select
+                .as_ref()
+                .is_some_and(|s| s.item_set_imported)
+        );
+
+        let put = api
+            .calls()
+            .into_iter()
+            .find(|c| c.method == "PUT" && c.url.ends_with("/lol-item-sets/v1/item-sets/777/sets"))
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        let body = put.body.ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert!(body.contains(r#""uid":"perso-1""#) && body.contains(SCIO_ITEM_SET_UID));
+        assert!(!body.contains("Scio • Old"));
         Ok(())
     }
 }

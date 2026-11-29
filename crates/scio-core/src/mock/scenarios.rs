@@ -386,6 +386,8 @@ pub(super) fn build_champ_select_ranked() -> AppSnapshot {
             detected_opponent_id: Some(134),
             rune_page_name: String::from("Scio • Ahri vs Syndra (Électrocution)"),
             runes_imported: false,
+            item_set_name: String::new(),
+            item_set_imported: false,
             allies: vec![
                 pick("TOP", "Renekton", false),
                 pick("JUNGLE", "Viego", false),

@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::meta::types::LaneRole;
 use crate::state::GameMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -229,6 +230,8 @@ pub struct ChampionProfile {
     pub key: String,
     pub name: String,
     pub archetypes: Vec<ChampionArchetype>,
+    #[serde(default)]
+    pub primary_role: Option<LaneRole>,
     pub damage_profile: DamageProfile,
     pub scaling: ScalingCurve,
     pub aram_modifiers: AramBalanceModifiers,
@@ -480,6 +483,36 @@ pub(crate) fn canonical_champion_alias(normalized: &str) -> Option<&'static str>
         "ksanteallout" => Some("K'Sante"),
         "monkeyking" => Some("Wukong"),
         "nunuwillump" | "nunuetwillump" => Some("Nunu"),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn known_champion_primary_role(name_or_key: &str) -> Option<LaneRole> {
+    let norm = normalized_champion_lookup(name_or_key);
+    let canonical = canonical_champion_alias(&norm).map_or(norm, normalize_lookup);
+    match canonical.as_str() {
+        "aatrox" | "ambessa" | "camille" | "chogath" | "darius" | "drmundo" | "fiora"
+        | "gangplank" | "garen" | "gnar" | "gragas" | "gwen" | "heimerdinger" | "illaoi"
+        | "irelia" | "jax" | "jayce" | "kayle" | "kennen" | "kled" | "ksante" | "malphite"
+        | "mordekaiser" | "nasus" | "olaf" | "ornn" | "pantheon" | "poppy" | "quinn"
+        | "renekton" | "riven" | "rumble" | "sett" | "shen" | "singed" | "sion" | "tahmkench"
+        | "teemo" | "trundle" | "tryndamere" | "urgot" | "volibear" | "yorick" => {
+            Some(LaneRole::Top)
+        }
+        "amumu" | "belveth" | "briar" | "diana" | "elise" | "evelynn" | "fiddlesticks"
+        | "graves" | "hecarim" | "ivern" | "jarvaniv" | "karthus" | "kayn" | "khazix"
+        | "kindred" | "leesin" | "lillia" | "masteryi" | "nidalee" | "nocturne" | "nunu"
+        | "rammus" | "reksai" | "rengar" | "sejuani" | "shaco" | "shyvana" | "skarner" | "udyr"
+        | "vi" | "viego" | "warwick" | "wukong" | "xinzhao" | "zac" => Some(LaneRole::Jungle),
+        "aphelios" | "ashe" | "caitlyn" | "corki" | "draven" | "ezreal" | "jhin" | "jinx"
+        | "kaisa" | "kalista" | "kogmaw" | "lucian" | "missfortune" | "nilah" | "samira"
+        | "sivir" | "smolder" | "tristana" | "twitch" | "varus" | "vayne" | "xayah" | "yunara"
+        | "zeri" => Some(LaneRole::Bottom),
+        "alistar" | "bard" | "blitzcrank" | "braum" | "janna" | "karma" | "leona" | "lulu"
+        | "maokai" | "milio" | "morgana" | "nami" | "nautilus" | "pyke" | "rakan" | "rell"
+        | "renataglasc" | "senna" | "seraphine" | "sona" | "soraka" | "taric" | "thresh"
+        | "yuumi" | "zilean" | "zyra" => Some(LaneRole::Support),
         _ => None,
     }
 }

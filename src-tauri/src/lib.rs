@@ -13,7 +13,9 @@ use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
 use scio_core::ai::coordinator::AiCoordinator;
 use scio_core::ai::types::{AugmentAdviceEnvelope, DecisionAdvisor, MatchAdviceEnvelope};
-use scio_core::config::{AiConfig, AiProvider, AppConfig, DataSourceMode, EloBracket};
+use scio_core::config::{
+    AiConfig, AiProvider, AppConfig, ChampionPoolConfig, DataSourceMode, EloBracket,
+};
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::{IconManifest, icon_manifest};
@@ -21,10 +23,12 @@ use scio_core::data::types::{AugmentEntry, GameMap, PatchDatabase};
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
-    ChampSelectBundle, MatchDecision, build_champ_select_bundle, evaluate_match_for_target,
-    lane_role_from_mode, meta_query_for_match,
+    ChampSelectBundle, ChampSelectContext, MatchDecision, build_champ_select_bundle,
+    evaluate_match_for_target, meta_query_for_match, resolve_lane_role,
 };
 use scio_core::http::{AiHttpClient, HttpClient, JsonHttpClient, ReqwestHttpClient};
+use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_scio_item_set};
+use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments, synergies_for};
@@ -664,10 +668,81 @@ async fn get_ai_augment_advice(
         .map_err(|err| err.to_string())
 }
 
+struct ResolvedChampSelectMeta {
+    elo: EloBracket,
+    patch: String,
+    db: Arc<PatchDatabase>,
+    local_only: bool,
+    role: LaneRole,
+    override_id: Option<u32>,
+    local_query: MetaQuery,
+}
+
+fn resolve_champ_select_context(
+    controller: &AppController,
+    cs: &ChampSelectState,
+    mode: GameMode,
+    pool: &ChampionPoolConfig,
+    overrides: (Option<&str>, Option<LaneRole>),
+) -> Result<ResolvedChampSelectMeta, String> {
+    let (opponent_override, role_override) = overrides;
+    let (elo, patch, db, local_only) = resolve_active_db(controller)?;
+    let champ_profile = db
+        .champion_by_id(cs.local_champion_id)
+        .or_else(|| db.champion_by_name(&cs.local_champion));
+    let (role, _) = resolve_lane_role(
+        mode,
+        &cs.assigned_role,
+        role_override,
+        (&cs.local_champion, champ_profile, Some(pool)),
+    );
+    let override_id = opponent_override
+        .and_then(|name| db.champion_by_name(name))
+        .map(|champ| champ.id);
+    let local_query =
+        meta_query_for_champ_select(cs, role, patch.clone(), elo, (Some(&db), override_id));
+    Ok(ResolvedChampSelectMeta {
+        elo,
+        patch,
+        db,
+        local_only,
+        role,
+        override_id,
+        local_query,
+    })
+}
+
+async fn fetch_opponent_meta(
+    controller: &AppController,
+    cs: &ChampSelectState,
+    ctx: &ResolvedChampSelectMeta,
+) -> Result<Option<MetaBuildData>, String> {
+    let opp_id = ctx.override_id.or(cs.detected_opponent_id);
+    let Some(id) = opp_id.filter(|_| !ctx.role.is_aram_like()) else {
+        return Ok(None);
+    };
+    let key = ctx
+        .db
+        .champion_by_id(id)
+        .map_or_else(|| cs.detected_opponent.clone(), |c| c.key.clone());
+    let opp_query = MetaQuery {
+        patch: ctx.patch.clone(),
+        champion_id: id,
+        champion_key: key,
+        role: ctx.role,
+        elo: ctx.elo,
+        opponent_id: None,
+    };
+    resolve_meta_with_policy(controller, &opp_query, &ctx.db, ctx.local_only)
+        .await
+        .map(Some)
+}
+
 #[tauri::command]
 async fn get_champ_select_bundle(
     controller: State<'_, AppController>,
     opponent_override: Option<String>,
+    role_override: Option<LaneRole>,
 ) -> Result<ChampSelectBundle, String> {
     let (cs_opt, mode, pool) = controller
         .with_runtime(|rt| {
@@ -683,42 +758,40 @@ async fn get_champ_select_bundle(
         return Err(String::from("aucune sélection de champion active"));
     };
 
-    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
-    let override_id = opponent_override
-        .as_deref()
-        .and_then(|name| db.champion_by_name(name))
-        .map(|champ| champ.id);
-    let local_query =
-        meta_query_for_champ_select(&cs, mode, patch.clone(), elo, (Some(&db), override_id));
-    let local_meta = resolve_meta_with_policy(&controller, &local_query, &db, local_only).await?;
-
-    let opp_id = override_id.or(cs.detected_opponent_id);
-    let role = lane_role_from_mode(mode, &cs.assigned_role);
-    let opp_meta = if let Some(id) = opp_id
-        && !role.is_aram_like()
-    {
-        let key = db
-            .champion_by_id(id)
-            .map_or_else(|| cs.detected_opponent.clone(), |c| c.key.clone());
-        let opp_query = MetaQuery {
-            patch,
-            champion_id: id,
-            champion_key: key,
-            role,
-            elo,
-            opponent_id: None,
-        };
-        Some(resolve_meta_with_policy(&controller, &opp_query, &db, local_only).await?)
+    let resolved = resolve_champ_select_context(
+        &controller,
+        &cs,
+        mode,
+        &pool,
+        (opponent_override.as_deref(), role_override),
+    )?;
+    let (local_meta, opp_meta) = if cs.local_champion_id == 0 {
+        let opp = fetch_opponent_meta(&controller, &cs, &resolved).await?;
+        (MetaBuildData::empty_for(&resolved.local_query), opp)
     } else {
-        None
+        tokio::try_join!(
+            resolve_meta_with_policy(
+                &controller,
+                &resolved.local_query,
+                &resolved.db,
+                resolved.local_only,
+            ),
+            fetch_opponent_meta(&controller, &cs, &resolved),
+        )?
     };
 
+    let ctx = ChampSelectContext {
+        db: &resolved.db,
+        pool: &pool,
+        opponent_override: opponent_override.as_deref(),
+        role_override,
+    };
     Ok(build_champ_select_bundle(
         &cs,
         mode,
         local_meta,
         opp_meta.as_ref(),
-        (&db, &pool, opponent_override.as_deref()),
+        ctx,
     ))
 }
 
@@ -795,26 +868,77 @@ fn list_champions(controller: State<'_, AppController>) -> Result<Vec<String>, S
     Ok(names)
 }
 
-#[tauri::command]
-async fn import_runes(
-    app: AppHandle,
-    controller: State<'_, AppController>,
-    page: Option<RunePageRecommendation>,
-    opponent_override: Option<String>,
-) -> Result<AppSnapshot, String> {
-    let (is_mock, mode, cs_opt) = controller
+fn ensure_same_live_champ_select(
+    controller: &AppController,
+    expected_champion_id: u32,
+) -> Result<(), String> {
+    let same = controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            Ok(rt.active_data_source == DataSourceMode::Live
+                && snap.phase == AppPhase::ChampSelect
+                && snap
+                    .champ_select
+                    .as_ref()
+                    .is_some_and(|active| active.local_champion_id == expected_champion_id))
+        })
+        .map_err(|err| err.to_string())?;
+    if !same {
+        return Err(String::from(
+            "le champion sélectionné a changé, import annulé",
+        ));
+    }
+    Ok(())
+}
+
+fn read_champ_select_import_state(
+    controller: &AppController,
+) -> Result<(bool, GameMode, Option<ChampSelectState>, ChampionPoolConfig), String> {
+    controller
         .with_runtime(|rt| {
             let snap = rt.machine.snapshot();
             Ok((
                 rt.active_data_source == DataSourceMode::Mock || snap.is_mock,
                 snap.game_mode.unwrap_or(GameMode::RankedSolo),
                 snap.champ_select.clone(),
+                rt.config.champion_pool.clone(),
             ))
         })
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| err.to_string())
+}
+
+fn validate_live_import_target(
+    cs_opt: Option<ChampSelectState>,
+    expected_champion_id: Option<u32>,
+    no_champion_msg: &str,
+) -> Result<ChampSelectState, String> {
+    let Some(cs) = cs_opt else {
+        return Err(String::from("aucune sélection de champion active"));
+    };
+    if cs.local_champion_id == 0 {
+        return Err(String::from(no_champion_msg));
+    }
+    if let Some(expected) = expected_champion_id
+        && expected != cs.local_champion_id
+    {
+        return Err(String::from(
+            "le champion sélectionné a changé, import annulé",
+        ));
+    }
+    Ok(cs)
+}
+
+#[tauri::command]
+async fn import_runes(
+    app: AppHandle,
+    controller: State<'_, AppController>,
+    request: Option<ImportRunesRequest>,
+) -> Result<AppSnapshot, String> {
+    let req = request.unwrap_or_default();
+    let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
 
     if is_mock {
-        let custom_name = page.as_ref().map(|p| p.name.clone());
+        let custom_name = req.page.as_ref().map(|p| p.name.clone());
         let snapshot = controller
             .with_runtime(|rt| {
                 let next = rt
@@ -827,17 +951,13 @@ async fn import_runes(
         return Ok(snapshot);
     }
 
-    let Some(cs) = cs_opt else {
-        return Err(String::from("aucune sélection de champion active"));
-    };
-    if cs.local_champion_id == 0 {
-        return Err(String::from(
-            "sélectionnez d'abord un champion avant d'importer les runes",
-        ));
-    }
-    let rune_page =
-        resolve_rune_page_for_import(&controller, &cs, mode, page, opponent_override.as_deref())
-            .await?;
+    let cs = validate_live_import_target(
+        cs_opt,
+        req.expected_champion_id,
+        "sélectionnez d'abord un champion avant d'importer les runes",
+    )?;
+    let rune_page = resolve_rune_page_for_import(&controller, &cs, mode, &pool, &req).await?;
+    ensure_same_live_champ_select(&controller, cs.local_champion_id)?;
     let imported_name = {
         let mut coord = controller.coordinator.lock().await;
         coord
@@ -846,8 +966,15 @@ async fn import_runes(
             .map_err(|err| err.to_string())?
     };
 
-    let (snapshot, changed) =
-        mark_live_runes_imported(&controller, cs.local_champion_id, &imported_name)?;
+    let (snapshot, changed) = mark_live_champ_select_import(
+        &controller,
+        cs.local_champion_id,
+        format!("Runes importées dans le client : {imported_name}"),
+        |active_cs| {
+            active_cs.runes_imported = true;
+            imported_name.clone_into(&mut active_cs.rune_page_name);
+        },
+    )?;
     info!(page = %imported_name, "page de runes importée sur clic explicite");
     if changed {
         emit_snapshot(&app, &snapshot)?;
@@ -855,10 +982,102 @@ async fn import_runes(
     Ok(snapshot)
 }
 
-fn mark_live_runes_imported(
+fn simulate_mock_item_set_import(
+    app: &AppHandle,
+    controller: &AppController,
+    cs_opt: Option<&ChampSelectState>,
+) -> Result<AppSnapshot, String> {
+    let title = cs_opt.map(|cs| format!("Scio • {}", cs.local_champion));
+    let snapshot = controller
+        .with_runtime(|rt| {
+            let next = rt.mock.simulate_item_set_import(title.as_deref());
+            Ok(rt.machine.transition_to(next)?.clone())
+        })
+        .map_err(|err| err.to_string())?;
+    emit_snapshot(app, &snapshot)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+async fn import_item_set(
+    app: AppHandle,
+    controller: State<'_, AppController>,
+    request: Option<ImportItemSetRequest>,
+) -> Result<AppSnapshot, String> {
+    let req = request.unwrap_or_default();
+    let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
+
+    if is_mock {
+        return simulate_mock_item_set_import(&app, &controller, cs_opt.as_ref());
+    }
+
+    let cs = validate_live_import_target(
+        cs_opt,
+        req.expected_champion_id,
+        "sélectionnez d'abord un champion avant d'importer le set d'items",
+    )?;
+    let item_set = build_live_item_set(&controller, &cs, mode, &pool, &req).await?;
+    ensure_same_live_champ_select(&controller, cs.local_champion_id)?;
+    let imported_title = {
+        let mut coord = controller.coordinator.lock().await;
+        coord
+            .import_item_set(&item_set, Some(&cs))
+            .await
+            .map_err(|err| err.to_string())?
+    };
+
+    let (snapshot, changed) = mark_live_champ_select_import(
+        &controller,
+        cs.local_champion_id,
+        format!("Set d'items importé dans le client : {imported_title}"),
+        |active_cs| {
+            active_cs.item_set_imported = true;
+            imported_title.clone_into(&mut active_cs.item_set_name);
+        },
+    )?;
+    info!(set = %imported_title, "set d'items importé sur clic explicite");
+    if changed {
+        emit_snapshot(&app, &snapshot)?;
+    }
+    Ok(snapshot)
+}
+
+async fn build_live_item_set(
+    controller: &AppController,
+    cs: &ChampSelectState,
+    mode: GameMode,
+    pool: &ChampionPoolConfig,
+    req: &ImportItemSetRequest,
+) -> Result<scio_core::lcu::item_sets::LcuItemSetPayload, String> {
+    let resolved = resolve_champ_select_context(
+        controller,
+        cs,
+        mode,
+        pool,
+        (req.opponent_override.as_deref(), req.role_override),
+    )?;
+    let meta = resolve_meta_with_policy(
+        controller,
+        &resolved.local_query,
+        &resolved.db,
+        resolved.local_only,
+    )
+    .await?;
+    build_scio_item_set(&ItemSetBuildInput {
+        cs,
+        mode,
+        meta: &meta,
+        variant: req.variant.as_ref(),
+        db: &resolved.db,
+    })
+    .map_err(|err| err.to_string())
+}
+
+fn mark_live_champ_select_import(
     controller: &AppController,
     champion_id: u32,
-    imported_name: &str,
+    note: String,
+    apply: impl FnOnce(&mut ChampSelectState),
 ) -> Result<(AppSnapshot, bool), String> {
     controller
         .with_runtime(|rt| {
@@ -874,11 +1093,9 @@ fn mark_live_runes_imported(
             }
             let mut next = current.clone();
             if let Some(active_cs) = next.champ_select.as_mut() {
-                active_cs.runes_imported = true;
-                imported_name.clone_into(&mut active_cs.rune_page_name);
+                apply(active_cs);
             }
-            next.last_event_note =
-                Some(format!("Runes importées dans le client : {imported_name}"));
+            next.last_event_note = Some(note);
             Ok((rt.machine.transition_to(next)?.clone(), true))
         })
         .map_err(|err| err.to_string())
@@ -888,18 +1105,26 @@ async fn resolve_rune_page_for_import(
     controller: &AppController,
     cs: &ChampSelectState,
     mode: GameMode,
-    explicit: Option<RunePageRecommendation>,
-    opponent_override: Option<&str>,
+    pool: &ChampionPoolConfig,
+    req: &ImportRunesRequest,
 ) -> Result<RunePageRecommendation, String> {
-    if let Some(page) = explicit {
+    if let Some(page) = req.page.clone() {
         return Ok(page);
     }
-    let (elo, patch, db, local_only) = resolve_active_db(controller)?;
-    let override_id = opponent_override
-        .and_then(|name| db.champion_by_name(name))
-        .map(|champ| champ.id);
-    let query = meta_query_for_champ_select(cs, mode, patch, elo, (Some(&db), override_id));
-    let meta = resolve_meta_with_policy(controller, &query, &db, local_only).await?;
+    let resolved = resolve_champ_select_context(
+        controller,
+        cs,
+        mode,
+        pool,
+        (req.opponent_override.as_deref(), req.role_override),
+    )?;
+    let meta = resolve_meta_with_policy(
+        controller,
+        &resolved.local_query,
+        &resolved.db,
+        resolved.local_only,
+    )
+    .await?;
     meta.rune_page
         .ok_or_else(|| String::from("aucune page de runes recommandée disponible"))
 }
@@ -1137,6 +1362,7 @@ pub fn run() {
             list_champions,
             get_icon_manifest,
             import_runes,
+            import_item_set,
             mock_select_scenario,
             mock_advance_time,
             mock_simulate_back,
@@ -1340,6 +1566,27 @@ mod tests {
             .map_err(|e| e.to_string())?;
         assert!(mock.is_mock);
         assert_eq!(mock.phase, scio_core::state::AppPhase::Idle);
+        Ok(())
+    }
+
+    #[test]
+    fn toctou_guard_rejects_champ_change_during_live_import() -> Result<(), String> {
+        let http: Arc<dyn HttpClient> = Arc::new(FailingCountingHttp::default());
+        let cache_dir = std::env::temp_dir().join("scio_test_toctou_guard");
+        let controller = make_test_controller(http, cache_dir)?;
+        let mut cs_snap = MockEngine::default()
+            .load_scenario(scio_core::state::MockScenarioId::ChampSelectRanked);
+        cs_snap.is_mock = false;
+        controller
+            .with_runtime(|rt| {
+                rt.active_data_source = DataSourceMode::Live;
+                let _ = rt.machine.transition_to(cs_snap)?;
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+
+        assert!(super::ensure_same_live_champ_select(&controller, 103).is_ok());
+        assert!(super::ensure_same_live_champ_select(&controller, 150).is_err());
         Ok(())
     }
 }

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::meta::types::{LaneRole, RunePageRecommendation};
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LcuGameflowSession {
@@ -66,6 +68,22 @@ pub struct LcuPerkPage {
 #[serde(rename_all = "camelCase", default)]
 pub struct LcuPerkInventory {
     pub owned_page_count: usize,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LcuCurrentSummoner {
+    pub summoner_id: Option<u64>,
+    pub account_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImportRunesRequest {
+    pub page: Option<RunePageRecommendation>,
+    pub opponent_override: Option<String>,
+    pub role_override: Option<LaneRole>,
+    pub expected_champion_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -8,10 +8,9 @@ use scio_core::config::{AppConfig, DataSourceMode};
 use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::types::PatchDatabase;
 use scio_core::data::{DataSyncStatus, patches_same_cycle};
-use scio_core::engine::lane_role_from_mode;
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
-use scio_core::meta::types::MetaQuery;
-use scio_core::state::{AppPhase, ChampSelectState, GameMode};
+use scio_core::meta::types::{LaneRole, MetaQuery};
+use scio_core::state::{AppPhase, ChampSelectState};
 use tauri::{AppHandle, Manager};
 use tokio::time::{MissedTickBehavior, interval};
 use tracing::{debug, info, warn};
@@ -239,7 +238,7 @@ async fn apply_and_emit_live(
 
 pub(crate) fn meta_query_for_champ_select(
     cs: &ChampSelectState,
-    mode: GameMode,
+    role: LaneRole,
     patch: String,
     elo: scio_core::config::EloBracket,
     context: (Option<&PatchDatabase>, Option<u32>),
@@ -252,7 +251,7 @@ pub(crate) fn meta_query_for_champ_select(
         patch,
         champion_id: cs.local_champion_id,
         champion_key,
-        role: lane_role_from_mode(mode, &cs.assigned_role),
+        role,
         elo,
         opponent_id: opponent_override.or(cs.detected_opponent_id),
     }

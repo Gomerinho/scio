@@ -1,4 +1,4 @@
-import type { AramBalanceModifiers, EloBracket, ItemSlot, SkillKey } from "./types";
+import type { ItemSlot, SkillKey } from "./types";
 
 export interface PlayerGoldBreakdown {
   readonly champion: string;
@@ -195,77 +195,4 @@ export interface MatchDecision {
   readonly skillPriority: readonly SkillKey[];
   readonly skillOrder: readonly SkillKey[];
   readonly mayhemAdvice: MayhemPickAdvice | null;
-}
-
-export interface RunePageRecommendation {
-  readonly name: string;
-  readonly primaryStyleId: number;
-  readonly subStyleId: number;
-  readonly selectedPerkIds: readonly number[];
-  readonly statShardIds: readonly number[];
-  readonly winRate: number;
-  readonly pickRate: number;
-  readonly matchupSpecific: boolean;
-}
-
-export interface AugmentSynergy {
-  readonly augmentId: number | null;
-  readonly apiName: string;
-  readonly name: string;
-  readonly tier: string;
-  readonly synergyScore: number;
-  readonly reason: string;
-}
-
-export interface MetaBuildData {
-  readonly source: "composite" | "opGg" | "lolalytics" | "lcuFallback" | "localPreset";
-  readonly patch: string;
-  readonly championId: number;
-  readonly role: string;
-  readonly elo: EloBracket;
-  readonly opponentId: number | null;
-  readonly baselineWinRate: number;
-  readonly starterItems: readonly number[];
-  readonly coreItems: readonly number[];
-  readonly runePage: RunePageRecommendation | null;
-  readonly skillPriority: readonly SkillKey[];
-  readonly skillOrder: readonly SkillKey[];
-  readonly summonerSpells: readonly [number, number] | null;
-  readonly augmentSynergies: readonly AugmentSynergy[];
-}
-
-export interface ResolvedItemRef {
-  readonly id: number;
-  readonly name: string;
-  readonly totalGold: number;
-}
-
-export interface ResolvedCounter {
-  readonly championId: number;
-  readonly championName: string;
-  readonly winRate: number;
-  readonly games: number;
-  readonly inPool: boolean;
-}
-
-export interface ChampSelectBundle {
-  readonly meta: MetaBuildData;
-  readonly opponentId: number | null;
-  readonly opponentName: string;
-  readonly opponentOverridden: boolean;
-  readonly starterItems: readonly ResolvedItemRef[];
-  readonly coreItems: readonly ResolvedItemRef[];
-  readonly bootsItems: readonly ResolvedItemRef[];
-  readonly counters: readonly ResolvedCounter[];
-  readonly aramModifiers: AramBalanceModifiers | null;
-}
-
-export interface AugmentEntry {
-  readonly id: number;
-  readonly apiName: string;
-  readonly name: string;
-  readonly rarity: "silver" | "gold" | "prismatic";
-  readonly description: string;
-  readonly tags: readonly string[];
-  readonly isAramMayhem: boolean;
 }

@@ -1,16 +1,10 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl, itemIconUrl, roleIconUrl, roleKey, summonerIconById } from "../shared/icons";
-import { summonerSpellName } from "../shared/runes";
-import type {
-  ChampSelectBundle,
-  DraftPick,
-  PoolRoleKey,
-  ResolvedItemRef,
-  SkillKey,
-} from "../shared/types";
+import { championIconUrl, roleIconUrl, roleKey } from "../shared/icons";
+import type { DraftPick, PoolRoleKey } from "../shared/types";
 
+export { BuildOverviewCard } from "./BuildOverviewCard";
 export { AramChampSelectSection, CountersPanel } from "./ChampSelectSecondary";
 export { RuneCard } from "./RuneCard";
 
@@ -98,113 +92,6 @@ export function DraftTeamColumn(props: {
           </Show>
         )}
       </For>
-    </div>
-  );
-}
-
-function ItemStep(props: { readonly label: string; readonly items: readonly ResolvedItemRef[]; readonly alternatives?: boolean }): JSX.Element {
-  return (
-    <div class="space-y-1.5">
-      <span class="scio-label">{props.label}</span>
-      <div class="flex items-start gap-1.5">
-        <For each={props.items}>
-          {(item, idx) => (
-            <>
-              <Show when={props.alternatives === true && idx() > 0}>
-                <span class="mt-3 text-[10px] text-muted">ou</span>
-              </Show>
-              <div class="flex w-12 flex-col items-center gap-1" title={item.name}>
-                <GameIcon src={itemIconUrl(item.id)} label={item.name} size={40} class="ring-1 ring-frame" />
-                <Show when={item.totalGold > 0}>
-                  <span class="text-[11px] font-semibold text-gold tabular-nums">{item.totalGold.toLocaleString("fr-FR")}</span>
-                </Show>
-              </div>
-            </>
-          )}
-        </For>
-      </div>
-    </div>
-  );
-}
-
-const SKILL_ROWS: readonly SkillKey[] = ["Q", "W", "E", "R"];
-
-function SkillOrderGrid(props: { readonly priority: readonly SkillKey[]; readonly order: readonly SkillKey[] }): JSX.Element {
-  return (
-    <div class="space-y-1.5">
-      <div class="flex items-center gap-2">
-        <span class="scio-label">Compétences</span>
-        <div class="flex items-center gap-1 text-xs font-bold">
-          <For each={props.priority}>
-            {(key, idx) => (
-              <>
-                <Show when={idx() > 0}>
-                  <span class="text-muted">›</span>
-                </Show>
-                <span classList={{ "text-accent": idx() === 0 }}>{key}</span>
-              </>
-            )}
-          </For>
-        </div>
-      </div>
-      <Show when={props.order.length > 0}>
-        <div class="inline-grid gap-px" style={{ "grid-template-columns": `16px repeat(${String(props.order.length)}, 20px)` }}>
-          <For each={SKILL_ROWS}>
-            {(row) => (
-              <>
-                <span class="text-[10px] font-bold leading-5 text-base-content/70">{row}</span>
-                <For each={props.order}>
-                  {(key, idx) => (
-                    <span
-                      class="flex h-5 items-center justify-center text-[10px] font-bold tabular-nums"
-                      classList={{
-                        "bg-accent/25 text-accent": key === row && row !== "R",
-                        "bg-primary/25 text-primary": key === row && row === "R",
-                        "bg-base-300/60 text-transparent": key !== row,
-                      }}
-                    >
-                      {idx() + 1}
-                    </span>
-                  )}
-                </For>
-              </>
-            )}
-          </For>
-        </div>
-      </Show>
-    </div>
-  );
-}
-
-export function BuildOverviewCard(props: { readonly bundle: ChampSelectBundle }): JSX.Element {
-  const core = (): readonly ResolvedItemRef[] => props.bundle.coreItems;
-
-  return (
-    <div class="scio-panel flex flex-wrap items-start gap-x-8 gap-y-4 p-4">
-      <Show when={props.bundle.starterItems.length > 0}>
-        <ItemStep label="Départ" items={props.bundle.starterItems} />
-      </Show>
-      <Show when={props.bundle.bootsItems.length > 0}>
-        <ItemStep label="Bottes" items={props.bundle.bootsItems} alternatives />
-      </Show>
-      <Show when={core().length > 0}>
-        <ItemStep label="Build principal" items={core()} />
-      </Show>
-      <Show when={props.bundle.meta.summonerSpells}>
-        {(spells) => (
-          <div class="space-y-1.5">
-            <span class="scio-label">Sorts</span>
-            <div class="flex gap-1.5">
-              <For each={spells()}>
-                {(id) => <GameIcon src={summonerIconById(id)} label={summonerSpellName(id)} size={40} title={summonerSpellName(id)} class="ring-1 ring-frame" />}
-              </For>
-            </div>
-          </div>
-        )}
-      </Show>
-      <Show when={props.bundle.meta.skillPriority.length > 0}>
-        <SkillOrderGrid priority={props.bundle.meta.skillPriority} order={props.bundle.meta.skillOrder.slice(0, 18)} />
-      </Show>
     </div>
   );
 }
