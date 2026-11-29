@@ -23,6 +23,7 @@ const OVERLAY_ANCHOR_TICK: Duration = Duration::from_millis(250);
 pub fn spawn_overlay_watcher(app: AppHandle) {
     let notify = Arc::new(Notify::new());
     win32::spawn_focus_watcher(Arc::clone(&notify));
+    win32::spawn_keyboard_hook(app.clone());
     drop(tauri::async_runtime::spawn(async move {
         let mut ticker = interval(OVERLAY_ANCHOR_TICK);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);

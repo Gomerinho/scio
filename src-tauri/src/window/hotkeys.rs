@@ -67,6 +67,75 @@ pub fn parse_shortcut_spec(raw: &str) -> Result<Shortcut, String> {
     Shortcut::from_str(&normalized).map_err(|err| format!("raccourci invalide « {raw} » : {err}"))
 }
 
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyChord {
+    pub modifiers: u8,
+    pub virtual_key: u16,
+}
+
+#[cfg(any(windows, test))]
+pub const CHORD_CTRL: u8 = 1;
+#[cfg(any(windows, test))]
+pub const CHORD_ALT: u8 = 2;
+#[cfg(any(windows, test))]
+pub const CHORD_SHIFT: u8 = 4;
+#[cfg(any(windows, test))]
+pub const CHORD_SUPER: u8 = 8;
+
+#[cfg(any(windows, test))]
+#[must_use]
+pub fn parse_key_chord(raw: &str) -> Option<KeyChord> {
+    let normalized = normalize_shortcut_spec(raw).ok()?;
+    let mut modifiers = 0;
+    let mut virtual_key = None;
+    for token in normalized.split('+') {
+        match token {
+            "Control" => modifiers |= CHORD_CTRL,
+            "Alt" => modifiers |= CHORD_ALT,
+            "Shift" => modifiers |= CHORD_SHIFT,
+            "Super" => modifiers |= CHORD_SUPER,
+            key => virtual_key = virtual_key_code(key),
+        }
+    }
+    Some(KeyChord {
+        modifiers,
+        virtual_key: virtual_key?,
+    })
+}
+
+#[cfg(any(windows, test))]
+fn virtual_key_code(key: &str) -> Option<u16> {
+    let upper = key.to_ascii_uppercase();
+    if upper == "SPACE" {
+        return Some(0x20);
+    }
+    if let Some(function_index) = upper
+        .strip_prefix('F')
+        .and_then(|digits| digits.parse::<u16>().ok())
+        .filter(|index| (1..=24).contains(index))
+    {
+        return Some(0x6F + function_index);
+    }
+    let mut chars = upper.chars();
+    match (chars.next(), chars.next()) {
+        (Some(single), None) if single.is_ascii_alphanumeric() => {
+            u16::try_from(u32::from(single)).ok()
+        }
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn handled_by_keyboard_hook(raw: &str) -> bool {
+    parse_key_chord(raw).is_some()
+}
+
+#[cfg(not(windows))]
+const fn handled_by_keyboard_hook(_raw: &str) -> bool {
+    false
+}
+
 pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(), String> {
     let manager = app.global_shortcut();
     if let Err(err) = manager.unregister_all() {
@@ -81,6 +150,13 @@ pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(),
             config.interactive_unlock.as_str(),
         ),
     ];
+    #[cfg(windows)]
+    crate::window::win32::set_keyboard_hook_bindings(
+        specs
+            .iter()
+            .filter_map(|(action, raw)| parse_key_chord(raw).map(|chord| (chord, *action)))
+            .collect(),
+    );
     let mut bound = Vec::with_capacity(specs.len());
     let mut bound_labels = Vec::with_capacity(specs.len());
     let mut failures = Vec::new();
@@ -93,7 +169,8 @@ pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(),
                 }
                 Err(err) => {
                     warn!(shortcut = raw, %err, "enregistrement raccourci global refusé");
-                    failures.push(format!("{raw} ({err})"));
+                    failures
+                        .extend((!handled_by_keyboard_hook(raw)).then(|| format!("{raw} ({err})")));
                 }
             },
             Err(reason) => {
@@ -128,17 +205,27 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event: Short
     };
     let action = controller
         .with_runtime(|rt| {
-            let found = rt
+            Ok(rt
                 .registered_hotkeys
                 .iter()
                 .find(|(id, _)| *id == shortcut.id())
-                .map(|(_, act)| *act);
-            Ok((found, rt.overlay.mode))
+                .map(|(_, act)| *act))
         })
-        .ok();
-    let Some((Some(act), current_mode)) = action else {
+        .ok()
+        .flatten();
+    if let Some(act) = action {
+        run_hotkey_action(app, act);
+    }
+}
+
+pub fn run_hotkey_action(app: &AppHandle, act: HotkeyAction) {
+    let Some(controller) = app.try_state::<AppController>() else {
         return;
     };
+    let Ok(current_mode) = controller.with_runtime(|rt| Ok(rt.overlay.mode)) else {
+        return;
+    };
+    info!(action = ?act, "raccourci global déclenché");
     let allow_preview = is_scio_window_focused(app);
     match act {
         HotkeyAction::ToggleOverlay => {
@@ -196,7 +283,10 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_shortcut_spec, parse_shortcut_spec};
+    use super::{
+        CHORD_ALT, CHORD_CTRL, CHORD_SHIFT, CHORD_SUPER, normalize_shortcut_spec, parse_key_chord,
+        parse_shortcut_spec,
+    };
 
     #[test]
     fn normalizes_valid_shortcuts_and_rejects_malformed_specs() {
@@ -215,6 +305,19 @@ mod tests {
         }
         for invalid in ["", "Ctrl+Shift", "Ctrl+Alt+C+D", "Alt++"] {
             assert!(parse_shortcut_spec(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn maps_shortcuts_to_windows_virtual_keys() {
+        let chord = |spec: &str| parse_key_chord(spec).map(|c| (c.modifiers, c.virtual_key));
+        assert_eq!(chord("F8"), Some((0, 0x77)));
+        assert_eq!(chord("F24"), Some((0, 0x87)));
+        assert_eq!(chord("Alt+Shift+c"), Some((CHORD_ALT | CHORD_SHIFT, 0x43)));
+        assert_eq!(chord("Ctrl+Meta+7"), Some((CHORD_CTRL | CHORD_SUPER, 0x37)));
+        assert_eq!(chord("Shift+Space"), Some((CHORD_SHIFT, 0x20)));
+        for unsupported in ["F25", "ArrowUp", "Ctrl+Shift", ""] {
+            assert_eq!(chord(unsupported), None, "{unsupported}");
         }
     }
 }

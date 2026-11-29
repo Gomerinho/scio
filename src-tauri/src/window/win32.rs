@@ -19,36 +19,49 @@ pub struct OverlayDisplayOptions {
 mod imp {
     use std::mem::size_of;
     use std::ptr;
-    use std::sync::{Arc, OnceLock};
+    use std::sync::atomic::{AtomicU16, Ordering};
+    use std::sync::{Arc, Mutex, OnceLock};
 
-    use tauri::WebviewWindow;
+    use tauri::{AppHandle, WebviewWindow};
     use tokio::sync::Notify;
     use tracing::warn;
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     };
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+        CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
         EVENT_SYSTEM_MINIMIZESTART, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
         GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW,
         GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsChild,
-        IsIconic, IsWindowVisible, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
-        SetWindowPos, TranslateMessage, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
+        WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT,
     };
-    use windows::core::{BOOL, PWSTR, w};
+    use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
     use super::{OverlayDisplayOptions, OverlayFocusAction};
+    use crate::window::hotkeys::{
+        CHORD_ALT, CHORD_CTRL, CHORD_SHIFT, CHORD_SUPER, HotkeyAction, KeyChord, run_hotkey_action,
+    };
     use crate::window::policy::{GameWindowState, WindowRect, is_league_game_executable};
 
     static FOCUS_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
+    static HOOK_APP: OnceLock<AppHandle> = OnceLock::new();
+    static HOOK_BINDINGS: Mutex<Vec<(KeyChord, HotkeyAction)>> = Mutex::new(Vec::new());
+    static HELD_HOTKEY: AtomicU16 = AtomicU16::new(0);
 
     #[derive(Default)]
     struct EnumSearch {
@@ -400,11 +413,7 @@ mod imp {
                     warn!("hooks focus Win32 indisponibles");
                     return;
                 }
-                let mut msg = MSG::default();
-                while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
-                    let _ = unsafe { TranslateMessage(&raw const msg) };
-                    let _ = unsafe { DispatchMessageW(&raw const msg) };
-                }
+                pump_messages();
                 if !fg_hook.is_invalid() {
                     let _ = unsafe { UnhookWinEvent(fg_hook) };
                 }
@@ -414,6 +423,121 @@ mod imp {
             });
         if let Err(err) = spawned {
             warn!(%err, "impossible de démarrer le hook focus Win32");
+        }
+    }
+
+    pub fn set_keyboard_hook_bindings(bindings: Vec<(KeyChord, HotkeyAction)>) {
+        if let Ok(mut current) = HOOK_BINDINGS.lock() {
+            *current = bindings;
+        }
+    }
+
+    fn is_key_down(key: VIRTUAL_KEY) -> bool {
+        let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
+        state < 0
+    }
+
+    fn pressed_modifiers() -> u8 {
+        let mut modifiers = 0;
+        if is_key_down(VK_CONTROL) {
+            modifiers |= CHORD_CTRL;
+        }
+        if is_key_down(VK_MENU) {
+            modifiers |= CHORD_ALT;
+        }
+        if is_key_down(VK_SHIFT) {
+            modifiers |= CHORD_SHIFT;
+        }
+        if is_key_down(VK_LWIN) || is_key_down(VK_RWIN) {
+            modifiers |= CHORD_SUPER;
+        }
+        modifiers
+    }
+
+    fn bound_action(virtual_key: u16) -> Option<HotkeyAction> {
+        let pressed = KeyChord {
+            modifiers: pressed_modifiers(),
+            virtual_key,
+        };
+        HOOK_BINDINGS
+            .lock()
+            .ok()?
+            .iter()
+            .find(|(chord, _)| *chord == pressed)
+            .map(|(_, action)| *action)
+    }
+
+    fn intercept_key(message: u32, virtual_key: u16) -> bool {
+        if message == WM_KEYUP || message == WM_SYSKEYUP {
+            return HELD_HOTKEY
+                .compare_exchange(virtual_key, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok();
+        }
+        if message != WM_KEYDOWN && message != WM_SYSKEYDOWN {
+            return false;
+        }
+        if HELD_HOTKEY.load(Ordering::Acquire) == virtual_key {
+            return true;
+        }
+        let Some(action) = bound_action(virtual_key) else {
+            return false;
+        };
+        HELD_HOTKEY.store(virtual_key, Ordering::Release);
+        if let Some(app) = HOOK_APP.get() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || run_hotkey_action(&handle, action));
+        }
+        true
+    }
+
+    unsafe extern "system" fn on_keyboard_event(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let event = ptr::with_exposed_provenance::<KBDLLHOOKSTRUCT>(lparam.0.cast_unsigned());
+        let intercepted = code >= 0
+            && unsafe { event.as_ref() }.is_some_and(|key| {
+                let message = u32::try_from(wparam.0).unwrap_or(0);
+                let virtual_key = u16::try_from(key.vkCode).unwrap_or(0);
+                virtual_key != 0 && intercept_key(message, virtual_key)
+            });
+        if intercepted {
+            return LRESULT(1);
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    fn pump_messages() {
+        let mut msg = MSG::default();
+        while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
+            let _ = unsafe { TranslateMessage(&raw const msg) };
+            let _ = unsafe { DispatchMessageW(&raw const msg) };
+        }
+    }
+
+    pub fn spawn_keyboard_hook(app: AppHandle) {
+        let _ = HOOK_APP.set(app);
+        let spawned = std::thread::Builder::new()
+            .name(String::from("scio-win32-keyboard"))
+            .spawn(|| {
+                let module = unsafe { GetModuleHandleW(PCWSTR::null()) }
+                    .ok()
+                    .map(Into::into);
+                let hook = match unsafe {
+                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_keyboard_event), module, 0)
+                } {
+                    Ok(hook) => hook,
+                    Err(err) => {
+                        warn!(%err, "hook clavier Win32 indisponible, repli sur RegisterHotKey");
+                        return;
+                    }
+                };
+                pump_messages();
+                let _ = unsafe { UnhookWindowsHookEx(hook) };
+            });
+        if let Err(err) = spawned {
+            warn!(%err, "impossible de démarrer le hook clavier Win32");
         }
     }
 }
@@ -462,9 +586,13 @@ mod imp {
     pub const fn focus_game_window() {}
 
     pub fn spawn_focus_watcher(_notify: Arc<Notify>) {}
+
+    pub fn spawn_keyboard_hook(_app: tauri::AppHandle) {}
 }
 
+#[cfg(windows)]
+pub use imp::set_keyboard_hook_bindings;
 pub use imp::{
     anchor_and_show, focus_game_window, hide_native, is_window_focused, query_game_window,
-    spawn_focus_watcher,
+    spawn_focus_watcher, spawn_keyboard_hook,
 };
