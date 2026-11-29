@@ -2,8 +2,8 @@ import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show
 
 import { ChampSelectView } from "./champ-select/ChampSelectView";
 import { AppHeader, type ActiveTab } from "./AppHeader";
-import { OverlayGuide } from "./overlay/OverlayGuide";
-import { OverlayView, type ItemAdvisorAiProps } from "./overlay/OverlayView";
+import { InGameTab, overlayAiProps } from "./in-game/InGameTab";
+import { OverlayView } from "./overlay/OverlayView";
 import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
@@ -67,16 +67,6 @@ function useScioHotkeys(store: ScioStore): void {
   });
 }
 
-function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
-  return {
-    provider: store.config().ai.provider,
-    prefsKey: store.aiPrefsKey(),
-    envelope: store.aiMatchAdvice(),
-    loading: store.aiLoading(),
-    onRequest: () => { void store.requestAiMatchAdvice(); },
-  };
-}
-
 function importChampSelectRunes(store: ScioStore, page: RunePageRecommendation | null): void {
   void store.importRunes({
     page,
@@ -132,26 +122,7 @@ function TabContent(props: {
         />
       </Match>
       <Match when={props.tab === "overlay"}>
-        <div class="flex flex-col gap-5 lg:flex-row lg:items-start">
-          <OverlayView
-            state={props.store.snapshot().inGame}
-            decision={props.store.decision()}
-            ai={overlayAiProps(props.store)}
-            config={props.store.config().overlay}
-            mode={props.store.overlayMode()}
-            targetItemId={props.store.targetItemId()}
-            isStandaloneWindow={false}
-            onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
-            onRerollAugments={() => void props.store.rerollAugments()}
-            onUpdateOverlayConfig={(overlay) => { void props.store.updateConfig({ ...props.store.config(), overlay }); }}
-            onSetMode={(mode) => void props.store.setOverlayMode(mode)}
-          />
-          <Show when={props.store.overlayMode() !== "edit"}>
-            <div class="lg:ml-auto lg:w-[340px] lg:shrink-0">
-              <OverlayGuide />
-            </div>
-          </Show>
-        </div>
+        <InGameTab store={props.store} />
       </Match>
       <Match when={props.tab === "settings"}>
         <SettingsView

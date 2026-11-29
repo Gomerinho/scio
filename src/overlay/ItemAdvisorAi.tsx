@@ -37,7 +37,7 @@ function aiButtonLabel(loading: boolean, budget: AiBudgetStatus | null): string 
   return budget === null ? "IA" : `IA ${String(budget.callsUsed)}/${String(budget.maxCalls)}`;
 }
 
-function AiRequestButton(props: { readonly ai: ItemAdvisorAiProps }): JSX.Element {
+export function AiRequestButton(props: { readonly ai: ItemAdvisorAiProps }): JSX.Element {
   const budget = (): AiBudgetStatus | null => props.ai.envelope?.budget ?? null;
   const exhausted = (): boolean => {
     const status = budget();

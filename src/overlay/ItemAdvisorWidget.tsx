@@ -19,14 +19,14 @@ interface ItemAdvisorWidgetProps {
   readonly onQuickAction: () => void;
 }
 
-interface TargetInfo {
+export interface TargetInfo {
   readonly itemId: number;
   readonly name: string;
   readonly remaining: number;
   readonly total: number | null;
 }
 
-function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
+export function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
   const items = decision.itemization.recommendedItems;
   const scored = items.find((item) => item.itemId === activeId) ?? (activeId === null ? items[0] : undefined);
   if (scored !== undefined) {

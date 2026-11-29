@@ -52,6 +52,11 @@ export function formatGold(amount: number): string {
   return `${amount.toLocaleString("fr-FR")}g`;
 }
 
+export function formatGoldCompact(amount: number): string {
+  const abs = Math.abs(amount);
+  return abs >= 1000 ? `${(abs / 1000).toFixed(1).replace(".", ",")}k` : String(abs);
+}
+
 export function formatGoldShort(diff: number): string {
   let sign = "";
   if (diff > 0) {
@@ -59,9 +64,18 @@ export function formatGoldShort(diff: number): string {
   } else if (diff < 0) {
     sign = "−";
   }
-  const abs = Math.abs(diff);
-  const body = abs >= 1000 ? `${(abs / 1000).toFixed(1).replace(".", ",")}k` : String(abs);
-  return `${sign}${body}`;
+  return `${sign}${formatGoldCompact(diff)}`;
+}
+
+export function goldDiffTone(diff: number): string {
+  if (diff > 0) {
+    return "text-success";
+  }
+  return diff < 0 ? "text-error" : "text-base-content";
+}
+
+export function formatPercent(ratio: number): string {
+  return `${String(Math.round(ratio * 100))}%`;
 }
 
 export function formatWinRate(ratio: number): string {

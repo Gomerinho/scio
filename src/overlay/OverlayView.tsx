@@ -188,7 +188,6 @@ function OverlayCanvas(props: {
       classList={{
         "relative min-h-[620px] w-full": freePositioned(),
         "min-h-screen": props.viewProps.isStandaloneWindow,
-        "grid w-full max-w-[720px] grid-cols-1 items-start gap-3 sm:grid-cols-2": !freePositioned(),
       }}
     >
       <For each={ALL_WIDGETS}>
