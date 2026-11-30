@@ -8,6 +8,8 @@ use crate::error::CoreError;
 use crate::meta::types::LaneRole;
 use crate::state::GameMode;
 
+pub(crate) const MAYHEM_MIN_AUGMENT_ID: u32 = 1000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GameMap {
@@ -437,7 +439,11 @@ impl PatchDatabase {
 
     pub fn load_from_file(path: &Path) -> Result<Self, CoreError> {
         let raw = fs::read_to_string(path)?;
-        Ok(serde_json::from_str(&raw)?)
+        let mut db: Self = serde_json::from_str(&raw)?;
+        for aug in db.augments.values_mut() {
+            aug.is_aram_mayhem |= aug.id >= MAYHEM_MIN_AUGMENT_ID;
+        }
+        Ok(db)
     }
 }
 

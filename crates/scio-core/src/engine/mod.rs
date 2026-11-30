@@ -89,7 +89,7 @@ pub fn evaluate_match_for_target(
             &mayhem.offered_augments,
             &mayhem.picked_augments,
             mayhem.rerolls_remaining,
-            (Some(&threat), Some(db)),
+            (Some(&threat), Some(db), &meta.augment_synergies),
         )
     });
 

@@ -34,9 +34,11 @@ use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_s
 use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
-use scio_core::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments, synergies_for};
+use scio_core::meta::mayhem::{
+    MayhemPickAdvice, evaluate_offered_augments, has_augment_stats, synergies_for,
+};
 use scio_core::meta::types::{
-    LaneRole, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
+    AugmentSynergy, LaneRole, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
 };
 use scio_core::mock::MockEngine;
 use scio_core::secrets::{
@@ -544,6 +546,11 @@ async fn resolve_cached_meta(
                         MetaSource::LocalPreset | MetaSource::LcuFallback => {
                             FALLBACK_META_MEMORY_TTL
                         }
+                        _ if cached_query.role == LaneRole::AramMayhem
+                            && !has_augment_stats(&data.augment_synergies) =>
+                        {
+                            FALLBACK_META_MEMORY_TTL
+                        }
                         _ => META_MEMORY_TTL,
                     };
                     cached_query == query && stored_at.elapsed() < ttl
@@ -636,6 +643,18 @@ async fn resolve_match_meta(
         meta.core_items = core;
     }
     Ok((db, meta))
+}
+
+async fn resolve_augment_synergies(
+    controller: &AppController,
+    in_game: Option<&InGameState>,
+    mode: GameMode,
+) -> Result<(Arc<PatchDatabase>, Vec<AugmentSynergy>), String> {
+    let Some(game) = in_game else {
+        return Ok((resolve_active_db(controller)?.2, Vec::new()));
+    };
+    let (db, meta) = resolve_match_meta(controller, game, mode).await?;
+    Ok((db, meta.augment_synergies))
 }
 
 #[tauri::command]
@@ -736,7 +755,7 @@ async fn get_ai_augment_advice(
             ))
         })
         .map_err(|err| err.to_string())?;
-    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let (db, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
     let threat = in_game
         .as_ref()
         .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
@@ -748,7 +767,7 @@ async fn get_ai_augment_advice(
         &offered,
         &picked,
         rerolls_remaining,
-        (threat.as_ref(), Some(&db)),
+        (threat.as_ref(), Some(&db), &synergies),
     );
     let ctx = build_augment_context(
         in_game.as_ref(),
@@ -918,7 +937,7 @@ fn search_augments(
 }
 
 #[tauri::command]
-fn evaluate_mayhem_augments(
+async fn evaluate_mayhem_augments(
     controller: State<'_, AppController>,
     offered: Vec<MayhemAugmentSnapshot>,
     picked: Vec<MayhemAugmentSnapshot>,
@@ -933,7 +952,7 @@ fn evaluate_mayhem_augments(
             ))
         })
         .map_err(|err| err.to_string())?;
-    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let (db, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
     let threat = in_game
         .as_ref()
         .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
@@ -945,7 +964,7 @@ fn evaluate_mayhem_augments(
         &offered,
         &picked,
         rerolls_remaining,
-        (threat.as_ref(), Some(&db)),
+        (threat.as_ref(), Some(&db), &synergies),
     ))
 }
 

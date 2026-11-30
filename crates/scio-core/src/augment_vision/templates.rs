@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::types::{AugmentEntry, AugmentRarity, PatchDatabase};
 use crate::error::CoreError;
 use crate::http::ReqwestHttpClient;
+use crate::meta::mayhem::SHARED_ICON_SEPARATOR;
 use crate::state::MayhemAugmentSnapshot;
 use crate::write_atomic;
 
@@ -16,7 +17,7 @@ pub const CELLS: usize = GRID * GRID;
 const MIN_COVERAGE: f64 = 0.1;
 const DUPLICATE_TOLERANCE: f64 = 4.0;
 const MAX_MISSING_ICONS: usize = 2;
-const CACHE_FILE: &str = "augment_icons.json";
+const CACHE_FILE: &str = "augment_icons_v2.json";
 const CDRAGON_ASSET_BASE: &str =
     "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/";
 
@@ -267,7 +268,7 @@ impl AugmentTemplates {
                 .iter()
                 .map(|entry| entry.name.as_str())
                 .collect::<Vec<_>>()
-                .join(" / "),
+                .join(SHARED_ICON_SEPARATOR),
             tier: String::from(rarity_label(first.rarity)),
             summary,
         })

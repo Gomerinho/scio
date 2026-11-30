@@ -117,9 +117,21 @@ fn walk_two_choices(watch: &mut AugmentWatch) {
 
     assert!(watch.observe([Some(4), Some(5), Some(6)]));
     assert!(watch.observe([Some(4), Some(9), Some(6)]));
+    assert!(watch.capture_interval(7, 560).is_some());
     let _ = watch.observe([None; 3]);
     assert!(watch.observe([None; 3]));
-    assert_eq!(watch.capture_interval(7, 420), None);
+    assert!(watch.capture_interval(7, 600).is_some());
+    assert_eq!(watch.capture_interval(7, 800), None);
+}
+
+#[test]
+fn rerolled_card_updates_offer_even_when_another_card_is_unreadable() {
+    let mut watch = AugmentWatch::default();
+    assert!(watch.observe([Some(1), Some(2), Some(3)]));
+    assert!(!watch.observe([Some(1), None, Some(3)]));
+    assert!(watch.observe([Some(1), Some(9), None]));
+    assert!(!watch.observe([Some(1), Some(9), Some(3)]));
+    assert!(watch.observe([Some(7), Some(9), Some(3)]));
 }
 
 #[test]

@@ -31,6 +31,7 @@ export interface AugmentSynergy {
   readonly name: string;
   readonly tier: string;
   readonly synergyScore: number;
+  readonly pickRate: number;
   readonly reason: string;
 }
 

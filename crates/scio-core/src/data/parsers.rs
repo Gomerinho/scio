@@ -10,8 +10,9 @@ use crate::data::semantics::{
 };
 use crate::data::types::{
     AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
-    DamageProfile, ExclusivityGroup, FunctionalTag, ItemEntry, ItemGold, ItemTier, MapMask,
-    NormalizedStats, ScalingCurve, known_champion_primary_role, normalize_lookup,
+    DamageProfile, ExclusivityGroup, FunctionalTag, ItemEntry, ItemGold, ItemTier,
+    MAYHEM_MIN_AUGMENT_ID, MapMask, NormalizedStats, ScalingCurve, known_champion_primary_role,
+    normalize_lookup,
 };
 use crate::error::CoreError;
 use crate::meta::types::LaneRole;
@@ -693,8 +694,6 @@ fn merge_cherry_augments(
         let Ok(id) = u32::try_from(aug.id) else {
             continue;
         };
-        let is_aram_mayhem = aug.augment_name_id.starts_with("ARAM_")
-            || aug.augment_name_id.to_lowercase().contains("kiwi");
         let base_key = normalize_lookup(
             aug.augment_name_id
                 .strip_prefix("ARAM_")
@@ -723,7 +722,7 @@ fn merge_cherry_augments(
                 rarity: rarity_from_str(&aug.rarity),
                 description,
                 tags: aug.augment_display_tags,
-                is_aram_mayhem,
+                is_aram_mayhem: id >= MAYHEM_MIN_AUGMENT_ID,
                 icon: normalize_cdragon_asset_path(&aug.augment_small_icon_path),
                 icon_large: normalize_cdragon_asset_path(&aug.augment_large_icon_path),
             },

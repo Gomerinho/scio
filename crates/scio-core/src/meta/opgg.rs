@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
@@ -15,6 +16,15 @@ use crate::meta::types::{
 };
 
 const MAX_VARIANTS: usize = 3;
+const NEXT_FLIGHT_PUSH: &str = "self.__next_f.push([1,";
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct OpGgAugment {
+    pub id: u32,
+    pub tier: u8,
+    pub performance: f32,
+    pub popular: f32,
+}
 
 #[derive(Debug, Deserialize)]
 struct OpGgEnvelope {
@@ -155,6 +165,23 @@ impl OpGgProvider {
         url
     }
 
+    #[must_use]
+    pub fn mayhem_augments_url(champion_key: &str) -> String {
+        format!(
+            "https://op.gg/lol/modes/aram-mayhem/{}/augments",
+            champion_key.to_lowercase()
+        )
+    }
+
+    pub async fn fetch_mayhem_augments(
+        &self,
+        champion_key: &str,
+    ) -> Result<Vec<OpGgAugment>, CoreError> {
+        let url = Self::mayhem_augments_url(champion_key);
+        let raw = self.http.get_text(&url).await?;
+        parse_mayhem_augments(&raw)
+    }
+
     pub fn parse_response(raw: &str, query: &MetaQuery) -> Result<MetaBuildData, CoreError> {
         let envelope: OpGgEnvelope = serde_json::from_str(raw)?;
         let data = envelope.data;
@@ -228,6 +255,30 @@ impl MetaProvider for OpGgProvider {
             Self::parse_response(&raw, query)
         })
     }
+}
+
+fn first_json<T: DeserializeOwned>(raw: &str) -> Option<T> {
+    serde_json::Deserializer::from_str(raw)
+        .into_iter()
+        .next()?
+        .ok()
+}
+
+fn parse_mayhem_augments(raw: &str) -> Result<Vec<OpGgAugment>, CoreError> {
+    let flight: String = raw
+        .split(NEXT_FLIGHT_PUSH)
+        .skip(1)
+        .filter_map(first_json::<String>)
+        .collect();
+    flight
+        .split(r#""data":"#)
+        .skip(1)
+        .filter_map(first_json::<Vec<OpGgAugment>>)
+        .find(|augments| !augments.is_empty())
+        .ok_or_else(|| CoreError::InvalidPayload {
+            source_name: "OP.GG",
+            reason: String::from("statistiques d'augments Mayhem introuvables"),
+        })
 }
 
 fn rank_combos(combos: &[OpGgItemCombo], baseline_wr: f32) -> Vec<RankedCombo<'_>> {
