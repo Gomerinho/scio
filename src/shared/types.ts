@@ -79,6 +79,7 @@ export interface OverlayStatus {
   readonly visibility: OverlayVisibilityState;
   readonly mode: OverlayInteractionMode;
   readonly hotkeyError: string | null;
+  readonly hoveredWidget: OverlayWidget | null;
 }
 
 export type SkillKey = "Q" | "W" | "E" | "R";

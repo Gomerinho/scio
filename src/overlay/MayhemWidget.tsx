@@ -24,6 +24,7 @@ interface MayhemWidgetProps {
   readonly aiProvider: AiProvider;
   readonly aiPrefsKey: string;
   readonly interactive: boolean;
+  readonly expanded: boolean;
   readonly onRerollAugments: () => void;
 }
 
@@ -222,9 +223,9 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
                 evaluation={activeAdvice()?.evaluations[idx()]}
                 aiScore={ai.advice()?.scores[idx()]}
                 isAiPick={ai.advice()?.recommendedIndex === idx()}
-                activeSlot={s.activeSlot() === idx()}
+                activeSlot={props.interactive && s.activeSlot() === idx()}
                 isBest={activeAdvice()?.bestIndex === idx() && activeAdvice()?.shouldReroll === false}
-                interactive={props.interactive}
+                expanded={props.expanded}
                 onFocusSlot={() => { s.onFocusSlot(idx()); }}
                 onPick={() => { s.onPickAugment(aug); }}
               />

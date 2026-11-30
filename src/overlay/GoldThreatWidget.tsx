@@ -1,4 +1,4 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 
 import { formatGold, formatGoldCompact, formatGoldShort, formatPercent, goldDiffTone } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
@@ -14,7 +14,7 @@ import type {
 interface GoldThreatWidgetProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
-  readonly interactive: boolean;
+  readonly expanded: boolean;
 }
 
 function damageTitle(threat: EnemyThreatProfile): string {
@@ -89,16 +89,29 @@ function EnemyGoldRow(props: { readonly players: readonly PlayerGoldBreakdown[] 
   );
 }
 
+function ThreatDetails(props: { readonly threat: EnemyThreatProfile }): JSX.Element {
+  return (
+    <div class="text-[10px] leading-snug text-base-content/70">
+      <Show when={props.threat.primaryThreat}>
+        {(primary) => (
+          <p>
+            {primary().champion} · niv. {primary().level} · {primary().kills}/{primary().deaths}/{primary().assists} · {formatGold(primary().equippedGold)}
+          </p>
+        )}
+      </Show>
+      <p>{damageTitle(props.threat)}</p>
+      <Show when={props.threat.alerts.length > 0}>
+        <p class="text-warning">{props.threat.alerts.join(" · ")}</p>
+      </Show>
+    </div>
+  );
+}
+
 export function GoldThreatWidget(props: GoldThreatWidgetProps): JSX.Element {
-  const [hovered, setHovered] = createSignal(false);
   const teamDiff = (): number => props.decision?.gold.teamGoldDiff ?? props.game.teamGoldDiff;
 
   return (
-    <section
-      class="scio-surface relative w-max max-w-60 space-y-1 rounded-box px-2 pt-1 pb-1.5"
-      onMouseEnter={() => { setHovered(true); }}
-      onMouseLeave={() => { setHovered(false); }}
-    >
+    <section class="scio-surface relative w-max max-w-60 space-y-1 rounded-box px-2 pt-1 pb-1.5">
       <div class="flex items-center gap-3">
         <div class="flex items-baseline gap-1" title="Écart d'or équipé entre les équipes">
           <span class="text-[9px] font-semibold uppercase tracking-wider text-muted">Éq.</span>
@@ -121,8 +134,13 @@ export function GoldThreatWidget(props: GoldThreatWidgetProps): JSX.Element {
           </>
         )}
       </Show>
-      <Show when={(props.interactive || hovered()) && props.decision !== null}>
-        <EnemyGoldRow players={props.decision?.gold.players ?? []} />
+      <Show when={props.expanded ? props.decision : null}>
+        {(decision) => (
+          <>
+            <EnemyGoldRow players={decision().gold.players} />
+            <ThreatDetails threat={decision().threat} />
+          </>
+        )}
       </Show>
     </section>
   );

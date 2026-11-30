@@ -159,7 +159,7 @@ export function OfferedAugmentCard(props: {
   readonly isAiPick: boolean;
   readonly activeSlot: boolean;
   readonly isBest: boolean;
-  readonly interactive: boolean;
+  readonly expanded: boolean;
   readonly onFocusSlot: () => void;
   readonly onPick: () => void;
 }): JSX.Element {
@@ -171,8 +171,8 @@ export function OfferedAugmentCard(props: {
       title={reason()}
       classList={{
         "border-success/70 bg-success/10": props.isBest,
-        "border-primary/60": !props.isBest && props.activeSlot && props.interactive,
-        "border-line bg-base-200/60": !props.isBest && !(props.activeSlot && props.interactive),
+        "border-primary/60": !props.isBest && props.activeSlot,
+        "border-line bg-base-200/60": !props.isBest && !props.activeSlot,
       }}
     >
       <Show when={props.isBest}>
@@ -203,7 +203,7 @@ export function OfferedAugmentCard(props: {
           </div>
         </div>
       </button>
-      <Show when={props.interactive}>
+      <Show when={props.expanded}>
         <p class="line-clamp-2 text-[10px] leading-snug text-base-content/65">{reason()}</p>
         <button
           type="button"

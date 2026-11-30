@@ -18,6 +18,7 @@ pub struct CapturedFrame {
 pub struct OverlayDisplayOptions {
     pub rect: Option<WindowRect>,
     pub click_through: bool,
+    pub focusable: bool,
     pub style_changed: bool,
     pub focus: OverlayFocusAction,
 }
@@ -37,7 +38,7 @@ mod imp {
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
         CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
         GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-        ReleaseDC, SelectObject,
+        ReleaseDC, ScreenToClient, SelectObject,
     };
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PW_CLIENTONLY, PrintWindow};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -47,12 +48,13 @@ mod imp {
     };
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU,
+        VK_RBUTTON, VK_RWIN, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
         EVENT_SYSTEM_MINIMIZESTART, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
-        GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW,
+        GetAncestor, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
         GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsChild,
         IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT, MSG, PW_RENDERFULLCONTENT, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
@@ -72,6 +74,7 @@ mod imp {
     static FOCUS_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
     static HOOK_APP: OnceLock<AppHandle> = OnceLock::new();
     static HOOK_BINDINGS: Mutex<Vec<(KeyChord, HotkeyAction)>> = Mutex::new(Vec::new());
+    static OVERLAY_HWND: OnceLock<usize> = OnceLock::new();
     static HELD_HOTKEY: AtomicU16 = AtomicU16::new(0);
 
     #[derive(Default)]
@@ -259,18 +262,24 @@ mod imp {
         }
     }
 
-    fn apply_win32_ex_style(hwnd: HWND, click_through: bool) {
+    fn is_focusable(hwnd: HWND) -> bool {
+        let current = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+        current & style_bits(WS_EX_NOACTIVATE) == 0
+    }
+
+    fn apply_win32_ex_style(hwnd: HWND, click_through: bool, focusable: bool) {
         let current = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
         let tool_flag = style_bits(WS_EX_TOOLWINDOW);
-        let locked_flags = style_bits(WS_EX_LAYERED)
-            | style_bits(WS_EX_TRANSPARENT)
-            | style_bits(WS_EX_NOACTIVATE);
-        let interactive_clear = style_bits(WS_EX_TRANSPARENT) | style_bits(WS_EX_NOACTIVATE);
-        let updated = if click_through {
-            current | tool_flag | locked_flags
+        let no_activate = style_bits(WS_EX_NOACTIVATE);
+        let click_through_flags = style_bits(WS_EX_LAYERED) | style_bits(WS_EX_TRANSPARENT);
+        let base = (current | tool_flag) & !(no_activate | click_through_flags);
+        let activation = if focusable { 0 } else { no_activate };
+        let pass_through = if click_through {
+            click_through_flags
         } else {
-            (current | tool_flag) & !interactive_clear
+            0
         };
+        let updated = base | activation | pass_through;
         if updated != current {
             let _ = unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, updated) };
             let _ = unsafe {
@@ -337,13 +346,15 @@ mod imp {
 
     fn apply_overlay_on_main_thread(win: &WebviewWindow, opts: OverlayDisplayOptions) {
         let was_visible = win.is_visible().unwrap_or(false);
-        let focus_overlay = opts.focus == OverlayFocusAction::FocusOverlay && !opts.click_through;
-        if opts.style_changed || !was_visible || focus_overlay {
-            let _ = win.set_focusable(!opts.click_through);
+        let focus_overlay = opts.focus == OverlayFocusAction::FocusOverlay && opts.focusable;
+        let focusable_changed =
+            tauri_hwnd(win).is_none_or(|hwnd| is_focusable(hwnd) != opts.focusable);
+        if focusable_changed || !was_visible || focus_overlay {
+            let _ = win.set_focusable(opts.focusable);
             let _ = win.set_ignore_cursor_events(opts.click_through);
         }
         if let Some(hwnd) = tauri_hwnd(win) {
-            apply_win32_ex_style(hwnd, opts.click_through);
+            apply_win32_ex_style(hwnd, opts.click_through, opts.focusable);
         }
         if !was_visible {
             let _ = win.show();
@@ -531,6 +542,40 @@ mod imp {
         state < 0
     }
 
+    #[must_use]
+    pub fn is_mouse_button_down() -> bool {
+        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
+            .into_iter()
+            .any(is_key_down)
+    }
+
+    fn cached_overlay_hwnd(overlay: &WebviewWindow) -> Option<HWND> {
+        if let Some(addr) = OVERLAY_HWND.get() {
+            return Some(HWND(ptr::with_exposed_provenance_mut(*addr)));
+        }
+        let hwnd = tauri_hwnd(overlay)?;
+        let _ = OVERLAY_HWND.set(hwnd.0.expose_provenance());
+        Some(hwnd)
+    }
+
+    #[must_use]
+    pub fn cursor_in_overlay(overlay: &WebviewWindow) -> Option<(f64, f64)> {
+        let hwnd = cached_overlay_hwnd(overlay)?;
+        let mut cursor = POINT::default();
+        unsafe { GetCursorPos(&raw mut cursor) }.ok()?;
+        if !unsafe { ScreenToClient(hwnd, &raw mut cursor) }.as_bool() {
+            return None;
+        }
+        let mut client = RECT::default();
+        unsafe { GetClientRect(hwnd, &raw mut client) }.ok()?;
+        (client.right > 0 && client.bottom > 0).then(|| {
+            (
+                f64::from(cursor.x) / f64::from(client.right),
+                f64::from(cursor.y) / f64::from(client.bottom),
+            )
+        })
+    }
+
     fn pressed_modifiers() -> u8 {
         let mut modifiers = 0;
         if is_key_down(VK_CONTROL) {
@@ -667,13 +712,13 @@ mod imp {
 
     pub fn anchor_and_show(window: &WebviewWindow, opts: OverlayDisplayOptions) {
         let was_visible = window.is_visible().unwrap_or(false);
-        if opts.style_changed || !was_visible {
-            let _ = window.set_ignore_cursor_events(opts.click_through);
-        }
         if !was_visible {
             let _ = window.show();
         }
-        if opts.focus == OverlayFocusAction::FocusOverlay && !opts.click_through {
+        if opts.style_changed || !was_visible {
+            let _ = window.set_ignore_cursor_events(opts.click_through);
+        }
+        if opts.focus == OverlayFocusAction::FocusOverlay && opts.focusable {
             let _ = window.set_focus();
         }
     }
@@ -684,6 +729,24 @@ mod imp {
 
     pub const fn focus_game_window() {}
 
+    #[must_use]
+    pub fn cursor_in_overlay(overlay: &WebviewWindow) -> Option<(f64, f64)> {
+        let cursor = overlay.cursor_position().ok()?;
+        let origin = overlay.inner_position().ok()?.cast::<f64>();
+        let size = overlay.inner_size().ok()?.cast::<f64>();
+        (size.width > 0.0 && size.height > 0.0).then(|| {
+            (
+                (cursor.x - origin.x) / size.width,
+                (cursor.y - origin.y) / size.height,
+            )
+        })
+    }
+
+    #[must_use]
+    pub const fn is_mouse_button_down() -> bool {
+        false
+    }
+
     pub fn spawn_focus_watcher(_notify: Arc<Notify>) {}
 
     pub fn spawn_keyboard_hook(_app: tauri::AppHandle) {}
@@ -692,6 +755,7 @@ mod imp {
 #[cfg(windows)]
 pub use imp::set_keyboard_hook_bindings;
 pub use imp::{
-    anchor_and_show, capture_game_client, focus_game_window, hide_native, is_window_focused,
-    query_game_window, spawn_focus_watcher, spawn_keyboard_hook,
+    anchor_and_show, capture_game_client, cursor_in_overlay, focus_game_window, hide_native,
+    is_mouse_button_down, is_window_focused, query_game_window, spawn_focus_watcher,
+    spawn_keyboard_hook,
 };

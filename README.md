@@ -60,13 +60,13 @@ Scio détecte automatiquement la fenêtre `League of Legends.exe` (multi-écrans
 
 ## Raccourcis globaux
 
-Par défaut, l'overlay est **100 % click-through** afin de n'intercepter aucun clic en combat. Tous les raccourcis sont personnalisables dans *Paramètres → Raccourcis globaux* :
+Par défaut, l'overlay laisse passer les clics vers le jeu. **Survoler un widget** (~0,1 s) affiche ses détails ; les sorts d'invocateur, les items et les augments deviennent alors cliquables sans que le jeu perde le focus. Un bouton de souris maintenu (déplacement, caméra) n'est jamais intercepté. Tous les raccourcis sont personnalisables dans *Paramètres → Raccourcis globaux* :
 
 | Raccourci par défaut | Action |
 | --- | --- |
 | `F8` | Afficher / Masquer l'overlay complet |
 | `Alt+Shift+E` | **Mode Édition** : déplacer, redimensionner et ajuster l'opacité de chaque widget (sauvegardé en `%` relatifs) |
-| `Alt+Shift+C` | **Mode Interactif** : déverrouillage ponctuel pour cliquer un timer de sort d'invocateur, inspecter un item ou corriger les 3 augments Mayhem (re-verrouillage automatique ou via `Échap`) |
+| `Alt+Shift+C` | **Mode Interactif** : déplie tous les widgets et permet de corriger au clavier les 3 augments Mayhem (re-verrouillage automatique ou via `Échap`) |
 
 ---
 

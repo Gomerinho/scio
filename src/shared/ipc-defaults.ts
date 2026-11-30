@@ -80,6 +80,7 @@ export const DEFAULT_OVERLAY_STATUS: OverlayStatus = {
   visibility: "hidden",
   mode: "locked",
   hotkeyError: null,
+  hoveredWidget: null,
 };
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {

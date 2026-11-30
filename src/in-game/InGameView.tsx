@@ -28,6 +28,7 @@ export function InGameView(props: InGameViewProps): JSX.Element {
           aiProvider={props.ai.provider}
           aiPrefsKey={props.ai.prefsKey}
           interactive
+          expanded
           onRerollAugments={props.onRerollAugments}
         />
       </Show>

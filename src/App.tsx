@@ -224,6 +224,7 @@ export function App(): JSX.Element {
           ai={overlayAiProps(store)}
           config={store.config().overlay}
           mode={store.overlayMode()}
+          hoveredWidget={store.overlayStatus().hoveredWidget}
           targetItemId={store.targetItemId()}
           isStandaloneWindow
           onSelectTargetItem={(id) => { store.selectTargetItem(id); }}

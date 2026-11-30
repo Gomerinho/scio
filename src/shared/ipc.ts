@@ -34,6 +34,7 @@ import type {
   MockScenarioId,
   OverlayInteractionMode,
   OverlayStatus,
+  OverlayWidget,
   PoolRoleKey,
   SecretStatus,
   UpdateInfo,
@@ -203,6 +204,18 @@ export function fetchOverlayStatus(): Promise<OverlayStatus> {
 
 export function setOverlayInteractionMode(mode: OverlayInteractionMode): Promise<OverlayStatus> {
   return isTauriRuntime() ? invoke<OverlayStatus>("set_overlay_mode", { mode }) : Promise.resolve({ ...DEFAULT_OVERLAY_STATUS, mode });
+}
+
+export interface HitRegion {
+  readonly widget: OverlayWidget;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export function setOverlayHitRegions(regions: readonly HitRegion[]): Promise<void> {
+  return isTauriRuntime() ? invoke("set_overlay_hit_regions", { regions }) : Promise.resolve();
 }
 
 export function selectMockScenario(scenario: MockScenarioId): Promise<AppSnapshot> {

@@ -2,6 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::OverlayWidget;
 use crate::error::CoreError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +68,7 @@ pub struct OverlayStatus {
     pub visibility: OverlayVisibilityState,
     pub mode: OverlayInteractionMode,
     pub hotkey_error: Option<String>,
+    pub hovered_widget: Option<OverlayWidget>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
