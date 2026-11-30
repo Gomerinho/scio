@@ -1,7 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { formatWidgetLabel } from "../shared/format";
-import type { OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
+import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
+import type { OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
 
 export const ALL_WIDGETS: readonly OverlayWidget[] = [
   "goldDiff",
@@ -67,7 +68,7 @@ export function startPointerTransform(args: TransformArgs): () => void {
   return stop;
 }
 
-export function EditToolbar(props: {
+function EditToolbar(props: {
   readonly config: OverlayConfig;
   readonly onToggleWidget: (widget: OverlayWidget) => void;
   readonly onResetLayouts: () => void;
@@ -117,6 +118,49 @@ export function EditToolbar(props: {
       </div>
     </div>
   );
+}
+
+export function OverlayModeBanners(props: {
+  readonly config: OverlayConfig;
+  readonly mode: OverlayInteractionMode;
+  readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
+  readonly onSetMode: (mode: OverlayInteractionMode) => void;
+}): JSX.Element {
+  return (
+    <>
+      <Show when={props.mode === "edit"}>
+        <EditToolbar
+          config={props.config}
+          onToggleWidget={(widget) => {
+            const enabled = props.config.enabledWidgets.includes(widget);
+            const enabledWidgets = enabled
+              ? props.config.enabledWidgets.filter((entry) => entry !== widget)
+              : [...props.config.enabledWidgets, widget];
+            props.onUpdateOverlayConfig({ ...props.config, enabledWidgets });
+          }}
+          onResetLayouts={() => { props.onUpdateOverlayConfig({ ...props.config, widgets: DEFAULT_WIDGET_LAYOUTS }); }}
+          onFinish={() => { props.onSetMode("locked"); }}
+        />
+      </Show>
+      <Show when={props.mode === "interactive"}>
+        <div class="scio-surface mb-2 flex w-fit items-center gap-3 rounded-box px-3 py-1 text-xs">
+          <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+          <span class="font-semibold text-primary">Interactif</span>
+          <button type="button" class="text-base-content/70 hover:text-base-content" onClick={() => { props.onSetMode("locked"); }}>
+            Verrouiller <kbd class="scio-kbd">Échap</kbd>
+          </button>
+        </div>
+      </Show>
+    </>
+  );
+}
+
+export function resolveWidgetLayout(
+  drafts: Readonly<Partial<Record<OverlayWidget, WidgetLayout>>>,
+  saved: Readonly<Partial<Record<OverlayWidget, WidgetLayout>>>,
+  widget: OverlayWidget,
+): WidgetLayout {
+  return drafts[widget] ?? saved[widget] ?? DEFAULT_WIDGET_LAYOUTS[widget];
 }
 
 function WidgetEditChrome(props: {
@@ -182,6 +226,7 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
   return (
     <div
       style={frameStyle()}
+      data-widget={props.widget}
       class="relative"
       classList={{
         "rounded-box ring-1 ring-primary/60 p-1": props.editing,

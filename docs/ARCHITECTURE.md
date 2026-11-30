@@ -90,10 +90,10 @@ Contrairement aux overlays génériques qui surchargent l'écran avec des stats 
 - **Notation & arbitrage par Jev (ou scoring local en fallback)** : compare les 3 augments proposées **+ l'option `Reroll`** en tenant compte de ton champion, de ton build en cours, de tes augments déjà acquises et de la compo adverse.
 
 ### Interactivité & Raccourcis Globaux (configurables)
-- **100 % click-through par défaut** (aucun clic intercepté en combat).
+- **Click-through hors survol** : le curseur est suivi nativement (~30 Hz) face aux zones publiées par la WebView. Après ~0,1 s de survol, le widget déplie ses détails ; seuls Items, Sorts d'invocateur et Mayhem captent les clics, sans activer la fenêtre (`WS_EX_NOACTIVATE`). Aucun changement tant qu'un bouton de souris est maintenu.
 - `F8` : Afficher / Masquer l'overlay complet.
 - `Alt+Shift+E` : Mode Édition (déplacer / redimensionner / régler l'opacité de chaque widget, positions sauvegardées en `%` relatifs).
-- `Alt+Shift+C` : Déverrouillage ponctuel pour interagir (cliquer un timer de summoner, consulter le détail d'un item, saisir les 3 augments Mayhem), avec **re-verrouillage automatique** après action ou `Échap`.
+- `Alt+Shift+C` : Déplie tous les widgets et active la saisie clavier (3 augments Mayhem), avec **re-verrouillage automatique** après action ou `Échap`.
 
 ---
 

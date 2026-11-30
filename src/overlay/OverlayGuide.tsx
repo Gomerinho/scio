@@ -24,8 +24,8 @@ const SECTIONS: readonly (readonly [string, string])[] = [
 ];
 
 const MODES: readonly (readonly [string, string])[] = [
-  ["Verrouillé", "les clics traversent l'overlay vers le jeu."],
-  ["Interactif", "pour cliquer les sorts, choisir une cible d'item ou une augment. Échap reverrouille."],
+  ["Verrouillé", "survole un widget pour voir ses détails et cliquer sorts, items et augments sans quitter le jeu. Partout ailleurs, les clics traversent vers le jeu."],
+  ["Interactif", "déplie tous les widgets et permet de saisir une augment au clavier. Échap reverrouille."],
   ["Disposer", "pour déplacer, redimensionner, régler l'opacité ou masquer chaque widget."],
 ];
 

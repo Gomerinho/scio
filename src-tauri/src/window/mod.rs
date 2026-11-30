@@ -1,4 +1,5 @@
 pub mod hotkeys;
+pub mod hover;
 pub mod policy;
 pub mod win32;
 
@@ -9,21 +10,24 @@ use scio_core::config::DataSourceMode;
 use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayStatus, OverlayVisibilityState};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 
+use crate::window::hover::HoverTracker;
 use crate::window::policy::{
     GameWindowState, OverlayPolicyInput, evaluate_overlay_policy, resolve_live_in_game_toggle,
     should_auto_hide_main,
 };
 use crate::window::win32::{OverlayDisplayOptions, OverlayFocusAction};
-use crate::{AppController, emit_overlay_status};
+use crate::{AppController, OverlayInputStyle, emit_overlay_status};
 
 const OVERLAY_ANCHOR_TICK: Duration = Duration::from_millis(250);
+const HOVER_TICK: Duration = Duration::from_millis(33);
 
 pub fn spawn_overlay_watcher(app: AppHandle) {
     let notify = Arc::new(Notify::new());
     win32::spawn_focus_watcher(Arc::clone(&notify));
     win32::spawn_keyboard_hook(app.clone());
+    spawn_hover_watcher(app.clone());
     drop(tauri::async_runtime::spawn(async move {
         let mut ticker = interval(OVERLAY_ANCHOR_TICK);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -42,6 +46,50 @@ pub fn spawn_overlay_watcher(app: AppHandle) {
             }
         }
     }));
+}
+
+fn spawn_hover_watcher(app: AppHandle) {
+    drop(tauri::async_runtime::spawn(async move {
+        loop {
+            let tracking = track_hover(&app);
+            sleep(if tracking {
+                HOVER_TICK
+            } else {
+                OVERLAY_ANCHOR_TICK
+            })
+            .await;
+        }
+    }));
+}
+
+fn track_hover(app: &AppHandle) -> bool {
+    let Some(controller) = app.try_state::<AppController>() else {
+        return false;
+    };
+    let Some(window) = app.get_webview_window("overlay") else {
+        return false;
+    };
+    let tracked = controller
+        .with_runtime(|rt| Ok(rt.overlay.tracks_hover()))
+        .unwrap_or(false);
+    if !tracked {
+        return false;
+    }
+    let cursor = win32::cursor_in_overlay(&window);
+    let button_down = win32::is_mouse_button_down();
+    let changed = controller
+        .with_runtime(|rt| {
+            let previous = rt.overlay.hover;
+            if rt.overlay.tracks_hover() {
+                rt.overlay.hover = previous.step(&rt.overlay.hit_regions, cursor, button_down);
+            }
+            Ok(rt.overlay.hover.hovered() != previous.hovered())
+        })
+        .unwrap_or(false);
+    if changed {
+        sync_overlay_window(app);
+    }
+    true
 }
 
 fn should_poll_overlay_anchor(app: &AppHandle) -> bool {
@@ -100,7 +148,9 @@ fn query_live_game_window(app: &AppHandle) -> GameWindowState {
     win32::query_game_window(&overlay_win, main_win.as_ref())
 }
 
-fn read_policy_input(controller: &AppController) -> Option<(OverlayPolicyInput, Option<bool>)> {
+fn read_policy_input(
+    controller: &AppController,
+) -> Option<(OverlayPolicyInput, Option<OverlayInputStyle>)> {
     controller
         .with_runtime(|rt| {
             Ok((
@@ -111,9 +161,10 @@ fn read_policy_input(controller: &AppController) -> Option<(OverlayPolicyInput, 
                     preview_visible: rt.overlay.preview_visible,
                     overlay_mode: rt.overlay.mode,
                     overlay_had_focus: rt.overlay.had_focus,
+                    hovered: rt.overlay.hover.hovered(),
                     game_window: GameWindowState::NotFound,
                 },
-                rt.overlay.applied_click_through,
+                rt.overlay.applied_style,
             ))
         })
         .ok()
@@ -131,7 +182,7 @@ fn sync_overlay_window_with_options(
     let Some(controller) = app.try_state::<AppController>() else {
         return OverlayStatus::default();
     };
-    let Some((mut input, applied_click_through)) = read_policy_input(&controller) else {
+    let Some((mut input, applied_style)) = read_policy_input(&controller) else {
         return OverlayStatus::default();
     };
 
@@ -143,20 +194,27 @@ fn sync_overlay_window_with_options(
     }
 
     let action = evaluate_overlay_policy(input);
-    let style_changed = applied_click_through != Some(action.click_through);
+    let style = OverlayInputStyle {
+        click_through: action.click_through,
+        focusable: action.focusable(),
+    };
+    let style_changed = applied_style != Some(style);
     let status = controller
         .with_runtime(|rt| {
             rt.overlay.mode = action.next_mode;
             rt.overlay.had_focus = action.next_overlay_had_focus;
             rt.overlay.visibility = action.visibility;
-            rt.overlay.applied_click_through = action.should_show.then_some(action.click_through);
+            rt.overlay.applied_style = action.should_show.then_some(style);
+            if !rt.overlay.tracks_hover() {
+                rt.overlay.hover = HoverTracker::default();
+            }
             Ok(rt.overlay.status())
         })
         .unwrap_or_default();
 
-    let focus = if request_focus && !action.click_through {
+    let focus = if request_focus && style.focusable {
         OverlayFocusAction::FocusOverlay
-    } else if restore_game_focus {
+    } else if restore_game_focus || action.returns_focus_to_game(input.game_window) {
         OverlayFocusAction::RestoreGame
     } else {
         OverlayFocusAction::None
@@ -167,7 +225,8 @@ fn sync_overlay_window_with_options(
             &window,
             OverlayDisplayOptions {
                 rect: action.anchor_rect,
-                click_through: action.click_through,
+                click_through: style.click_through,
+                focusable: style.focusable,
                 style_changed,
                 focus,
             },
@@ -328,7 +387,7 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
             rt.overlay.preview_visible = false;
             rt.overlay.mode = OverlayInteractionMode::Locked;
             rt.overlay.had_focus = false;
-            rt.overlay.applied_click_through = None;
+            rt.overlay.applied_style = None;
             rt.overlay.visibility = OverlayVisibilityState::Hidden;
             Ok(())
         });

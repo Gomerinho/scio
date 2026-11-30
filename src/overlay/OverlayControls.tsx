@@ -70,7 +70,7 @@ export function OverlayControls(props: {
         label="Interactif"
         hotkey={props.hotkeys.interactiveUnlock}
         active={mode() === "interactive"}
-        title="Rend l'overlay cliquable (timers, choix d'items). Échap pour reverrouiller."
+        title="Déplie tous les widgets et active la saisie clavier. Échap pour reverrouiller."
         onClick={() => { props.onSetMode(mode() === "interactive" ? "locked" : "interactive"); }}
       />
       <ControlButton

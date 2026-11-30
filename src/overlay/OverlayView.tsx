@@ -1,7 +1,6 @@
-import { createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
+import { createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 
 import { formatWidgetLabel } from "../shared/format";
-import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
 import type {
   InGameState,
   MatchDecision,
@@ -11,15 +10,17 @@ import type {
   WidgetLayout,
 } from "../shared/types";
 import { GoldThreatWidget } from "./GoldThreatWidget";
+import { publishHitRegions } from "./hit-regions";
 import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import { MayhemWidget } from "./MayhemWidget";
 import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
 import {
   ALL_WIDGETS,
   type CanvasSize,
-  EditToolbar,
+  OverlayModeBanners,
   PositionedWidgetFrame,
   type PointerOrigin,
+  resolveWidgetLayout,
   startPointerTransform,
 } from "./OverlayLayoutChrome";
 import { SummonersWidget } from "./SummonersWidget";
@@ -32,6 +33,7 @@ interface OverlayViewProps {
   readonly ai: ItemAdvisorAiProps;
   readonly config: OverlayConfig;
   readonly mode: OverlayInteractionMode;
+  readonly hoveredWidget: OverlayWidget | null;
   readonly targetItemId: number | null;
   readonly isStandaloneWindow: boolean;
   readonly onSelectTargetItem: (itemId: number | null) => void;
@@ -66,6 +68,7 @@ function WidgetContent(props: {
   readonly game: InGameState | null;
   readonly viewProps: OverlayViewProps;
   readonly interactive: boolean;
+  readonly expanded: boolean;
   readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
@@ -80,10 +83,10 @@ function WidgetContent(props: {
       {(game) => (
         <Switch>
           <Match when={props.widget === "goldDiff"}>
-            <GoldThreatWidget game={game()} decision={props.viewProps.decision} interactive={props.interactive} />
+            <GoldThreatWidget game={game()} decision={props.viewProps.decision} expanded={props.expanded} />
           </Match>
           <Match when={props.widget === "objectives"}>
-            <ObjectivesWidget game={game()} soundAlerts={props.viewProps.config.soundAlerts} />
+            <ObjectivesWidget game={game()} expanded={props.expanded} soundAlerts={props.viewProps.config.soundAlerts} />
           </Match>
           <Match when={props.widget === "items"}>
             <ItemAdvisorWidget
@@ -91,13 +94,13 @@ function WidgetContent(props: {
               decision={props.viewProps.decision}
               ai={props.viewProps.ai}
               targetItemId={props.viewProps.targetItemId}
-              interactive={props.interactive}
+              expanded={props.expanded}
               onSelectTarget={props.viewProps.onSelectTargetItem}
               onQuickAction={props.onQuickAction}
             />
           </Match>
           <Match when={props.widget === "summoners"}>
-            <SummonersWidget game={game()} decision={props.viewProps.decision} onQuickAction={props.onQuickAction} />
+            <SummonersWidget game={game()} decision={props.viewProps.decision} expanded={props.expanded} onQuickAction={props.onQuickAction} />
           </Match>
           <Match when={props.widget === "mayhem"}>
             <MayhemWidget
@@ -106,47 +109,13 @@ function WidgetContent(props: {
               aiProvider={props.viewProps.ai.provider}
               aiPrefsKey={props.viewProps.ai.prefsKey}
               interactive={props.interactive}
+              expanded={props.expanded}
               onRerollAugments={props.viewProps.onRerollAugments}
             />
           </Match>
         </Switch>
       )}
     </Show>
-  );
-}
-
-function OverlayModeBanners(props: {
-  readonly config: OverlayConfig;
-  readonly mode: OverlayInteractionMode;
-  readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
-  readonly onSetMode: (mode: OverlayInteractionMode) => void;
-}): JSX.Element {
-  return (
-    <>
-      <Show when={props.mode === "edit"}>
-        <EditToolbar
-          config={props.config}
-          onToggleWidget={(widget) => {
-            const enabled = props.config.enabledWidgets.includes(widget);
-            const enabledWidgets = enabled
-              ? props.config.enabledWidgets.filter((entry) => entry !== widget)
-              : [...props.config.enabledWidgets, widget];
-            props.onUpdateOverlayConfig({ ...props.config, enabledWidgets });
-          }}
-          onResetLayouts={() => { props.onUpdateOverlayConfig({ ...props.config, widgets: DEFAULT_WIDGET_LAYOUTS }); }}
-          onFinish={() => { props.onSetMode("locked"); }}
-        />
-      </Show>
-      <Show when={props.mode === "interactive"}>
-        <div class="scio-surface mb-2 flex w-fit items-center gap-3 rounded-box px-3 py-1 text-xs">
-          <span class="h-1.5 w-1.5 rounded-full bg-primary" />
-          <span class="font-semibold text-primary">Interactif</span>
-          <button type="button" class="text-base-content/70 hover:text-base-content" onClick={() => { props.onSetMode("locked"); }}>
-            Verrouiller <kbd class="scio-kbd">Échap</kbd>
-          </button>
-        </div>
-      </Show>
-    </>
   );
 }
 
@@ -169,6 +138,12 @@ function OverlayCanvas(props: {
   const interactive = (): boolean =>
     !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
   const freePositioned = (): boolean => props.viewProps.isStandaloneWindow || editing();
+
+  onMount(() => {
+    if (props.viewProps.isStandaloneWindow) {
+      onCleanup(publishHitRegions());
+    }
+  });
 
   const triggerTransform = (
     widget: OverlayWidget,
@@ -207,6 +182,7 @@ function OverlayCanvas(props: {
                   game={props.game}
                   viewProps={props.viewProps}
                   interactive={interactive()}
+                  expanded={!editing() && (interactive() || props.viewProps.hoveredWidget === widget)}
                   onQuickAction={() => {
                     if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "interactive") {
                       props.viewProps.onSetMode("locked");
@@ -220,14 +196,6 @@ function OverlayCanvas(props: {
       </For>
     </div>
   );
-}
-
-function resolveWidgetLayout(
-  drafts: Readonly<Partial<Record<OverlayWidget, WidgetLayout>>>,
-  saved: Readonly<Partial<Record<OverlayWidget, WidgetLayout>>>,
-  widget: OverlayWidget,
-): WidgetLayout {
-  return drafts[widget] ?? saved[widget] ?? DEFAULT_WIDGET_LAYOUTS[widget];
 }
 
 export function OverlayView(props: OverlayViewProps): JSX.Element {

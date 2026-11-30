@@ -62,6 +62,7 @@ use crate::window::hotkeys::{
     HotkeyAction, apply_autostart, handle_global_shortcut, sync_autostart_on_boot,
     sync_global_hotkeys,
 };
+use crate::window::hover::{HitRegion, HoverTracker};
 
 const STATE_EVENT: &str = "scio://state";
 const CONFIG_EVENT: &str = "scio://config";
@@ -73,13 +74,21 @@ const META_CACHE_CAPACITY: usize = 16;
 const META_MEMORY_TTL: Duration = Duration::from_mins(30);
 const FALLBACK_META_MEMORY_TTL: Duration = Duration::from_mins(2);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OverlayInputStyle {
+    pub(crate) click_through: bool,
+    pub(crate) focusable: bool,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct OverlayRuntimeState {
     pub(crate) mode: OverlayInteractionMode,
     pub(crate) user_hidden: bool,
     pub(crate) preview_visible: bool,
     pub(crate) had_focus: bool,
-    pub(crate) applied_click_through: Option<bool>,
+    pub(crate) applied_style: Option<OverlayInputStyle>,
+    pub(crate) hover: HoverTracker,
+    pub(crate) hit_regions: Vec<HitRegion>,
     pub(crate) visibility: OverlayVisibilityState,
     pub(crate) hotkey_error: Option<String>,
     pub(crate) last_emitted_status: Option<OverlayStatus>,
@@ -91,7 +100,16 @@ impl OverlayRuntimeState {
             visibility: self.visibility,
             mode: self.mode,
             hotkey_error: self.hotkey_error.clone(),
+            hovered_widget: self.hover.hovered(),
         }
+    }
+
+    pub(crate) const fn tracks_hover(&self) -> bool {
+        matches!(self.mode, OverlayInteractionMode::Locked)
+            && matches!(
+                self.visibility,
+                OverlayVisibilityState::Visible | OverlayVisibilityState::Preview
+            )
     }
 }
 
@@ -258,7 +276,7 @@ const fn reset_overlay_runtime(rt: &mut AppRuntime) {
     rt.overlay.user_hidden = false;
     rt.overlay.preview_visible = false;
     rt.overlay.had_focus = false;
-    rt.overlay.applied_click_through = None;
+    rt.overlay.applied_style = None;
     rt.overlay.visibility = OverlayVisibilityState::Hidden;
 }
 
@@ -379,6 +397,19 @@ fn get_overlay_status(controller: State<'_, AppController>) -> Result<OverlaySta
 #[tauri::command]
 fn set_overlay_mode(app: AppHandle, mode: OverlayInteractionMode) -> Result<OverlayStatus, String> {
     window::set_overlay_interaction_mode(&app, mode, true)
+}
+
+#[tauri::command]
+fn set_overlay_hit_regions(
+    controller: State<'_, AppController>,
+    regions: Vec<HitRegion>,
+) -> Result<(), String> {
+    controller
+        .with_runtime(|rt| {
+            rt.overlay.hit_regions = regions;
+            Ok(())
+        })
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -1432,6 +1463,7 @@ pub fn run() {
             toggle_overlay,
             get_overlay_status,
             set_overlay_mode,
+            set_overlay_hit_regions,
             sync_patch_data,
             get_patch_status,
             get_secret_status,

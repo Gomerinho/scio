@@ -1,12 +1,14 @@
-import { createEffect, For, type JSX } from "solid-js";
+import { createEffect, For, Show, type JSX } from "solid-js";
 
 import { playObjectiveReminderTone, type AlertUrgency } from "../shared/audio";
 import { formatCooldown } from "../shared/format";
 import { objectiveIconUrl } from "../shared/icons";
 import type { InGameState, ObjectiveTimerSnapshot } from "../shared/types";
+import { HoverPanel } from "./HoverPanel";
 
 interface ObjectivesWidgetProps {
   readonly game: InGameState;
+  readonly expanded: boolean;
   readonly soundAlerts: boolean;
 }
 
@@ -98,10 +100,28 @@ export function ObjectivesWidget(props: ObjectivesWidgetProps): JSX.Element {
   });
 
   return (
-    <section class="scio-surface ml-auto flex w-fit max-w-full items-center gap-2.5 rounded-box px-2 py-1">
+    <section class="scio-surface relative ml-auto flex w-fit max-w-full items-center gap-2.5 rounded-box px-2 py-1">
       <For each={upcomingObjectives(props.game)} fallback={<span class="scio-label py-1">Objectifs</span>}>
         {(obj) => <ObjectiveChip objective={obj} />}
       </For>
+      <Show when={props.expanded && props.game.objectives.length > 0}>
+        <HoverPanel
+          class="pointer-events-none w-max"
+          renderBody={() => (
+            <For each={props.game.objectives}>
+              {(obj) => (
+                <p class="text-[11px] tabular-nums">
+                  <span class="font-semibold">{obj.name}</span>
+                  <span class="text-base-content/70"> — {obj.status}</span>
+                  <Show when={obj.secondsUntilSpawn > 0}>
+                    <span class="font-semibold"> {formatCooldown(obj.secondsUntilSpawn)}</span>
+                  </Show>
+                </p>
+              )}
+            </For>
+          )}
+        />
+      </Show>
     </section>
   );
 }

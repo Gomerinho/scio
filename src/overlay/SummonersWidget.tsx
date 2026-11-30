@@ -10,10 +10,12 @@ import type {
   MatchDecision,
   SummonerSpellCooldown,
 } from "../shared/types";
+import { HoverPanel } from "./HoverPanel";
 
 interface SummonersWidgetProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
+  readonly expanded: boolean;
   readonly onQuickAction: () => void;
 }
 
@@ -143,7 +145,6 @@ function SpellButton(props: {
   return (
     <button
       type="button"
-      title={`${props.spell.name} — ${String(props.spell.realCooldownSec)}s\nClic : lancer • Clic droit : annuler • Molette : ±10 s`}
       class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1"
       classList={{ "ring-error/80": running(), "ring-frame hover:ring-accent": !running() }}
       onClick={() => { props.onStart(); }}
@@ -216,6 +217,31 @@ function EnemySummonerRow(props: {
   );
 }
 
+function SummonerDetails(props: { readonly enemies: readonly EnemySummonerCooldowns[] }): JSX.Element {
+  return (
+    <HoverPanel
+      class="pointer-events-none w-max text-[10px] leading-snug tabular-nums"
+      renderBody={() => (
+        <>
+          <For each={props.enemies}>
+            {(enemy) => (
+              <p>
+                <span class="font-semibold">{enemy.champion}</span>
+                <span class="text-base-content/70">
+                  {" "}
+                  — {enemy.spells.map((spell) => `${spell.name} ${formatCooldown(spell.realCooldownSec)}`).join(" · ")}
+                  <Show when={enemy.totalSummonerHaste > 0}> · hâte +{enemy.totalSummonerHaste}</Show>
+                </span>
+              </p>
+            )}
+          </For>
+          <p class="text-muted">Clic : lancer · Clic droit : annuler · Molette : ±10 s</p>
+        </>
+      )}
+    />
+  );
+}
+
 export function SummonersWidget(props: SummonersWidgetProps): JSX.Element {
   const controls = useSummonerTimers(
     () => props.game,
@@ -226,10 +252,13 @@ export function SummonersWidget(props: SummonersWidgetProps): JSX.Element {
   const enemies = (): readonly EnemySummonerCooldowns[] => props.decision?.enemySummoners ?? [];
 
   return (
-    <section class="scio-surface w-max space-y-1 rounded-box px-2 py-1.5">
+    <section class="scio-surface relative w-max space-y-1 rounded-box px-2 py-1.5">
       <For each={enemies()}>
         {(enemy) => <EnemySummonerRow enemy={enemy} controls={controls} />}
       </For>
+      <Show when={props.expanded && enemies().length > 0}>
+        <SummonerDetails enemies={enemies()} />
+      </Show>
     </section>
   );
 }

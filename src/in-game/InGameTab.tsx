@@ -29,6 +29,7 @@ export function InGameTab(props: { readonly store: ScioStore }): JSX.Element {
             ai={overlayAiProps(props.store)}
             config={props.store.config().overlay}
             mode={props.store.overlayMode()}
+            hoveredWidget={null}
             targetItemId={props.store.targetItemId()}
             isStandaloneWindow={false}
             onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}

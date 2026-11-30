@@ -1,9 +1,10 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 
 import { formatGold, formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl } from "../shared/icons";
 import type { InGameState, MatchDecision, ScoredItemRecommendation, SkillKey } from "../shared/types";
+import { HoverPanel } from "./HoverPanel";
 import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
 import { BackBasketRow, compactGold, ComponentChain, SittingHint } from "./ItemAdvisorRows";
 
@@ -14,7 +15,7 @@ interface ItemAdvisorWidgetProps {
   readonly decision: MatchDecision | null;
   readonly ai: ItemAdvisorAiProps;
   readonly targetItemId: number | null;
-  readonly interactive: boolean;
+  readonly expanded: boolean;
   readonly onSelectTarget: (itemId: number | null) => void;
   readonly onQuickAction: () => void;
 }
@@ -138,7 +139,6 @@ function DecisionBody(props: {
   readonly activeTargetId: number | null;
   readonly targetItemId: number | null;
   readonly showDetails: boolean;
-  readonly openBelow: boolean;
   readonly highlightedBack: boolean;
   readonly onSelectTarget: (itemId: number | null) => void;
   readonly onQuickAction: () => void;
@@ -152,53 +152,48 @@ function DecisionBody(props: {
         {(basket) => <BackBasketRow basket={basket()} highlighted={props.highlightedBack} />}
       </Show>
       <Show when={props.showDetails}>
-        <div class={`scio-surface absolute inset-x-0 space-y-1.5 rounded-box px-2 py-1.5 ${props.openBelow ? "top-full mt-1" : "bottom-full mb-1"}`}>
-          <Show when={props.decision.componentOrder}>
-            {(order) => <ComponentChain order={order()} showDetails />}
-          </Show>
-          <SittingHint items={props.decision.itemization.sittingComponents} basket={props.decision.backBasket} />
-          <Show when={props.decision.itemization.bootsRecommendation}>
-            {(boots) => (
-              <BootsRow boots={boots()} due={props.decision.itemization.bootsDue} timing={bootsTiming(props.decision.itemization)} />
-            )}
-          </Show>
-          <AlternativesRow
-            items={topThree()}
-            activeId={props.activeTargetId}
-            priority={props.decision.skillPriority}
-            onSelect={(itemId) => {
-              props.onSelectTarget(props.targetItemId === itemId ? null : itemId);
-              props.onQuickAction();
-            }}
-          />
-          <AiIndicativeFooter
-            ai={props.ai}
-            topThree={topThree()}
-            showDetails={props.showDetails}
-            onSelectTarget={props.onSelectTarget}
-            onQuickAction={props.onQuickAction}
-          />
-        </div>
+        <HoverPanel
+          class="w-full space-y-1.5"
+          renderBody={() => (
+            <>
+              <Show when={props.decision.componentOrder}>
+                {(order) => <ComponentChain order={order()} showDetails />}
+              </Show>
+              <SittingHint items={props.decision.itemization.sittingComponents} basket={props.decision.backBasket} />
+              <Show when={props.decision.itemization.bootsRecommendation}>
+                {(boots) => (
+                  <BootsRow boots={boots()} due={props.decision.itemization.bootsDue} timing={bootsTiming(props.decision.itemization)} />
+                )}
+              </Show>
+              <AlternativesRow
+                items={topThree()}
+                activeId={props.activeTargetId}
+                priority={props.decision.skillPriority}
+                onSelect={(itemId) => {
+                  props.onSelectTarget(props.targetItemId === itemId ? null : itemId);
+                  props.onQuickAction();
+                }}
+              />
+              <AiIndicativeFooter
+                ai={props.ai}
+                topThree={topThree()}
+                showDetails={props.showDetails}
+                onSelectTarget={props.onSelectTarget}
+                onQuickAction={props.onQuickAction}
+              />
+            </>
+          )}
+        />
       </Show>
     </div>
   );
 }
 
 export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
-  const [hovered, setHovered] = createSignal(false);
-  let sectionRef: HTMLElement | undefined;
-  const showDetails = (): boolean => props.interactive || hovered();
-  const openBelow = (): boolean =>
-    showDetails() && sectionRef !== undefined && sectionRef.getBoundingClientRect().top < window.innerHeight / 2;
   const activeTargetId = (): number | null => props.targetItemId ?? props.decision?.componentOrder?.targetItemId ?? null;
 
   return (
-    <section
-      ref={(el) => { sectionRef = el; }}
-      class="scio-surface relative w-56 rounded-box px-2 py-1.5"
-      onMouseEnter={() => { setHovered(true); }}
-      onMouseLeave={() => { setHovered(false); }}
-    >
+    <section class="scio-surface relative w-56 rounded-box px-2 py-1.5">
       <Show
         when={props.decision}
         fallback={<p class="text-xs text-base-content/60 tabular-nums">Calcul… ({formatGold(props.game.currentGold)})</p>}
@@ -209,8 +204,7 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
             ai={props.ai}
             activeTargetId={activeTargetId()}
             targetItemId={props.targetItemId}
-            showDetails={showDetails()}
-            openBelow={openBelow()}
+            showDetails={props.expanded}
             highlightedBack={props.game.atFountain || props.game.isDead}
             onSelectTarget={props.onSelectTarget}
             onQuickAction={props.onQuickAction}
