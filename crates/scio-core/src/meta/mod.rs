@@ -585,6 +585,23 @@ mod tests {
         assert!(ahri_jg > jinx_jg);
     }
 
+    #[test]
+    fn opgg_late_items_exclude_picks_already_counted_in_core() -> Result<(), CoreError> {
+        let raw = r#"{"data":{
+            "core_items":[{"ids":[3118,4645,3157],"play":500,"win":260,"pick_rate":0.5}],
+            "last_items":[
+                {"ids":[4645],"play":400,"win":210,"pick_rate":0.4},
+                {"ids":[3089],"play":300,"win":160,"pick_rate":0.3}
+            ]}}"#;
+        let meta = OpGgProvider::parse_response(raw, &sample_query(LaneRole::Mid, None))?;
+        let late: Vec<u32> = meta.slot_priors[&ItemSlot::Slot4]
+            .iter()
+            .map(|stat| stat.item_id)
+            .collect();
+        assert_eq!(late, [3089]);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn composite_merges_opgg_and_lolalytics_and_caches_per_patch() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
@@ -661,7 +678,7 @@ mod tests {
             .map(|syn| syn.api_name.as_str())
             .collect();
         assert_eq!(ranked, ["ARAM_ADAPt", "ARAM_TapDancer"]);
-        assert!(meta.augment_synergies[0].reason.contains("OP.GG"));
+        assert!(meta.augment_synergies[0].reason.starts_with("N° 1/"));
 
         let offline = service(&BTreeMap::new())
             .resolve_meta(&query, Some(&db))

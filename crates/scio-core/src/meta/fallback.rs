@@ -223,6 +223,7 @@ pub fn build_fallback_meta(
         rune_page,
         rune_pages,
         build_variants,
+        core_paths: Vec::new(),
         skill_priority: preset.skill_priority.to_vec(),
         skill_order: preset.skill_order.to_vec(),
         summoner_spells: Some(summoners),

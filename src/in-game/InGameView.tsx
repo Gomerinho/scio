@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import type { ItemAdvisorAiProps } from "../overlay/ItemAdvisorAi";
+import { AugmentRankingPanel, createAugmentRanking } from "../overlay/AugmentRanking";
 import { MayhemWidget } from "../overlay/MayhemWidget";
 import type { InGameState, MatchDecision } from "../shared/types";
 import { DecisionColumn } from "./DecisionColumn";
@@ -18,6 +19,8 @@ export interface InGameViewProps {
 }
 
 export function InGameView(props: InGameViewProps): JSX.Element {
+  const ranking = createAugmentRanking(() => props.game);
+
   return (
     <div class="space-y-4">
       <MatchHeader game={props.game} decision={props.decision} />
@@ -29,8 +32,12 @@ export function InGameView(props: InGameViewProps): JSX.Element {
           aiPrefsKey={props.ai.prefsKey}
           interactive
           expanded
+          showTopAugments={false}
           onRerollAugments={props.onRerollAugments}
         />
+      </Show>
+      <Show when={props.game.mayhem !== null && ranking().length > 0}>
+        <AugmentRankingPanel champion={props.game.activeChampion} synergies={ranking()} />
       </Show>
       <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div class="min-w-0 space-y-4">

@@ -9,7 +9,7 @@ use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::MetaProvider;
 use crate::meta::types::{
-    BuildVariant, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot,
+    BuildVariant, CorePath, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot,
     META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
     SkillKey, SlotItemStat, bayesian_smooth_win_rate, dedup_ranked_rune_pages, elo_tier_slug,
     is_valid_rune_setup, pick_rate_from_fraction, ratio_from_counts, weighted_meta_score,
@@ -21,7 +21,6 @@ const NEXT_FLIGHT_PUSH: &str = "self.__next_f.push([1,";
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct OpGgAugment {
     pub id: u32,
-    pub tier: u8,
     pub performance: f32,
     pub popular: f32,
 }
@@ -235,6 +234,7 @@ impl OpGgProvider {
             rune_page,
             rune_pages,
             build_variants,
+            core_paths: extract_core_paths(&data.core_items),
             skill_priority,
             skill_order,
             summoner_spells,
@@ -279,6 +279,17 @@ fn parse_mayhem_augments(raw: &str) -> Result<Vec<OpGgAugment>, CoreError> {
             source_name: "OP.GG",
             reason: String::from("statistiques d'augments Mayhem introuvables"),
         })
+}
+
+fn extract_core_paths(combos: &[OpGgItemCombo]) -> Vec<CorePath> {
+    combos
+        .iter()
+        .filter(|combo| combo.play > 0)
+        .map(|combo| CorePath {
+            items: combo.ids.clone(),
+            games: combo.play,
+        })
+        .collect()
 }
 
 fn rank_combos(combos: &[OpGgItemCombo], baseline_wr: f32) -> Vec<RankedCombo<'_>> {
@@ -405,12 +416,31 @@ fn build_opgg_slot_priors(
         let _ = priors.insert(ItemSlot::Slot3, slot3);
     }
 
-    let late = combos_to_single_slot(last_items, 0, baseline_wr);
+    let mut late = combos_to_single_slot(last_items, 0, baseline_wr);
+    remove_early_picks(&mut late, &priors);
     if !late.is_empty() {
         let _ = priors.insert(ItemSlot::Slot4, late.clone());
         let _ = priors.insert(ItemSlot::Slot5, late);
     }
     priors
+}
+
+fn remove_early_picks(late: &mut Vec<SlotItemStat>, early: &BTreeMap<ItemSlot, Vec<SlotItemStat>>) {
+    let core_coverage = early
+        .get(&ItemSlot::Slot1)
+        .map_or(0.0, |list| list.iter().map(|s| s.pick_rate).sum::<f32>())
+        .max(0.01);
+    for stat in late.iter_mut() {
+        let early_pick: f32 = early
+            .iter()
+            .filter(|&(slot, _)| *slot != ItemSlot::Boots)
+            .flat_map(|(_, list)| list)
+            .filter(|s| s.item_id == stat.item_id)
+            .map(|s| s.pick_rate)
+            .sum();
+        stat.pick_rate = (stat.pick_rate - early_pick / core_coverage).max(0.0);
+    }
+    late.retain(|stat| stat.pick_rate > 0.0);
 }
 
 fn combos_to_single_slot(

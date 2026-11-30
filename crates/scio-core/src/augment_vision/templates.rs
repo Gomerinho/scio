@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::types::{AugmentEntry, AugmentRarity, PatchDatabase};
+use crate::data::types::{AugmentEntry, PatchDatabase};
 use crate::error::CoreError;
 use crate::http::ReqwestHttpClient;
 use crate::meta::mayhem::SHARED_ICON_SEPARATOR;
@@ -185,14 +185,6 @@ fn icon_groups(db: &PatchDatabase) -> BTreeMap<String, Vec<u32>> {
     groups
 }
 
-const fn rarity_label(rarity: AugmentRarity) -> &'static str {
-    match rarity {
-        AugmentRarity::Prismatic => "Prismatique",
-        AugmentRarity::Gold => "Or",
-        AugmentRarity::Silver => "Argent",
-    }
-}
-
 impl AugmentTemplates {
     pub async fn load_or_build(
         cache_dir: &Path,
@@ -269,7 +261,7 @@ impl AugmentTemplates {
                 .map(|entry| entry.name.as_str())
                 .collect::<Vec<_>>()
                 .join(SHARED_ICON_SEPARATOR),
-            tier: String::from(rarity_label(first.rarity)),
+            tier: String::from(first.rarity.label()),
             summary,
         })
     }

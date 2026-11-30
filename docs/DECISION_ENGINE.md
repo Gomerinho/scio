@@ -139,29 +139,30 @@ pub struct EnemyThreatProfile {
 
 ## 5. Algorithme d'Itemisation Adaptative (Items Complets + Composants Tampons)
 
-### 5.1 Pool d'items candidats & ancrage sur le Core Build du champion
-La cohérence du build passe avant tout : on ne casse jamais l'identité du champion. Le moteur construit son pool candidat à partir de **3 sources hiérarchisées** :
-1. **Build Core de référence (OP.GG + Lolalytics)** : le 1er et le 2e item Core du champion restent la colonne vertébrale par défaut (cohérence de kit et de power spike).
-2. **Statistiques réelles par slot (Lolalytics — Winrate & Pickrate)** : pour chaque slot (`Boots`, `Slot 1` à `Slot 5`), chaque item candidat reçoit un **prior statistique `SlotWRPrior(champ, slot, item)`** pondéré par le volume de parties (lissage bayésien pour éviter le biais d'un item à 65 % WR sur 12 parties). Cela garantit que Scio privilégie des items **réellement performants sur ce champion dans ce patch**.
-3. **Candidats situationnels de la BDD complète** compatibles avec la classe & les ratios du champion (pour les cas extrêmes type QSS ou anti-shield peu joués mais vitaux dans un match précis), toujours filtrés par carte, inventaire et exclusivités.
+### 5.1 Pool d'items candidats : uniquement ce que le champion joue vraiment
+1. **Sources** : OP.GG (15 trios de core ordonnés, `core_paths`) + Lolalytics (stats par slot). En ARAM / Mayhem, Lolalytics est interrogé en `tier=all&patch=30` (≈ 25× plus de parties que le filtre Emerald+). Ni OP.GG ni Lolalytics ne publient de stats chiffrées propres à Mayhem : l'ARAM sert de base.
+2. **Seuil de preuve** : un item n'entre dans le pool que s'il cumule ≥ 1 % de pick et ≥ 20 parties tous slots confondus (ou s'il fait partie d'un core). Un item vu une seule fois n'est jamais proposé, quelle que soit la menace adverse.
+3. **Secours hors-ligne** (preset local ou pool < 6 items) : items de la BDD compatibles avec l'archétype.
+4. *Mejai* est exclu (WR biaisé par le snowball). Les variantes ARAM (`12xxxx`, ex. *Orgueil*) sont dans la BDD.
 
-### 5.2 Scoring du prochain item complet (Core cohérent + Adaptation ciblée)
-Le poids entre **Core / Winrate réel du slot** et **Réponse Adaptative aux Menaces** évolue progressivement pour garder un build cohérent :
+### 5.2 Scoring du prochain item : le champion d'abord, la menace en ajustement
 
-| Slot cible | Poids Core + WR Slot (Lolalytics/OP.GG) | Poids Réponse aux Menaces | Logique métier |
-| --- | --- | --- | --- |
-| **Slot 1** | **90 %** | **10 %** | Build Core conseillé du champion préservé (zéro dérive). |
-| **Slot 2** | **75 %** | **25 %** | Core conseillé par défaut ; ajustement uniquement entre 2 variantes Core viables (ou composant tampon temporaire si urgence). |
-| **Slots 3, 4, 5** | **40 %** | **60 %** | **Cœur de l'adaptation** : pénétration % si armor/MR stack, anti-HP si tanks, anti-burst/stasis si assassin fed, anti-heal/anti-shield selon seuils — tout en restant ancré sur les items à bon WR pour ce champion. |
-| **Bottes** | **25 %** | **75 %** | Adaptation directe dès le début de partie : *Coques en acier* (crit/AA/AD) vs *Sandales de Mercure* (hard CC + AP) vs *Célérité* (slows/kiting) vs *Bottes offensives* (Lucidité / Sorcier / Berserker). |
+$$\text{Score}(i) = \underbrace{0.55 \cdot \text{Pop}(i) + 0.45 \cdot \text{WR}(i)}_{\text{champion}} + \beta_s \cdot \text{Threat}(i) \cdot \text{Fit}(i) + 0.10 \cdot \text{Augments}(i) + \text{Progress}(i)$$
 
-Pour chaque item candidat $i$ au slot $s$ :
-$$\text{Score}(i, s) = \alpha_{s} \cdot \text{CoreAndSlotWR}(i, s) + (1 - \alpha_{s}) \cdot \text{ThreatMatch}(i, \text{Profile}) + \text{ProgressBonus}(i)$$
+- **$\text{Pop}$** : racine de la demande relative. La demande mélange la part de pick (slot exact pour les slots 1–2 ; slots 2 à 5 cumulés ensuite, pour retrouver un item clé sauté) et les **chemins de core qui correspondent aux items déjà possédés** (slots 1–3, poids ≤ 50 % selon le volume). Les supports en quête décalent la lecture d'un slot.
+- **$\text{WR}$** : écart au winrate moyen **du même slot**, lissé sur 600 parties et borné à ± 2,5 points (biais de sélection des items chers ou défensifs).
+- **$\beta_s$** : 0,08 (slot 1), 0,20 (slot 2), 0,48 (slots 3–5 et bottes).
+- **$\text{Threat}$** : besoins adverses couverts par l'item. Un besoin déjà couvert par l'inventaire ne compte plus qu'à 25 % (moins de réduction pour les tanks).
+- **$\text{Fit}$** : similarité entre les stats de l'item (valorisées en or sur 9 axes) et celles que le champion construit réellement.
+- **$\text{Augments}$** *(Mayhem)* : proximité entre les stats de l'item et celles des augments choisies.
+- **Build complet** : 6 emplacements permanents occupés → plus aucune recommandation d'achat (l'ADC en Faille a un emplacement de bottes dédié), sauf un éventuel échange (voir ci-dessous).
+- **Explication courte** : `Joué 67% • WR 51%`, remplacée par la raison de menace seulement si elle pèse réellement dans le score.
 
-- **$\text{CoreAndSlotWR}(i, s)$** : combine l'appartenance au Core conseillé du champion (OP.GG) et le **Winrate lissé du slot sur Lolalytics** (avec fallback sur OP.GG / profil de classe si Lolalytics est indisponible).
-- **$\text{ThreatMatch}$** : produit scalaire entre les `FunctionalTag` / stats défensives-offensives de l'item et le vecteur `EnemyThreatProfile`, avec bonus quand un item résout **2 problèmes à la fois** (ex. *Rappel mortel* quand il y a **Armure + Soin**, ou *Tourment de Liandry* quand il y a **HP stacking**).
-- **$\text{ProgressBonus}(i)$** : valorise un item dont tu possèdes déjà un composant clé (évite de changer de cap à 400g de la complétion, sauf urgence majeure).
-- **Explication courte (affichage ultra-compact)** : traduite en 3–4 mots lisibles en 0,5 s (ex. `68% AP • Syndra 6/1`, `WR 54% • 2 Tanks`, `Soin + Armure`), le détail complet n'apparaissant qu'au survol ou via `Alt+Shift+C`.
+Un composant tampon (§ 5.3) dont l'item final est marginal sur le champion reste un simple indice : il n'entre plus automatiquement dans le panier.
+
+**Revente (inventaire plein uniquement)** :
+- **Échange d'un légendaire** : l'item et son remplaçant sont notés par la même formule, inventaire sans l'item. Un échange n'est proposé que si l'item est marginal sur le champion à tous les slots, que le remplaçant est joué (≥ 5 %), colle aux stats du build et gagne ≥ 0,25 point. Jamais sur un item de core, à cumul permanent (*Cœuracier*, *Bâton séculaire*, *Orgueil*, *Yun Tal*, *Mejai*), de Larme ou de quête, ni lié à une augment Mayhem choisie (*Cotte épineuse améliorée*…), ni si moins de 3 autres items viennent du pool du champion (build hors-méta assumé). Le coût net et l'or manquant sont affichés.
+- **Item de départ** : à partir de 2 légendaires, la vente est proposée seulement si l'emplacement libéré débloque un achat du prochain back.
 
 ### 5.3 Détection des « Sitting Components » (Composants Tampons)
 Un joueur expérimenté n'attend pas son 3e item complet pour contrer une menace immédiate. Scio évalue en parallèle les composants tampons à fort impact :
@@ -238,6 +239,9 @@ Chaque requête envoie un contexte minimaliste (~400–700 tokens en clés court
 3. **`component_priority_override`** : choix parmi les composants épiques de l'item cible (ex. `phage` vs `kindlegem`, `hexdrinker` vs `caulfield`).
 4. **`win_condition`** : `"teamfight_5v5" | "peel_carry" | "pick_catch" | "splitpush" | "play_for_objectives" | "scale_safe"`.
 5. **`focus_priority`** : champion ennemi prioritaire à shutdown/neutraliser.
+
+#### Classement local des augments (ARAM: Mayhem)
+Source : page OP.GG Mayhem du champion (≈ 170 augments). `performance` vaut 170 × winrate. $\text{Note} = 6{,}2 + 0{,}4 \cdot \Delta WR \cdot \frac{p}{p + 0{,}15} + 0{,}5 \cdot \min(1, \sqrt{p/2})$ avec $\Delta WR$ l'écart (en points) au winrate moyen du champion et $p$ la part de choix en %. Le rang est calculé par rareté, les augments jamais choisies (p = 0) n'en ont pas. Reroll conseillé sous 6,7.
 
 #### En ARAM: Mayhem (au tirage des 3 augments)
 1. **`augment_decision`** : `"augment_1" | "augment_2" | "augment_3" | "reroll"` → tranche **quelle augment prendre ou s'il vaut mieux Reroll** (en sachant combien de rerolls il reste).

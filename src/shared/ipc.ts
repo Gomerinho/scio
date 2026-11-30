@@ -11,6 +11,7 @@ import {
   isAppConfig,
   isAppSnapshot,
   isAugmentList,
+  isAugmentRanking,
   isChampSelectBundle,
   isIconManifest,
   isMatchDecision,
@@ -23,6 +24,7 @@ import type {
   AppConfig,
   AppSnapshot,
   AugmentEntry,
+  AugmentSynergy,
   ChampSelectBundle,
   DataSourceMode,
   DataSyncStatus,
@@ -117,6 +119,12 @@ export function searchAugments(query: string): Promise<readonly AugmentEntry[]> 
   return isTauriRuntime()
     ? invoke<readonly AugmentEntry[]>("search_augments", { query })
     : devMockRequest({ path: "/augments/search", method: "POST", fallback: [], guard: isAugmentList, body: { query } });
+}
+
+export function fetchAugmentRanking(): Promise<readonly AugmentSynergy[]> {
+  return isTauriRuntime()
+    ? invoke<readonly AugmentSynergy[]>("get_augment_ranking")
+    : devMockRequest({ path: "/augments/ranking", method: "POST", fallback: [], guard: isAugmentRanking, body: {} });
 }
 
 export function evaluateMayhemAugments(

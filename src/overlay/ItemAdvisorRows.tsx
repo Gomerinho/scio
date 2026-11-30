@@ -2,7 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl } from "../shared/icons";
-import type { BackBasket, ComponentOrderPlan, SittingComponentRecommendation } from "../shared/types";
+import type { BackBasket, ComponentOrderPlan, SellAdvice, SittingComponentRecommendation } from "../shared/types";
 
 export function compactGold(amount: number): string {
   return amount.toLocaleString("fr-FR");
@@ -94,5 +94,32 @@ export function SittingHint(props: {
         </div>
       )}
     </Show>
+  );
+}
+
+export function sellTiming(sale: SellAdvice): string {
+  if (sale.replacement === null) {
+    return `+${compactGold(sale.sellGold)} et un emplacement libre`;
+  }
+  return sale.replacement.missingGold > 0
+    ? `dans ${compactGold(sale.replacement.missingGold)} or`
+    : `échange possible (${compactGold(sale.replacement.netCost)} or)`;
+}
+
+export function SellRow(props: { readonly sale: SellAdvice }): JSX.Element {
+  return (
+    <div class="flex items-center gap-1.5" title={props.sale.reason}>
+      <RowLabel>Vente</RowLabel>
+      <GameIcon src={itemIconUrl(props.sale.itemId)} label={props.sale.name} size={22} class="ring-1 ring-error/70" />
+      <Show when={props.sale.replacement}>
+        {(next) => (
+          <>
+            <span class="text-xs text-muted">›</span>
+            <GameIcon src={itemIconUrl(next().itemId)} label={next().name} size={22} class="ring-1 ring-success/70" />
+          </>
+        )}
+      </Show>
+      <span class="truncate text-[10px] text-base-content/80">{sellTiming(props.sale)}</span>
+    </div>
   );
 }

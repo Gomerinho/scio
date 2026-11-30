@@ -247,6 +247,17 @@ pub enum AugmentRarity {
     Prismatic,
 }
 
+impl AugmentRarity {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Prismatic => "Prismatique",
+            Self::Gold => "Or",
+            Self::Silver => "Argent",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AugmentEntry {

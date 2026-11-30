@@ -29,9 +29,12 @@ export interface AugmentSynergy {
   readonly augmentId: number | null;
   readonly apiName: string;
   readonly name: string;
+  readonly rarity: AugmentEntry["rarity"] | null;
+  readonly rank: number | null;
   readonly tier: string;
   readonly synergyScore: number;
   readonly pickRate: number;
+  readonly winRate: number | null;
   readonly reason: string;
 }
 

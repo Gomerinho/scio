@@ -27,6 +27,7 @@ export type {
   PlayerGoldBreakdown,
   PurchaseKind,
   ScoredItemRecommendation,
+  SellAdvice,
   SittingComponentKind,
   SittingComponentRecommendation,
   SummonerSpellCooldown,

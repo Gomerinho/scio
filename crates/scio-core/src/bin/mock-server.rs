@@ -287,6 +287,16 @@ fn fallback_meta_for(
     meta
 }
 
+fn handle_augment_ranking(rt: &DevRuntime) -> (u16, String) {
+    let synergies = rt
+        .machine
+        .snapshot()
+        .in_game
+        .as_ref()
+        .map_or_default(|ig| synergies_for(&ig.active_champion, Some(&rt.db)));
+    json_ok(&synergies)
+}
+
 fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
     let payload: ChampSelectPayload = serde_json::from_str(body).unwrap_or(ChampSelectPayload {
         opponent_override: None,
@@ -457,6 +467,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         },
+        "/augments/ranking" => handle_augment_ranking(rt),
         "/mayhem/evaluate" => match serde_json::from_str::<MayhemEvalPayload>(body) {
             Ok(payload) => {
                 let champ = rt

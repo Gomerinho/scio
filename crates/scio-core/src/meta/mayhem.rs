@@ -9,10 +9,15 @@ use crate::meta::opgg::OpGgAugment;
 use crate::meta::types::AugmentSynergy;
 use crate::state::MayhemAugmentSnapshot;
 
-const REROLL_SCORE_THRESHOLD: f32 = 7.0;
-const OPGG_EVEN_PERFORMANCE: f32 = 85.0;
-const OPGG_PERFORMANCE_PER_POINT: f32 = 20.0;
-const OPGG_MAX_PERFORMANCE_SHIFT: f32 = 0.9;
+const REROLL_SCORE_THRESHOLD: f32 = 6.7;
+const OPGG_PERFORMANCE_AT_FULL_WIN_RATE: f32 = 170.0;
+const PLAUSIBLE_AVERAGE: std::ops::RangeInclusive<f32> = 0.3..=0.7;
+const AVERAGE_AUGMENT_SCORE: f32 = 6.2;
+const UNPLAYED_AUGMENT_SCORE: f32 = 4.0;
+const SCORE_PER_WIN_RATE_POINT: f32 = 0.4;
+const PICK_RATE_PRIOR: f32 = 0.15;
+const MAX_POPULARITY_BONUS: f32 = 0.5;
+const FULL_POPULARITY_PICK_RATE: f32 = 2.0;
 const UNKNOWN_AUGMENT_MAX_SCORE: f32 = 5.0;
 pub const SHARED_ICON_SEPARATOR: &str = " / ";
 
@@ -24,6 +29,7 @@ pub struct MayhemAugmentEvaluation {
     pub rarity: String,
     pub tier: String,
     pub score: f32,
+    pub rank: Option<u16>,
     pub reason: String,
 }
 
@@ -57,34 +63,81 @@ pub fn has_augment_stats(synergies: &[AugmentSynergy]) -> bool {
 
 #[must_use]
 pub fn synergies_from_stats(stats: &[OpGgAugment], db: &PatchDatabase) -> Vec<AugmentSynergy> {
+    let picks: f32 = stats.iter().map(|stat| stat.popular).sum();
+    let wins: f32 = stats
+        .iter()
+        .map(|stat| stat.popular * stat.performance)
+        .sum();
+    let average = if picks > 0.0 {
+        wins / picks / OPGG_PERFORMANCE_AT_FULL_WIN_RATE
+    } else {
+        0.5
+    };
+    if !PLAUSIBLE_AVERAGE.contains(&average) {
+        return Vec::new();
+    }
     let mut synergies: Vec<AugmentSynergy> = stats
         .iter()
-        .filter_map(|stat| Some(synergy_from_stat(*stat, db.augments.get(&stat.id)?)))
+        .filter_map(|stat| {
+            Some(synergy_from_stat(
+                *stat,
+                db.augments.get(&stat.id)?,
+                average,
+            ))
+        })
         .collect();
     synergies.sort_by(|a, b| b.synergy_score.total_cmp(&a.synergy_score));
+    rank_by_rarity(&mut synergies);
     synergies
 }
 
-fn synergy_from_stat(stat: OpGgAugment, aug: &AugmentEntry) -> AugmentSynergy {
-    let shift = if stat.popular > 0.0 {
-        ((stat.performance - OPGG_EVEN_PERFORMANCE) / OPGG_PERFORMANCE_PER_POINT)
-            .clamp(-OPGG_MAX_PERFORMANCE_SHIFT, OPGG_MAX_PERFORMANCE_SHIFT)
-    } else {
-        0.0
-    };
-    let score = 9.0 - f32::from(stat.tier.min(5)) + shift;
-    let rank = match stat.tier {
-        0 => String::from("OP"),
-        tier => tier.to_string(),
-    };
+fn synergy_from_stat(stat: OpGgAugment, aug: &AugmentEntry, average: f32) -> AugmentSynergy {
+    let win_rate =
+        (stat.popular > 0.0).then_some(stat.performance / OPGG_PERFORMANCE_AT_FULL_WIN_RATE);
+    let score = win_rate.map_or(UNPLAYED_AUGMENT_SCORE, |wr| {
+        let trust = stat.popular / (stat.popular + PICK_RATE_PRIOR);
+        let gain = (wr - average) * 100.0 * trust;
+        let popularity = (stat.popular / FULL_POPULARITY_PICK_RATE).sqrt().min(1.0);
+        gain.mul_add(
+            SCORE_PER_WIN_RATE_POINT,
+            popularity.mul_add(MAX_POPULARITY_BONUS, AVERAGE_AUGMENT_SCORE),
+        )
+        .clamp(1.0, 10.0)
+    });
     AugmentSynergy {
         augment_id: Some(aug.id),
         api_name: aug.api_name.clone(),
         name: aug.name.clone(),
+        rarity: Some(aug.rarity),
+        rank: None,
         tier: String::from(tier_for_score(score)),
         synergy_score: score,
         pick_rate: stat.popular,
-        reason: format!("OP.GG : tier {rank}, {:.1} % des choix", stat.popular),
+        win_rate,
+        reason: String::from("Presque jamais choisie sur ce champion"),
+    }
+}
+
+fn rank_by_rarity(synergies: &mut [AugmentSynergy]) {
+    for rarity in [
+        AugmentRarity::Prismatic,
+        AugmentRarity::Gold,
+        AugmentRarity::Silver,
+    ] {
+        let mut played: Vec<&mut AugmentSynergy> = synergies
+            .iter_mut()
+            .filter(|syn| syn.rarity == Some(rarity) && syn.win_rate.is_some())
+            .collect();
+        let total = played.len();
+        for (rank, syn) in (1_u16..).zip(&mut played) {
+            let wr = syn.win_rate.unwrap_or_default() * 100.0;
+            syn.rank = Some(rank);
+            syn.reason = format!(
+                "N° {rank}/{total} en {} • WR {wr:.1} % • {:.1} % des choix",
+                rarity.label(),
+                syn.pick_rate
+            );
+        }
     }
 }
 
@@ -117,9 +170,10 @@ pub fn evaluate_offered_augments(
                     (
                         score.min(UNKNOWN_AUGMENT_MAX_SCORE),
                         String::from("Pas de stats OP.GG"),
+                        None,
                     )
                 } else {
-                    (score, reason)
+                    (score, reason, None)
                 }
             });
             score_offered_one((aug, &haystack), base, &picked_norms, threat)
@@ -159,7 +213,10 @@ pub fn evaluate_offered_augments(
     }
 }
 
-fn known_base(aug: &MayhemAugmentSnapshot, synergies: &[AugmentSynergy]) -> Option<(f32, String)> {
+fn known_base(
+    aug: &MayhemAugmentSnapshot,
+    synergies: &[AugmentSynergy],
+) -> Option<(f32, String, Option<u16>)> {
     let names: Vec<&str> = aug.name.split(SHARED_ICON_SEPARATOR).collect();
     let known = synergies
         .iter()
@@ -170,7 +227,7 @@ fn known_base(aug: &MayhemAugmentSnapshot, synergies: &[AugmentSynergy]) -> Opti
     } else {
         known.reason.clone()
     };
-    Some((known.synergy_score, reason))
+    Some((known.synergy_score, reason, known.rank))
 }
 
 fn heuristic_base(
@@ -197,12 +254,12 @@ fn heuristic_base(
 
 fn score_offered_one(
     offered: (&MayhemAugmentSnapshot, &str),
-    base: (f32, String),
+    base: (f32, String, Option<u16>),
     picked_norms: &[String],
     threat: Option<&EnemyThreatProfile>,
 ) -> MayhemAugmentEvaluation {
     let (aug, haystack) = offered;
-    let (mut score, mut reason) = base;
+    let (mut score, mut reason, rank) = base;
 
     let own_norm = normalize_lookup(&format!("{} {}", aug.id, aug.name));
     let has_combo = picked_norms
@@ -226,6 +283,7 @@ fn score_offered_one(
         rarity: aug.tier.clone(),
         tier: String::from(tier_for_score(score)),
         score,
+        rank,
         reason,
     }
 }
@@ -303,10 +361,11 @@ fn score_augment_for_champion(profile: &ChampionProfile, aug: &AugmentEntry) -> 
         augment_id: Some(aug.id),
         api_name: aug.api_name.clone(),
         name: aug.name.clone(),
+        rarity: Some(aug.rarity),
         tier: String::from(tier_for_score(score)),
         synergy_score: score,
-        pick_rate: 0.0,
         reason: String::from(reason),
+        ..AugmentSynergy::default()
     }
 }
 
@@ -486,21 +545,29 @@ mod tests {
     #[test]
     fn opgg_stats_spread_scores_and_settle_shared_icons() {
         let db = builtin_fallback_db();
-        let stat = |id, tier, performance, popular| OpGgAugment {
+        let stat = |id, performance, popular| OpGgAugment {
             id,
-            tier,
             performance,
             popular,
         };
         let stats = [
-            stat(1001, 0, 90.0, 3.0),
-            stat(1002, 4, 170.0, 0.1),
-            stat(1003, 5, 170.0, 0.0),
+            stat(1001, 90.0, 3.0),
+            stat(1002, 80.0, 2.0),
+            stat(1003, 170.0, 0.0),
         ];
         let synergies = synergies_from_stats(&stats, &db);
         let (top, shared) = (&synergies[0], &synergies[1]);
         assert_eq!(top.augment_id, Some(1001));
+        assert!(
+            top.win_rate
+                .is_some_and(|wr| (wr - 90.0 / 170.0).abs() < 1e-6)
+        );
         assert!((synergies[2].synergy_score - 4.0).abs() < f32::EPSILON);
+        assert_eq!(synergies[2].rank, None);
+        let lucky = synergies_from_stats(&[stats[0], stat(1002, 170.0, 0.001)], &db);
+        assert_eq!(lucky[0].augment_id, Some(1001));
+        let rescaled = synergies_from_stats(&[stat(1001, 48.0, 3.0)], &db);
+        assert_eq!(rescaled, Vec::new());
 
         let offer = [
             aug(&shared.api_name, &shared.name, "Or", ""),

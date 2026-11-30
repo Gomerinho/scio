@@ -481,6 +481,22 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn aram_item_variants_are_kept_but_arena_ones_are_not() -> Result<(), CoreError> {
+        let raw = r#"{"data":{
+            "126697":{"name":"Orgueil","description":"","maps":{"12":true},"gold":{"base":2950,"total":2950,"sell":2065,"purchasable":true},"stats":{},"tags":["Damage"]},
+            "226697":{"name":"Orgueil","description":"","maps":{"12":true},"gold":{"base":2950,"total":2950,"sell":2065,"purchasable":true},"stats":{},"tags":["Damage"]}
+        }}"#;
+        let items = super::parse_items(
+            raw,
+            None,
+            &crate::data::semantics::ItemSemantics::embedded()?,
+        )?;
+        assert!(items.contains_key(&126_697));
+        assert!(!items.contains_key(&226_697));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn mayhem_augments_include_unprefixed_ids_even_from_older_caches() -> Result<(), CoreError>
     {

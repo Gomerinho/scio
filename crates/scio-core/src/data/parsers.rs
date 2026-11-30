@@ -234,8 +234,11 @@ fn parse_cdragon_items(raw: Option<&str>) -> BTreeMap<u32, RawCDragonItem> {
         .collect()
 }
 
+const ARAM_VARIANT_IDS: std::ops::Range<u32> = 120_000..130_000;
+
 fn is_standard_rift_or_aram_item(id: u32, raw: &RawDDragonItem) -> bool {
-    if id >= 10_000 || raw.required_champion.is_some() || raw.required_ally.is_some() {
+    let is_variant_id = id >= 10_000 && !ARAM_VARIANT_IDS.contains(&id);
+    if is_variant_id || raw.required_champion.is_some() || raw.required_ally.is_some() {
         return false;
     }
     let rift = raw.maps.get("11").copied().unwrap_or(false);
