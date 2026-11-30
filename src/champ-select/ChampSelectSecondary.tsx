@@ -1,6 +1,5 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { AugmentIcon } from "../overlay/MayhemParts";
 import {
   formatGamesCount,
   formatModifierPercent,
@@ -10,7 +9,7 @@ import {
 } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl } from "../shared/icons";
-import type { AramBalanceModifiers, AugmentSynergy, ResolvedCounter } from "../shared/types";
+import type { AramBalanceModifiers, ResolvedCounter } from "../shared/types";
 
 export function CountersPanel(props: {
   readonly localChampion: string;
@@ -116,46 +115,22 @@ function tone(multiplier: number, lowerIsBetter = false): "good" | "bad" | "neut
 
 export function AramChampSelectSection(props: {
   readonly modifiers: AramBalanceModifiers | null;
-  readonly synergies: readonly AugmentSynergy[];
 }): JSX.Element {
   return (
-    <div class="scio-panel space-y-4 p-4">
-      <Show when={props.modifiers}>
-        {(mods) => (
-          <div class="space-y-2">
-            <span class="scio-label">Équilibrage ARAM de ton champion</span>
-            <div class="flex flex-wrap gap-2">
-              <ModifierStat label="Dégâts infligés" value={formatModifierPercent(mods().dmgDealt)} tone={tone(mods().dmgDealt)} />
-              <ModifierStat label="Dégâts subis" value={formatModifierPercent(mods().dmgTaken)} tone={tone(mods().dmgTaken, true)} />
-              <ModifierStat label="Soins" value={formatModifierPercent(mods().healing)} tone={tone(mods().healing)} />
-              <ModifierStat label="Boucliers" value={formatModifierPercent(mods().shielding)} tone={tone(mods().shielding)} />
-              <ModifierStat label="Hâte" value={String(mods().abilityHaste)} tone="neutral" />
-              <ModifierStat label="Hâte invocateur" value={`+${String(mods().summonerHaste)}`} tone="neutral" />
-            </div>
-          </div>
-        )}
-      </Show>
-      <Show when={props.synergies.length > 0}>
-        <div class="space-y-2">
-          <span class="scio-label">Augments en synergie</span>
-          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <For each={props.synergies.slice(0, 6)}>
-              {(syn) => (
-                <div class="flex gap-3 rounded-sm bg-base-100 p-2.5 ring-1 ring-line">
-                  <AugmentIcon augment={{ id: syn.apiName, name: syn.name, tier: syn.tier }} size={36} />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="truncate text-sm font-semibold">{syn.name}</span>
-                      <span class="text-xs font-bold text-accent tabular-nums">{syn.synergyScore.toFixed(1)}</span>
-                    </div>
-                    <p class="mt-0.5 text-[11px] leading-snug text-base-content/65">{syn.reason}</p>
-                  </div>
-                </div>
-              )}
-            </For>
+    <Show when={props.modifiers}>
+      {(mods) => (
+        <div class="scio-panel space-y-2 p-4">
+          <span class="scio-label">Équilibrage ARAM de ton champion</span>
+          <div class="flex flex-wrap gap-2">
+            <ModifierStat label="Dégâts infligés" value={formatModifierPercent(mods().dmgDealt)} tone={tone(mods().dmgDealt)} />
+            <ModifierStat label="Dégâts subis" value={formatModifierPercent(mods().dmgTaken)} tone={tone(mods().dmgTaken, true)} />
+            <ModifierStat label="Soins" value={formatModifierPercent(mods().healing)} tone={tone(mods().healing)} />
+            <ModifierStat label="Boucliers" value={formatModifierPercent(mods().shielding)} tone={tone(mods().shielding)} />
+            <ModifierStat label="Hâte" value={String(mods().abilityHaste)} tone="neutral" />
+            <ModifierStat label="Hâte invocateur" value={`+${String(mods().summonerHaste)}`} tone="neutral" />
           </div>
         </div>
-      </Show>
-    </div>
+      )}
+    </Show>
   );
 }

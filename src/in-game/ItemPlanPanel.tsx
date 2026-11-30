@@ -1,10 +1,11 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { sellTiming } from "../overlay/ItemAdvisorRows";
 import { bootsTiming, resolveTarget, type TargetInfo } from "../overlay/ItemAdvisorWidget";
 import { formatGold, formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl } from "../shared/icons";
-import type { MatchDecision, ScoredItemRecommendation } from "../shared/types";
+import type { MatchDecision, ScoredItemRecommendation, SellAdvice } from "../shared/types";
 import { Meter, PanelHeader } from "./Panel";
 
 function TargetCard(props: { readonly target: TargetInfo; readonly reason: string | null }): JSX.Element {
@@ -86,6 +87,30 @@ function BootsRow(props: {
   );
 }
 
+function SellCard(props: { readonly sale: SellAdvice }): JSX.Element {
+  return (
+    <div class="flex items-center gap-2.5 border-t border-line px-4 py-3">
+      <GameIcon src={itemIconUrl(props.sale.itemId)} label={props.sale.name} size={28} class="ring-1 ring-error/70" />
+      <Show when={props.sale.replacement}>
+        {(next) => (
+          <>
+            <span class="text-muted">›</span>
+            <GameIcon src={itemIconUrl(next().itemId)} label={next().name} size={28} class="ring-1 ring-success/70" />
+          </>
+        )}
+      </Show>
+      <div class="min-w-0 flex-1">
+        <div class="text-[13px] font-semibold">
+          Vends {props.sale.name}
+          <Show when={props.sale.replacement}>{(next) => <> pour {next().name}</>}</Show>
+          <span class="font-normal text-gold tabular-nums"> · {sellTiming(props.sale)}</span>
+        </div>
+        <p class="text-[11px] text-base-content/60">{props.sale.reason}</p>
+      </div>
+    </div>
+  );
+}
+
 export function ItemPlanPanel(props: {
   readonly decision: MatchDecision;
   readonly activeId: number | null;
@@ -102,6 +127,7 @@ export function ItemPlanPanel(props: {
           <TargetCard target={info()} reason={items().find((item) => item.itemId === info().itemId)?.detailedReason ?? info().reason} />
         )}
       </Show>
+      <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellCard sale={sale()} />}</Show>
       <div class="space-y-0.5 border-t border-line px-2 py-2">
         <For each={items()}>
           {(item, idx) => (

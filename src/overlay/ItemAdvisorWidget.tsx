@@ -6,7 +6,7 @@ import { itemIconUrl } from "../shared/icons";
 import type { InGameState, MatchDecision, ScoredItemRecommendation, SkillKey } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
 import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
-import { BackBasketRow, compactGold, ComponentChain, SittingHint } from "./ItemAdvisorRows";
+import { BackBasketRow, compactGold, ComponentChain, SellRow, SittingHint } from "./ItemAdvisorRows";
 
 export type { ItemAdvisorAiProps } from "./ItemAdvisorAi";
 
@@ -148,6 +148,7 @@ function DecisionBody(props: {
   return (
     <div class="space-y-1.5">
       <Show when={resolveTarget(props.decision, props.activeTargetId)}>{(target) => <TargetRow target={target()} />}</Show>
+      <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
       <Show when={props.decision.backBasket}>
         {(basket) => <BackBasketRow basket={basket()} highlighted={props.highlightedBack} />}
       </Show>

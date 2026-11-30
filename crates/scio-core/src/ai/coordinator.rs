@@ -77,6 +77,9 @@ impl AiCoordinator {
         advisor: Option<&dyn DecisionAdvisor>,
         force_manual: bool,
     ) -> Result<MatchAdviceEnvelope, AdvisorError> {
+        if ctx.candidate_items.is_empty() {
+            return Err(AdvisorError::NoCandidates);
+        }
         let active_source = advisor.map(DecisionAdvisor::source);
         self.sync_session(
             &ctx.player.champion,

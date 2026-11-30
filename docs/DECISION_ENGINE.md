@@ -155,10 +155,14 @@ $$\text{Score}(i) = \underbrace{0.55 \cdot \text{Pop}(i) + 0.45 \cdot \text{WR}(
 - **$\text{Threat}$** : besoins adverses couverts par l'item. Un besoin déjà couvert par l'inventaire ne compte plus qu'à 25 % (moins de réduction pour les tanks).
 - **$\text{Fit}$** : similarité entre les stats de l'item (valorisées en or sur 9 axes) et celles que le champion construit réellement.
 - **$\text{Augments}$** *(Mayhem)* : proximité entre les stats de l'item et celles des augments choisies.
-- **Build complet** : 6 emplacements permanents occupés → plus aucune recommandation (l'ADC en Faille a un emplacement de bottes dédié).
+- **Build complet** : 6 emplacements permanents occupés → plus aucune recommandation d'achat (l'ADC en Faille a un emplacement de bottes dédié), sauf un éventuel échange (voir ci-dessous).
 - **Explication courte** : `Joué 67% • WR 51%`, remplacée par la raison de menace seulement si elle pèse réellement dans le score.
 
 Un composant tampon (§ 5.3) dont l'item final est marginal sur le champion reste un simple indice : il n'entre plus automatiquement dans le panier.
+
+**Revente (inventaire plein uniquement)** :
+- **Échange d'un légendaire** : l'item et son remplaçant sont notés par la même formule, inventaire sans l'item. Un échange n'est proposé que si l'item est marginal sur le champion à tous les slots, que le remplaçant est joué (≥ 5 %), colle aux stats du build et gagne ≥ 0,25 point. Jamais sur un item de core, à cumul permanent (*Cœuracier*, *Bâton séculaire*, *Orgueil*, *Yun Tal*, *Mejai*), de Larme ou de quête, ni lié à une augment Mayhem choisie (*Cotte épineuse améliorée*…), ni si moins de 3 autres items viennent du pool du champion (build hors-méta assumé). Le coût net et l'or manquant sont affichés.
+- **Item de départ** : à partir de 2 légendaires, la vente est proposée seulement si l'emplacement libéré débloque un achat du prochain back.
 
 ### 5.3 Détection des « Sitting Components » (Composants Tampons)
 Un joueur expérimenté n'attend pas son 3e item complet pour contrer une menace immédiate. Scio évalue en parallèle les composants tampons à fort impact :
@@ -235,6 +239,9 @@ Chaque requête envoie un contexte minimaliste (~400–700 tokens en clés court
 3. **`component_priority_override`** : choix parmi les composants épiques de l'item cible (ex. `phage` vs `kindlegem`, `hexdrinker` vs `caulfield`).
 4. **`win_condition`** : `"teamfight_5v5" | "peel_carry" | "pick_catch" | "splitpush" | "play_for_objectives" | "scale_safe"`.
 5. **`focus_priority`** : champion ennemi prioritaire à shutdown/neutraliser.
+
+#### Classement local des augments (ARAM: Mayhem)
+Source : page OP.GG Mayhem du champion (≈ 170 augments). `performance` vaut 170 × winrate. $\text{Note} = 6{,}2 + 0{,}4 \cdot \Delta WR \cdot \frac{p}{p + 0{,}15} + 0{,}5 \cdot \min(1, \sqrt{p/2})$ avec $\Delta WR$ l'écart (en points) au winrate moyen du champion et $p$ la part de choix en %. Le rang est calculé par rareté, les augments jamais choisies (p = 0) n'en ont pas. Reroll conseillé sous 6,7.
 
 #### En ARAM: Mayhem (au tirage des 3 augments)
 1. **`augment_decision`** : `"augment_1" | "augment_2" | "augment_3" | "reroll"` → tranche **quelle augment prendre ou s'il vaut mieux Reroll** (en sachant combien de rerolls il reste).

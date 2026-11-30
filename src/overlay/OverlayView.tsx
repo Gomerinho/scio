@@ -110,6 +110,7 @@ function WidgetContent(props: {
               aiPrefsKey={props.viewProps.ai.prefsKey}
               interactive={props.interactive}
               expanded={props.expanded}
+              showTopAugments
               onRerollAugments={props.viewProps.onRerollAugments}
             />
           </Match>

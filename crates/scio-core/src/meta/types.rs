@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::config::EloBracket;
-use crate::data::types::GameMap;
+use crate::data::types::{AugmentRarity, GameMap};
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
-pub const META_CACHE_SCHEMA_VERSION: u8 = 5;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -219,10 +219,16 @@ pub struct AugmentSynergy {
     pub augment_id: Option<u32>,
     pub api_name: String,
     pub name: String,
+    #[serde(default)]
+    pub rarity: Option<AugmentRarity>,
+    #[serde(default)]
+    pub rank: Option<u16>,
     pub tier: String,
     pub synergy_score: f32,
     #[serde(default)]
     pub pick_rate: f32,
+    #[serde(default)]
+    pub win_rate: Option<f32>,
     pub reason: String,
 }
 

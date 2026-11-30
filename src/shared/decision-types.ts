@@ -99,6 +99,19 @@ export interface SittingComponentRecommendation {
   readonly upgradesInto: number | null;
 }
 
+export interface SellAdvice {
+  readonly itemId: number;
+  readonly name: string;
+  readonly sellGold: number;
+  readonly replacement: {
+    readonly itemId: number;
+    readonly name: string;
+    readonly netCost: number;
+    readonly missingGold: number;
+  } | null;
+  readonly reason: string;
+}
+
 export interface ItemizationAdvice {
   readonly targetSlot: ItemSlot;
   readonly recommendedItems: readonly ScoredItemRecommendation[];
@@ -106,6 +119,7 @@ export interface ItemizationAdvice {
   readonly bootsCandidates: readonly ScoredItemRecommendation[];
   readonly bootsDue: boolean;
   readonly sittingComponents: readonly SittingComponentRecommendation[];
+  readonly sellAdvice: SellAdvice | null;
 }
 
 export interface ComponentPriorityStep {
@@ -176,6 +190,7 @@ export interface MayhemAugmentEvaluation {
   readonly rarity: string;
   readonly tier: string;
   readonly score: number;
+  readonly rank: number | null;
   readonly reason: string;
 }
 

@@ -5,6 +5,7 @@ pub mod evidence;
 pub mod gold;
 pub mod items;
 pub mod summoners;
+pub mod swap;
 pub mod threat;
 
 #[cfg(test)]
@@ -19,12 +20,13 @@ pub use crate::engine::champ_select::{
     build_champ_select_bundle, infer_primary_role, resolve_lane_role,
 };
 use crate::engine::components::{
-    BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, prioritize_components,
-    solve_back_basket,
+    BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind, consume_one,
+    prioritize_components, solve_back_basket,
 };
 use crate::engine::gold::{TeamGoldSummary, compute_team_gold, normalize_role, resolve_ally_team};
 use crate::engine::items::{ItemizationAdvice, ItemizationContext, recommend_items};
 use crate::engine::summoners::{EnemySummonerCooldowns, compute_enemy_summoners};
+use crate::engine::swap::{SellAdvice, sellable_starter};
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
 use crate::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments};
 use crate::meta::types::{MetaBuildData, MetaQuery, SkillKey};
@@ -66,7 +68,7 @@ pub fn evaluate_match_for_target(
     let gold = compute_team_gold(in_game, db, map);
     let threat = compute_enemy_threat(in_game, db, map);
     let lane_diff = gold.lane_diff.as_ref().map_or(0, |ld| ld.diff);
-    let itemization = recommend_items(
+    let mut itemization = recommend_items(
         &ItemizationContext {
             in_game,
             map,
@@ -76,13 +78,14 @@ pub fn evaluate_match_for_target(
         },
         db,
     );
-    let (component_order, back_basket) = build_component_and_basket(
+    let (component_order, back_basket, starter_sale) = build_component_and_basket(
         in_game,
         map,
         db,
         (&threat, &itemization),
         (lane_diff, target_override),
     );
+    itemization.sell_advice = itemization.sell_advice.take().or(starter_sale);
     let enemy_summoners = compute_enemy_summoners(in_game, map);
     let mayhem_advice = in_game.mayhem.as_ref().map(|mayhem| {
         evaluate_offered_augments(
@@ -113,7 +116,11 @@ fn build_component_and_basket(
     db: &PatchDatabase,
     eval: (&EnemyThreatProfile, &ItemizationAdvice),
     params: (i32, Option<u32>),
-) -> (Option<ComponentOrderPlan>, Option<BackBasket>) {
+) -> (
+    Option<ComponentOrderPlan>,
+    Option<BackBasket>,
+    Option<SellAdvice>,
+) {
     let (threat, itemization) = eval;
     let (lane_diff, target_override) = params;
     let local_owned: Vec<u32> = in_game
@@ -141,20 +148,59 @@ fn build_component_and_basket(
         game_time_sec: in_game.game_time_sec,
     };
     let component_order = chosen_target.and_then(|id| prioritize_components(&comp_ctx, db, id));
-    let back_basket = chosen_target.map(|target_item_id| {
-        solve_back_basket(
-            &BackBasketContext {
-                target_item_id,
-                sitting_components: &itemization.sitting_components,
-                current_gold: in_game.current_gold,
-                free_item_slots: in_game.free_item_slots,
-                map,
-                component_ctx: comp_ctx,
+    let Some(target_item_id) = chosen_target else {
+        return (component_order, None, None);
+    };
+    let basket_ctx = BackBasketContext {
+        target_item_id,
+        sitting_components: &itemization.sitting_components,
+        current_gold: in_game.current_gold,
+        free_item_slots: in_game.free_item_slots,
+        map,
+        component_ctx: comp_ctx,
+    };
+    let (basket, sale) = basket_after_starter_sale(&basket_ctx, db).map_or_else(
+        || (solve_back_basket(&basket_ctx, db), None),
+        |(basket, sale)| (basket, Some(sale)),
+    );
+    (component_order, Some(basket), sale)
+}
+
+fn basket_after_starter_sale(
+    ctx: &BackBasketContext<'_>,
+    db: &PatchDatabase,
+) -> Option<(BackBasket, SellAdvice)> {
+    if ctx.free_item_slots > 0 {
+        return None;
+    }
+    let sale = sellable_starter(ctx.component_ctx.owned_ids, db)?;
+    let mut rest = ctx.component_ctx.owned_ids.to_vec();
+    let _ = consume_one(&mut rest, sale.item_id);
+    let richer = BackBasketContext {
+        current_gold: ctx.current_gold + sale.sell_gold,
+        ..*ctx
+    };
+    let freed = solve_back_basket(
+        &BackBasketContext {
+            free_item_slots: 1,
+            component_ctx: ComponentContext {
+                owned_ids: &rest,
+                ..ctx.component_ctx
             },
-            db,
-        )
-    });
-    (component_order, back_basket)
+            ..richer
+        },
+        db,
+    );
+    let build_spend = |basket: &BackBasket| -> u32 {
+        basket
+            .items
+            .iter()
+            .filter(|item| item.kind != PurchaseKind::ControlWard)
+            .map(|item| item.cost)
+            .sum()
+    };
+    let slot_bound = build_spend(&freed) > build_spend(&solve_back_basket(&richer, db));
+    slot_bound.then_some((freed, sale))
 }
 
 #[must_use]

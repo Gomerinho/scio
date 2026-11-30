@@ -145,7 +145,7 @@ export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }
   );
 }
 
-function scoreClass(score: number): string {
+export function scoreClass(score: number): string {
   if (score >= 8) {
     return "bg-success/20 text-success";
   }
@@ -189,6 +189,9 @@ export function OfferedAugmentCard(props: {
                   {ev().tier} {ev().score.toFixed(1)}
                 </span>
               )}
+            </Show>
+            <Show when={props.evaluation?.rank}>
+              {(rank) => <span class="text-[10px] font-semibold text-muted tabular-nums" title="Rang dans sa rareté pour ton champion">n°{rank()}</span>}
             </Show>
             <Show when={props.aiScore}>
               {(ai) => (

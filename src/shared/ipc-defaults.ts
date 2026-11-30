@@ -3,6 +3,7 @@ import type {
   AppSnapshot,
   AugmentAdviceEnvelope,
   AugmentEntry,
+  AugmentSynergy,
   ChampSelectBundle,
   MatchAdviceEnvelope,
   MatchDecision,
@@ -117,6 +118,10 @@ export function isSecretStatus(value: unknown): value is SecretStatus {
 }
 
 export function isAugmentList(value: unknown): value is readonly AugmentEntry[] {
+  return Array.isArray(value);
+}
+
+export function isAugmentRanking(value: unknown): value is readonly AugmentSynergy[] {
   return Array.isArray(value);
 }
 

@@ -698,7 +698,7 @@ fn consumed_credit(before: &[u32], after: &[u32], db: &PatchDatabase) -> u32 {
     sum(before).saturating_sub(sum(after))
 }
 
-fn consume_one(pool: &mut Vec<u32>, item_id: u32) -> bool {
+pub(super) fn consume_one(pool: &mut Vec<u32>, item_id: u32) -> bool {
     if let Some(pos) = pool.iter().position(|&id| id == item_id) {
         let _ = pool.swap_remove(pos);
         return true;

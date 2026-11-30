@@ -9,6 +9,7 @@ import type {
   MayhemAugmentSnapshot,
   MayhemPickAdvice,
 } from "../shared/types";
+import { createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
 import { createMayhemAiController } from "./mayhem-ai";
 import {
   AramModifiersBar,
@@ -25,6 +26,7 @@ interface MayhemWidgetProps {
   readonly aiPrefsKey: string;
   readonly interactive: boolean;
   readonly expanded: boolean;
+  readonly showTopAugments: boolean;
   readonly onRerollAugments: () => void;
 }
 
@@ -189,10 +191,11 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
     rerolls: s.rerolls,
     pauseAuto: s.editingSlots,
   });
+  const ranking = createAugmentRanking(() => (props.showTopAugments ? props.game : null));
   const activeAdvice = (): MayhemPickAdvice | null => s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
 
   return (
-    <section class="scio-surface w-max space-y-1.5 rounded-box px-2 py-1.5">
+    <section class="scio-surface relative w-max space-y-1.5 rounded-box px-2 py-1.5">
       <Show
         when={props.game.mayhem !== null}
         fallback={
@@ -232,6 +235,9 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
             )}
           </For>
         </div>
+        <Show when={props.showTopAugments && props.expanded}>
+          <TopOfferedRarity synergies={ranking()} offered={s.offered()} picked={s.picked()} />
+        </Show>
         <Show when={props.interactive}>
           <AugmentSearchBox
             activeSlot={s.activeSlot()}

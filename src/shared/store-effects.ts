@@ -100,6 +100,9 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
         s.setAiMatchAdvice(res);
       }
     } catch {
+      if (seq === aiSeq) {
+        s.setAiMatchAdvice(null);
+      }
     } finally {
       if (force && seq === aiSeq) {
         s.setAiLoading(false);

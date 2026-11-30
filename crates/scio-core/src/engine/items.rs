@@ -11,6 +11,7 @@ use crate::engine::evidence::{
     durability_share, kit_fit, stat_axes, weigh_candidates,
 };
 use crate::engine::gold::normalize_role;
+use crate::engine::swap::{SellAdvice, swap_advice};
 use crate::engine::threat::EnemyThreatProfile;
 use crate::meta::types::{ItemSlot, MetaBuildData};
 use crate::state::InGameState;
@@ -62,6 +63,7 @@ pub struct ItemizationAdvice {
     pub boots_candidates: Vec<ScoredItemRecommendation>,
     pub boots_due: bool,
     pub sitting_components: Vec<SittingComponentRecommendation>,
+    pub sell_advice: Option<SellAdvice>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -77,7 +79,7 @@ const SNOWBALL_ONLY_ITEM: u32 = 3041;
 const MAX_BUILD_SLOTS: usize = 6;
 const AUGMENT_WEIGHT: f32 = 0.10;
 const HINT_ONLY_PRIORITY: f32 = 0.60;
-const SOLID_POPULARITY: f32 = 0.30;
+pub(super) const SOLID_POPULARITY: f32 = 0.30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DamageAffinity {
@@ -89,23 +91,23 @@ enum DamageAffinity {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct ChampionIdentity {
+pub(super) struct ChampionIdentity {
     affinity: DamageAffinity,
     is_marksman: bool,
     is_assassin: bool,
 }
 
 #[derive(Debug)]
-struct ScorePoolParams<'a> {
-    identity: ChampionIdentity,
-    slot: ItemSlot,
-    evidence: &'a BTreeMap<u32, ItemEvidence>,
-    is_boots: bool,
-    limit: usize,
+pub(super) struct ScorePoolParams<'a> {
+    pub identity: ChampionIdentity,
+    pub slot: ItemSlot,
+    pub evidence: &'a BTreeMap<u32, ItemEvidence>,
+    pub is_boots: bool,
+    pub limit: usize,
 }
 
 #[derive(Debug)]
-struct BuildContext {
+pub(super) struct BuildContext {
     axes: StatAxes,
     augments: StatAxes,
     covered: BTreeSet<&'static str>,
@@ -183,6 +185,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         boots_candidates,
         boots_due,
         sitting_components,
+        sell_advice: build_complete.then(|| swap_advice(ctx, db)).flatten(),
     }
 }
 
@@ -227,7 +230,7 @@ fn is_build_complete(
     permanent + boots_slot >= MAX_BUILD_SLOTS
 }
 
-fn build_context(
+pub(super) fn build_context(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
@@ -271,7 +274,7 @@ const fn slot_from_completed_count(count: usize) -> ItemSlot {
     }
 }
 
-fn count_completed_legendaries(owned_ids: &[u32], db: &PatchDatabase) -> usize {
+pub(super) fn count_completed_legendaries(owned_ids: &[u32], db: &PatchDatabase) -> usize {
     owned_ids
         .iter()
         .filter(|&&id| db.item(id).is_some_and(|e| e.tier == ItemTier::Legendary))
@@ -289,7 +292,7 @@ fn is_tier2_boots_candidate(item_id: u32, db: &PatchDatabase) -> bool {
         .is_some_and(|e| e.tier == ItemTier::Boots && e.from.contains(&1001))
 }
 
-fn resolve_identity(
+pub(super) fn resolve_identity(
     champ: Option<&ChampionProfile>,
     owned_ids: &[u32],
     role: &str,
@@ -367,7 +370,7 @@ fn score_candidate_pool(
     scored
 }
 
-fn score_candidate(
+pub(super) fn score_candidate(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     state: (&[u32], &BuildContext),
@@ -412,7 +415,7 @@ fn score_candidate(
     })
 }
 
-fn collect_legendary_candidates(
+pub(super) fn collect_legendary_candidates(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
@@ -700,7 +703,7 @@ fn format_item_reasons(
     (short_reason, detailed_reason)
 }
 
-fn popularity_label(evidence: &ItemEvidence) -> String {
+pub(super) fn popularity_label(evidence: &ItemEvidence) -> String {
     let Some(win_rate) = evidence.win_rate else {
         return String::from("Core champion");
     };

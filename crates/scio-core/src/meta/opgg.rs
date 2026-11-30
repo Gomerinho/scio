@@ -21,7 +21,6 @@ const NEXT_FLIGHT_PUSH: &str = "self.__next_f.push([1,";
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct OpGgAugment {
     pub id: u32,
-    pub tier: u8,
     pub performance: f32,
     pub popular: f32,
 }

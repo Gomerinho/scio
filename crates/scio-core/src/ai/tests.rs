@@ -209,6 +209,29 @@ fn compact_payloads_stay_within_token_budget_and_ground_candidates() -> Result<(
 }
 
 #[tokio::test]
+async fn coordinator_keeps_budget_when_build_has_no_candidate_left() -> Result<(), AdvisorError> {
+    let cfg = AiConfig {
+        provider: AiProvider::GeminiFlashLite,
+        ..AiConfig::default()
+    };
+    let advisor = CountingAdvisor::new(MockAdvisor::default());
+    let mut coord = AiCoordinator::default();
+    let mut complete = sample_rift_context()?;
+    complete.candidate_items.clear();
+    let refused = coord
+        .advise_match(&complete, &cfg, Some(&advisor), true)
+        .await;
+    assert!(matches!(refused, Err(AdvisorError::NoCandidates)));
+    assert_eq!(advisor.count(), 0);
+
+    let next = coord
+        .advise_match(&sample_rift_context()?, &cfg, Some(&advisor), true)
+        .await?;
+    assert_eq!(next.budget.calls_used, 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn coordinator_enforces_gates_dedup_cooldown_and_budget() -> Result<(), AdvisorError> {
     let mut ctx = sample_rift_context()?;
     let cfg = AiConfig {

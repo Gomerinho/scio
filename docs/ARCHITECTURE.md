@@ -54,7 +54,7 @@
   - Aperçu du Core Build, ordre des sorts (`Q/W/E/R`) et sorts d'invocateur recommandés.
 - **ARAM & ARAM: Mayhem** :
   - Affichage des **modificateurs d'équilibrage ARAM** du champion (dégâts infligés/subis, soins, boucliers, ténacité, haste).
-  - Aperçu des meilleures synergies d'augments pour le champion.
+  - Classement des augments Mayhem du champion par rareté (aussi visible en jeu, et top 5 de la rareté proposée au survol de l'overlay).
 
 ---
 

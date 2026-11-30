@@ -937,6 +937,24 @@ fn search_augments(
 }
 
 #[tauri::command]
+async fn get_augment_ranking(
+    controller: State<'_, AppController>,
+) -> Result<Vec<AugmentSynergy>, String> {
+    let (in_game, mode) = controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            Ok((snap.in_game.clone(), snap.game_mode))
+        })
+        .map_err(|err| err.to_string())?;
+    if mode != Some(GameMode::AramMayhem) {
+        return Ok(Vec::new());
+    }
+    let (_, synergies) =
+        resolve_augment_synergies(&controller, in_game.as_ref(), GameMode::AramMayhem).await?;
+    Ok(synergies)
+}
+
+#[tauri::command]
 async fn evaluate_mayhem_augments(
     controller: State<'_, AppController>,
     offered: Vec<MayhemAugmentSnapshot>,
@@ -1494,6 +1512,7 @@ pub fn run() {
             get_ai_augment_advice,
             get_champ_select_bundle,
             search_augments,
+            get_augment_ranking,
             evaluate_mayhem_augments,
             list_champions,
             get_icon_manifest,

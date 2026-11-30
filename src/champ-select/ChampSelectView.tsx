@@ -1,7 +1,9 @@
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 
+import { AugmentRankingPanel } from "../overlay/AugmentRanking";
 import { roleKey } from "../shared/icons";
 import type {
+  AugmentSynergy,
   BuildVariant,
   ChampSelectBundle,
   ChampSelectState,
@@ -122,6 +124,7 @@ function ActiveChampSelectBody(props: {
 }): JSX.Element {
   const effectiveOpponent = (): string =>
     props.viewProps.opponentOverride ?? props.viewProps.bundle?.opponentName ?? props.cs.detectedOpponent;
+  const augments = (): readonly AugmentSynergy[] => props.viewProps.bundle?.meta.augmentSynergies ?? [];
   const activeRole = (): PoolRoleKey | null =>
     props.viewProps.roleOverride ?? roleKey(props.viewProps.bundle?.resolvedRole ?? props.cs.assignedRole);
 
@@ -165,10 +168,10 @@ function ActiveChampSelectBody(props: {
         />
       </div>
       <Show when={props.isAram}>
-        <AramChampSelectSection
-          modifiers={props.viewProps.bundle?.aramModifiers ?? null}
-          synergies={props.viewProps.bundle?.meta.augmentSynergies ?? []}
-        />
+        <AramChampSelectSection modifiers={props.viewProps.bundle?.aramModifiers ?? null} />
+      </Show>
+      <Show when={props.viewProps.gameMode === "aramMayhem" && augments().length > 0}>
+        <AugmentRankingPanel champion={props.cs.localChampion} synergies={augments()} />
       </Show>
       <Show when={props.viewProps.bundle}>
         {(bundle) => (

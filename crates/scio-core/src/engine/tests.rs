@@ -4,22 +4,27 @@ use std::time::Instant;
 use crate::config::EloBracket;
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, FunctionalTag,
-    GameMap, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase, ScalingCurve,
+    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, ExclusivityGroup,
+    FunctionalTag, GameMap, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase,
+    ScalingCurve,
 };
 use crate::engine::components::{
     BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind,
     prioritize_components, solve_back_basket,
 };
+use crate::engine::evidence::weigh_candidates;
 use crate::engine::gold::compute_team_gold;
 use crate::engine::items::{
     ItemizationContext, SittingComponentKind, SittingComponentRecommendation, recommend_items,
 };
+use crate::engine::swap::SellAdvice;
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
 use crate::engine::{evaluate_match, evaluate_match_for_target, meta_query_for_match};
 use crate::error::CoreError;
 use crate::meta::types::{CorePath, ItemSlot, LaneRole, MetaBuildData, MetaSource, SlotItemStat};
-use crate::state::{GameMode, InGameState, ItemSnapshot, PlayerSnapshot};
+use crate::state::{
+    GameMode, InGameState, ItemSnapshot, MayhemAugmentSnapshot, MayhemStateSnapshot, PlayerSnapshot,
+};
 
 struct ItemSpec {
     id: u32,
@@ -156,6 +161,15 @@ const ITEM_FIXTURES: &[ItemSpec] = &[
         maps: (true, true),
         from: &[],
         stats: &[("ap", 20.0)],
+    },
+    ItemSpec {
+        id: 1056,
+        name: "Anneau de Doran",
+        tier: ItemTier::Starter,
+        gold: (400, 400),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ap", 18.0), ("hp", 90.0)],
     },
     ItemSpec {
         id: 1058,
@@ -2278,7 +2292,6 @@ fn next_item_follows_paths_matching_owned_items() -> Result<(), CoreError> {
 #[test]
 fn picked_augments_favor_items_sharing_their_stats() {
     use crate::engine::evidence::{augment_axes, augment_synergy, stat_axes};
-    use crate::state::MayhemAugmentSnapshot;
 
     let picked = [MayhemAugmentSnapshot {
         id: String::from("dual_wield"),
@@ -2446,4 +2459,130 @@ fn role_resolution_infers_champion_role_without_blind_mid_fallback() {
         ("CustomMage", Some(&meraki_support), None),
     );
     assert_eq!(meraki_role, LaneRole::Support);
+}
+
+fn ahri_sale(items: &[u32], free_slots: u8, gold: u32) -> Result<Option<SellAdvice>, CoreError> {
+    ahri_sale_with(items, (free_slots, gold), None, &ahri_meta())
+}
+
+fn ahri_sale_with(
+    items: &[u32],
+    slots_gold: (u8, u32),
+    augment_name: Option<&str>,
+    meta: &MetaBuildData,
+) -> Result<Option<SellAdvice>, CoreError> {
+    let (free_slots, gold) = slots_gold;
+    let db = fixture_db()?;
+    let players = vec![
+        player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
+        player(
+            ("Zed", "CHAOS", "MID"),
+            16,
+            (12, 2, 4, 60),
+            &[6697, 6692, 3158],
+            false,
+        ),
+    ];
+    let mut game = make_in_game("Ahri", 1800, gold, free_slots, players);
+    game.mayhem = augment_name.map(|name| MayhemStateSnapshot {
+        picked_augments: vec![MayhemAugmentSnapshot {
+            id: String::from("upgrade"),
+            name: String::from(name),
+            tier: String::from("Or"),
+            summary: String::new(),
+        }],
+        offered_augments: Vec::new(),
+        rerolls_remaining: 0,
+    });
+    Ok(evaluate_match(&game, GameMode::NormalDraft, &db, meta)
+        .itemization
+        .sell_advice)
+}
+
+#[test]
+fn full_inventory_only_sells_items_that_hurt_the_build() -> Result<(), CoreError> {
+    let swap = ahri_sale(&[3118, 4645, 3089, 3157, 3075, 3020], 0, 5000)?
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    let target = swap.replacement.ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(swap.item_id, 3075);
+    assert_eq!(target.missing_gold, 0);
+    assert!(target.net_cost > 0);
+
+    let upgraded = ahri_sale_with(
+        &[3118, 4645, 3089, 3157, 3075, 3020],
+        (0, 5000),
+        Some("Cotte épineuse améliorée"),
+        &ahri_meta(),
+    )?;
+    assert_eq!(upgraded, None);
+
+    let mut meta = ahri_meta();
+    let slots = &mut meta.slot_priors;
+    slots
+        .entry(ItemSlot::Slot1)
+        .or_default()
+        .push(stat(6653, 0.60, 0.01));
+    slots
+        .entry(ItemSlot::Slot2)
+        .or_default()
+        .retain(|s| s.item_id != 6653);
+    for late in slots.entry(ItemSlot::Slot3).or_default() {
+        match late.item_id {
+            6653 => *late = stat(6653, 0.40, 0.035),
+            3135 => late.raw_win_rate = 0.62,
+            _ => {}
+        }
+    }
+    let popular_late = ahri_sale_with(
+        &[3118, 4645, 3089, 3157, 6653, 3020],
+        (0, 5000),
+        None,
+        &meta,
+    )?;
+    assert_eq!(popular_late, None);
+
+    let coherent = ahri_sale(&[3118, 4645, 3089, 3157, 6653, 3020], 0, 5000)?;
+    let off_meta = ahri_sale(&[3075, 3071, 3053, 3156, 3089, 3020], 0, 5000)?;
+    assert_eq!(coherent, None);
+    assert_eq!(off_meta, None);
+    Ok(())
+}
+
+#[test]
+fn starter_is_sold_only_when_its_slot_blocks_the_next_purchase() -> Result<(), CoreError> {
+    let full = [3118, 4645, 3020, 1056, 1036, 1018];
+    let blocked = ahri_sale(&full, 0, 1300)?.ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!((blocked.item_id, blocked.replacement), (1056, None));
+    assert_eq!(ahri_sale(&full, 1, 1300)?, None);
+    assert_eq!(ahri_sale(&full, 0, 0)?, None);
+    Ok(())
+}
+
+#[test]
+fn support_quest_slot_is_skipped_when_reading_first_item_stats() -> Result<(), CoreError> {
+    let mut db = fixture_db()?;
+    let quest = db
+        .items
+        .get_mut(&3118)
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    quest.exclusivity.push(ExclusivityGroup::Support);
+    let meta = build_meta(
+        103,
+        LaneRole::Support,
+        vec![3157],
+        &[
+            (
+                ItemSlot::Slot1,
+                vec![stat(3118, 0.5, 0.9), stat(3089, 0.5, 0.1)],
+            ),
+            (
+                ItemSlot::Slot2,
+                vec![stat(3157, 0.5, 0.8), stat(3089, 0.5, 0.2)],
+            ),
+        ],
+    );
+    let candidates = [3157, 3089].into();
+    let evidence = weigh_candidates(&meta, &db, &[3118], &candidates, ItemSlot::Slot1);
+    assert!(evidence[&3157].popularity > evidence[&3089].popularity);
+    Ok(())
 }
