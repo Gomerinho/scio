@@ -25,7 +25,7 @@ use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use crate::meta::mayhem::evaluate_offered_augments;
 use crate::meta::types::ItemSlot;
 use crate::mock::MockEngine;
-use crate::state::{GameMode, MockScenarioId};
+use crate::state::{GameMode, MayhemAugmentSnapshot, MockScenarioId};
 
 #[derive(Debug)]
 struct RecordedCall {
@@ -149,6 +149,26 @@ fn sample_rift_context() -> Result<MatchDecisionContext, AdvisorError> {
     Ok(build_match_context(in_game, mode, &decision, &db))
 }
 
+#[test]
+fn shared_icon_prompt_keeps_ambiguity_notice_over_first_description() -> Result<(), AdvisorError> {
+    let db = builtin_fallback_db();
+    let entry = db
+        .augments
+        .values()
+        .next()
+        .ok_or(AdvisorError::NoCandidates)?;
+    let offered = [MayhemAugmentSnapshot {
+        id: entry.api_name.clone(),
+        name: format!("{} / Autre", entry.name),
+        tier: String::from("Or"),
+        summary: String::from("Icône partagée"),
+    }];
+    let local = evaluate_offered_augments("Jinx", &offered, &[], 0, (None, Some(&db), &[]));
+    let ctx = build_augment_context(None, &offered, &[], 0, (&local, None, &db));
+    assert_eq!(ctx.candidate_augments[0].description, "Icône partagée");
+    Ok(())
+}
+
 fn sample_mayhem_context() -> Result<crate::ai::types::AugmentDecisionContext, AdvisorError> {
     let mut mock = MockEngine::default();
     let snap = mock.load_scenario(MockScenarioId::InGameMayhem);
@@ -161,7 +181,7 @@ fn sample_mayhem_context() -> Result<crate::ai::types::AugmentDecisionContext, A
         &mayhem.offered_augments,
         &mayhem.picked_augments,
         mayhem.rerolls_remaining,
-        (Some(&threat), Some(&db)),
+        (Some(&threat), Some(&db), &[]),
     );
     Ok(build_augment_context(
         Some(in_game),

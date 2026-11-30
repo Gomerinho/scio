@@ -341,7 +341,7 @@ mod tests {
 
     use super::{DataSyncService, SyncSource};
     use crate::data::types::{
-        ExclusivityGroup, FunctionalTag, GameMap, ItemTier, PurchaseRejection,
+        ExclusivityGroup, FunctionalTag, GameMap, ItemTier, PatchDatabase, PurchaseRejection,
     };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
@@ -414,7 +414,7 @@ mod tests {
                 "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json",
             ),
             String::from(
-                r#"[{"id":1205,"augmentNameId":"ARAM_ADAPt","nameTRA":"Adaptation","summaryDescription":"","rarity":"kSilver","augmentDisplayTags":["kGeneral"]}]"#,
+                r#"[{"id":1205,"augmentNameId":"ARAM_ADAPt","nameTRA":"Adaptation","summaryDescription":"","rarity":"kSilver","augmentDisplayTags":["kGeneral"]},{"id":1328,"augmentNameId":"CriticalRhythm","nameTRA":"Rythme critique","summaryDescription":"","rarity":"kGold","augmentDisplayTags":[]}]"#,
             ),
         );
         let _ = routes.insert(
@@ -478,6 +478,40 @@ mod tests {
         );
         assert_eq!(db.remaining_cost(3156, &[3155, 1036]), Some(1450));
         assert_eq!(db.remaining_cost(3156, &[3156]), Some(0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn mayhem_augments_include_unprefixed_ids_even_from_older_caches() -> Result<(), CoreError>
+    {
+        let dir = tempfile::tempdir()?;
+        let service = DataSyncService::new(
+            dir.path().to_path_buf(),
+            Arc::new(StubHttp {
+                routes: sample_routes(),
+            }),
+        )?;
+        let mayhem_ids = |db: &PatchDatabase| -> Vec<u32> {
+            db.augments
+                .values()
+                .filter(|aug| aug.is_aram_mayhem)
+                .map(|aug| aug.id)
+                .collect()
+        };
+
+        let (mut db, status) = service.sync(None).await?;
+        assert_eq!(db.augments.len(), 3);
+        assert_eq!(mayhem_ids(&db), [1205, 1328]);
+
+        for aug in db.augments.values_mut() {
+            aug.is_aram_mayhem = aug.api_name.starts_with("ARAM_");
+        }
+        let path = std::path::PathBuf::from(status.cache_path);
+        db.save_to_file(&path)?;
+        assert_eq!(
+            mayhem_ids(&PatchDatabase::load_from_file(&path)?),
+            [1205, 1328]
+        );
         Ok(())
     }
 

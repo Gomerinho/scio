@@ -21,6 +21,7 @@ pub struct AugmentWatch {
     picked: Vec<usize>,
     resolved_choices: u8,
     expected_choices: u8,
+    offer_vanished: bool,
     window_start_sec: u32,
 }
 
@@ -34,19 +35,21 @@ impl AugmentWatch {
         if expected != self.expected_choices {
             self.expected_choices = expected;
             self.window_start_sec = game_time_sec;
+            self.offer_vanished = false;
         }
         if self.offer.is_some() {
+            self.window_start_sec = game_time_sec;
             return Some(OFFER_VISIBLE_INTERVAL);
         }
         if self.resolved_choices >= expected {
             return None;
         }
         let recent = game_time_sec.saturating_sub(self.window_start_sec) <= ACTIVE_WINDOW_SEC;
-        Some(if recent {
-            CHOICE_EXPECTED_INTERVAL
-        } else {
-            LATE_CHOICE_INTERVAL
-        })
+        match (recent, self.offer_vanished) {
+            (true, _) => Some(CHOICE_EXPECTED_INTERVAL),
+            (false, true) => None,
+            (false, false) => Some(LATE_CHOICE_INTERVAL),
+        }
     }
 
     pub fn observe(&mut self, slots: [Option<usize>; 3]) -> bool {
@@ -74,9 +77,10 @@ impl AugmentWatch {
             .filter(|(offered, seen)| *seen == Some(**offered))
             .map(|(offered, _)| *offered)
             .collect();
-        if let [single] = kept.as_slice()
-            && slots.iter().flatten().count() == 1
-        {
+        if slots.iter().flatten().count() > 1 {
+            self.offer = Some([0, 1, 2].map(|i| slots[i].unwrap_or(offer[i])));
+            self.pick_candidate = None;
+        } else if let [single] = kept.as_slice() {
             self.pick_candidate = Some(*single);
         }
     }
@@ -89,10 +93,13 @@ impl AugmentWatch {
         if self.missing_frames < VANISH_FRAMES {
             return;
         }
-        self.picked.extend(self.pick_candidate.take());
+        if let Some(picked) = self.pick_candidate.take() {
+            self.picked.push(picked);
+            self.resolved_choices = self.resolved_choices.saturating_add(1);
+        }
         self.offer = None;
         self.missing_frames = 0;
-        self.resolved_choices = self.resolved_choices.saturating_add(1);
+        self.offer_vanished = true;
     }
 
     #[must_use]

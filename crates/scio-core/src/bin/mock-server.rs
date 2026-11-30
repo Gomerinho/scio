@@ -241,7 +241,7 @@ fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
         &payload.offered,
         &payload.picked,
         payload.rerolls_remaining,
-        (threat.as_ref(), Some(&rt.db)),
+        (threat.as_ref(), Some(&rt.db), &[]),
     );
     let ctx = build_augment_context(
         in_game,
@@ -470,7 +470,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
                     &payload.offered,
                     &payload.picked,
                     payload.rerolls_remaining,
-                    (None, Some(&rt.db)),
+                    (None, Some(&rt.db), &[]),
                 );
                 json_ok(&advice)
             }

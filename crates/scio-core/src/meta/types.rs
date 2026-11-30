@@ -7,7 +7,7 @@ use crate::data::types::GameMap;
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
-pub const META_CACHE_SCHEMA_VERSION: u8 = 3;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -206,7 +206,7 @@ pub struct CounterMatchup {
     pub score: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AugmentSynergy {
     pub augment_id: Option<u32>,
@@ -214,6 +214,8 @@ pub struct AugmentSynergy {
     pub name: String,
     pub tier: String,
     pub synergy_score: f32,
+    #[serde(default)]
+    pub pick_rate: f32,
     pub reason: String,
 }
 

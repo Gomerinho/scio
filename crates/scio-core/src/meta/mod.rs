@@ -15,11 +15,11 @@ use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::fallback::{LcuRuneProvider, NoopLcuRuneProvider, build_fallback_meta};
 use crate::meta::lolalytics::LolalyticsProvider;
-use crate::meta::mayhem::synergies_for;
+use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
 use crate::meta::opgg::OpGgProvider;
 use crate::meta::types::{
-    BuildVariant, ItemSlot, META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource,
-    elo_tier_slug, weighted_meta_score,
+    AugmentSynergy, BuildVariant, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaBuildData,
+    MetaQuery, MetaSource, elo_tier_slug, weighted_meta_score,
 };
 use crate::{is_file_fresh, sanitize_patch_slug};
 
@@ -35,7 +35,7 @@ pub const DEFAULT_META_CACHE_TTL: Duration = Duration::from_hours(6);
 #[derive(Debug, Clone)]
 pub struct MetaService {
     cache_dir: PathBuf,
-    opgg: Arc<dyn MetaProvider>,
+    opgg: OpGgProvider,
     lolalytics: Arc<dyn MetaProvider>,
     lcu_runes: Arc<dyn LcuRuneProvider>,
     cache_ttl: Duration,
@@ -44,7 +44,7 @@ pub struct MetaService {
 impl MetaService {
     #[must_use]
     pub fn new(cache_dir: PathBuf, http: Arc<dyn HttpClient>) -> Self {
-        let opgg: Arc<dyn MetaProvider> = Arc::new(OpGgProvider::new(Arc::clone(&http)));
+        let opgg = OpGgProvider::new(Arc::clone(&http));
         let lolalytics: Arc<dyn MetaProvider> = Arc::new(LolalyticsProvider::new(http));
         let lcu_runes: Arc<dyn LcuRuneProvider> = Arc::new(NoopLcuRuneProvider);
         Self {
@@ -100,11 +100,16 @@ impl MetaService {
             None
         };
 
-        let (opgg_res, lola_res) = tokio::join!(
+        let (opgg_res, lola_res, augment_synergies) = tokio::join!(
             self.opgg.fetch_meta(query),
-            self.lolalytics.fetch_meta(query)
+            self.lolalytics.fetch_meta(query),
+            self.augment_synergies(query, db)
         );
 
+        let stale_synergies = stale_fallback
+            .as_ref()
+            .map(|stale| stale.augment_synergies.clone())
+            .filter(|synergies| has_augment_stats(synergies));
         let usable_stale = stale_fallback
             .as_ref()
             .is_some_and(|stale| stale.schema_version >= META_CACHE_SCHEMA_VERSION);
@@ -122,11 +127,15 @@ impl MetaService {
                 .unwrap_or_else(|| build_fallback_meta(query, db, self.lcu_runes.as_ref())),
         };
 
+        let augments_ready = query.role != LaneRole::AramMayhem || augment_synergies.is_some();
         if query.role.is_aram_like() {
-            resolved.augment_synergies = synergies_for(&query.champion_key, db);
+            resolved.augment_synergies = augment_synergies
+                .or(stale_synergies)
+                .unwrap_or_else(|| synergies_for(&query.champion_key, db));
         }
 
         if cacheable_query
+            && augments_ready
             && resolved.source == MetaSource::Composite
             && resolved.schema_version >= META_CACHE_SCHEMA_VERSION
         {
@@ -137,6 +146,20 @@ impl MetaService {
         }
 
         resolved
+    }
+
+    async fn augment_synergies(
+        &self,
+        query: &MetaQuery,
+        db: Option<&PatchDatabase>,
+    ) -> Option<Vec<AugmentSynergy>> {
+        let database = db.filter(|_| query.role == LaneRole::AramMayhem)?;
+        let stats = self
+            .opgg
+            .fetch_mayhem_augments(&query.champion_key)
+            .await
+            .ok()?;
+        Some(synergies_from_stats(&stats, database)).filter(|found| !found.is_empty())
     }
 }
 
@@ -599,6 +622,51 @@ mod tests {
         let cached = service.resolve_meta(&query, None).await;
         assert_eq!(cached.core_items, meta.core_items);
         assert_eq!(http.calls.load(Ordering::Relaxed), calls_after_first);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn aram_augment_scores_come_from_opgg_mayhem_page() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::AramMayhem, None);
+        let page = r#"<script>self.__next_f.push([1,"a:{\"data\":[]}\n"])</script><script>self.__next_f.push([1,"46:[\"$\",{\"data\":[{\"id\":3,\"tier\":0,\"performance\":92.31,"])</script><script>self.__next_f.push([1,"\"popular\":2.21,\"name\":\"ADAPt\",\"desc\":\"a \\\"b\\\"\"},{\"id\":2,\"tier\":5,\"performance\":170,\"popular\":0,\"name\":\"Tap Dancer\"}]}]\n"])</script>"#;
+        let db = sample_mayhem_db();
+        let service = |routes: &BTreeMap<String, String>| {
+            MetaService::new(
+                dir.path().to_path_buf(),
+                Arc::new(CountingStubHttp::new(routes.clone())),
+            )
+            .with_cache_ttl(std::time::Duration::ZERO)
+        };
+        let mut routes = BTreeMap::from([
+            (OpGgProvider::build_url(&query), sample_opgg_json()),
+            (
+                LolalyticsProvider::build_url(&query),
+                sample_lolalytics_html(),
+            ),
+        ]);
+        let without_page = service(&routes);
+        let heuristic = without_page.resolve_meta(&query, Some(&db)).await;
+        assert_eq!(heuristic.source, MetaSource::Composite);
+        assert!(!without_page.cache_path_for(&query).exists());
+
+        let _ = routes.insert(
+            OpGgProvider::mayhem_augments_url(&query.champion_key),
+            String::from(page),
+        );
+        let meta = service(&routes).resolve_meta(&query, Some(&db)).await;
+        let ranked: Vec<&str> = meta
+            .augment_synergies
+            .iter()
+            .map(|syn| syn.api_name.as_str())
+            .collect();
+        assert_eq!(ranked, ["ARAM_ADAPt", "ARAM_TapDancer"]);
+        assert!(meta.augment_synergies[0].reason.contains("OP.GG"));
+
+        let offline = service(&BTreeMap::new())
+            .resolve_meta(&query, Some(&db))
+            .await;
+        assert_eq!(offline.augment_synergies, meta.augment_synergies);
         Ok(())
     }
 
