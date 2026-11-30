@@ -1,0 +1,69 @@
+# ARAM et Mayhem
+
+En ARAM, Scio montre l'équilibrage du champion ; en Mayhem, il note les trois augments proposées, conseille de garder ou relancer et accepte une correction manuelle.
+
+## Sub-features
+
+- `am-modifiers` affiche les modificateurs ARAM.
+- `am-offer` note trois augments et désigne la meilleure.
+- `am-reroll` relance l'offre.
+- `am-correct` remplace une augment proposée par recherche.
+- `am-pick` ajoute une augment acquise.
+- `am-ranking` classe les augments du champion.
+
+## How to get to it (user POV)
+
+- Entrer en ARAM ou Mayhem : onglet `En jeu` (scénarios `3. ARAM`, `4. Mayhem`).
+- Widget `ARAM / Mayhem` de l'overlay en mode interactif.
+
+## Driving it with scio-verify
+
+Preconditions: baseline, scénario `Veille`.
+
+- **ARAM.** Lux, hâte et dégâts modifiés.
+  ```bash
+  $V click "3. ARAM"
+  $V wait "+70 Summoner Haste actif"
+  $V wait "DGT -10%"
+  $V capture am-aram --in main
+  ```
+- **Offre.** Jinx, trois augments, une seule `MEILLEUR`.
+  ```bash
+  $V click "4. Mayhem"
+  $V wait "Meilleur"
+  $V wait "Classement des augments pour Jinx"
+  $V capture am-offer --in main
+  ```
+- **Choisir.** Ajouter la 1re augment aux acquises.
+  ```bash
+  $V click "Choisir" --nth 0
+  $V capture am-picked
+  ```
+- **Corriger.** Remplacer l'offre n°1 au clavier.
+  ```bash
+  $V click "css=[title=\"Remplacer l'offre n°1\"]"
+  $V fill "Corriger une offre…" "bras"
+  $V wait "Brasier"
+  $V press Enter
+  $V capture am-corrected
+  ```
+- **Reroll.** La correction est abandonnée, le compteur passe de 2 à 1.
+  ```bash
+  $V click "↻ 2"
+  $V wait "Reroll Mayhem effectué (1 restant)"
+  $V wait "↻ 1"
+  $V capture am-rerolled
+  ```
+- **Overlay.** Même widget, en mode interactif.
+  ```bash
+  $V hotkey Alt+Shift+C
+  $V wait "↻ 1" --window overlay
+  $V capture am-overlay --window overlay
+  ```
+
+## Gotchas
+
+- `Brasier` figure aussi dans le classement : prouver la correction par la capture de l'offre.
+- Chaque fenêtre garde sa propre correction manuelle ; seul le reroll est partagé.
+- La détection automatique par image est Windows uniquement.
+- Les noms trouvables dépendent du catalogue : `claquettes` existe dans le catalogue intégré, pas dans celui du patch 16.23.1.

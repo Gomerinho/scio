@@ -1,0 +1,61 @@
+# En jeu
+
+Pendant une partie, l'onglet `En jeu` montre l'écart d'or, la menace, l'item conseillé et le panier à acheter selon l'or en poche.
+
+## Sub-features
+
+- `ig-empty` affiche l'absence de partie.
+- `ig-header` affiche champion, temps, or et objectifs.
+- `ig-target` vise un autre item.
+- `ig-time` fait avancer temps, or et objectifs.
+- `ig-back` recalcule le panier à la fontaine.
+
+## How to get to it (user POV)
+
+- Lancer une partie : l'onglet s'ouvre seul (scénario `2. Faille`).
+- Choisir l'onglet `En jeu`.
+
+## Driving it with scio-verify
+
+Preconditions: baseline, scénario `Veille`.
+
+- **Sans partie.** Ouvrir l'onglet.
+  ```bash
+  $V click "En jeu"
+  $V wait "Aucune partie en cours"
+  ```
+- **En partie.** Ahri à 14:20 avec 1 420 d'or.
+  ```bash
+  $V click "2. Faille"
+  $V wait "1 420g en poche"
+  $V wait "Face à Syndra"
+  $V wait "À acheter maintenant"
+  $V capture ig-before --in main
+  ```
+- **Item visé.** Cliquer le 3e conseil : la carte et l'ordre des composants changent.
+  ```bash
+  $V click "3" --in main
+  $V capture ig-target
+  ```
+- **Temps.** Avancer de 2 min : 16:20, +720 d'or, Dragon et Héraut en vie.
+  ```bash
+  $V click "+2m"
+  $V wait "Temps avancé de +120s (16:20)"
+  $V wait "2 140g en poche"
+  $V wait "Dragon infernal En vie"
+  ```
+- **Back.** Saisir 2 150 et revenir à la base : le panier part de 2 150.
+  ```bash
+  $V fill "css=footer input[type=number]" 2150
+  $V click "Back"
+  $V wait "À la fontaine"
+  $V wait "Achète maintenant"
+  $V wait "2 150g → reste"
+  $V capture ig-back
+  ```
+
+## Gotchas
+
+- Cliquer la barre de debug fait défiler la page vers le bas : capturer avec `--in main` pour voir l'en-tête.
+- Les icônes se chargent depuis Internet : une capture prise trop tôt montre des cases grises.
+- `+2m` au-delà de 16:20 donne le Sablier de Zhonya à Kai'Sa : l'écart d'or se creuse, c'est voulu.
