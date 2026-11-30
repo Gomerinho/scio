@@ -15,7 +15,7 @@ const SECTIONS: readonly (readonly [string, string])[] = [
   ],
   [
     "Summoners ennemis",
-    "Clique un sort quand l'ennemi l'utilise : le temps de recharge tient compte des Bottes de lucidité et du Savoir cosmique. Clic droit pour annuler, molette pour corriger de ±10 s.",
+    "Clique un sort quand l'ennemi l'utilise : le temps de recharge tient compte des Bottes de lucidité et du Savoir cosmique. Clic sur un sort en cours pour l'annuler. En mode interactif : clic droit pour annuler, molette pour corriger de ±10 s.",
   ],
   [
     "ARAM & Mayhem",
@@ -24,7 +24,7 @@ const SECTIONS: readonly (readonly [string, string])[] = [
 ];
 
 const MODES: readonly (readonly [string, string])[] = [
-  ["Verrouillé", "survole un widget pour voir ses détails et cliquer sorts, items et augments sans quitter le jeu. Partout ailleurs, les clics traversent vers le jeu."],
+  ["Verrouillé", "survole un widget pour voir ses détails et cliquer sorts, items et augments sans quitter le jeu. L'overlay laisse toujours passer les clics vers le jeu : le clic gauche sur un widget survolé est relayé en plus, le clic droit n'est jamais intercepté."],
   ["Interactif", "déplie tous les widgets et permet de saisir une augment au clavier. Échap reverrouille."],
   ["Disposer", "pour déplacer, redimensionner, régler l'opacité ou masquer chaque widget."],
 ];

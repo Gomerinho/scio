@@ -129,6 +129,7 @@ impl MockEngine {
 
         mayhem.rerolls_remaining -= 1;
         mayhem.offered_augments = scenarios::reroll_pool(mayhem.rerolls_remaining);
+        mayhem.cards = scenarios::mayhem_cards(mayhem.rerolls_remaining);
         self.snapshot.last_event_note = Some(format!(
             "Reroll Mayhem effectué ({} restant)",
             mayhem.rerolls_remaining

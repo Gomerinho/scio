@@ -70,9 +70,9 @@ Preconditions: baseline, puis `2. Faille` chargé.
   $V press Escape
   $V wait "Terminer (Échap)" --gone
   ```
-- **Annuler un sort.** Clic droit sur le sort en cours : le compte à rebours disparaît.
+- **Annuler un sort.** Clic gauche sur le sort en cours (bascule lancer / annuler) : le compte à rebours disparaît. Le clic droit annule aussi, mais seulement en mode interactif : en verrouillé, l'overlay est toujours click-through et le Rust ne relaie que le clic gauche (événement `scio://overlay-click`, non vérifiable sous Linux).
   ```bash
-  $V click "css=section.scio-surface button:has(.scio-cooldown)" --right --window overlay
+  $V click "css=section.scio-surface button:has(.scio-cooldown)" --window overlay
   $V wait "4:" --gone --window overlay
   ```
 - **Persistance.** Redémarrer : la position relue est celle enregistrée.

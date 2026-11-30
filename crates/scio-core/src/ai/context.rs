@@ -10,7 +10,7 @@ use crate::engine::MatchDecision;
 use crate::engine::gold::resolve_ally_team;
 use crate::engine::items::SittingComponentKind;
 use crate::engine::threat::EnemyThreatProfile;
-use crate::meta::mayhem::{MayhemPickAdvice, SHARED_ICON_SEPARATOR};
+use crate::meta::mayhem::MayhemPickAdvice;
 use crate::state::{GameMode, InGameState, MayhemAugmentSnapshot, PlayerSnapshot};
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -261,7 +261,7 @@ fn resolve_augment_prompt(
                 || normalize_lookup(&entry.name) == name_norm
         })
         .map(|entry| entry.description.as_str())
-        .filter(|desc| !desc.trim().is_empty() && !aug.name.contains(SHARED_ICON_SEPARATOR));
+        .filter(|desc| !desc.trim().is_empty());
     let desc = db_desc.unwrap_or(aug.summary.as_str());
     CompactAugmentPrompt {
         id: aug.id.clone(),

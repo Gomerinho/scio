@@ -10,7 +10,7 @@ import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { createScioStore, createUpdater, type ScioStore, type Updater } from "./shared/store";
 import type { BuildVariant, RunePageRecommendation } from "./shared/types";
 
-function isOverlayWindow(): boolean {
+export function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
   return params.get("window") === "overlay";
 }

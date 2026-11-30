@@ -58,7 +58,7 @@ export function TopOfferedRarity(props: {
   readonly offered: readonly MayhemAugmentSnapshot[];
   readonly picked: readonly MayhemAugmentSnapshot[];
 }): JSX.Element {
-  const rarity = (): string => props.offered[0]?.tier ?? "";
+  const rarity = (): string => props.offered.find((aug) => aug.tier.length > 0)?.tier ?? "";
   const top = (): readonly AugmentSynergy[] =>
     rankedOnly(props.synergies)
       .filter((syn) => synergyRarity(syn) === rarity() && !props.picked.some((aug) => aug.id === syn.apiName))

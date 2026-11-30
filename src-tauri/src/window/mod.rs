@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use scio_core::config::DataSourceMode;
 use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayStatus, OverlayVisibilityState};
-use tauri::{AppHandle, Manager};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
@@ -20,8 +21,10 @@ use crate::window::policy::{
 use crate::window::win32::{OverlayDisplayOptions, OverlayFocusAction};
 use crate::{AppController, OverlayInputStyle, emit_overlay_status};
 
+const OVERLAY_CLICK_EVENT: &str = "scio://overlay-click";
+
 const OVERLAY_ANCHOR_TICK: Duration = Duration::from_millis(250);
-const HOVER_TICK: Duration = Duration::from_millis(33);
+const HOVER_TICK: Duration = Duration::from_millis(50);
 
 pub fn spawn_overlay_watcher(app: AppHandle) {
     let notify = Arc::new(Notify::new());
@@ -46,6 +49,12 @@ pub fn spawn_overlay_watcher(app: AppHandle) {
             }
         }
     }));
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct ClickPoint {
+    x: f64,
+    y: f64,
 }
 
 fn spawn_hover_watcher(app: AppHandle) {
@@ -76,18 +85,27 @@ fn track_hover(app: &AppHandle) -> bool {
         return false;
     }
     let cursor = win32::cursor_in_overlay(&window);
-    let button_down = win32::is_mouse_button_down();
-    let changed = controller
+    let mouse = win32::mouse_state();
+    let (changed, click) = controller
         .with_runtime(|rt| {
             let previous = rt.overlay.hover;
+            let mut click = None;
             if rt.overlay.tracks_hover() {
-                rt.overlay.hover = previous.step(&rt.overlay.hit_regions, cursor, button_down);
+                click = previous.press(&rt.overlay.hit_regions, cursor, mouse);
+                rt.overlay.hover = previous.step(&rt.overlay.hit_regions, cursor, mouse);
             }
-            Ok(rt.overlay.hover.hovered() != previous.hovered())
+            Ok((rt.overlay.hover.hovered() != previous.hovered(), click))
         })
-        .unwrap_or(false);
+        .unwrap_or((false, None));
     if changed {
-        sync_overlay_window(app);
+        emit_current_overlay_status(app);
+    }
+    if let Some((x, y)) = click
+        && !app
+            .get_webview_window("main")
+            .is_some_and(|main| win32::is_window_focused(&main))
+    {
+        let _ = app.emit_to("overlay", OVERLAY_CLICK_EVENT, ClickPoint { x, y });
     }
     true
 }
@@ -161,7 +179,6 @@ fn read_policy_input(
                     preview_visible: rt.overlay.preview_visible,
                     overlay_mode: rt.overlay.mode,
                     overlay_had_focus: rt.overlay.had_focus,
-                    hovered: rt.overlay.hover.hovered(),
                     game_window: GameWindowState::NotFound,
                 },
                 rt.overlay.applied_style,

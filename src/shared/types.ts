@@ -24,6 +24,7 @@ export type {
   MatchDecision,
   MayhemAugmentEvaluation,
   MayhemPickAdvice,
+  OfferedCard,
   PlayerGoldBreakdown,
   PurchaseKind,
   ScoredItemRecommendation,
@@ -47,6 +48,8 @@ export type {
   ResolvedItemRef,
   RunePageRecommendation,
 } from "./meta-types";
+
+import type { OfferedCard } from "./decision-types";
 
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
 
@@ -187,6 +190,8 @@ export interface MayhemStateSnapshot {
   readonly pickedAugments: readonly MayhemAugmentSnapshot[];
   readonly offeredAugments: readonly MayhemAugmentSnapshot[];
   readonly rerollsRemaining: number;
+  readonly cards: readonly OfferedCard[];
+  readonly detectionNote: string | null;
 }
 
 export interface InGameState {

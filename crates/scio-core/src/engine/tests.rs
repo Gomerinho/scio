@@ -2493,6 +2493,8 @@ fn ahri_sale_with(
         }],
         offered_augments: Vec::new(),
         rerolls_remaining: 0,
+        cards: Vec::new(),
+        detection_note: None,
     });
     Ok(evaluate_match(&game, GameMode::NormalDraft, &db, meta)
         .itemization

@@ -1,5 +1,7 @@
-import { setOverlayHitRegions, type HitRegion } from "../shared/ipc";
+import { setOverlayHitRegions, subscribeOverlayClick, type HitRegion } from "../shared/ipc";
 import { ALL_WIDGETS } from "./OverlayLayoutChrome";
+
+const MIN_MEASURE_INTERVAL_MS = 250;
 
 function measureHitRegions(): readonly HitRegion[] {
   return ALL_WIDGETS.flatMap((widget) =>
@@ -18,9 +20,11 @@ function measureHitRegions(): readonly HitRegion[] {
 
 export function publishHitRegions(): () => void {
   let lastSent = "";
-  let frame = 0;
+  let timer = 0;
+  let lastRun = 0;
   const publish = (): void => {
-    frame = 0;
+    timer = 0;
+    lastRun = performance.now();
     const regions = measureHitRegions();
     const serialized = JSON.stringify(regions);
     if (serialized !== lastSent) {
@@ -29,8 +33,8 @@ export function publishHitRegions(): () => void {
     }
   };
   const schedule = (): void => {
-    if (frame === 0) {
-      frame = window.requestAnimationFrame(publish);
+    if (timer === 0) {
+      timer = window.setTimeout(publish, Math.max(0, MIN_MEASURE_INTERVAL_MS - (performance.now() - lastRun)));
     }
   };
   const observer = new MutationObserver(schedule);
@@ -46,7 +50,22 @@ export function publishHitRegions(): () => void {
   return () => {
     observer.disconnect();
     window.removeEventListener("resize", schedule);
-    window.cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
     void setOverlayHitRegions([]);
+  };
+}
+
+export function forwardOverlayClicks(isLocked: () => boolean): () => void {
+  const unlisten = subscribeOverlayClick(({ x, y }) => {
+    if (!isLocked()) {
+      return;
+    }
+    const button = document.elementFromPoint(x * window.innerWidth, y * window.innerHeight)?.closest("button");
+    if (button?.disabled === false) {
+      button.click();
+    }
+  });
+  return () => {
+    void unlisten.then((stop) => { stop(); });
   };
 }

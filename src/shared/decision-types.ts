@@ -194,10 +194,17 @@ export interface MayhemAugmentEvaluation {
   readonly reason: string;
 }
 
+export interface OfferedCard {
+  readonly centerPermille: number;
+  readonly widthPermille: number;
+  readonly rerollAvailable: boolean;
+}
+
 export interface MayhemPickAdvice {
   readonly evaluations: readonly MayhemAugmentEvaluation[];
   readonly bestIndex: number | null;
   readonly shouldReroll: boolean;
+  readonly rerollIndices: readonly number[];
   readonly rerollReason: string;
 }
 

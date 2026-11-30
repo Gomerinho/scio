@@ -4,6 +4,7 @@ pub mod augment_watcher;
 pub mod connectors;
 pub mod error;
 pub mod logging;
+pub mod ocr;
 pub mod updater;
 pub mod window;
 
@@ -46,7 +47,8 @@ use scio_core::secrets::{
 };
 use scio_core::state::{
     AppPhase, AppSnapshot, ChampSelectState, GameMode, InGameState, MayhemAugmentSnapshot,
-    MockScenarioId, OverlayInteractionMode, OverlayStatus, OverlayVisibilityState, StateMachine,
+    MayhemStateSnapshot, MockScenarioId, OverlayInteractionMode, OverlayStatus,
+    OverlayVisibilityState, StateMachine,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -762,11 +764,15 @@ async fn get_ai_augment_advice(
     let champion = in_game
         .as_ref()
         .map_or("Jinx", |ig| ig.active_champion.as_str());
+    let available = in_game
+        .as_ref()
+        .and_then(|ig| ig.mayhem.as_ref())
+        .map_or_default(MayhemStateSnapshot::available_rerolls);
     let local = evaluate_offered_augments(
         champion,
         &offered,
         &picked,
-        rerolls_remaining,
+        (rerolls_remaining, &available),
         (threat.as_ref(), Some(&db), &synergies),
     );
     let ctx = build_augment_context(
@@ -960,6 +966,7 @@ async fn evaluate_mayhem_augments(
     offered: Vec<MayhemAugmentSnapshot>,
     picked: Vec<MayhemAugmentSnapshot>,
     rerolls_remaining: u8,
+    reroll_available: Option<Vec<bool>>,
 ) -> Result<MayhemPickAdvice, String> {
     let (in_game, mode) = controller
         .with_runtime(|rt| {
@@ -981,7 +988,7 @@ async fn evaluate_mayhem_augments(
         champion,
         &offered,
         &picked,
-        rerolls_remaining,
+        (rerolls_remaining, &reroll_available.unwrap_or_default()),
         (threat.as_ref(), Some(&db), &synergies),
     ))
 }

@@ -11,10 +11,10 @@
   - **Différence d'or d'équipe & Menace #1** : écart d'or calculé sur les inventaires réels, profil de dégâts ennemis pondéré et alertes prioritaires (*Anti-heal*, *Double Tank HP*, *Burst AP*).
   - **Timers d'objectifs épiques** *(Faille de l'invocateur)* : Dragon / Âme, Larves du Néant, Héraut de la Faille et Baron Nashor avec rappels visuels à `60s`, `30s` et `10s` et alerte sonore discrète optionnelle.
   - **Conseiller d'itemisation adaptative & panier au back** : ancrage sur le Core Build + winrates par slot, ordre prioritaire des composants et panier optimal calculé sur votre or exact en poche.
-  - **Tracker des sorts d'invocateur ennemis** : calcul automatique des cooldowns réels (Bottes de lucidité, Savoir cosmique, +70 Haste en ARAM/Mayhem), clic gauche pour démarrer, `-10s`, clic droit pour réinitialiser.
-  - **ARAM & ARAM: Mayhem** : modificateurs d'équilibrage du champion et aide au choix parmi 3 augments (+ décision *Reroll*), notés d'après le winrate OP.GG de l'augment sur le champion, avec classement complet par rareté. Les augments proposés sont **détectés automatiquement** par capture de la fenêtre du jeu (`PrintWindow`, sans lecture mémoire) et comparaison avec les icônes officielles du patch, uniquement quand un choix est attendu (début de partie, niveaux 7, 11 et 15) ; l'augment choisi est déduit de la carte restante à l'écran. La saisie manuelle reste disponible en secours.
+  - **Tracker des sorts d'invocateur ennemis** : calcul automatique des cooldowns réels (Bottes de lucidité, Savoir cosmique, +70 Haste en ARAM/Mayhem), clic gauche pour démarrer ou annuler (clic droit et molette en mode interactif).
+  - **ARAM & ARAM: Mayhem** : modificateurs d'équilibrage du champion et aide au choix parmi 3 augments (+ décision *Reroll*), notés d'après le winrate OP.GG de l'augment sur le champion, avec classement complet par rareté. Les augments proposés sont **détectés automatiquement** : une fine bande de l'écran de jeu est capturée (sans lecture mémoire) pour repérer les trois cartes, puis leurs titres sont lus par la reconnaissance de texte intégrée à Windows (FR et EN) et rapprochés des noms officiels du patch. Un badge « ★ MEILLEUR » est affiché au-dessus de chaque carte, avec les relances gratuites conseillées (chaque carte a la sienne). L'augment choisi est déduit de la carte survolée au moment du clic. La saisie manuelle reste disponible en secours.
 - **System Tray & instance unique** : fermer la fenêtre principale masque Scio dans la zone de notification Windows. Un clic sur l'icône, *« Ouvrir Scio »* ou une relance de l'exécutable réaffiche la fenêtre existante sans dupliquer le processus.
-- **Conforme Riot Games & Vanguard** : aucune lecture/écriture mémoire, aucune injection DirectX/DLL, aucune automatisation de draft ou matchmaking, aucune clé API Riot requise. Scio utilise uniquement l'API LCU locale, la Live Client Data API (`127.0.0.1:2999`) et, en *ARAM: Mayhem*, une capture d'image de la fenêtre du jeu pour reconnaître les augments.
+- **Conforme Riot Games & Vanguard** : aucune lecture/écriture mémoire, aucune injection DirectX/DLL, aucune automatisation de draft ou matchmaking, aucune clé API Riot requise. Scio utilise uniquement l'API LCU locale, la Live Client Data API (`127.0.0.1:2999`) et, en *ARAM: Mayhem*, la capture d'une bande de l'écran de jeu et la reconnaissance de texte Windows pour lire les augments.
 
 ---
 
@@ -60,7 +60,7 @@ Scio détecte automatiquement la fenêtre `League of Legends.exe` (multi-écrans
 
 ## Raccourcis globaux
 
-Par défaut, l'overlay laisse passer les clics vers le jeu. **Survoler un widget** (~0,1 s) affiche ses détails ; les sorts d'invocateur, les items et les augments deviennent alors cliquables sans que le jeu perde le focus. Un bouton de souris maintenu (déplacement, caméra) n'est jamais intercepté. Tous les raccourcis sont personnalisables dans *Paramètres → Raccourcis globaux* :
+Par défaut, l'overlay laisse passer les clics vers le jeu. **Survoler un widget** (~0,1 s) affiche ses détails ; un clic gauche sur un sort d'invocateur, un item ou un augment est relayé au widget (le jeu le reçoit aussi, sans perdre le focus). Le clic droit, la molette et un bouton maintenu (déplacement, caméra) ne sont jamais interceptés ; pour le clic droit et la molette, utiliser le mode interactif. Tous les raccourcis sont personnalisables dans *Paramètres → Raccourcis globaux* :
 
 | Raccourci par défaut | Action |
 | --- | --- |

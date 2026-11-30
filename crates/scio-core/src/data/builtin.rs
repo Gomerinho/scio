@@ -947,7 +947,6 @@ pub fn builtin_fallback_db() -> PatchDatabase {
                         "assets/ux/cherry/augments/icons/{}_small.png",
                         spec.api_name.replace('_', "")
                     ),
-                    icon_large: String::new(),
                 },
             )
         })

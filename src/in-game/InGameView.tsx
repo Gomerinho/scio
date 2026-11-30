@@ -31,6 +31,7 @@ export function InGameView(props: InGameViewProps): JSX.Element {
           aiProvider={props.ai.provider}
           aiPrefsKey={props.ai.prefsKey}
           interactive
+          badges={false}
           expanded
           showTopAugments={false}
           onRerollAugments={props.onRerollAugments}

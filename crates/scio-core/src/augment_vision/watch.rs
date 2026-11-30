@@ -1,123 +1,134 @@
-use std::time::Duration;
-
-use crate::augment_vision::templates::AugmentTemplates;
 use crate::data::types::PatchDatabase;
-use crate::state::MayhemAugmentSnapshot;
+use crate::state::{MayhemAugmentSnapshot, OfferedCard};
 
-pub type DetectedAugments = (Vec<MayhemAugmentSnapshot>, Vec<MayhemAugmentSnapshot>);
+const VANISH_OBSERVATIONS: u8 = 3;
 
-const CHOICE_LEVELS: [u8; 3] = [7, 11, 15];
-const ACTIVE_WINDOW_SEC: u32 = 120;
-const VANISH_FRAMES: u8 = 2;
-const OFFER_VISIBLE_INTERVAL: Duration = Duration::from_millis(250);
-const CHOICE_EXPECTED_INTERVAL: Duration = Duration::from_secs(1);
-const LATE_CHOICE_INTERVAL: Duration = Duration::from_secs(5);
+pub type Slots = [Option<u32>; 3];
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DetectedAugments {
+    pub offered: Vec<MayhemAugmentSnapshot>,
+    pub picked: Vec<MayhemAugmentSnapshot>,
+    pub cards: Vec<OfferedCard>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reading {
+    pub ids: Slots,
+    pub cards: [OfferedCard; 3],
+    pub hovered: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Closed {
+    ids: Slots,
+    pick: Option<u32>,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AugmentWatch {
-    offer: Option<[usize; 3]>,
-    pick_candidate: Option<usize>,
-    missing_frames: u8,
-    picked: Vec<usize>,
-    resolved_choices: u8,
-    expected_choices: u8,
-    offer_vanished: bool,
-    window_start_sec: u32,
+    offer: Option<Reading>,
+    missing: u8,
+    picked: Vec<u32>,
+    closed: Option<Closed>,
+}
+
+fn same_offer(closed: Slots, reopened: Slots) -> bool {
+    reopened.iter().any(Option::is_some)
+        && closed
+            .iter()
+            .zip(reopened)
+            .all(|(old, new)| new.is_none() || *old == new)
+}
+
+fn snapshot(id: u32, db: &PatchDatabase) -> Option<MayhemAugmentSnapshot> {
+    db.augments.get(&id).map(|aug| MayhemAugmentSnapshot {
+        id: aug.api_name.clone(),
+        name: aug.name.clone(),
+        tier: String::from(aug.rarity.label()),
+        summary: aug.description.clone(),
+    })
+}
+
+fn reading_placeholder() -> MayhemAugmentSnapshot {
+    MayhemAugmentSnapshot {
+        id: String::new(),
+        name: String::from("Lecture…"),
+        tier: String::new(),
+        summary: String::new(),
+    }
 }
 
 impl AugmentWatch {
-    pub fn capture_interval(&mut self, level: u8, game_time_sec: u32) -> Option<Duration> {
-        let reached = CHOICE_LEVELS
-            .iter()
-            .filter(|threshold| level >= **threshold)
-            .count();
-        let expected = 1 + u8::try_from(reached).unwrap_or(0);
-        if expected != self.expected_choices {
-            self.expected_choices = expected;
-            self.window_start_sec = game_time_sec;
-            self.offer_vanished = false;
-        }
-        if self.offer.is_some() {
-            self.window_start_sec = game_time_sec;
-            return Some(OFFER_VISIBLE_INTERVAL);
-        }
-        if self.resolved_choices >= expected {
-            return None;
-        }
-        let recent = game_time_sec.saturating_sub(self.window_start_sec) <= ACTIVE_WINDOW_SEC;
-        match (recent, self.offer_vanished) {
-            (true, _) => Some(CHOICE_EXPECTED_INTERVAL),
-            (false, true) => None,
-            (false, false) => Some(LATE_CHOICE_INTERVAL),
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.offer.is_some()
+    }
+
+    pub fn observe(&mut self, reading: Option<Reading>) {
+        match reading {
+            Some(reading) => self.on_visible(reading),
+            None => self.on_missing(),
         }
     }
 
-    pub fn observe(&mut self, slots: [Option<usize>; 3]) -> bool {
-        let before = (self.offer, self.picked.len());
-        match slots {
-            [Some(a), Some(b), Some(c)] => {
-                self.offer = Some([a, b, c]);
-                self.pick_candidate = None;
-                self.missing_frames = 0;
+    fn on_visible(&mut self, reading: Reading) {
+        if self.offer.is_none() {
+            if reading.ids.iter().all(Option::is_none) {
+                return;
             }
-            [None, None, None] => self.on_empty_frame(),
-            _ => self.on_partial_frame(slots),
+            self.reopen(reading.ids);
         }
-        before != (self.offer, self.picked.len())
+        self.missing = 0;
+        self.offer = Some(reading);
     }
 
-    fn on_partial_frame(&mut self, slots: [Option<usize>; 3]) {
-        self.missing_frames = 0;
+    fn reopen(&mut self, ids: Slots) {
+        let Some(closed) = self.closed.take() else {
+            return;
+        };
+        if closed.pick.is_some() && same_offer(closed.ids, ids) {
+            let _ = self.picked.pop();
+        }
+    }
+
+    fn on_missing(&mut self) {
         let Some(offer) = self.offer else {
             return;
         };
-        let kept: Vec<usize> = offer
-            .iter()
-            .zip(slots)
-            .filter(|(offered, seen)| *seen == Some(**offered))
-            .map(|(offered, _)| *offered)
-            .collect();
-        if slots.iter().flatten().count() > 1 {
-            self.offer = Some([0, 1, 2].map(|i| slots[i].unwrap_or(offer[i])));
-            self.pick_candidate = None;
-        } else if let [single] = kept.as_slice() {
-            self.pick_candidate = Some(*single);
-        }
-    }
-
-    fn on_empty_frame(&mut self) {
-        if self.offer.is_none() {
+        self.missing += 1;
+        if self.missing < VANISH_OBSERVATIONS {
             return;
         }
-        self.missing_frames += 1;
-        if self.missing_frames < VANISH_FRAMES {
-            return;
-        }
-        if let Some(picked) = self.pick_candidate.take() {
-            self.picked.push(picked);
-            self.resolved_choices = self.resolved_choices.saturating_add(1);
-        }
+        let pick = offer.hovered.and_then(|slot| offer.ids[slot]);
+        self.picked.extend(pick);
+        self.closed = Some(Closed {
+            ids: offer.ids,
+            pick,
+        });
         self.offer = None;
-        self.missing_frames = 0;
-        self.offer_vanished = true;
+        self.missing = 0;
     }
 
     #[must_use]
-    pub fn resolve(&self, templates: &AugmentTemplates, db: &PatchDatabase) -> DetectedAugments {
-        let offered = self
-            .offer
-            .and_then(|offer| {
-                offer
-                    .iter()
-                    .map(|icon| templates.augment(*icon, db))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .unwrap_or_default();
-        let picked = self
-            .picked
-            .iter()
-            .filter_map(|icon| templates.augment(*icon, db))
-            .collect();
-        (offered, picked)
+    pub fn resolve(&self, db: &PatchDatabase) -> DetectedAugments {
+        DetectedAugments {
+            offered: self.offer.map_or_else(Vec::new, |r| {
+                r.ids
+                    .map(|id| {
+                        id.and_then(|id| snapshot(id, db))
+                            .unwrap_or_else(reading_placeholder)
+                    })
+                    .to_vec()
+            }),
+            picked: self
+                .picked
+                .iter()
+                .filter_map(|id| snapshot(*id, db))
+                .collect(),
+            cards: self.offer.map_or_else(Vec::new, |r| r.cards.to_vec()),
+            note: None,
+        }
     }
 }

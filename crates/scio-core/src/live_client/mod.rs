@@ -374,6 +374,8 @@ impl LiveClientConnector {
                 picked_augments: Vec::new(),
                 offered_augments: Vec::new(),
                 rerolls_remaining: 0,
+                cards: Vec::new(),
+                detection_note: None,
             }),
         }
     }

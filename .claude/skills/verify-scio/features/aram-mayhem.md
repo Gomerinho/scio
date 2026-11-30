@@ -65,5 +65,5 @@ Preconditions: baseline, scénario `Veille`.
 
 - `Brasier` figure aussi dans le classement : prouver la correction par la capture de l'offre.
 - Chaque fenêtre garde sa propre correction manuelle ; seul le reroll est partagé.
-- La détection automatique par image est Windows uniquement.
+- La détection automatique (capture d'une bande d'écran + OCR Windows) est Windows uniquement ; les badges `★ MEILLEUR` remplacent le widget en mode verrouillé, y compris avec le scénario mock ; le widget complet revient en interactif.
 - Les noms trouvables dépendent du catalogue : `claquettes` existe dans le catalogue intégré, pas dans celui du patch 16.23.1.

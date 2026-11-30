@@ -19,7 +19,6 @@ const PICK_RATE_PRIOR: f32 = 0.15;
 const MAX_POPULARITY_BONUS: f32 = 0.5;
 const FULL_POPULARITY_PICK_RATE: f32 = 2.0;
 const UNKNOWN_AUGMENT_MAX_SCORE: f32 = 5.0;
-pub const SHARED_ICON_SEPARATOR: &str = " / ";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +38,7 @@ pub struct MayhemPickAdvice {
     pub evaluations: Vec<MayhemAugmentEvaluation>,
     pub best_index: Option<usize>,
     pub should_reroll: bool,
+    pub reroll_indices: Vec<usize>,
     pub reroll_reason: String,
 }
 
@@ -146,7 +146,7 @@ pub fn evaluate_offered_augments(
     champion_name: &str,
     offered: &[MayhemAugmentSnapshot],
     picked: &[MayhemAugmentSnapshot],
-    rerolls_remaining: u8,
+    rerolls: (u8, &[bool]),
     context: (
         Option<&EnemyThreatProfile>,
         Option<&PatchDatabase>,
@@ -163,6 +163,9 @@ pub fn evaluate_offered_augments(
     let evaluations: Vec<MayhemAugmentEvaluation> = offered
         .iter()
         .map(|aug| {
+            if aug.id.is_empty() {
+                return reading_evaluation(aug);
+            }
             let haystack = format!("{} {} {}", aug.id, aug.name, aug.summary).to_lowercase();
             let base = known_base(aug, synergies).unwrap_or_else(|| {
                 let (score, reason) = heuristic_base(aug, &haystack, profile);
@@ -183,51 +186,103 @@ pub fn evaluate_offered_augments(
     let best = evaluations
         .iter()
         .enumerate()
-        .max_by(|(_, a), (_, b)| a.score.total_cmp(&b.score));
-    let best_index = best.map(|(idx, _)| idx);
-    let best_score = best.map_or(0.0, |(_, item)| item.score);
-
-    let (should_reroll, reroll_reason) = if evaluations.is_empty() {
-        (false, String::from("Saisis les 3 augments proposées"))
-    } else if rerolls_remaining > 0 && best_score < REROLL_SCORE_THRESHOLD {
-        (
-            true,
-            format!(
-                "Meilleur choix faible ({best_score:.1}/10) — Reroll conseillé ({rerolls_remaining} restant)"
-            ),
-        )
-    } else if let Some((_, top)) = best {
-        (
-            false,
-            format!("Garder : {} ({:.1}/10)", top.name, top.score),
-        )
-    } else {
-        (false, String::new())
-    };
+        .filter(|(_, item)| !item.id.is_empty())
+        .max_by(|(_, a), (_, b)| a.score.total_cmp(&b.score))
+        .map(|(idx, item)| (idx, item.score, item.name.as_str()));
+    let (should_reroll, reroll_indices, reroll_reason) = reroll_advice(&evaluations, best, rerolls);
+    let best_index = best.map(|(idx, ..)| idx);
 
     MayhemPickAdvice {
         evaluations,
         best_index,
         should_reroll,
+        reroll_indices,
         reroll_reason,
     }
+}
+
+fn reading_evaluation(aug: &MayhemAugmentSnapshot) -> MayhemAugmentEvaluation {
+    MayhemAugmentEvaluation {
+        id: String::new(),
+        name: aug.name.clone(),
+        rarity: String::new(),
+        tier: String::from(tier_for_score(1.0)),
+        score: 1.0,
+        rank: None,
+        reason: String::from("Lecture en cours"),
+    }
+}
+
+fn card_list(indices: &[usize]) -> String {
+    let numbers: Vec<String> = indices.iter().map(|idx| (idx + 1).to_string()).collect();
+    match numbers.split_last() {
+        Some((last, rest)) if !rest.is_empty() => {
+            format!("les cartes {} et {last}", rest.join(", "))
+        }
+        _ => format!("la carte {}", numbers.join("")),
+    }
+}
+
+fn reroll_advice(
+    evaluations: &[MayhemAugmentEvaluation],
+    best: Option<(usize, f32, &str)>,
+    rerolls: (u8, &[bool]),
+) -> (bool, Vec<usize>, String) {
+    let (rerolls_remaining, available) = rerolls;
+    let Some((best_idx, best_score, best_name)) = best else {
+        let note = if evaluations.is_empty() {
+            "Saisis les 3 augments proposées"
+        } else {
+            "Lecture des augments en cours"
+        };
+        return (false, Vec::new(), String::from(note));
+    };
+    let keep = format!("{best_name} ({best_score:.1}/10)");
+    let weak = best_score < REROLL_SCORE_THRESHOLD;
+    if available.is_empty() {
+        return if rerolls_remaining > 0 && weak {
+            (
+                true,
+                Vec::new(),
+                format!(
+                    "Meilleur choix faible ({best_score:.1}/10) — Reroll conseillé ({rerolls_remaining} restant)"
+                ),
+            )
+        } else {
+            (false, Vec::new(), format!("Garder : {keep}"))
+        };
+    }
+    let others: Vec<usize> = evaluations
+        .iter()
+        .zip(available)
+        .enumerate()
+        .filter(|(idx, (item, free))| *idx != best_idx && **free && !item.id.is_empty())
+        .map(|(idx, _)| idx)
+        .collect();
+    if !others.is_empty() {
+        let reason = format!("Relance {} (gratuit), garde {keep}", card_list(&others));
+        return (false, others, reason);
+    }
+    if weak && available.get(best_idx) == Some(&true) {
+        let reason = format!(
+            "Meilleur choix faible ({best_score:.1}/10) — relance {} (gratuit)",
+            card_list(&[best_idx])
+        );
+        return (true, vec![best_idx], reason);
+    }
+    (false, Vec::new(), format!("Garder : {keep}"))
 }
 
 fn known_base(
     aug: &MayhemAugmentSnapshot,
     synergies: &[AugmentSynergy],
 ) -> Option<(f32, String, Option<u16>)> {
-    let names: Vec<&str> = aug.name.split(SHARED_ICON_SEPARATOR).collect();
+    let (id, name) = (&aug.id, &aug.name);
     let known = synergies
         .iter()
-        .filter(|syn| syn.api_name == aug.id || names.contains(&syn.name.as_str()))
+        .filter(|syn| syn.api_name == *id || syn.name == *name)
         .max_by(|a, b| a.pick_rate.total_cmp(&b.pick_rate))?;
-    let reason = if names.len() > 1 {
-        format!("Icône partagée, note de {} • {}", known.name, known.reason)
-    } else {
-        known.reason.clone()
-    };
-    Some((known.synergy_score, reason, known.rank))
+    Some((known.synergy_score, known.reason.clone(), known.rank))
 }
 
 fn heuristic_base(
@@ -571,20 +626,14 @@ mod tests {
 
         let offer = [
             aug(&shared.api_name, &shared.name, "Or", ""),
-            aug(
-                &shared.api_name,
-                &format!("{} / {}", shared.name, top.name),
-                "Or",
-                "",
-            ),
+            aug(&top.api_name, &top.name, "Or", ""),
             aug("inconnu", "Inconnu", "Prismatique", "vitesse d'attaque"),
         ];
         let advice =
-            evaluate_offered_augments("Jinx", &offer, &[], 0, (None, Some(&db), &synergies));
+            evaluate_offered_augments("Jinx", &offer, &[], (0, &[]), (None, Some(&db), &synergies));
         assert_eq!(advice.best_index, Some(1));
         assert!((advice.evaluations[0].score - shared.synergy_score).abs() < f32::EPSILON);
         assert!((advice.evaluations[1].score - top.synergy_score).abs() < f32::EPSILON);
-        assert!(advice.evaluations[1].reason.contains(&top.name));
         assert!((advice.evaluations[2].score - 5.0).abs() < f32::EPSILON);
     }
 
@@ -618,12 +667,27 @@ mod tests {
             ),
         ];
 
-        let strong =
-            evaluate_offered_augments("Jinx", &strong_offer, &picked, 2, (None, Some(&db), &[]));
+        let strong = evaluate_offered_augments(
+            "Jinx",
+            &strong_offer,
+            &picked,
+            (2, &[]),
+            (None, Some(&db), &[]),
+        );
         assert_eq!(strong.best_index, Some(1));
         assert!(!strong.should_reroll);
         assert!(strong.evaluations[1].score > strong.evaluations[0].score);
+    }
 
+    #[test]
+    fn legacy_reroll_rule_applies_when_cards_are_unknown() {
+        let db = builtin_fallback_db();
+        let picked = vec![aug(
+            "tap_dancer",
+            "Danseur de claquettes",
+            "Prismatique",
+            "Vitesse de déplacement et vitesse d'attaque",
+        )];
         let weak_offer = vec![
             aug(
                 "celestial_body",
@@ -644,13 +708,67 @@ mod tests {
                 "+25 % soins sur un allié",
             ),
         ];
-        let weak =
-            evaluate_offered_augments("Jinx", &weak_offer, &picked, 2, (None, Some(&db), &[]));
+        let weak = evaluate_offered_augments(
+            "Jinx",
+            &weak_offer,
+            &picked,
+            (2, &[]),
+            (None, Some(&db), &[]),
+        );
         assert!(weak.should_reroll);
         assert!(weak.reroll_reason.contains("Reroll"));
 
-        let no_rerolls =
-            evaluate_offered_augments("Jinx", &weak_offer, &picked, 0, (None, Some(&db), &[]));
+        let no_rerolls = evaluate_offered_augments(
+            "Jinx",
+            &weak_offer,
+            &picked,
+            (0, &[]),
+            (None, Some(&db), &[]),
+        );
         assert!(!no_rerolls.should_reroll);
+    }
+
+    #[test]
+    fn per_card_rerolls_skip_the_best_card_and_ignore_unread_slots() {
+        let db = builtin_fallback_db();
+        let offer = vec![
+            aug(
+                "witchful_thinking",
+                "Pensée magique",
+                "Argent",
+                "+70 puissance",
+            ),
+            aug("dual_wield", "Ambidextrie", "Prismatique", "Double attaque"),
+            aug("", "Lecture…", "", ""),
+        ];
+        let ctx = (None, Some(&db), &[][..]);
+        let free = evaluate_offered_augments("Jinx", &offer, &[], (3, &[true, true, true]), ctx);
+        assert_eq!(free.best_index, Some(1));
+        assert_eq!(free.reroll_indices, vec![0]);
+        assert!(!free.should_reroll);
+        assert!(free.reroll_reason.contains("Relance la carte 1"));
+        assert!((free.evaluations[2].score - 1.0).abs() < f32::EPSILON);
+        assert_eq!(free.evaluations[2].reason, "Lecture en cours");
+
+        let spent = evaluate_offered_augments("Jinx", &offer, &[], (1, &[false, true, false]), ctx);
+        assert!(spent.reroll_indices.is_empty() && !spent.should_reroll);
+
+        let weak = vec![
+            aug(
+                "witchful_thinking",
+                "Pensée magique",
+                "Argent",
+                "+70 puissance",
+            ),
+            aug(
+                "celestial_body",
+                "Corps céleste",
+                "Or",
+                "-10 % dégâts infligés",
+            ),
+        ];
+        let last = evaluate_offered_augments("Jinx", &weak, &[], (1, &[true, false]), ctx);
+        assert_eq!(last.reroll_indices, vec![last.best_index.unwrap_or(9)]);
+        assert!(last.should_reroll);
     }
 }

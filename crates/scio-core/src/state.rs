@@ -187,12 +187,34 @@ pub struct MayhemAugmentSnapshot {
     pub summary: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedCard {
+    pub center_permille: u16,
+    pub width_permille: u16,
+    pub reroll_available: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MayhemStateSnapshot {
     pub picked_augments: Vec<MayhemAugmentSnapshot>,
     pub offered_augments: Vec<MayhemAugmentSnapshot>,
     pub rerolls_remaining: u8,
+    #[serde(default)]
+    pub cards: Vec<OfferedCard>,
+    #[serde(default)]
+    pub detection_note: Option<String>,
+}
+
+impl MayhemStateSnapshot {
+    #[must_use]
+    pub fn available_rerolls(&self) -> Vec<bool> {
+        self.cards
+            .iter()
+            .map(|card| card.reroll_available)
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
