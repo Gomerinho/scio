@@ -7,7 +7,7 @@ use crate::data::types::GameMap;
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
-pub const META_CACHE_SCHEMA_VERSION: u8 = 4;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -194,6 +194,13 @@ pub struct BuildVariant {
     pub score: f32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorePath {
+    pub items: Vec<u32>,
+    pub games: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CounterMatchup {
@@ -239,6 +246,8 @@ pub struct MetaBuildData {
     pub rune_pages: Vec<RunePageRecommendation>,
     #[serde(default)]
     pub build_variants: Vec<BuildVariant>,
+    #[serde(default)]
+    pub core_paths: Vec<CorePath>,
     pub skill_priority: Vec<SkillKey>,
     pub skill_order: Vec<SkillKey>,
     pub summoner_spells: Option<[u32; 2]>,
@@ -264,6 +273,7 @@ impl MetaBuildData {
             rune_page: None,
             rune_pages: Vec::new(),
             build_variants: Vec::new(),
+            core_paths: Vec::new(),
             skill_priority: Vec::new(),
             skill_order: Vec::new(),
             summoner_spells: None,
@@ -273,7 +283,7 @@ impl MetaBuildData {
     }
 }
 
-fn u32_count_to_f32(val: u32) -> f32 {
+pub(crate) fn count_to_f32(val: u32) -> f32 {
     let high = f32::from(u16::try_from(val >> 16).unwrap_or(u16::MAX));
     let low = f32::from(u16::try_from(val & 0xFFFF).unwrap_or(u16::MAX));
     high.mul_add(65_536.0, low)
@@ -289,7 +299,7 @@ pub fn bayesian_smooth_win_rate(
     let clamped_raw = raw_win_rate.clamp(0.0, 1.0);
     let clamped_prior = prior_win_rate.clamp(0.0, 1.0);
     let weight = prior_weight.max(1.0);
-    let sample = u32_count_to_f32(games);
+    let sample = count_to_f32(games);
     clamped_prior.mul_add(weight, clamped_raw * sample) / (sample + weight)
 }
 
@@ -308,7 +318,7 @@ pub fn weighted_meta_score(
         prior_win_rate,
         DEFAULT_BAYESIAN_PRIOR_WEIGHT,
     );
-    let sample = u32_count_to_f32(games);
+    let sample = count_to_f32(games);
     let low_sample_gap = 1.0 - (sample / 100.0).min(1.0);
     let low_sample_penalty = low_sample_gap * low_sample_gap * 0.14;
     let volume_bonus = (sample.ln_1p() / LN_REF_GAMES).clamp(0.0, 1.15) * 0.05;

@@ -16,6 +16,7 @@ use crate::meta::types::{
 
 const QWIK_START: &str = r#"<script type="qwik/json">"#;
 const QWIK_END: &str = "</script>";
+const PLACEHOLDER_BOOTS: [u32; 2] = [1001, 9999];
 const MAX_VARIANTS: usize = 3;
 
 #[derive(Debug, Clone)]
@@ -37,7 +38,7 @@ impl LolalyticsProvider {
             other => other,
         };
         if query.role.is_aram_like() {
-            return format!("https://lolalytics.com/lol/{slug}/aram/build/");
+            return format!("https://lolalytics.com/lol/{slug}/aram/build/?tier=all&patch=30");
         }
         let lane = query.role.lolalytics_lane();
         let tier = elo_tier_slug(query.elo);
@@ -89,6 +90,7 @@ impl LolalyticsProvider {
             rune_page,
             rune_pages,
             build_variants,
+            core_paths: Vec::new(),
             skill_priority: Vec::new(),
             skill_order: Vec::new(),
             summoner_spells: None,
@@ -121,7 +123,8 @@ fn extract_build_slots(
     let mut slot_priors = BTreeMap::new();
     for (field, slot) in slot_keys {
         if let Some(raw_slot) = build_obj.get(field) {
-            let stats = parse_slot_entries(raw_slot, objs, baseline_wr);
+            let mut stats = parse_slot_entries(raw_slot, objs, baseline_wr);
+            stats.retain(|stat| !PLACEHOLDER_BOOTS.contains(&stat.item_id));
             if !stats.is_empty() {
                 let _ = slot_priors.insert(slot, stats);
             }

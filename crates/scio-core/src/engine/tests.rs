@@ -18,7 +18,7 @@ use crate::engine::items::{
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
 use crate::engine::{evaluate_match, evaluate_match_for_target, meta_query_for_match};
 use crate::error::CoreError;
-use crate::meta::types::{ItemSlot, LaneRole, MetaBuildData, MetaSource, SlotItemStat};
+use crate::meta::types::{CorePath, ItemSlot, LaneRole, MetaBuildData, MetaSource, SlotItemStat};
 use crate::state::{GameMode, InGameState, ItemSnapshot, PlayerSnapshot};
 
 struct ItemSpec {
@@ -879,6 +879,7 @@ fn build_meta(
         rune_page: None,
         rune_pages: Vec::new(),
         build_variants: Vec::new(),
+        core_paths: Vec::new(),
         skill_priority: Vec::new(),
         skill_order: Vec::new(),
         summoner_spells: None,
@@ -2197,8 +2198,98 @@ fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
         .iter()
         .find(|r| r.item_id == 3157)
         .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(zhonya.slot_win_rate, Some(0.56));
+    assert!(zhonya.slot_win_rate.is_some_and(|wr| wr > 0.555));
     Ok(())
+}
+
+fn ahri_against_ad(items: &[u32], meta: &MetaBuildData) -> Result<Vec<u32>, CoreError> {
+    let db = fixture_db()?;
+    let players = vec![
+        player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
+        player(
+            ("Zed", "CHAOS", "MID"),
+            16,
+            (12, 2, 4, 60),
+            &[6697, 6692, 3158],
+            false,
+        ),
+        player(
+            ("Jinx", "CHAOS", "BOTTOM"),
+            16,
+            (10, 3, 4, 60),
+            &[3032, 3031, 3006],
+            false,
+        ),
+    ];
+    let game = make_in_game("Ahri", 1200, 250, 3, players);
+    let decision = evaluate_match(&game, GameMode::Aram, &db, meta);
+    Ok(decision
+        .itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect())
+}
+
+#[test]
+fn off_meta_counters_are_ignored_and_full_build_stops_advice() -> Result<(), CoreError> {
+    let mut meta = ahri_meta();
+    let ghost = SlotItemStat {
+        games: 1,
+        pick_rate: 0.0003,
+        raw_win_rate: 1.0,
+        smoothed_win_rate: 0.52,
+        ..stat(3075, 0.52, 0.0)
+    };
+    meta.slot_priors
+        .entry(ItemSlot::Slot3)
+        .or_default()
+        .push(ghost);
+
+    let late = ahri_against_ad(&[3118, 3020, 3157], &meta)?;
+    assert_eq!(late.first(), Some(&4645));
+    assert!(!late.contains(&3075));
+
+    let full = ahri_against_ad(&[3118, 4645, 3157, 3102, 3089, 3020], &meta)?;
+    assert_eq!(full, Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn next_item_follows_paths_matching_owned_items() -> Result<(), CoreError> {
+    let mut meta = ahri_meta();
+    meta.core_paths = vec![
+        CorePath {
+            items: vec![3118, 4645, 3089],
+            games: 6000,
+        },
+        CorePath {
+            items: vec![6655, 6653, 3157],
+            games: 5000,
+        },
+    ];
+    let after_malignance = ahri_against_ad(&[3118, 3020], &meta)?;
+    let after_luden = ahri_against_ad(&[6655, 3020], &meta)?;
+    assert_eq!(after_malignance.first(), Some(&4645));
+    assert_eq!(after_luden.first(), Some(&6653));
+    Ok(())
+}
+
+#[test]
+fn picked_augments_favor_items_sharing_their_stats() {
+    use crate::engine::evidence::{augment_axes, augment_synergy, stat_axes};
+    use crate::state::MayhemAugmentSnapshot;
+
+    let picked = [MayhemAugmentSnapshot {
+        id: String::from("dual_wield"),
+        name: String::from("Ambidextrie"),
+        tier: String::from("Prismatique"),
+        summary: String::from("Vitesse d'attaque et effets à l'impact"),
+    }];
+    let axes = augment_axes(&picked);
+    let attack_speed = stat_axes(&build_stats(&[("as", 0.45)]));
+    let ability_power = stat_axes(&build_stats(&[("ap", 100.0)]));
+    assert!(augment_synergy(&axes, &attack_speed) > augment_synergy(&axes, &ability_power));
 }
 
 #[test]

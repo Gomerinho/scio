@@ -1,13 +1,18 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::data::types::{
-    ChampionArchetype, ChampionProfile, FunctionalTag, GameMap, ItemEntry, ItemTier, PatchDatabase,
+    ChampionArchetype, ChampionProfile, ExclusivityGroup, FunctionalTag, GameMap, ItemEntry,
+    ItemTier, PatchDatabase,
+};
+use crate::engine::evidence::{
+    ItemEvidence, StatAxes, augment_axes, augment_synergy, champion_axes, champion_item_pool,
+    durability_share, kit_fit, stat_axes, weigh_candidates,
 };
 use crate::engine::gold::normalize_role;
 use crate::engine::threat::EnemyThreatProfile;
-use crate::meta::types::{ItemSlot, MetaBuildData, MetaSource, SlotItemStat};
+use crate::meta::types::{ItemSlot, MetaBuildData};
 use crate::state::InGameState;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,7 +73,11 @@ pub struct ItemizationContext<'a> {
     pub meta: &'a MetaBuildData,
 }
 
-const MIN_TRUSTED_POOL: usize = 6;
+const SNOWBALL_ONLY_ITEM: u32 = 3041;
+const MAX_BUILD_SLOTS: usize = 6;
+const AUGMENT_WEIGHT: f32 = 0.10;
+const HINT_ONLY_PRIORITY: f32 = 0.60;
+const SOLID_POPULARITY: f32 = 0.30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DamageAffinity {
@@ -86,13 +95,21 @@ struct ChampionIdentity {
     is_assassin: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct ScorePoolParams {
+#[derive(Debug)]
+struct ScorePoolParams<'a> {
     identity: ChampionIdentity,
     slot: ItemSlot,
-    next_core: Option<u32>,
+    evidence: &'a BTreeMap<u32, ItemEvidence>,
     is_boots: bool,
     limit: usize,
+}
+
+#[derive(Debug)]
+struct BuildContext {
+    axes: StatAxes,
+    augments: StatAxes,
+    covered: BTreeSet<&'static str>,
+    covered_factor: f32,
 }
 
 #[derive(Debug)]
@@ -116,14 +133,32 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
 
     let completed_legendaries = count_completed_legendaries(&owned_ids, db);
     let target_slot = slot_from_completed_count(completed_legendaries);
-    let recommended_items =
-        score_legendaries(ctx, db, &owned_ids, (identity, pool.as_ref()), target_slot);
+    let build_complete = is_build_complete(ctx, &owned_ids, local_role, db);
+    let build = build_context(ctx, db, &owned_ids, identity);
+    let candidates = if build_complete {
+        BTreeSet::new()
+    } else {
+        collect_legendary_candidates(ctx, db, &owned_ids, (identity, pool.as_ref()))
+    };
+    let evidence = weigh_candidates(ctx.meta, db, &owned_ids, &candidates, target_slot);
+    let recommended_items = score_candidate_pool(
+        ctx,
+        db,
+        (&owned_ids, &build),
+        &ScorePoolParams {
+            identity,
+            slot: target_slot,
+            evidence: &evidence,
+            is_boots: false,
+            limit: 5,
+        },
+    );
 
     let has_completed_boots = owned_ids.iter().any(|&id| is_completed_boots(id, db));
-    let boots_candidates = if has_completed_boots {
+    let boots_candidates = if has_completed_boots || build_complete {
         Vec::new()
     } else {
-        score_boots(ctx, db, &owned_ids, identity)
+        score_boots(ctx, db, (&owned_ids, &build), (identity, pool.as_ref()))
     };
     let boots_recommendation = boots_candidates.first().cloned();
     let legendary_in_progress = recommended_items
@@ -138,7 +173,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         db,
         &owned_ids,
         (identity, local_level, completed_legendaries),
-        (top_target, pool.as_ref()),
+        (top_target, pool.as_ref(), &evidence),
     );
 
     ItemizationAdvice {
@@ -157,33 +192,72 @@ const fn committed_gold(item: &ScoredItemRecommendation) -> u32 {
     if started { spent } else { 0 }
 }
 
-fn champion_item_pool(meta: &MetaBuildData) -> Option<BTreeSet<u32>> {
-    if matches!(
-        meta.source,
-        MetaSource::LocalPreset | MetaSource::LcuFallback
-    ) {
-        return None;
+fn soften_fringe_sittings(
+    sittings: &mut [SittingComponentRecommendation],
+    evidence: &BTreeMap<u32, ItemEvidence>,
+) {
+    for sitting in sittings {
+        let solid = sitting
+            .upgrades_into
+            .and_then(|id| evidence.get(&id))
+            .is_some_and(|e| e.popularity >= SOLID_POPULARITY);
+        if !solid {
+            sitting.priority = sitting.priority.min(HINT_ONLY_PRIORITY);
+        }
     }
-    let pool: BTreeSet<u32> = meta
-        .core_items
-        .iter()
-        .chain(meta.slot_priors.values().flatten().map(|s| &s.item_id))
-        .chain(
-            meta.build_variants
-                .iter()
-                .flat_map(|v| v.core_items.iter().chain(&v.boots_items)),
-        )
-        .copied()
-        .collect();
-    (pool.len() >= MIN_TRUSTED_POOL).then_some(pool)
 }
 
-const fn slot_weights(slot: ItemSlot) -> (f32, f32) {
+fn is_build_complete(
+    ctx: &ItemizationContext<'_>,
+    owned_ids: &[u32],
+    role: &str,
+    db: &PatchDatabase,
+) -> bool {
+    let permanent = owned_ids
+        .iter()
+        .filter(|&&id| {
+            db.item(id).is_some_and(|e| {
+                e.tier == ItemTier::Legendary || e.exclusivity.contains(&ExclusivityGroup::Support)
+            })
+        })
+        .count();
+    let has_boots = owned_ids.iter().any(|&id| is_completed_boots(id, db));
+    let boots_have_own_slot = ctx.map == GameMap::SummonersRift && normalize_role(role) == "BOTTOM";
+    let boots_slot = usize::from(has_boots && !boots_have_own_slot);
+    permanent + boots_slot >= MAX_BUILD_SLOTS
+}
+
+fn build_context(
+    ctx: &ItemizationContext<'_>,
+    db: &PatchDatabase,
+    owned_ids: &[u32],
+    identity: ChampionIdentity,
+) -> BuildContext {
+    let axes = champion_axes(ctx.meta, db, owned_ids);
+    let mut hits = Vec::new();
+    for entry in owned_ids.iter().filter_map(|&id| db.item(id)) {
+        if entry.tier == ItemTier::Legendary {
+            collect_defensive_matches(entry, ctx.threat, &mut hits);
+            collect_offensive_matches(entry, ctx.threat, identity, false, &mut hits);
+        }
+    }
+    BuildContext {
+        axes,
+        augments: ctx
+            .in_game
+            .mayhem
+            .as_ref()
+            .map_or_default(|m| augment_axes(&m.picked_augments)),
+        covered: hits.into_iter().map(|(_, label)| label).collect(),
+        covered_factor: durability_share(&axes).mul_add(0.75, 0.25),
+    }
+}
+
+const fn threat_weight(slot: ItemSlot) -> f32 {
     match slot {
-        ItemSlot::Slot1 => (0.90, 0.10),
-        ItemSlot::Slot2 => (0.75, 0.25),
-        ItemSlot::Slot3 | ItemSlot::Slot4 | ItemSlot::Slot5 => (0.40, 0.60),
-        ItemSlot::Boots => (0.25, 0.75),
+        ItemSlot::Slot1 => 0.08,
+        ItemSlot::Slot2 => 0.20,
+        ItemSlot::Slot3 | ItemSlot::Slot4 | ItemSlot::Slot5 | ItemSlot::Boots => 0.48,
     }
 }
 
@@ -261,79 +335,16 @@ fn resolve_identity(
     }
 }
 
-fn score_legendaries(
-    ctx: &ItemizationContext<'_>,
-    db: &PatchDatabase,
-    owned_ids: &[u32],
-    champion: (ChampionIdentity, Option<&BTreeSet<u32>>),
-    slot: ItemSlot,
-) -> Vec<ScoredItemRecommendation> {
-    let (identity, pool) = champion;
-    let candidates = collect_legendary_candidates(ctx, db, owned_ids, (identity, pool), slot);
-    let next_core = ctx
-        .meta
-        .core_items
-        .iter()
-        .copied()
-        .find(|id| !owned_ids.contains(id));
-
-    score_candidate_pool(
-        ctx,
-        db,
-        owned_ids,
-        candidates,
-        ScorePoolParams {
-            identity,
-            slot,
-            next_core,
-            is_boots: false,
-            limit: 5,
-        },
-    )
-}
-
 fn score_candidate_pool(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
-    owned_ids: &[u32],
-    candidates: BTreeSet<u32>,
-    params: ScorePoolParams,
+    state: (&[u32], &BuildContext),
+    params: &ScorePoolParams<'_>,
 ) -> Vec<ScoredItemRecommendation> {
-    let (alpha, beta) = slot_weights(params.slot);
-    let mut scored: Vec<ScoredItemRecommendation> = candidates
-        .into_iter()
-        .filter_map(|id| {
-            let entry = db.item(id)?;
-            let remaining = db.remaining_cost(id, owned_ids)?;
-            let stat = lookup_slot_stat(ctx.meta, params.slot, id);
-            let core_wr = compute_core_wr_score(id, params.slot, params.next_core, stat, ctx.meta);
-            let threat_eval =
-                compute_threat_match(entry, ctx.threat, params.identity, params.is_boots);
-            let progress = if params.is_boots {
-                0.0
-            } else {
-                compute_progress_bonus(entry.gold.total, remaining)
-            };
-            let score = alpha
-                .mul_add(core_wr, beta.mul_add(threat_eval.score, progress))
-                .clamp(0.0, 1.5);
-            let (short_reason, detailed_reason) =
-                format_item_reasons(entry, &threat_eval, stat, ctx.threat, params.slot);
-
-            Some(ScoredItemRecommendation {
-                item_id: id,
-                name: entry.name.clone(),
-                total_gold: entry.gold.total,
-                remaining_cost: remaining,
-                score,
-                core_wr_score: core_wr,
-                threat_match_score: threat_eval.score,
-                progress_bonus: progress,
-                slot_win_rate: stat.map(|s| s.smoothed_win_rate),
-                short_reason,
-                detailed_reason,
-            })
-        })
+    let mut scored: Vec<ScoredItemRecommendation> = params
+        .evidence
+        .iter()
+        .filter_map(|(&id, evidence)| score_candidate(ctx, db, state, params, (id, evidence)))
         .collect();
 
     let commitment = |item: &ScoredItemRecommendation| {
@@ -356,44 +367,80 @@ fn score_candidate_pool(
     scored
 }
 
+fn score_candidate(
+    ctx: &ItemizationContext<'_>,
+    db: &PatchDatabase,
+    state: (&[u32], &BuildContext),
+    params: &ScorePoolParams<'_>,
+    candidate: (u32, &ItemEvidence),
+) -> Option<ScoredItemRecommendation> {
+    let (owned_ids, build) = state;
+    let (id, evidence) = candidate;
+    let entry = db.item(id)?;
+    let remaining = db.remaining_cost(id, owned_ids)?;
+    let axes = stat_axes(&entry.stats);
+    let fit = if params.is_boots {
+        1.0
+    } else {
+        kit_fit(&build.axes, &axes)
+    };
+    let mut threat = compute_threat_match(entry, ctx.threat, params, build);
+    threat.score *= fit;
+    let core_wr = evidence.score();
+    let threat_part = threat_weight(params.slot) * threat.score;
+    let augment_part = AUGMENT_WEIGHT * augment_synergy(&build.augments, &axes);
+    let progress = if params.is_boots {
+        0.0
+    } else {
+        compute_progress_bonus(entry.gold.total, remaining)
+    };
+    let (short_reason, detailed_reason) =
+        format_item_reasons(entry, &threat, evidence, ctx.threat, threat_part);
+
+    Some(ScoredItemRecommendation {
+        item_id: id,
+        name: entry.name.clone(),
+        total_gold: entry.gold.total,
+        remaining_cost: remaining,
+        score: (core_wr + threat_part + augment_part + progress).clamp(0.0, 1.5),
+        core_wr_score: core_wr,
+        threat_match_score: threat.score,
+        progress_bonus: progress,
+        slot_win_rate: evidence.win_rate,
+        short_reason,
+        detailed_reason,
+    })
+}
+
 fn collect_legendary_candidates(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
     champion: (ChampionIdentity, Option<&BTreeSet<u32>>),
-    slot: ItemSlot,
 ) -> BTreeSet<u32> {
     let (identity, pool) = champion;
-    let mut ids = BTreeSet::new();
-    for &id in &ctx.meta.core_items {
-        let _ = ids.insert(id);
-    }
-    if let Some(stats) = ctx.meta.slot_priors.get(&slot) {
-        for stat in stats {
-            let _ = ids.insert(stat.item_id);
-        }
-    }
-    if matches!(slot, ItemSlot::Slot3 | ItemSlot::Slot4 | ItemSlot::Slot5) {
-        for late_slot in [ItemSlot::Slot3, ItemSlot::Slot4, ItemSlot::Slot5] {
-            if let Some(stats) = ctx.meta.slot_priors.get(&late_slot) {
-                for stat in stats {
-                    let _ = ids.insert(stat.item_id);
-                }
-            }
-        }
-    }
-    for entry in db.purchasable_items(ctx.map) {
-        if entry.tier == ItemTier::Legendary
-            && pool.is_none_or(|p| p.contains(&entry.id))
-            && is_situational_fit(entry, identity)
-        {
-            let _ = ids.insert(entry.id);
-        }
-    }
+    let known = ctx
+        .meta
+        .core_items
+        .iter()
+        .copied()
+        .chain(ctx.meta.slot_priors.values().flatten().map(|s| s.item_id));
+    let ids: BTreeSet<u32> = pool.map_or_else(
+        || {
+            let situational = db
+                .purchasable_items(ctx.map)
+                .into_iter()
+                .filter(|entry| is_situational_fit(entry, identity))
+                .map(|entry| entry.id);
+            known.chain(situational).collect()
+        },
+        Clone::clone,
+    );
 
     ids.into_iter()
         .filter(|&id| {
-            db.item(id).is_some_and(|e| e.tier == ItemTier::Legendary)
+            id != SNOWBALL_ONLY_ITEM
+                && db.item(id).is_some_and(|e| e.tier == ItemTier::Legendary)
                 && db.can_purchase_item(id, owned_ids, ctx.map).is_ok()
         })
         .collect()
@@ -441,9 +488,11 @@ fn is_situational_fit(entry: &ItemEntry, identity: ChampionIdentity) -> bool {
 fn score_boots(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
-    owned_ids: &[u32],
-    identity: ChampionIdentity,
+    state: (&[u32], &BuildContext),
+    champion: (ChampionIdentity, Option<&BTreeSet<u32>>),
 ) -> Vec<ScoredItemRecommendation> {
+    let (owned_ids, _) = state;
+    let (identity, pool) = champion;
     let mut ids = BTreeSet::new();
     if let Some(stats) = ctx.meta.slot_priors.get(&ItemSlot::Boots) {
         for stat in stats {
@@ -459,19 +508,21 @@ fn score_boots(
     let valid: BTreeSet<u32> = ids
         .into_iter()
         .filter(|&id| {
-            is_tier2_boots_candidate(id, db) && db.can_purchase_item(id, owned_ids, ctx.map).is_ok()
+            is_tier2_boots_candidate(id, db)
+                && pool.is_none_or(|p| p.contains(&id))
+                && db.can_purchase_item(id, owned_ids, ctx.map).is_ok()
         })
         .collect();
 
+    let evidence = weigh_candidates(ctx.meta, db, owned_ids, &valid, ItemSlot::Boots);
     score_candidate_pool(
         ctx,
         db,
-        owned_ids,
-        valid,
-        ScorePoolParams {
+        state,
+        &ScorePoolParams {
             identity,
             slot: ItemSlot::Boots,
-            next_core: None,
+            evidence: &evidence,
             is_boots: true,
             limit: 3,
         },
@@ -490,54 +541,6 @@ fn is_boots_fit(entry: &ItemEntry, identity: ChampionIdentity) -> bool {
     }
 }
 
-fn lookup_slot_stat(meta: &MetaBuildData, slot: ItemSlot, item_id: u32) -> Option<&SlotItemStat> {
-    if let Some(found) = meta
-        .slot_priors
-        .get(&slot)
-        .and_then(|list| list.iter().find(|s| s.item_id == item_id))
-    {
-        return Some(found);
-    }
-    if slot == ItemSlot::Boots {
-        return None;
-    }
-    meta.slot_priors
-        .iter()
-        .filter(|&(s, _)| *s != ItemSlot::Boots)
-        .flat_map(|(_, list)| list.iter())
-        .filter(|st| st.item_id == item_id)
-        .max_by_key(|st| st.games)
-}
-
-fn compute_core_wr_score(
-    item_id: u32,
-    slot: ItemSlot,
-    next_core: Option<u32>,
-    stat: Option<&SlotItemStat>,
-    meta: &MetaBuildData,
-) -> f32 {
-    let wr_score = stat.map_or(0.38, |st| {
-        let delta = st.smoothed_win_rate - meta.baseline_win_rate;
-        let pick_bonus = (st.pick_rate * 0.16).clamp(0.0, 0.08);
-        delta.mul_add(5.0, 0.56).clamp(0.20, 0.92) + pick_bonus
-    });
-
-    let core_bonus = if slot == ItemSlot::Boots {
-        0.0
-    } else {
-        match slot {
-            ItemSlot::Slot1 if meta.core_items.first().copied() == Some(item_id) => 0.44,
-            ItemSlot::Slot2 if meta.core_items.get(1).copied() == Some(item_id) => 0.36,
-            ItemSlot::Slot1 | ItemSlot::Slot2 if next_core == Some(item_id) => 0.36,
-            ItemSlot::Slot3 if meta.core_items.get(2).copied() == Some(item_id) => 0.10,
-            _ if meta.core_items.contains(&item_id) => 0.08,
-            _ => 0.0,
-        }
-    };
-
-    wr_score.mul_add(0.58, core_bonus).clamp(0.0, 1.0)
-}
-
 fn compute_progress_bonus(total_gold: u32, remaining_cost: u32) -> f32 {
     if total_gold == 0 || remaining_cost >= total_gold {
         return 0.0;
@@ -550,19 +553,24 @@ fn compute_progress_bonus(total_gold: u32, remaining_cost: u32) -> f32 {
 fn compute_threat_match(
     entry: &ItemEntry,
     threat: &EnemyThreatProfile,
-    identity: ChampionIdentity,
-    is_boots: bool,
+    params: &ScorePoolParams<'_>,
+    build: &BuildContext,
 ) -> ThreatEval {
-    let mut hits: Vec<(f32, &str)> = Vec::new();
+    let mut hits: Vec<(f32, &'static str)> = Vec::new();
     collect_defensive_matches(entry, threat, &mut hits);
-    collect_offensive_matches(entry, threat, identity, is_boots, &mut hits);
+    collect_offensive_matches(entry, threat, params.identity, params.is_boots, &mut hits);
+    for (score, label) in &mut hits {
+        if build.covered.contains(label) {
+            *score *= build.covered_factor;
+        }
+    }
 
     hits.sort_by(|a, b| b.0.total_cmp(&a.0));
     let strong_hits = u8::try_from(hits.iter().filter(|&&(s, _)| s >= 0.34).count()).unwrap_or(0);
     let primary = hits.first().map_or(0.0, |&(s, _)| s);
     let secondary = hits.get(1).map_or(0.0, |&(s, _)| s);
     let dual_bonus = if strong_hits >= 2 { 0.12 } else { 0.0 };
-    let score = 0.68_f32
+    let score = 0.85_f32
         .mul_add(primary, 0.24_f32.mul_add(secondary, dual_bonus))
         .clamp(0.0, 1.0);
 
@@ -652,11 +660,13 @@ fn collect_offensive_boots_match(
 ) {
     let calm_defense = threat.burst_ad < 0.45 && threat.burst_ap < 0.45 && threat.hard_cc < 0.55;
     if entry.id == 3020 && identity.affinity == DamageAffinity::Magic && threat.mr_stacking < 0.50 {
-        let bonus = if calm_defense { 0.62 } else { 0.28 };
-        hits.push((bonus, "Burst magique"));
+        if calm_defense {
+            hits.push((0.62, "Burst magique"));
+        }
     } else if entry.id == 3006 && identity.is_marksman {
-        let bonus = if calm_defense { 0.62 } else { 0.28 };
-        hits.push((bonus, "DPS attaque"));
+        if calm_defense {
+            hits.push((0.62, "DPS attaque"));
+        }
     } else if entry.id == 3158 && calm_defense {
         hits.push((0.46, "Tempo sorts"));
     } else if entry.id == 3009 && threat.poke >= 0.55 {
@@ -667,72 +677,64 @@ fn collect_offensive_boots_match(
 fn format_item_reasons(
     entry: &ItemEntry,
     eval: &ThreatEval,
-    stat: Option<&SlotItemStat>,
+    evidence: &ItemEvidence,
     threat: &EnemyThreatProfile,
-    slot: ItemSlot,
+    threat_part: f32,
 ) -> (String, String) {
-    let short_reason = build_short_reason(eval, stat, threat, slot);
-    let wr_part = stat.map_or_else(String::new, |st| {
-        let pct = (st.smoothed_win_rate * 100.0).round();
-        format!("WR slot {pct:.0}%")
-    });
-    let detailed_reason = if entry.passive_summary.is_empty() {
-        if wr_part.is_empty() {
-            short_reason.clone()
-        } else {
-            format!("{short_reason} — {wr_part}")
-        }
-    } else if wr_part.is_empty() {
-        format!("{short_reason} — {}", entry.passive_summary)
+    let popularity = popularity_label(evidence);
+    let short_reason = if threat_part >= 0.10 {
+        build_threat_reason(eval, threat).unwrap_or_else(|| popularity.clone())
     } else {
-        format!("{short_reason} ({wr_part}) — {}", entry.passive_summary)
+        popularity.clone()
+    };
+    let lead = if short_reason == popularity {
+        popularity
+    } else {
+        format!("{short_reason} ({popularity})")
+    };
+    let detailed_reason = if entry.passive_summary.is_empty() {
+        lead
+    } else {
+        format!("{lead} — {}", entry.passive_summary)
     };
     (short_reason, detailed_reason)
 }
 
-fn build_short_reason(
-    eval: &ThreatEval,
-    stat: Option<&SlotItemStat>,
-    threat: &EnemyThreatProfile,
-    slot: ItemSlot,
-) -> String {
+fn popularity_label(evidence: &ItemEvidence) -> String {
+    let Some(win_rate) = evidence.win_rate else {
+        return String::from("Core champion");
+    };
+    let pick = (evidence.pick_rate * 100.0).round();
+    let wr = (win_rate * 100.0).round();
+    format!("Joué {pick:.0}% • WR {wr:.0}%")
+}
+
+fn build_threat_reason(eval: &ThreatEval, threat: &EnemyThreatProfile) -> Option<String> {
+    let first = eval.top_reason.as_ref()?;
     if eval.matched_count >= 2
-        && let (Some(first), Some(second)) = (&eval.top_reason, &eval.second_reason)
+        && let Some(second) = &eval.second_reason
     {
-        return format!("{first} + {second}");
+        return Some(format!("{first} + {second}"));
     }
-    if eval.score >= 0.28
-        && let Some(first) = &eval.top_reason
-    {
-        if first == "Anti-AP" {
-            let pct = (threat.magic_share * 100.0).round();
-            if let Some(primary) = &threat.primary_threat
-                && primary.damage_profile.magic >= 0.50
-            {
-                return format!(
-                    "{pct:.0}% AP • {} {}/{}",
-                    primary.champion, primary.kills, primary.deaths
-                );
-            }
-            return format!("{pct:.0}% dégâts AP");
-        }
-        if (first == "Anti-AD" || first == "Stase AD")
-            && let Some(primary) = &threat.primary_threat
-            && primary.damage_profile.physical >= 0.50
+    if first == "Anti-AP" {
+        let pct = (threat.magic_share * 100.0).round();
+        if let Some(primary) = &threat.primary_threat
+            && primary.damage_profile.magic >= 0.50
         {
-            return format!("{first} • {}", primary.champion);
+            return Some(format!(
+                "{pct:.0}% AP • {} {}/{}",
+                primary.champion, primary.kills, primary.deaths
+            ));
         }
-        return first.clone();
+        return Some(format!("{pct:.0}% dégâts AP"));
     }
-    if let Some(st) = stat {
-        let pct = (st.smoothed_win_rate * 100.0).round();
-        return if matches!(slot, ItemSlot::Slot1 | ItemSlot::Slot2) {
-            format!("Core • WR {pct:.0}%")
-        } else {
-            format!("WR {pct:.0}%")
-        };
+    if (first == "Anti-AD" || first == "Stase AD")
+        && let Some(primary) = &threat.primary_threat
+        && primary.damage_profile.physical >= 0.50
+    {
+        return Some(format!("{first} • {}", primary.champion));
     }
-    String::from("Core champion")
+    Some(first.clone())
 }
 
 fn detect_sitting_components(
@@ -740,10 +742,14 @@ fn detect_sitting_components(
     db: &PatchDatabase,
     owned_ids: &[u32],
     player_state: (ChampionIdentity, u8, usize),
-    targets: (Option<u32>, Option<&BTreeSet<u32>>),
+    targets: (
+        Option<u32>,
+        Option<&BTreeSet<u32>>,
+        &BTreeMap<u32, ItemEvidence>,
+    ),
 ) -> Vec<SittingComponentRecommendation> {
     let (identity, level, completed_legendaries) = player_state;
-    let (top_target, pool) = targets;
+    let (top_target, pool, evidence) = targets;
     let mut out: Vec<SittingComponentRecommendation> = [
         maybe_anti_heal_sitting(ctx, db, owned_ids, (identity, pool)),
         maybe_hexdrinker_sitting(ctx, db, owned_ids, identity),
@@ -754,6 +760,9 @@ fn detect_sitting_components(
     .flatten()
     .filter(|sitting| fits_champion_pool(pool, sitting.item_id, sitting.upgrades_into))
     .collect();
+    if pool.is_some() {
+        soften_fringe_sittings(&mut out, evidence);
+    }
     if completed_legendaries == 0
         && let Some(mana) = maybe_early_mana_sitting(ctx, db, owned_ids, top_target)
     {

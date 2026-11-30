@@ -1,6 +1,7 @@
 pub mod build_insight;
 pub mod champ_select;
 pub mod components;
+pub mod evidence;
 pub mod gold;
 pub mod items;
 pub mod summoners;
