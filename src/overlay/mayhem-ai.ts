@@ -48,7 +48,7 @@ export function createMayhemAiController(deps: MayhemAiDeps): MayhemAiController
       setEnvelope(null);
       return;
     }
-    if (!force && (offered.length < 3 || deps.pauseAuto())) {
+    if (!force && (offered.length < 3 || deps.pauseAuto() || offered.some((aug) => aug.id.length === 0))) {
       return;
     }
     const currentSeq = ++seq;

@@ -12,6 +12,8 @@ import type {
 } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
 
+const TICK_SLACK_MS = 20;
+
 interface SummonersWidgetProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
@@ -71,17 +73,21 @@ function useSummonerTimers(
   });
 
   createEffect(() => {
-    const hasRunning = Object.values(timers()).some((entry) => entry.expiresAtMs > Date.now());
-    if (!hasRunning) {
+    void nowMs();
+    const now = Date.now();
+    const untilNextSecond = Object.values(timers())
+      .filter((entry) => entry.expiresAtMs > now)
+      .map((entry) => (entry.expiresAtMs - now) % 1000 || 1000);
+    if (untilNextSecond.length === 0) {
       return;
     }
-    const id = window.setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      setTimers((prev) => pruneExpiredTimers(prev, now));
-    }, 100);
+    const id = window.setTimeout(() => {
+      const tickAt = Date.now();
+      setNowMs(tickAt);
+      setTimers((prev) => pruneExpiredTimers(prev, tickAt));
+    }, Math.min(...untilNextSecond) + TICK_SLACK_MS);
     onCleanup(() => {
-      window.clearInterval(id);
+      window.clearTimeout(id);
     });
   });
 
@@ -147,7 +153,13 @@ function SpellButton(props: {
       type="button"
       class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1"
       classList={{ "ring-error/80": running(), "ring-frame hover:ring-accent": !running() }}
-      onClick={() => { props.onStart(); }}
+      onClick={() => {
+        if (running()) {
+          props.onReset();
+        } else {
+          props.onStart();
+        }
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         props.onReset();
@@ -235,7 +247,7 @@ function SummonerDetails(props: { readonly enemies: readonly EnemySummonerCooldo
               </p>
             )}
           </For>
-          <p class="text-muted">Clic : lancer · Clic droit : annuler · Molette : ±10 s</p>
+          <p class="text-muted">Clic : lancer / annuler · Interactif : clic droit annuler, molette ±10 s</p>
         </>
       )}
     />

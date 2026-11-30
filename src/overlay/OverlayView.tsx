@@ -10,7 +10,7 @@ import type {
   WidgetLayout,
 } from "../shared/types";
 import { GoldThreatWidget } from "./GoldThreatWidget";
-import { publishHitRegions } from "./hit-regions";
+import { forwardOverlayClicks, publishHitRegions } from "./hit-regions";
 import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import { MayhemWidget } from "./MayhemWidget";
 import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
@@ -68,6 +68,7 @@ function WidgetContent(props: {
   readonly game: InGameState | null;
   readonly viewProps: OverlayViewProps;
   readonly interactive: boolean;
+  readonly badges: boolean;
   readonly expanded: boolean;
   readonly onQuickAction: () => void;
 }): JSX.Element {
@@ -109,6 +110,7 @@ function WidgetContent(props: {
               aiProvider={props.viewProps.ai.provider}
               aiPrefsKey={props.viewProps.ai.prefsKey}
               interactive={props.interactive}
+              badges={props.badges}
               expanded={props.expanded}
               showTopAugments
               onRerollAugments={props.viewProps.onRerollAugments}
@@ -139,10 +141,15 @@ function OverlayCanvas(props: {
   const interactive = (): boolean =>
     !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
   const freePositioned = (): boolean => props.viewProps.isStandaloneWindow || editing();
+  const badgesVisible = (): boolean =>
+    props.viewProps.isStandaloneWindow &&
+    props.viewProps.mode === "locked" &&
+    (props.game?.mayhem?.cards.length ?? 0) > 0;
 
   onMount(() => {
     if (props.viewProps.isStandaloneWindow) {
       onCleanup(publishHitRegions());
+      onCleanup(forwardOverlayClicks(() => props.viewProps.mode === "locked"));
     }
   });
 
@@ -183,6 +190,7 @@ function OverlayCanvas(props: {
                   game={props.game}
                   viewProps={props.viewProps}
                   interactive={interactive()}
+                  badges={badgesVisible()}
                   expanded={!editing() && (interactive() || props.viewProps.hoveredWidget === widget)}
                   onQuickAction={() => {
                     if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "interactive") {

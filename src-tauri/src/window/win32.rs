@@ -35,16 +35,16 @@ mod imp {
     use tracing::warn;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, ClientToScreen, CreateCompatibleBitmap,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
         CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
         GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-        ReleaseDC, ScreenToClient, SelectObject,
+        ReleaseDC, SRCCOPY, ScreenToClient, SelectObject,
     };
-    use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PW_CLIENTONLY, PrintWindow};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        AttachThreadInput, GetCurrentThread, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SetThreadPriority,
+        THREAD_PRIORITY_HIGHEST,
     };
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -56,11 +56,11 @@ mod imp {
         EVENT_SYSTEM_MINIMIZESTART, EnumWindows, FindWindowW, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
         GetAncestor, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetMessageW,
         GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsChild,
-        IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT, MSG, PW_RENDERFULLCONTENT, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN,
-        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
+        WH_KEYBOARD_LL, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TRANSPARENT,
     };
     use windows::core::{BOOL, PCWSTR, PWSTR, w};
@@ -69,6 +69,7 @@ mod imp {
     use crate::window::hotkeys::{
         CHORD_ALT, CHORD_CTRL, CHORD_SHIFT, CHORD_SUPER, HotkeyAction, KeyChord, run_hotkey_action,
     };
+    use crate::window::hover::MouseState;
     use crate::window::policy::{GameWindowState, WindowRect, is_league_game_executable};
 
     static FOCUS_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
@@ -435,36 +436,74 @@ mod imp {
     }
 
     #[must_use]
-    pub fn capture_game_client() -> Option<CapturedFrame> {
+    pub fn game_client_size() -> Option<(u32, u32)> {
         let hwnd = find_league_window()?;
         if unsafe { IsIconic(hwnd) }.as_bool() {
             return None;
         }
-        let mut client = RECT::default();
-        unsafe { GetClientRect(hwnd, &raw mut client) }.ok()?;
-        let (width, height) = (client.right - client.left, client.bottom - client.top);
-        if width <= 0 || height <= 0 {
+        client_rect_in_screen(hwnd)
+            .filter(|rect| rect.is_usable())
+            .map(|rect| (rect.width, rect.height))
+    }
+
+    fn game_or_overlay_foreground(game: HWND) -> bool {
+        let foreground = unsafe { GetForegroundWindow() };
+        is_same_or_descendant(game, foreground)
+            || OVERLAY_HWND.get().is_some_and(|addr| {
+                is_same_or_descendant(HWND(ptr::with_exposed_provenance_mut(*addr)), foreground)
+            })
+    }
+
+    #[must_use]
+    pub fn capture_game_region(x: i32, y: i32, width: i32, height: i32) -> Option<CapturedFrame> {
+        let hwnd = find_league_window()?;
+        if width <= 0
+            || height <= 0
+            || unsafe { IsIconic(hwnd) }.as_bool()
+            || !game_or_overlay_foreground(hwnd)
+        {
             return None;
         }
-        let window_dc = unsafe { GetDC(Some(hwnd)) };
-        if window_dc.is_invalid() {
+        let origin = client_rect_in_screen(hwnd)?;
+        let screen_dc = unsafe { GetDC(None) };
+        if screen_dc.is_invalid() {
             return None;
         }
-        let memory_dc = unsafe { CreateCompatibleDC(Some(window_dc)) };
-        let bitmap = unsafe { CreateCompatibleBitmap(window_dc, width, height) };
+        let memory_dc = unsafe { CreateCompatibleDC(Some(screen_dc)) };
+        let bitmap = unsafe { CreateCompatibleBitmap(screen_dc, width, height) };
         let previous = unsafe { SelectObject(memory_dc, bitmap.into()) };
-        let flags = PRINT_WINDOW_FLAGS(PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT);
-        let printed = unsafe { PrintWindow(hwnd, memory_dc, flags) }.as_bool();
+        let copied = unsafe {
+            BitBlt(
+                memory_dc,
+                0,
+                0,
+                width,
+                height,
+                Some(screen_dc),
+                origin.x + x,
+                origin.y + y,
+                SRCCOPY,
+            )
+        }
+        .is_ok();
         let _ = unsafe { SelectObject(memory_dc, previous) };
-        let frame = if printed {
+        let frame = if copied {
             read_bitmap(memory_dc, bitmap, width, height)
         } else {
             None
         };
         let _ = unsafe { DeleteObject(bitmap.into()) };
         let _ = unsafe { DeleteDC(memory_dc) };
-        let _ = unsafe { ReleaseDC(Some(hwnd), window_dc) };
+        let _ = unsafe { ReleaseDC(None, screen_dc) };
         frame
+    }
+
+    #[must_use]
+    pub fn game_cursor() -> Option<(i32, i32)> {
+        let origin = client_rect_in_screen(find_league_window()?)?;
+        let mut cursor = POINT::default();
+        unsafe { GetCursorPos(&raw mut cursor) }.ok()?;
+        Some((cursor.x - origin.x, cursor.y - origin.y))
     }
 
     pub fn focus_game_window() {
@@ -543,10 +582,16 @@ mod imp {
     }
 
     #[must_use]
-    pub fn is_mouse_button_down() -> bool {
-        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
+    pub fn mouse_state() -> MouseState {
+        let left = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) };
+        let left_down = left < 0;
+        let other_down = [VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
             .into_iter()
-            .any(is_key_down)
+            .any(is_key_down);
+        MouseState {
+            left_pressed: left_down || left & 1 != 0,
+            any_down: left_down || other_down,
+        }
     }
 
     fn cached_overlay_hwnd(overlay: &WebviewWindow) -> Option<HWND> {
@@ -660,6 +705,7 @@ mod imp {
         let spawned = std::thread::Builder::new()
             .name(String::from("scio-win32-keyboard"))
             .spawn(|| {
+                let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
                 let module = unsafe { GetModuleHandleW(PCWSTR::null()) }
                     .ok()
                     .map(Into::into);
@@ -690,10 +736,26 @@ mod imp {
     use tokio::sync::Notify;
 
     use super::{CapturedFrame, OverlayDisplayOptions, OverlayFocusAction};
+    use crate::window::hover::MouseState;
     use crate::window::policy::GameWindowState;
 
     #[must_use]
-    pub const fn capture_game_client() -> Option<CapturedFrame> {
+    pub const fn game_client_size() -> Option<(u32, u32)> {
+        None
+    }
+
+    #[must_use]
+    pub const fn capture_game_region(
+        _x: i32,
+        _y: i32,
+        _width: i32,
+        _height: i32,
+    ) -> Option<CapturedFrame> {
+        None
+    }
+
+    #[must_use]
+    pub const fn game_cursor() -> Option<(i32, i32)> {
         None
     }
 
@@ -743,8 +805,11 @@ mod imp {
     }
 
     #[must_use]
-    pub const fn is_mouse_button_down() -> bool {
-        false
+    pub const fn mouse_state() -> MouseState {
+        MouseState {
+            left_pressed: false,
+            any_down: false,
+        }
     }
 
     pub fn spawn_focus_watcher(_notify: Arc<Notify>) {}
@@ -755,7 +820,7 @@ mod imp {
 #[cfg(windows)]
 pub use imp::set_keyboard_hook_bindings;
 pub use imp::{
-    anchor_and_show, capture_game_client, cursor_in_overlay, focus_game_window, hide_native,
-    is_mouse_button_down, is_window_focused, query_game_window, spawn_focus_watcher,
-    spawn_keyboard_hook,
+    anchor_and_show, capture_game_region, cursor_in_overlay, focus_game_window, game_client_size,
+    game_cursor, hide_native, is_window_focused, mouse_state, query_game_window,
+    spawn_focus_watcher, spawn_keyboard_hook,
 };

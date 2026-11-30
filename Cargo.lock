@@ -3616,7 +3616,6 @@ dependencies = [
 name = "scio-core"
 version = "0.1.6"
 dependencies = [
- "png",
  "reqwest",
  "serde",
  "serde_json",

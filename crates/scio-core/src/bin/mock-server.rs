@@ -27,7 +27,7 @@ use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::MockEngine;
 use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
-    AppSnapshot, GameMode, MayhemAugmentSnapshot, MockScenarioId, StateMachine,
+    AppSnapshot, GameMode, MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId, StateMachine,
 };
 use serde::Deserialize;
 
@@ -110,6 +110,8 @@ struct MayhemEvalPayload {
     offered: Vec<MayhemAugmentSnapshot>,
     picked: Vec<MayhemAugmentSnapshot>,
     rerolls_remaining: u8,
+    #[serde(default)]
+    reroll_available: Vec<bool>,
 }
 
 #[derive(Deserialize)]
@@ -236,11 +238,14 @@ fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
     let mode = snap.game_mode.unwrap_or(GameMode::AramMayhem);
     let threat = in_game.map(|ig| compute_enemy_threat(ig, &rt.db, GameMap::from_game_mode(mode)));
     let champ = in_game.map_or("Jinx", |ig| ig.active_champion.as_str());
+    let available = in_game
+        .and_then(|ig| ig.mayhem.as_ref())
+        .map_or_default(MayhemStateSnapshot::available_rerolls);
     let local = evaluate_offered_augments(
         champ,
         &payload.offered,
         &payload.picked,
-        payload.rerolls_remaining,
+        (payload.rerolls_remaining, &available),
         (threat.as_ref(), Some(&rt.db), &[]),
     );
     let ctx = build_augment_context(
@@ -480,7 +485,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
                     champ,
                     &payload.offered,
                     &payload.picked,
-                    payload.rerolls_remaining,
+                    (payload.rerolls_remaining, &payload.reroll_available),
                     (None, Some(&rt.db), &[]),
                 );
                 json_ok(&advice)

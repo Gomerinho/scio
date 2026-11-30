@@ -1,9 +1,7 @@
 #![deny(unsafe_code)]
 
-use scio_core::config::{DataSourceMode, OverlayWidget};
+use scio_core::config::DataSourceMode;
 use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayVisibilityState};
-
-use crate::window::hover::captures_clicks;
 
 pub const MIN_GAME_WINDOW_WIDTH: u32 = 320;
 pub const MIN_GAME_WINDOW_HEIGHT: u32 = 200;
@@ -44,7 +42,6 @@ pub struct OverlayPolicyInput {
     pub preview_visible: bool,
     pub overlay_mode: OverlayInteractionMode,
     pub overlay_had_focus: bool,
-    pub hovered: Option<OverlayWidget>,
     pub game_window: GameWindowState,
 }
 
@@ -78,12 +75,8 @@ impl OverlayAction {
     }
 }
 
-const fn is_click_through(mode: OverlayInteractionMode, hovered: Option<OverlayWidget>) -> bool {
-    let capturing = match hovered {
-        Some(widget) => captures_clicks(widget),
-        None => false,
-    };
-    matches!(mode, OverlayInteractionMode::Locked) && !capturing
+const fn is_click_through(mode: OverlayInteractionMode) -> bool {
+    matches!(mode, OverlayInteractionMode::Locked)
 }
 
 const fn hidden_locked_action(visibility: OverlayVisibilityState) -> OverlayAction {
@@ -116,7 +109,7 @@ pub const fn evaluate_overlay_policy(input: OverlayPolicyInput) -> OverlayAction
             anchor_rect: None,
             next_mode: input.overlay_mode,
             next_overlay_had_focus: false,
-            click_through: is_click_through(input.overlay_mode, input.hovered),
+            click_through: is_click_through(input.overlay_mode),
         };
     }
 
@@ -127,7 +120,7 @@ pub const fn evaluate_overlay_policy(input: OverlayPolicyInput) -> OverlayAction
             anchor_rect: usable_game_rect(input.game_window),
             next_mode: input.overlay_mode,
             next_overlay_had_focus: false,
-            click_through: is_click_through(input.overlay_mode, input.hovered),
+            click_through: is_click_through(input.overlay_mode),
         };
     }
 
@@ -142,7 +135,7 @@ pub const fn evaluate_overlay_policy(input: OverlayPolicyInput) -> OverlayAction
             anchor_rect: None,
             next_mode: input.overlay_mode,
             next_overlay_had_focus: false,
-            click_through: is_click_through(input.overlay_mode, input.hovered),
+            click_through: is_click_through(input.overlay_mode),
         },
         GameWindowState::NotFound | GameWindowState::Minimized => {
             hidden_locked_action(OverlayVisibilityState::WaitingForGameFocus)
@@ -187,7 +180,7 @@ const fn evaluate_visible_game_window(
         anchor_rect: Some(rect),
         next_mode,
         next_overlay_had_focus,
-        click_through: is_click_through(next_mode, if main_focused { None } else { input.hovered }),
+        click_through: is_click_through(next_mode),
     }
 }
 
@@ -249,7 +242,7 @@ pub fn is_league_game_executable(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use scio_core::config::{DataSourceMode, OverlayWidget};
+    use scio_core::config::DataSourceMode;
     use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayVisibilityState};
 
     use super::{
@@ -278,7 +271,6 @@ mod tests {
             preview_visible: false,
             overlay_mode: mode,
             overlay_had_focus: false,
-            hovered: None,
             game_window: GameWindowState::Visible {
                 rect: RECT_1440P,
                 focused,
@@ -358,26 +350,14 @@ mod tests {
     }
 
     #[test]
-    fn locked_hover_captures_clicks_without_taking_focus() {
-        let locked = live_input(OverlayInteractionMode::Locked, true, false, false);
-        let on_summoners = evaluate_overlay_policy(OverlayPolicyInput {
-            hovered: Some(OverlayWidget::Summoners),
-            ..locked
-        });
-        assert!(!on_summoners.click_through && !on_summoners.focusable());
-        assert!(!on_summoners.returns_focus_to_game(locked.game_window));
-
-        let on_gold = evaluate_overlay_policy(OverlayPolicyInput {
-            hovered: Some(OverlayWidget::GoldDiff),
-            ..locked
-        });
-        assert!(on_gold.click_through);
-
-        let over_main = evaluate_overlay_policy(OverlayPolicyInput {
-            hovered: Some(OverlayWidget::Summoners),
-            ..live_input(OverlayInteractionMode::Locked, false, false, true)
-        });
-        assert!(over_main.click_through);
+    fn locked_overlay_is_always_click_through_and_returns_stolen_focus() {
+        let locked = evaluate_overlay_policy(live_input(
+            OverlayInteractionMode::Locked,
+            true,
+            false,
+            false,
+        ));
+        assert!(locked.click_through && !locked.focusable());
 
         let stolen = live_input(OverlayInteractionMode::Locked, false, true, false);
         assert!(evaluate_overlay_policy(stolen).returns_focus_to_game(stolen.game_window));
@@ -400,7 +380,6 @@ mod tests {
             preview_visible: true,
             overlay_mode: OverlayInteractionMode::Edit,
             overlay_had_focus: false,
-            hovered: None,
             game_window: GameWindowState::NotFound,
         });
         assert!(preview_out_of_game.should_show && !preview_out_of_game.click_through);

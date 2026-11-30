@@ -71,7 +71,7 @@ Tout va dans `target/verify-scio/<run>/` (ignoré par git, chemin affiché par `
 - Le Mock ne remplace que la frontière LoL. Les imports runes/items y sont **simulés** (aucun fichier, aucun LCU) : ils prouvent l'UI et la commande Tauri, pas l'écriture dans le client.
 - Citer l'identifiant de sous-fonctionnalité et le point d'entrée avec chaque preuve.
 
-Hors de portée sous Linux : ancrage Win32 et click-through, survol natif, masquage sur `Alt+Tab`, `PrintWindow`, DPAPI, NSIS, autostart Windows, CSP (l'app charge `devUrl`). Les signaler non vérifiés.
+Hors de portée sous Linux : ancrage Win32 et click-through, survol natif, masquage sur `Alt+Tab`, capture d'écran et OCR Windows, DPAPI, NSIS, autostart Windows, CSP (l'app charge `devUrl`). Les signaler non vérifiés.
 
 ## Cleanup
 

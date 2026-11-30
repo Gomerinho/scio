@@ -82,15 +82,17 @@ Contrairement aux overlays génériques qui surchargent l'écran avec des stats 
 
 ### Widget 4 — Tracker Sorts d'Invocateur Ennemis *(Tous modes)*
 - Calcul automatique du **cooldown réel** de chaque sort ennemi en tenant compte des **Bottes de lucidité**, de **Savoir cosmique (*Cosmic Insight*)** et du **+70 Summoner Haste en ARAM/Mayhem**.
-- Interaction rapide : **clic gauche** démarre le timer, bouton **`-10s`** rapide, **clic droit** réinitialise.
+- Interaction rapide : **clic gauche** démarre le timer (et l'annule s'il tourne) ; en mode interactif, **clic droit** annule et la **molette** ajuste de ±10 s.
 
 ### Widget 5 — Panneau ARAM / Mayhem & Conseiller d'Augments *(ARAM & Mayhem uniquement)*
 - Modificateurs d'équilibrage ARAM du champion.
-- **Recherche rapide au clavier des 3 augments proposées** (Option A sans OCR en v1).
+- **Correction rapide au clavier des 3 augments proposées** (secours si la détection automatique se trompe).
+- **Détection automatique (Windows)** : `scio-core::augment_vision` localise les trois cartes par un profil 1-D de luminosité sur une bande de ~17 px (`locator`), lit les titres via `Windows.Media.Ocr` (`title`, `src-tauri/src/ocr.rs`) puis les rapproche du vocabulaire fermé FR+EN par distance d'édition (`lexicon`). `watch` suit l'offre (relances par carte, choix déduit de la carte survolée, écran masqué puis réaffiché). Aucune icône n'est comparée.
 - **Notation & arbitrage par Jev (ou scoring local en fallback)** : compare les 3 augments proposées **+ l'option `Reroll`** en tenant compte de ton champion, de ton build en cours, de tes augments déjà acquises et de la compo adverse.
 
 ### Interactivité & Raccourcis Globaux (configurables)
-- **Click-through hors survol** : le curseur est suivi nativement (~30 Hz) face aux zones publiées par la WebView. Après ~0,1 s de survol, le widget déplie ses détails ; seuls Items, Sorts d'invocateur et Mayhem captent les clics, sans activer la fenêtre (`WS_EX_NOACTIVATE`). Aucun changement tant qu'un bouton de souris est maintenu.
+- **Click-through permanent en mode verrouillé** : l'overlay ne change jamais de style Win32 au survol. Le curseur est suivi nativement (~20 Hz) face aux zones publiées par la WebView ; après ~0,1 s de survol, le widget déplie ses détails. Un clic gauche sur un widget survolé est relayé à la WebView (événement `scio://overlay-click`, qui clique le bouton sous le curseur) en plus d'être reçu par le jeu ; le clic droit, la molette et les déplacements ne sont jamais interceptés. Aucun changement tant qu'un bouton de souris est maintenu.
+- **Impression bloquée** : Ctrl+P et `window.print` neutralisés dans les deux fenêtres, menu contextuel désactivé dans l'overlay, dès le chargement de la page (les réglages WebView2 équivalents ne s'appliqueraient qu'à la navigation suivante).
 - `F8` : Afficher / Masquer l'overlay complet.
 - `Alt+Shift+E` : Mode Édition (déplacer / redimensionner / régler l'opacité de chaque widget, positions sauvegardées en `%` relatifs).
 - `Alt+Shift+C` : Déplie tous les widgets et active la saisie clavier (3 augments Mayhem), avec **re-verrouillage automatique** après action ou `Échap`.

@@ -55,6 +55,7 @@ export {
 const STATE_EVENT = "scio://state";
 const CONFIG_EVENT = "scio://config";
 const OVERLAY_STATUS_EVENT = "scio://overlay-status";
+const OVERLAY_CLICK_EVENT = "scio://overlay-click";
 
 export function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
@@ -131,15 +132,16 @@ export function evaluateMayhemAugments(
   offered: readonly MayhemAugmentSnapshot[],
   picked: readonly MayhemAugmentSnapshot[],
   rerollsRemaining: number,
+  rerollAvailable: readonly boolean[],
 ): Promise<MayhemPickAdvice | null> {
   return isTauriRuntime()
-    ? invoke<MayhemPickAdvice>("evaluate_mayhem_augments", { offered, picked, rerollsRemaining })
+    ? invoke<MayhemPickAdvice>("evaluate_mayhem_augments", { offered, picked, rerollsRemaining, rerollAvailable })
     : devMockRequest<MayhemPickAdvice | null>({
         path: "/mayhem/evaluate",
         method: "POST",
         fallback: null,
         guard: (v): v is MayhemPickAdvice | null => v === null || isMayhemAdvice(v),
-        body: { offered, picked, rerollsRemaining },
+        body: { offered, picked, rerollsRemaining, rerollAvailable },
       });
 }
 
@@ -272,6 +274,10 @@ export function subscribeConfig(onConfig: (config: AppConfig) => void): Promise<
 
 export function subscribeOverlayStatus(onStatus: (status: OverlayStatus) => void): Promise<UnlistenFn> {
   return isTauriRuntime() ? listen<OverlayStatus>(OVERLAY_STATUS_EVENT, (ev) => { onStatus(ev.payload); }) : Promise.resolve(() => {});
+}
+
+export function subscribeOverlayClick(onClick: (point: { readonly x: number; readonly y: number }) => void): Promise<UnlistenFn> {
+  return isTauriRuntime() ? listen<{ x: number; y: number }>(OVERLAY_CLICK_EVENT, (ev) => { onClick(ev.payload); }) : Promise.resolve(() => {});
 }
 
 export function fetchAppVersion(): Promise<string> {

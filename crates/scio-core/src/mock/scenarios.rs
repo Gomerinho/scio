@@ -1,7 +1,7 @@
 use crate::state::{
     AppPhase, AppSnapshot, AramModifiersSnapshot, ChampSelectState, DraftPick, GameMode,
     InGameState, ItemSnapshot, MatchEventsSummary, MayhemAugmentSnapshot, MayhemStateSnapshot,
-    MockScenarioId, ObjectiveTimerSnapshot, PlayerSnapshot,
+    MockScenarioId, ObjectiveTimerSnapshot, OfferedCard, PlayerSnapshot,
 };
 
 struct ItemFixture {
@@ -526,7 +526,21 @@ fn initial_mayhem_state() -> MayhemStateSnapshot {
             ),
         ],
         rerolls_remaining: 2,
+        cards: mayhem_cards(2),
+        detection_note: None,
     }
+}
+
+pub(super) fn mayhem_cards(rerolls_remaining: u8) -> Vec<OfferedCard> {
+    [315, 500, 684]
+        .into_iter()
+        .zip(0..)
+        .map(|(center_permille, slot)| OfferedCard {
+            center_permille,
+            width_permille: 167,
+            reroll_available: slot < rerolls_remaining,
+        })
+        .collect()
 }
 
 pub(super) fn build_in_game_mayhem() -> AppSnapshot {

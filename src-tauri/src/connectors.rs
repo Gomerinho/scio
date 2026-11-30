@@ -260,16 +260,26 @@ fn maybe_trigger_lcu_patch_sync(app: &AppHandle, controller: &AppController, det
     }));
 }
 
-fn merge_detected_augments(
+pub(crate) fn merge_detected_augments(
     next: &mut scio_core::state::AppSnapshot,
     detected: Option<&DetectedAugments>,
 ) {
-    if let (Some((offered, picked)), Some(mayhem)) = (
+    if let (Some(detected), Some(mayhem)) = (
         detected,
         next.in_game.as_mut().and_then(|game| game.mayhem.as_mut()),
     ) {
-        mayhem.offered_augments.clone_from(offered);
-        mayhem.picked_augments.clone_from(picked);
+        mayhem.offered_augments.clone_from(&detected.offered);
+        mayhem.picked_augments.clone_from(&detected.picked);
+        mayhem.cards.clone_from(&detected.cards);
+        mayhem.detection_note.clone_from(&detected.note);
+        mayhem.rerolls_remaining = u8::try_from(
+            detected
+                .cards
+                .iter()
+                .filter(|card| card.reroll_available)
+                .count(),
+        )
+        .unwrap_or(0);
     }
 }
 

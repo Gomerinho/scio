@@ -92,7 +92,7 @@ pub fn evaluate_match_for_target(
             &in_game.active_champion,
             &mayhem.offered_augments,
             &mayhem.picked_augments,
-            mayhem.rerolls_remaining,
+            (mayhem.rerolls_remaining, &mayhem.available_rerolls()),
             (Some(&threat), Some(db), &meta.augment_synergies),
         )
     });

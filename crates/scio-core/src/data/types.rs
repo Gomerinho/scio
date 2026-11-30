@@ -270,8 +270,6 @@ pub struct AugmentEntry {
     pub is_aram_mayhem: bool,
     #[serde(default)]
     pub icon: String,
-    #[serde(default)]
-    pub icon_large: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -76,11 +76,11 @@ export function MayhemStatusBanner(props: {
       <Show when={props.advice}>
         {(adv) => (
           <span
-            class="truncate text-[11px] font-semibold"
-            classList={{ "text-warning": reroll(), "text-success": !reroll() }}
+            class="max-w-[17rem] truncate text-[11px] font-semibold"
+            classList={{ "text-warning": reroll() || adv().rerollIndices.length > 0, "text-success": !reroll() && adv().rerollIndices.length === 0 }}
             title={adv().rerollReason}
           >
-            {reroll() ? "Reroll conseillé" : "Garde l'offre"}
+            {adv().rerollReason}
           </span>
         )}
       </Show>
@@ -159,6 +159,7 @@ export function OfferedAugmentCard(props: {
   readonly isAiPick: boolean;
   readonly activeSlot: boolean;
   readonly isBest: boolean;
+  readonly rerollHint: boolean;
   readonly expanded: boolean;
   readonly onFocusSlot: () => void;
   readonly onPick: () => void;
@@ -177,6 +178,9 @@ export function OfferedAugmentCard(props: {
     >
       <Show when={props.isBest}>
         <span class="absolute -top-2 left-2 rounded-sm bg-success px-1 text-[9px] font-bold leading-4 text-success-content">MEILLEUR</span>
+      </Show>
+      <Show when={props.rerollHint}>
+        <span class="absolute -top-2 right-2 rounded-sm bg-warning px-1 text-[9px] font-bold leading-4 text-warning-content">↻ Relance</span>
       </Show>
       <button type="button" class="flex items-center gap-2 text-left" onClick={() => { props.onFocusSlot(); }}>
         <AugmentIcon augment={props.augment} size={28} />

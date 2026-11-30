@@ -1,16 +1,19 @@
 import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import { Portal } from "solid-js/web";
 
 import { evaluateMayhemAugments, searchAugments } from "../shared/ipc";
 import type {
   AiProvider,
+  AugmentAdvice,
   AugmentEntry,
   InGameState,
   MatchDecision,
   MayhemAugmentSnapshot,
   MayhemPickAdvice,
 } from "../shared/types";
+import { AugmentCardBadges } from "./AugmentCardBadges";
 import { createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
-import { createMayhemAiController } from "./mayhem-ai";
+import { createMayhemAiController, type MayhemAiController } from "./mayhem-ai";
 import {
   AramModifiersBar,
   AugmentSearchBox,
@@ -25,6 +28,7 @@ interface MayhemWidgetProps {
   readonly aiProvider: AiProvider;
   readonly aiPrefsKey: string;
   readonly interactive: boolean;
+  readonly badges: boolean;
   readonly expanded: boolean;
   readonly showTopAugments: boolean;
   readonly onRerollAugments: () => void;
@@ -125,7 +129,8 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
 
   const reevaluate = (nextOffered: readonly MayhemAugmentSnapshot[], nextPicked: readonly MayhemAugmentSnapshot[]): void => {
     const seq = ++evalSeq;
-    void evaluateMayhemAugments(nextOffered, nextPicked, rerolls()).then((res) => {
+    const available = (props.game.mayhem?.cards ?? []).map((card) => card.rerollAvailable);
+    void evaluateMayhemAugments(nextOffered, nextPicked, rerolls(), available).then((res) => {
       if (seq === evalSeq && res !== null) {
         setCustomAdvice(res);
       }
@@ -181,8 +186,17 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
   };
 }
 
-export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
-  const s = createMayhemState(props);
+function describesOffer(ids: readonly string[], offered: readonly MayhemAugmentSnapshot[]): boolean {
+  return ids.length === offered.length && offered.every((aug, idx) => aug.id === ids[idx]);
+}
+
+interface MayhemAdviceState {
+  readonly ai: MayhemAiController;
+  readonly activeAdvice: () => MayhemPickAdvice | null;
+  readonly aiAdvice: () => AugmentAdvice | null;
+}
+
+function createMayhemAdvice(props: MayhemWidgetProps, s: MayhemController): MayhemAdviceState {
   const ai = createMayhemAiController({
     provider: () => props.aiProvider,
     prefsKey: () => props.aiPrefsKey,
@@ -191,64 +205,91 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
     rerolls: s.rerolls,
     pauseAuto: s.editingSlots,
   });
+  const activeAdvice = (): MayhemPickAdvice | null => {
+    const advice = s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
+    return advice !== null && describesOffer(advice.evaluations.map((item) => item.id), s.offered()) ? advice : null;
+  };
+  const aiAdvice = (): AugmentAdvice | null => {
+    const advice = ai.advice();
+    return advice !== null && describesOffer(advice.scores.map((item) => item.augmentId), s.offered()) ? advice : null;
+  };
+
+  return { ai, activeAdvice, aiAdvice };
+}
+
+export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
+  const s = createMayhemState(props);
+  const { ai, activeAdvice, aiAdvice } = createMayhemAdvice(props, s);
   const ranking = createAugmentRanking(() => (props.showTopAugments ? props.game : null));
-  const activeAdvice = (): MayhemPickAdvice | null => s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
 
   return (
-    <section class="scio-surface relative w-max space-y-1.5 rounded-box px-2 py-1.5">
-      <Show
-        when={props.game.mayhem !== null}
-        fallback={
-          <div class="flex items-center gap-2">
-            <span class="scio-label">ARAM</span>
-            <Show when={props.game.aramModifiers}>{(mods) => <AramModifiersBar mods={mods()} />}</Show>
-          </div>
-        }
-      >
-        <MayhemStatusBanner
-          picked={s.picked()}
-          rerolls={s.rerolls()}
-          advice={activeAdvice()}
-          aiAdvice={ai.advice()}
-          aiFallback={ai.fallbackReason()}
-          aiExhausted={ai.exhausted()}
-          aiProvider={props.aiProvider}
-          aiLoading={ai.loading()}
-          mods={props.game.aramModifiers}
-          onRequestAi={ai.requestManual}
-          onReroll={props.onRerollAugments}
-        />
-        <div class="grid grid-cols-[repeat(3,8.5rem)] gap-1.5 pt-1">
-          <For each={s.offered()}>
-            {(aug, idx) => (
-              <OfferedAugmentCard
-                augment={aug}
-                evaluation={activeAdvice()?.evaluations[idx()]}
-                aiScore={ai.advice()?.scores[idx()]}
-                isAiPick={ai.advice()?.recommendedIndex === idx()}
-                activeSlot={props.interactive && s.activeSlot() === idx()}
-                isBest={activeAdvice()?.bestIndex === idx() && activeAdvice()?.shouldReroll === false}
-                expanded={props.expanded}
-                onFocusSlot={() => { s.onFocusSlot(idx()); }}
-                onPick={() => { s.onPickAugment(aug); }}
-              />
-            )}
-          </For>
-        </div>
-        <Show when={props.showTopAugments && props.expanded}>
-          <TopOfferedRarity synergies={ranking()} offered={s.offered()} picked={s.picked()} />
-        </Show>
-        <Show when={props.interactive}>
-          <AugmentSearchBox
-            activeSlot={s.activeSlot()}
-            query={s.query()}
-            results={s.searchResults()}
-            onQueryChange={s.onQueryChange}
-            onSelectSlot={s.onFocusSlot}
-            onPickResult={s.onAssignResult}
+    <Show
+      when={!props.badges}
+      fallback={
+        <Portal>
+          <AugmentCardBadges cards={props.game.mayhem?.cards ?? []} advice={activeAdvice()} aiPick={aiAdvice()?.recommendedIndex ?? null} />
+        </Portal>
+      }
+    >
+      <section class="scio-surface relative w-max space-y-1.5 rounded-box px-2 py-1.5">
+        <Show
+          when={props.game.mayhem !== null}
+          fallback={
+            <div class="flex items-center gap-2">
+              <span class="scio-label">ARAM</span>
+              <Show when={props.game.aramModifiers}>{(mods) => <AramModifiersBar mods={mods()} />}</Show>
+            </div>
+          }
+        >
+          <MayhemStatusBanner
+            picked={s.picked()}
+            rerolls={s.rerolls()}
+            advice={activeAdvice()}
+            aiAdvice={aiAdvice()}
+            aiFallback={ai.fallbackReason()}
+            aiExhausted={ai.exhausted()}
+            aiProvider={props.aiProvider}
+            aiLoading={ai.loading()}
+            mods={props.game.aramModifiers}
+            onRequestAi={ai.requestManual}
+            onReroll={props.onRerollAugments}
           />
+          <Show when={s.offered().length === 0 && props.game.mayhem?.detectionNote}>
+            {(note) => <p class="max-w-[25.5rem] text-[11px] leading-snug text-warning">{note()}</p>}
+          </Show>
+          <div class="grid grid-cols-[repeat(3,8.5rem)] gap-1.5 pt-1">
+            <For each={s.offered()}>
+              {(aug, idx) => (
+                <OfferedAugmentCard
+                  augment={aug}
+                  evaluation={activeAdvice()?.evaluations[idx()]}
+                  aiScore={aiAdvice()?.scores[idx()]}
+                  isAiPick={aiAdvice()?.recommendedIndex === idx()}
+                  activeSlot={props.interactive && s.activeSlot() === idx()}
+                  isBest={activeAdvice()?.bestIndex === idx() && activeAdvice()?.shouldReroll === false}
+                  rerollHint={activeAdvice()?.rerollIndices.includes(idx()) === true}
+                  expanded={props.expanded}
+                  onFocusSlot={() => { s.onFocusSlot(idx()); }}
+                  onPick={() => { s.onPickAugment(aug); }}
+                />
+              )}
+            </For>
+          </div>
+          <Show when={props.showTopAugments && props.expanded}>
+            <TopOfferedRarity synergies={ranking()} offered={s.offered()} picked={s.picked()} />
+          </Show>
+          <Show when={props.interactive}>
+            <AugmentSearchBox
+              activeSlot={s.activeSlot()}
+              query={s.query()}
+              results={s.searchResults()}
+              onQueryChange={s.onQueryChange}
+              onSelectSlot={s.onFocusSlot}
+              onPickResult={s.onAssignResult}
+            />
+          </Show>
         </Show>
-      </Show>
-    </section>
+      </section>
+    </Show>
   );
 }
