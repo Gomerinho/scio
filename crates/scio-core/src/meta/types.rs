@@ -7,7 +7,7 @@ use crate::data::types::{AugmentRarity, GameMap};
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
-pub const META_CACHE_SCHEMA_VERSION: u8 = 7;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,6 +247,8 @@ pub struct MetaBuildData {
     pub opponent_id: Option<u32>,
     pub baseline_win_rate: f32,
     pub starter_items: Vec<u32>,
+    #[serde(default)]
+    pub starter_options: Vec<Vec<u32>>,
     pub core_items: Vec<u32>,
     pub slot_priors: BTreeMap<ItemSlot, Vec<SlotItemStat>>,
     pub rune_page: Option<RunePageRecommendation>,
@@ -276,6 +278,7 @@ impl MetaBuildData {
             opponent_id: query.opponent_id,
             baseline_win_rate: 0.50,
             starter_items: Vec::new(),
+            starter_options: Vec::new(),
             core_items: Vec::new(),
             slot_priors: BTreeMap::new(),
             rune_page: None,

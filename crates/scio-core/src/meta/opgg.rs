@@ -194,6 +194,7 @@ impl OpGgProvider {
 
         let mut ranked_starters = rank_combos(&data.starter_items, baseline_wr);
         ranked_starters.sort_by_key(|entry| std::cmp::Reverse(entry.combo.play));
+        let starter_options = unique_starter_combos(&ranked_starters);
         let ranked_summoners = rank_combos(&data.summoner_spells, baseline_wr);
         let build_variants =
             extract_build_variants(&data, &ranked_starters, &ranked_summoners, baseline_wr);
@@ -229,6 +230,7 @@ impl OpGgProvider {
             opponent_id: query.opponent_id,
             baseline_win_rate: baseline_wr,
             starter_items,
+            starter_options,
             core_items,
             slot_priors,
             rune_page,
@@ -330,6 +332,15 @@ fn variant_label(index: usize) -> String {
         0 => String::from("Recommandé"),
         n => format!("Alternative #{}", n + 1),
     }
+}
+
+fn unique_starter_combos(starters: &[RankedCombo<'_>]) -> Vec<Vec<u32>> {
+    let mut seen = BTreeSet::new();
+    starters
+        .iter()
+        .filter(|entry| seen.insert(&entry.combo.ids))
+        .map(|entry| entry.combo.ids.clone())
+        .collect()
 }
 
 fn pick_variant_starters(starters: &[RankedCombo<'_>], idx: usize) -> Vec<u32> {

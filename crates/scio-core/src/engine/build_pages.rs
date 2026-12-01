@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::types::{FunctionalTag, GameMap, ItemTier, PatchDatabase};
+use crate::data::types::{FunctionalTag, GameMap, ItemEntry, ItemTier, PatchDatabase};
 use crate::engine::build_insight::{BuildInsight, describe_build_variants, page_name};
 use crate::engine::champ_select::{ResolvedItemRef, resolve_item, resolve_items};
 use crate::engine::evidence::{
@@ -25,6 +25,7 @@ const MIN_SITUATIONAL_PICK: f32 = 0.005;
 const MIN_GENERIC_PICK: f32 = 0.02;
 const MAX_ALTERNATIVES: usize = 2;
 const POSITIONAL_SLOTS: usize = 2;
+const ARAM_STARTING_GOLD: u32 = 1400;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -382,13 +383,7 @@ impl<'a> Planner<'a> {
     }
 
     fn axes_of(&self, ids: &[u32]) -> StatAxes {
-        let mut total = StatAxes::default();
-        for entry in ids.iter().filter_map(|&id| self.db.item(id)) {
-            for (sum, value) in total.iter_mut().zip(stat_axes(&entry.stats)) {
-                *sum += value;
-            }
-        }
-        total
+        axes_of(ids, self.db)
     }
 
     fn rank(&self, chosen: &[u32]) -> Vec<Ranked> {
@@ -562,6 +557,132 @@ fn describe_pages(pages: &mut [BuildPage], db: &PatchDatabase) {
     }
 }
 
+fn axes_of(ids: &[u32], db: &PatchDatabase) -> StatAxes {
+    let mut total = StatAxes::default();
+    for entry in ids.iter().filter_map(|&id| db.item(id)) {
+        for (sum, value) in total.iter_mut().zip(stat_axes(&entry.stats)) {
+            *sum += value;
+        }
+    }
+    total
+}
+
+const DARK_SEAL_ID: u32 = 1082;
+
+const fn is_build_component(entry: &ItemEntry) -> bool {
+    matches!(entry.tier, ItemTier::Basic | ItemTier::Epic) && entry.id != DARK_SEAL_ID
+}
+
+fn starter_candidates(meta: &MetaBuildData) -> Vec<&[u32]> {
+    if !meta.starter_options.is_empty() {
+        return meta.starter_options.iter().map(Vec::as_slice).collect();
+    }
+    let mut out = Vec::new();
+    if !meta.starter_items.is_empty() {
+        out.push(meta.starter_items.as_slice());
+    }
+    for variant in &meta.build_variants {
+        if !variant.starter_items.is_empty() && !out.contains(&variant.starter_items.as_slice()) {
+            out.push(variant.starter_items.as_slice());
+        }
+    }
+    out
+}
+
+fn starter_combo_score(
+    candidate: (&[u32], usize),
+    page: (&[u32], &StatAxes),
+    db: &PatchDatabase,
+    map: GameMap,
+) -> Option<f32> {
+    let (combo, rank) = candidate;
+    let (page_items, page_axes) = page;
+    if combo.is_empty() {
+        return None;
+    }
+    let first_item = page_items.first().copied();
+    let mut fit = 0.0_f32;
+    let mut has_item = false;
+    for &id in combo {
+        let Some(entry) = db.item(id) else {
+            continue;
+        };
+        if entry.tier == ItemTier::Consumable {
+            continue;
+        }
+        if !entry.gold.purchasable || !entry.maps.allows(map) {
+            return None;
+        }
+        if entry.tier == ItemTier::Boots {
+            continue;
+        }
+        has_item = true;
+        if is_build_component(entry) {
+            let score = if first_item.is_some_and(|first| db.is_recipe_component(first, id)) {
+                2.0
+            } else if page_items
+                .iter()
+                .any(|&item| db.is_recipe_component(item, id))
+            {
+                1.2
+            } else {
+                return None;
+            };
+            fit = fit.max(score);
+        } else {
+            fit = fit.max(kit_fit(page_axes, &stat_axes(&entry.stats)));
+        }
+    }
+    let base = if has_item { fit } else { 0.1 };
+    let rank_bonus = 0.05 / (1.0 + f32::from(u8::try_from(rank).unwrap_or(u8::MAX)));
+    Some(base + rank_bonus)
+}
+
+fn aram_component_fallback(first_item: Option<u32>, db: &PatchDatabase, map: GameMap) -> Vec<u32> {
+    if map != GameMap::HowlingAbyss {
+        return Vec::new();
+    }
+    let Some(entry) = first_item.and_then(|id| db.item(id)) else {
+        return Vec::new();
+    };
+    entry
+        .from
+        .iter()
+        .filter_map(|&id| db.item(id))
+        .filter(|comp| {
+            comp.gold.purchasable && comp.maps.allows(map) && comp.gold.total <= ARAM_STARTING_GOLD
+        })
+        .max_by(|a, b| {
+            a.gold
+                .total
+                .cmp(&b.gold.total)
+                .then_with(|| a.component_spike_score.total_cmp(&b.component_spike_score))
+                .then_with(|| b.id.cmp(&a.id))
+        })
+        .map_or_else(Vec::new, |comp| vec![comp.id])
+}
+
+fn page_starters(
+    page_items: &[u32],
+    meta: &MetaBuildData,
+    db: &PatchDatabase,
+    map: GameMap,
+) -> Vec<u32> {
+    let page_axes = axes_of(page_items, db);
+    let best = starter_candidates(meta)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(rank, combo)| {
+            starter_combo_score((combo, rank), (page_items, &page_axes), db, map)
+                .map(|score| (score, combo))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    best.map_or_else(
+        || aram_component_fallback(page_items.first().copied(), db, map),
+        |(_, combo)| combo.to_vec(),
+    )
+}
+
 #[must_use]
 pub fn build_pages(meta: &MetaBuildData, db: &PatchDatabase, map: GameMap) -> Vec<BuildPage> {
     let ranked = rank_families(group_families(source_paths(meta, db, map)), meta, db);
@@ -574,6 +695,8 @@ pub fn build_pages(meta: &MetaBuildData, db: &PatchDatabase, map: GameMap) -> Ve
             let excluded = excluded_items(&reps, idx, &scored.family);
             let planner = Planner::new((meta, db, map), &scored.family, excluded);
             let rep = scored.family.rep();
+            let filled = planner.fill();
+            let starters = page_starters(&filled, meta, db, map);
             BuildPage {
                 id: rep
                     .iter()
@@ -584,9 +707,9 @@ pub fn build_pages(meta: &MetaBuildData, db: &PatchDatabase, map: GameMap) -> Ve
                 win_rate: scored.win_rate,
                 pick_rate: scored.pick_rate,
                 games: scored.family.games(),
-                starter_items: resolve_items(db, &meta.starter_items),
+                starter_items: resolve_items(db, &starters),
                 boots: boots.clone(),
-                items: planner.slots(&planner.fill()),
+                items: planner.slots(&filled),
                 summoner_spells: meta.summoner_spells,
                 insight: BuildInsight::default(),
             }

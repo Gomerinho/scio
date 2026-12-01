@@ -184,6 +184,10 @@ pub fn build_champ_select_bundle(
         resolve_effective_opponent(cs, ctx.db, ctx.opponent_override);
 
     let build_pages = build_pages(&meta, ctx.db, GameMap::from_game_mode(mode));
+    let starter_items = build_pages.first().map_or_else(
+        || resolve_items(ctx.db, &meta.starter_items),
+        |page| page.starter_items.clone(),
+    );
     let counters = resolve_counters(resolved_role, &meta, opponent_meta, ctx.db, ctx.pool);
     let aram_modifiers = if matches!(mode, GameMode::Aram | GameMode::AramMayhem) {
         champ_profile.map(|champ| champ.aram_modifiers)
@@ -192,14 +196,14 @@ pub fn build_champ_select_bundle(
     };
 
     ChampSelectBundle {
-        starter_items: resolve_items(ctx.db, &meta.starter_items),
-        build_pages,
         meta,
         resolved_role,
         role_overridden,
         opponent_id,
         opponent_name,
         opponent_overridden,
+        starter_items,
+        build_pages,
         counters,
         aram_modifiers,
     }

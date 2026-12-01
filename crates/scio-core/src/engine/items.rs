@@ -95,7 +95,7 @@ const INFERRED_NEXT_ITEM_BONUS: f32 = 0.10;
 const LATER_PAGE_ITEM_BONUS: f32 = 0.12;
 const PAGE_ALTERNATIVE_BONUS: f32 = 0.06;
 const PAGE_BOOTS_BONUS: f32 = 0.12;
-const COMMIT_TENTHS: u32 = 3;
+const COMMIT_GOLD: u32 = 800;
 const OFF_PAGE_COMMIT_TENTHS: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,11 +208,13 @@ impl PagePlan {
         }
     }
 
-    fn commit_tenths(&self, id: u32) -> u32 {
+    fn min_commit_gold(&self, id: u32, total_gold: u32) -> u32 {
         if !self.explicit || self.members.contains(&stacked_source(id)) {
-            COMMIT_TENTHS
+            COMMIT_GOLD
         } else {
-            OFF_PAGE_COMMIT_TENTHS
+            total_gold
+                .saturating_mul(OFF_PAGE_COMMIT_TENTHS)
+                .div_ceil(10)
         }
     }
 }
@@ -266,9 +268,9 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         score_boots(ctx, db, (&owned_ids, &build), (identity, pool.as_ref()))
     };
     let boots_recommendation = boots_candidates.first().cloned();
-    let legendary_in_progress = recommended_items
-        .first()
-        .is_some_and(|r| committed_gold(r, build.page.commit_tenths(r.item_id)) > 0);
+    let legendary_in_progress = recommended_items.first().is_some_and(|r| {
+        committed_gold(r, build.page.min_commit_gold(r.item_id, r.total_gold)) > 0
+    });
     let boots_due =
         completed_legendaries >= 1 && boots_recommendation.is_some() && !legendary_in_progress;
 
@@ -293,11 +295,13 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
     }
 }
 
-const fn committed_gold(item: &ScoredItemRecommendation, min_tenths: u32) -> u32 {
+const fn committed_gold(item: &ScoredItemRecommendation, min_gold: u32) -> u32 {
     let spent = item.total_gold.saturating_sub(item.remaining_cost);
-    let started =
-        spent > 0 && spent.saturating_mul(10) >= item.total_gold.saturating_mul(min_tenths);
-    if started { spent } else { 0 }
+    if spent > 0 && spent >= min_gold {
+        spent
+    } else {
+        0
+    }
 }
 
 fn soften_fringe_sittings(
@@ -460,7 +464,10 @@ fn score_candidate_pool(
         if params.is_boots {
             0
         } else {
-            committed_gold(item, state.1.page.commit_tenths(item.item_id))
+            committed_gold(
+                item,
+                state.1.page.min_commit_gold(item.item_id, item.total_gold),
+            )
         }
     };
     scored.sort_by(|a, b| {
