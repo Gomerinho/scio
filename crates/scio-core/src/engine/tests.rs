@@ -13,7 +13,7 @@ use crate::engine::build_pages::{
 };
 use crate::engine::champ_select::ResolvedItemRef;
 use crate::engine::components::{
-    BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind,
+    BackBasket, BackBasketContext, BasketItem, ComponentContext, ComponentOrderPlan, PurchaseKind,
     prioritize_components, solve_back_basket,
 };
 use crate::engine::evidence::weigh_candidates;
@@ -21,17 +21,21 @@ use crate::engine::gold::compute_team_gold;
 use crate::engine::items::{
     ItemizationContext, SittingComponentKind, SittingComponentRecommendation, recommend_items,
 };
+use crate::engine::skills::next_skill;
 use crate::engine::swap::SellAdvice;
+use crate::engine::tempo::compute_back_window;
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
 use crate::engine::{
     BuildSelection, evaluate_match, evaluate_match_for_target, meta_query_for_match,
 };
 use crate::error::CoreError;
 use crate::lcu::item_sets::{ItemSetBuildInput, build_scio_item_sets};
-use crate::meta::types::{CorePath, ItemSlot, LaneRole, MetaBuildData, MetaSource, SlotItemStat};
+use crate::meta::types::{
+    CorePath, ItemSlot, LaneRole, MetaBuildData, MetaSource, SkillKey, SlotItemStat,
+};
 use crate::state::{
     ChampSelectState, GameMode, InGameState, ItemSnapshot, MayhemAugmentSnapshot,
-    MayhemStateSnapshot, PlayerSnapshot,
+    MayhemStateSnapshot, ObjectiveTimerSnapshot, PlayerSnapshot, SkillRanks,
 };
 
 struct ItemSpec {
@@ -1039,6 +1043,9 @@ fn make_in_game(
         events_summary: crate::state::MatchEventsSummary::default(),
         aram_modifiers: None,
         mayhem: None,
+        skill_ranks: None,
+        active_timers: Vec::new(),
+        spike_alerts: Vec::new(),
     }
 }
 
@@ -3158,4 +3165,143 @@ fn shared_epic_component_keeps_higher_scored_target_over_cheaper_sibling() -> Re
         Some(2504)
     );
     Ok(())
+}
+
+fn basket_of(items: &[(u32, PurchaseKind)]) -> BackBasket {
+    BackBasket {
+        target_item_id: 3078,
+        target_name: String::new(),
+        starting_gold: 0,
+        spent_gold: 0,
+        remaining_gold: 0,
+        free_slots_before: 3,
+        free_slots_after: 3,
+        items: items
+            .iter()
+            .map(|&(item_id, kind)| BasketItem {
+                item_id,
+                name: format!("Objet {item_id}"),
+                cost: 0,
+                kind,
+                slot_delta: 0,
+                reason: String::new(),
+            })
+            .collect(),
+    }
+}
+
+fn tempo_game(seconds: u32) -> InGameState {
+    let mut game = jinx_alone(&[]);
+    game.at_fountain = false;
+    game.objectives = vec![
+        ObjectiveTimerSnapshot {
+            name: String::from("Baron Nashor"),
+            seconds_until_spawn: 0,
+            status: String::from("Disponible"),
+        },
+        ObjectiveTimerSnapshot {
+            name: String::from("Dragon infernal (1-0)"),
+            seconds_until_spawn: seconds,
+            status: String::from("Respawn"),
+        },
+    ];
+    game
+}
+
+#[test]
+fn back_window_needs_a_reachable_objective_and_something_to_buy() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let rift = GameMap::SummonersRift;
+    let finished = basket_of(&[(3078, PurchaseKind::ItemCompletion)]);
+    let window = compute_back_window(&tempo_game(55), rift, Some(&finished), &db);
+    assert_eq!(
+        window.map(|w| (w.item_id, w.objective, w.seconds)),
+        Some((3078, String::from("Dragon infernal"), 55))
+    );
+
+    let components = basket_of(&[
+        (1026, PurchaseKind::BasicComponent),
+        (1038, PurchaseKind::EpicComponent),
+    ]);
+    let pick = compute_back_window(&tempo_game(40), rift, Some(&components), &db);
+    assert_eq!(pick.map(|w| w.item_id), Some(1038));
+
+    let weak = basket_of(&[(1026, PurchaseKind::BasicComponent)]);
+    assert!(compute_back_window(&tempo_game(55), rift, Some(&weak), &db).is_none());
+    assert!(compute_back_window(&tempo_game(55), rift, Some(&basket_of(&[])), &db).is_none());
+
+    for seconds in [29, 70] {
+        assert!(compute_back_window(&tempo_game(seconds), rift, Some(&finished), &db).is_none());
+    }
+    assert!(compute_back_window(&tempo_game(30), rift, Some(&finished), &db).is_some());
+
+    let mut at_fountain = tempo_game(55);
+    at_fountain.at_fountain = true;
+    let mut dead = tempo_game(55);
+    dead.is_dead = true;
+    for game in [&at_fountain, &dead] {
+        assert!(compute_back_window(game, rift, Some(&finished), &db).is_none());
+    }
+    let aram = compute_back_window(&tempo_game(55), GameMap::HowlingAbyss, Some(&finished), &db);
+    assert!(aram.is_none());
+    Ok(())
+}
+
+fn skill_keys(raw: &str) -> Vec<SkillKey> {
+    raw.chars()
+        .filter_map(|c| SkillKey::parse(&c.to_string()))
+        .collect()
+}
+
+fn ranks(q: u8, w: u8, e: u8, r: u8) -> SkillRanks {
+    SkillRanks { q, w, e, r }
+}
+
+#[test]
+fn skill_badge_follows_order_deviation_and_free_ultimates() {
+    let order = skill_keys("QWEQQRQWQWRWWEEREE");
+    let pick = |champ: &str, level: u8, owned: SkillRanks| {
+        next_skill(champ, level, owned, &order, &skill_keys("QEW"))
+    };
+    assert_eq!(pick("Ahri", 3, ranks(1, 1, 0, 0)), Some(SkillKey::E));
+    assert_eq!(pick("Ahri", 4, ranks(0, 2, 1, 0)), Some(SkillKey::Q));
+    assert_eq!(pick("Ahri", 3, ranks(1, 1, 1, 0)), None);
+    assert_eq!(pick("Aphelios", 3, ranks(1, 1, 0, 0)), None);
+    assert_eq!(pick("Ahri", 6, ranks(3, 1, 1, 1)), None);
+    assert_eq!(pick("Karma", 6, ranks(3, 1, 1, 1)), Some(SkillKey::R));
+    assert_eq!(pick("Karma", 5, ranks(2, 1, 1, 1)), Some(SkillKey::Q));
+}
+
+#[test]
+fn skill_badge_falls_back_to_priority_once_the_order_is_exhausted() {
+    let priority = skill_keys("QEW");
+    assert_eq!(
+        next_skill("Ahri", 3, ranks(1, 0, 1, 0), &[], &priority),
+        Some(SkillKey::W)
+    );
+    assert_eq!(
+        next_skill("Ahri", 6, ranks(3, 1, 1, 0), &[], &priority),
+        Some(SkillKey::R)
+    );
+    let fifteen_levels = skill_keys("QWEQQRQEQEREEWW");
+    assert_eq!(
+        next_skill("Ahri", 16, ranks(5, 3, 5, 2), &fifteen_levels, &priority),
+        Some(SkillKey::R)
+    );
+    assert_eq!(
+        next_skill("Ahri", 20, ranks(5, 4, 5, 3), &fifteen_levels, &priority),
+        Some(SkillKey::W)
+    );
+    assert_eq!(
+        next_skill("Ahri", 20, ranks(5, 5, 5, 3), &fifteen_levels, &priority),
+        None
+    );
+    assert_eq!(
+        next_skill("Jayce", 4, ranks(1, 1, 1, 1), &[], &priority),
+        None
+    );
+    assert_eq!(
+        next_skill("Udyr", 4, ranks(1, 1, 1, 0), &[], &priority),
+        None
+    );
 }

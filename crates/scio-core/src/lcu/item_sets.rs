@@ -332,6 +332,9 @@ fn build_synthetic_draft_game(
         events_summary: MatchEventsSummary::default(),
         aram_modifiers: None,
         mayhem: None,
+        skill_ranks: None,
+        active_timers: Vec::new(),
+        spike_alerts: Vec::new(),
     }
 }
 

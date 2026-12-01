@@ -227,6 +227,9 @@ mod tests {
                 summoner_haste: 70,
             }),
             mayhem: None,
+            skill_ranks: None,
+            active_timers: Vec::new(),
+            spike_alerts: Vec::new(),
         };
 
         let result = compute_enemy_summoners(&game, GameMap::HowlingAbyss);

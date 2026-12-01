@@ -1,7 +1,8 @@
 use crate::state::{
-    AppPhase, AppSnapshot, AramModifiersSnapshot, ChampSelectState, DraftPick, GameMode,
-    InGameState, ItemSnapshot, MatchEventsSummary, MayhemAugmentSnapshot, MayhemStateSnapshot,
-    MockScenarioId, ObjectiveTimerSnapshot, OfferedCard, PlayerSnapshot,
+    ActiveTimerKind, ActiveTimerSnapshot, AppPhase, AppSnapshot, AramModifiersSnapshot,
+    ChampSelectState, DraftPick, GameMode, InGameState, ItemSnapshot, MatchEventsSummary,
+    MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId, ObjectiveTimerSnapshot,
+    OfferedCard, PlayerSnapshot, SkillRanks,
 };
 
 struct ItemFixture {
@@ -457,6 +458,19 @@ pub(super) fn build_in_game_rift() -> AppSnapshot {
             events_summary: MatchEventsSummary::default(),
             aram_modifiers: None,
             mayhem: None,
+            skill_ranks: Some(SkillRanks {
+                q: 5,
+                w: 1,
+                e: 2,
+                r: 2,
+            }),
+            active_timers: vec![ActiveTimerSnapshot {
+                kind: ActiveTimerKind::Inhibitor,
+                label: String::from("Inhib bot"),
+                favors_ally: true,
+                seconds_remaining: 180,
+            }],
+            spike_alerts: Vec::new(),
         }),
         last_event_note: Some(String::from("Faille 14:20 — Syndra 6/1 + Kai'Sa AP")),
     }
@@ -492,6 +506,9 @@ pub(super) fn build_in_game_aram() -> AppSnapshot {
                 summoner_haste: 70,
             }),
             mayhem: None,
+            skill_ranks: None,
+            active_timers: Vec::new(),
+            spike_alerts: Vec::new(),
         }),
         last_event_note: Some(String::from("ARAM 12:00 — +70 Summoner Haste actif")),
     }
@@ -573,6 +590,9 @@ pub(super) fn build_in_game_mayhem() -> AppSnapshot {
                 summoner_haste: 70,
             }),
             mayhem: Some(initial_mayhem_state()),
+            skill_ranks: None,
+            active_timers: Vec::new(),
+            spike_alerts: Vec::new(),
         }),
         last_event_note: Some(String::from(
             "ARAM: Mayhem — tirage de 3 augments disponible",

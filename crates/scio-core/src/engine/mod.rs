@@ -6,8 +6,10 @@ pub mod components;
 pub mod evidence;
 pub mod gold;
 pub mod items;
+pub mod skills;
 pub mod summoners;
 pub mod swap;
+pub mod tempo;
 pub mod threat;
 
 #[cfg(test)]
@@ -30,8 +32,10 @@ use crate::engine::components::{
 };
 use crate::engine::gold::{TeamGoldSummary, compute_team_gold, normalize_role, resolve_ally_team};
 use crate::engine::items::{ItemizationAdvice, ItemizationContext, recommend_items};
+use crate::engine::skills::next_skill;
 use crate::engine::summoners::{EnemySummonerCooldowns, compute_enemy_summoners};
 use crate::engine::swap::{SellAdvice, sellable_starter};
+use crate::engine::tempo::{BackWindow, compute_back_window};
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
 use crate::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments};
 use crate::meta::types::{MetaBuildData, MetaQuery, SkillKey};
@@ -52,6 +56,8 @@ pub struct MatchDecision {
     pub build_pages: Vec<BuildPage>,
     pub active_page_id: Option<String>,
     pub target_item_id: Option<u32>,
+    pub back_window: Option<BackWindow>,
+    pub skill_up: Option<SkillKey>,
 }
 
 #[must_use]
@@ -115,6 +121,8 @@ fn evaluate_with_pages(
     );
     itemization.sell_advice = itemization.sell_advice.take().or(starter_sale);
     let enemy_summoners = compute_enemy_summoners(in_game, map);
+    let back_window = compute_back_window(in_game, map, back_basket.as_ref(), db);
+    let skill_up = pending_skill(in_game, meta);
     let mayhem_advice = in_game.mayhem.as_ref().map(|mayhem| {
         evaluate_offered_augments(
             &in_game.active_champion,
@@ -138,7 +146,20 @@ fn evaluate_with_pages(
         build_pages: pages,
         active_page_id,
         target_item_id,
+        back_window,
+        skill_up,
     }
+}
+
+fn pending_skill(in_game: &InGameState, meta: &MetaBuildData) -> Option<SkillKey> {
+    let level = in_game.players.iter().find(|p| p.is_local_player)?.level;
+    next_skill(
+        &in_game.active_champion,
+        level,
+        in_game.skill_ranks?,
+        &meta.skill_order,
+        &meta.skill_priority,
+    )
 }
 
 fn local_owned_ids(in_game: &InGameState) -> Vec<u32> {

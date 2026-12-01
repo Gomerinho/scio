@@ -1,3 +1,4 @@
+pub mod spikes;
 pub mod timers;
 pub mod types;
 
@@ -12,12 +13,16 @@ use crate::data::types::{
 };
 use crate::engine::gold::normalize_role;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, validate_loopback_url};
+use crate::live_client::spikes::SpikeTracker;
 use crate::live_client::timers::{
     EventParseContext, find_player_index_by_name, parse_events_and_timers,
 };
-use crate::live_client::types::{LiveActivePlayer, LiveAllGameData, LiveItem, LivePlayer};
+use crate::live_client::types::{
+    LiveAbilities, LiveAbility, LiveActivePlayer, LiveAllGameData, LiveItem, LivePlayer,
+};
 use crate::state::{
-    AramModifiersSnapshot, GameMode, InGameState, ItemSnapshot, MayhemStateSnapshot, PlayerSnapshot,
+    AramModifiersSnapshot, GameMode, InGameState, ItemSnapshot, MayhemStateSnapshot,
+    PlayerSnapshot, SkillRanks,
 };
 
 pub const DEFAULT_LIVE_CLIENT_BASE_URL: &str = "https://127.0.0.1:2999";
@@ -210,6 +215,7 @@ pub struct LiveClientConnector {
     http: Arc<dyn LocalApiClient>,
     endpoint_url: String,
     fountain: FountainTracker,
+    spikes: SpikeTracker,
     champions: ChampionSessionLock,
 }
 
@@ -225,12 +231,14 @@ impl LiveClientConnector {
             http,
             endpoint_url,
             fountain: FountainTracker::default(),
+            spikes: SpikeTracker::default(),
             champions: ChampionSessionLock::default(),
         }
     }
 
     pub fn reset_session(&mut self) {
         self.fountain.reset();
+        self.spikes.reset();
         self.champions.reset();
     }
 
@@ -355,6 +363,10 @@ impl LiveClientConnector {
             item_ids: local_snap.map_or_default(|p| p.items.iter().map(|it| it.id).collect()),
         });
 
+        let spike_alerts = self
+            .spikes
+            .update(meta.game_time_sec, &players, meta.ally_team, db);
+
         InGameState {
             game_time_sec: meta.game_time_sec,
             active_champion: active_champion.clone(),
@@ -377,6 +389,9 @@ impl LiveClientConnector {
                 cards: Vec::new(),
                 detection_note: None,
             }),
+            skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
+            active_timers: parsed_events.active_timers,
+            spike_alerts,
         }
     }
 }
@@ -388,6 +403,16 @@ struct BuildStateMeta<'a> {
     game_time_sec: u32,
     local_idx: Option<usize>,
     ally_team: &'a str,
+}
+
+fn skill_ranks(abilities: &LiveAbilities) -> Option<SkillRanks> {
+    let rank = |ability: &Option<LiveAbility>| ability.as_ref().map(|a| a.ability_level);
+    Some(SkillRanks {
+        q: rank(&abilities.q)?,
+        w: rank(&abilities.w)?,
+        e: rank(&abilities.e)?,
+        r: rank(&abilities.r)?,
+    })
 }
 
 fn is_loading_screen(raw: &LiveAllGameData) -> bool {
