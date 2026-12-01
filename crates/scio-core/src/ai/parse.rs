@@ -6,6 +6,7 @@ use crate::ai::types::{
     AugmentDecisionContext, AugmentScoreAdvice, MatchAdvice, MatchDecisionContext,
     SittingComponentChoice, WinCondition,
 };
+use crate::memory::MatchDebrief;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireMatchResponse {
@@ -348,4 +349,30 @@ pub(crate) fn validate_provider_base_url(
     crate::config::validate_ai_base_url(trimmed)
         .map_err(|err| AdvisorError::InvalidResponse(err.to_string()))?;
     Ok(trimmed.trim_end_matches('/').to_owned())
+}
+
+const LESSON_MAX_CHARS: usize = 240;
+
+#[derive(Debug, Deserialize)]
+struct WireLessonResponse {
+    lesson: String,
+}
+
+pub(crate) fn parse_lesson(raw: &str) -> Result<String, AdvisorError> {
+    let wire: WireLessonResponse = serde_json::from_str(extract_json_slice(raw))
+        .map_err(|err| AdvisorError::InvalidResponse(err.to_string()))?;
+    finalize_lesson(&wire.lesson)
+}
+
+pub(crate) fn finalize_lesson(text: &str) -> Result<String, AdvisorError> {
+    let lesson: String = text.trim().chars().take(LESSON_MAX_CHARS).collect();
+    if lesson.is_empty() {
+        return Err(AdvisorError::InvalidResponse(String::from("leçon IA vide")));
+    }
+    Ok(lesson)
+}
+
+pub(crate) fn first_finding_lesson(debrief: &MatchDebrief) -> Result<String, AdvisorError> {
+    let finding = debrief.findings.first().ok_or(AdvisorError::NoCandidates)?;
+    finalize_lesson(&finding.advice)
 }

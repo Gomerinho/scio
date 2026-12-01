@@ -4,16 +4,20 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::ai::context::{compact_augment_payload, compact_match_payload};
+use crate::ai::context::{
+    LESSON_SYSTEM_PROMPT, compact_augment_payload, compact_match_payload, debrief_payload,
+};
 use crate::ai::parse::{
-    WireAugmentResponse, WireMatchResponse, extract_json_slice, validate_model_segment,
-    validate_provider_base_url, validate_wire_augments, validate_wire_match,
+    WireAugmentResponse, WireMatchResponse, extract_json_slice, parse_lesson,
+    validate_model_segment, validate_provider_base_url, validate_wire_augments,
+    validate_wire_match,
 };
 use crate::ai::types::{
     AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionContext, DecisionAdvisor,
     MatchAdvice, MatchDecisionContext,
 };
 use crate::http::{BoxFuture, JsonHttpClient, JsonHttpRequest};
+use crate::memory::MatchDebrief;
 
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.groq.com/openai/v1";
 pub const DEFAULT_OPENAI_MODEL: &str = "llama-3.3-70b-versatile";
@@ -153,6 +157,18 @@ impl DecisionAdvisor for OpenAiCompatibleAdvisor {
             let wire: WireAugmentResponse = serde_json::from_str(extract_json_slice(&raw))
                 .map_err(|err| AdvisorError::InvalidResponse(err.to_string()))?;
             validate_wire_augments(&wire, ctx, AdviceSource::OpenAiCompatible)
+        })
+    }
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>> {
+        Box::pin(async move {
+            let raw = self
+                .call_json(LESSON_SYSTEM_PROMPT, debrief_payload(debrief).to_string())
+                .await?;
+            parse_lesson(&raw)
         })
     }
 }

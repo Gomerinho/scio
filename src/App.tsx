@@ -1,14 +1,13 @@
-import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 
-import { ChampSelectView } from "./champ-select/ChampSelectView";
 import { AppHeader, type ActiveTab } from "./AppHeader";
-import { InGameTab, overlayAiProps } from "./in-game/InGameTab";
+import { overlayAiProps } from "./in-game/InGameTab";
 import { OverlayView } from "./overlay/OverlayView";
-import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
-import { createScioStore, createUpdater, type ScioStore, type Updater } from "./shared/store";
-import type { RunePageRecommendation } from "./shared/types";
+import { createMemory } from "./shared/memory";
+import { createScioStore, createUpdater, type ScioStore } from "./shared/store";
+import { TabContent } from "./TabContent";
 
 export function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -67,85 +66,16 @@ function useScioHotkeys(store: ScioStore): void {
   });
 }
 
-function importChampSelectRunes(store: ScioStore, page: RunePageRecommendation | null): void {
-  void store.importRunes({
-    page,
-    opponentOverride: store.opponentOverride(),
-    roleOverride: store.roleOverride(),
-    expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
-  });
-}
-
-function importChampSelectItemSet(
-  store: ScioStore,
-  pageId: string | null,
-  importKey: string,
-): Promise<boolean> {
-  return store.importItemSet(
-    {
-      pageId,
-      opponentOverride: store.opponentOverride(),
-      roleOverride: store.roleOverride(),
-      expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
-    },
-    importKey,
-  );
-}
-
-function TabContent(props: {
-  readonly tab: ActiveTab;
-  readonly store: ScioStore;
-  readonly updater: Updater;
-}): JSX.Element {
-  const isLoading = (): boolean =>
-    props.store.snapshot().phase === "client" &&
-    (props.store.snapshot().lastEventNote?.includes("Chargement") ?? false);
-
-  return (
-    <Switch>
-      <Match when={props.tab === "champSelect"}>
-        <ChampSelectView
-          state={props.store.snapshot().champSelect}
-          gameMode={props.store.snapshot().gameMode}
-          bundle={props.store.champSelectBundle()}
-          opponentOverride={props.store.opponentOverride()}
-          roleOverride={props.store.roleOverride()}
-          choicePageId={props.store.buildChoice().pageId}
-          importedItemSetKey={props.store.importedItemSetKey()}
-          importingItemSet={props.store.importingItemSet()}
-          isLoadingScreen={isLoading()}
-          onSelectOpponent={(name) => { props.store.selectOpponentOverride(name); }}
-          onSelectRole={(role) => { props.store.selectRoleOverride(role); }}
-          onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
-          onImportRunes={(page) => { importChampSelectRunes(props.store, page); }}
-          onImportItemSet={(pageId, key) => importChampSelectItemSet(props.store, pageId, key)}
-        />
-      </Match>
-      <Match when={props.tab === "overlay"}>
-        <InGameTab store={props.store} />
-      </Match>
-      <Match when={props.tab === "settings"}>
-        <SettingsView
-          config={props.store.config()}
-          championNames={props.store.championNames()}
-          secretStatus={props.store.secretStatus()}
-          patchStatus={props.store.patchStatus()}
-          syncingPatch={props.store.syncingPatch()}
-          updater={props.updater}
-          onSave={(next) => void props.store.updateConfig(next)}
-          onSaveApiKey={(provider, key) => void props.store.saveApiKey(provider, key)}
-          onClearApiKey={(provider) => void props.store.clearApiKey(provider)}
-          onSyncPatch={() => void props.store.syncPatch()}
-        />
-      </Match>
-    </Switch>
-  );
-}
-
 function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   const [tab, setTab] = createSignal<ActiveTab>("champSelect");
   const phase = createMemo(() => props.store.snapshot().phase);
   const updater = createUpdater(phase);
+  const [memoryError, setMemoryError] = createSignal<string | null>(null);
+  const memory = createMemory(phase, (message) => { setMemoryError(message); }, () => {
+    if (phase() === "client" || phase() === "idle") {
+      setTab("debrief");
+    }
+  });
 
   createEffect(() => {
     const current = phase();
@@ -184,11 +114,19 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           )}
         </Show>
 
+        <Show when={memoryError()}>
+          {(msg) => (
+            <div role="alert" class="rounded-sm border border-error/40 bg-error/10 px-3 py-2 text-sm text-error">
+              {msg()}
+            </div>
+          )}
+        </Show>
+
         <Show when={props.store.snapshot().lastEventNote}>
           {(note) => <p class="text-xs text-muted">{note()}</p>}
         </Show>
 
-        <TabContent tab={tab()} store={props.store} updater={updater} />
+        <TabContent tab={tab()} store={props.store} updater={updater} memory={memory} />
       </main>
 
       <Show when={import.meta.env.DEV}>

@@ -17,6 +17,7 @@ import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
 import {
   ALL_WIDGETS,
   type CanvasSize,
+  OpeningNoteSlot,
   OverlayModeBanners,
   PositionedWidgetFrame,
   type PointerOrigin,
@@ -241,7 +242,10 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
   };
 
   return (
-    <div class="flex flex-col">
+    <div class="relative flex flex-col">
+      <Show when={props.mode !== "edit" && props.state}>
+        {(game) => <OpeningNoteSlot game={game()} decision={props.decision} />}
+      </Show>
       <OverlayModeBanners
         config={props.config}
         mode={props.mode}

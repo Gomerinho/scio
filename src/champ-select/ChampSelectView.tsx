@@ -2,6 +2,7 @@ import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 
 import { AugmentRankingPanel } from "../overlay/AugmentRanking";
 import { roleKey } from "../shared/icons";
+import type { StatGroup } from "../shared/memory-types";
 import type {
   AugmentSynergy,
   ChampSelectBundle,
@@ -18,6 +19,7 @@ import {
   RuneCard,
 } from "./ChampSelectCards";
 import { MatchupHero } from "./ChampSelectHero";
+import { MatchupMemory } from "./MatchupMemory";
 
 type ChampSelectTab = "build" | "counters";
 
@@ -31,6 +33,7 @@ interface ChampSelectViewProps {
   readonly importedItemSetKey: string | null;
   readonly importingItemSet: boolean;
   readonly isLoadingScreen: boolean;
+  readonly personalStats: StatGroup;
   readonly onSelectOpponent: (championName: string | null) => void;
   readonly onSelectRole: (role: PoolRoleKey | null) => void;
   readonly onSelectBuildPage: (pageId: string) => void;
@@ -144,6 +147,13 @@ function ActiveChampSelectBody(props: {
           props.viewProps.onSelectRole(role === roleKey(props.cs.assignedRole) ? null : role);
         }}
       />
+      <Show when={!props.isAram && props.cs.localChampionId > 0 && (props.viewProps.bundle?.opponentId ?? null) !== null}>
+        <MatchupMemory
+          champion={props.cs.localChampion}
+          opponent={effectiveOpponent()}
+          stats={props.viewProps.personalStats}
+        />
+      </Show>
       <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(300px,0.9fr)]">
         <div class="scio-panel py-3 lg:col-span-2">
           <div class="grid gap-x-4 gap-y-3 px-2 sm:grid-cols-2">

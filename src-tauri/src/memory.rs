@@ -1,0 +1,173 @@
+#![deny(unsafe_code)]
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
+use scio_core::memory::audit::debrief;
+use scio_core::memory::store::{MemoryStore, pool_suggestions};
+use scio_core::memory::{MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion};
+use scio_core::state::AppPhase;
+use tauri::{AppHandle, Emitter, State};
+use tracing::{info, warn};
+
+use crate::{AppController, resolve_active_db, resolve_ai_runtime};
+
+const DEBRIEF_EVENT: &str = "scio://debrief";
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const SUMMARY_HTTP_TIMEOUT: Duration = Duration::from_secs(18);
+
+fn with_store<T>(
+    controller: &AppController,
+    f: impl FnOnce(&mut MemoryStore) -> Result<T, scio_core::error::CoreError>,
+) -> Result<T, String> {
+    let mut guard = controller
+        .memory
+        .lock()
+        .map_err(|_| String::from("mémoire locale verrouillée"))?;
+    let store = guard
+        .as_mut()
+        .ok_or_else(|| String::from("mémoire locale indisponible (voir les logs)"))?;
+    let result = f(store).map_err(|err| err.to_string());
+    drop(guard);
+    result
+}
+
+pub(crate) async fn settle_finished_match(app: &AppHandle, controller: &AppController) {
+    let waiting = controller
+        .with_runtime(|rt| {
+            Ok(rt.recorder.is_pending() && rt.machine.snapshot().phase != AppPhase::InGame)
+        })
+        .unwrap_or(false);
+    if !waiting {
+        return;
+    }
+    let (post, live) = {
+        let mut coord = controller.coordinator.lock().await;
+        let post = coord.post_game().await;
+        (post, coord.live_outcome())
+    };
+    let settled = controller.with_runtime(|rt| {
+        let db = Arc::clone(rt.patch_db.as_ref().unwrap_or(&rt.builtin_db));
+        Ok(rt
+            .recorder
+            .settle(&post, live, Some(db.as_ref()), now_epoch_ms()))
+    });
+    if let Ok(Some(record)) = settled {
+        store_and_emit(app, controller, record);
+    }
+}
+
+fn store_and_emit(app: &AppHandle, controller: &AppController, record: MatchRecord) {
+    let saved = with_store(controller, |store| {
+        let id = store.save_match(&record)?;
+        store.match_by_id(id)
+    });
+    let stored = match saved {
+        Ok(stored) => {
+            info!(champion = %record.champion, outcome = ?record.outcome, "partie enregistrée en mémoire locale");
+            stored
+        }
+        Err(err) => {
+            warn!(%err, "impossible d'enregistrer la partie");
+            None
+        }
+    };
+    if let Err(err) = app.emit(DEBRIEF_EVENT, &debrief(stored.unwrap_or(record))) {
+        warn!(%err, "impossible de diffuser le débrief");
+    }
+}
+
+fn now_epoch_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub(crate) fn get_latest_debrief(
+    controller: State<'_, AppController>,
+) -> Result<Option<MatchDebrief>, String> {
+    Ok(with_store(&controller, |store| store.latest_match())?.map(debrief))
+}
+
+#[tauri::command]
+pub(crate) fn get_matchup_note(
+    controller: State<'_, AppController>,
+    champion: String,
+    opponent: String,
+) -> Result<String, String> {
+    with_store(&controller, |store| store.note(&champion, &opponent))
+}
+
+#[tauri::command]
+pub(crate) fn save_matchup_note(
+    controller: State<'_, AppController>,
+    champion: String,
+    opponent: String,
+    note: String,
+) -> Result<String, String> {
+    with_store(&controller, |store| {
+        store.set_note(&champion, &opponent, &note)
+    })
+}
+
+#[tauri::command]
+pub(crate) fn get_personal_stats(
+    controller: State<'_, AppController>,
+) -> Result<PersonalStats, String> {
+    with_store(&controller, |store| store.personal_stats())
+}
+
+#[tauri::command]
+pub(crate) async fn import_match_history(
+    controller: State<'_, AppController>,
+) -> Result<Vec<PoolSuggestion>, String> {
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let games = {
+        let mut coord = controller.coordinator.lock().await;
+        coord.match_history().await.map_err(|err| err.to_string())?
+    };
+    let imported = with_store(&controller, |store| store.import_history(&games, &db))?;
+    info!(
+        imported,
+        fetched = games.len(),
+        "historique LCU synchronisé"
+    );
+    Ok(pool_suggestions(&games, &db))
+}
+
+#[tauri::command]
+pub(crate) async fn summarize_debrief(
+    controller: State<'_, AppController>,
+    match_id: i64,
+) -> Result<MatchDebrief, String> {
+    let calls = controller.summary_lock.lock().await;
+    let record = with_store(&controller, |store| store.match_by_id(match_id))?
+        .ok_or_else(|| String::from("partie introuvable en mémoire locale"))?;
+    let mut report = debrief(record);
+    if report.record.lesson.is_some() {
+        return Ok(report);
+    }
+    let (_, advisor) = resolve_ai_runtime(&controller, &controller.summary_http)?;
+    let advisor: Box<dyn DecisionAdvisor> =
+        advisor.ok_or_else(|| String::from("couche IA non configurée"))?;
+    let lesson = tokio::time::timeout(SUMMARY_TIMEOUT, advisor.summarize_debrief(&report))
+        .await
+        .map_err(|_| String::from("synthèse IA trop longue, réessaie"))?
+        .map_err(|err| err.to_string())?;
+    if advisor.source() != AdviceSource::Mock {
+        with_store(&controller, |store| store.set_lesson(match_id, &lesson))?;
+    }
+    drop(calls);
+    report.record.lesson = Some(lesson);
+    Ok(report)
+}
+
+pub(crate) fn open_store(path: &std::path::Path) -> Option<MemoryStore> {
+    MemoryStore::open(path)
+        .inspect_err(|err| warn!(%err, "mémoire locale indisponible"))
+        .ok()
+}

@@ -3,8 +3,10 @@ use std::collections::BTreeMap;
 use crate::data::types::GameMap;
 use crate::live_client::non_negative_f64_to_u32;
 use crate::live_client::types::{LiveEvent, LivePlayer};
+use crate::memory::MatchOutcome;
 use crate::state::{
     ActiveTimerKind, ActiveTimerSnapshot, MatchEventsSummary, ObjectiveTimerSnapshot,
+    TimelineEvent, TimelineEventKind,
 };
 
 const DRAGON_INITIAL_SPAWN_SEC: u32 = 300;
@@ -37,6 +39,8 @@ pub struct ParsedMatchEvents {
     pub summary: MatchEventsSummary,
     pub game_ended: bool,
     pub active_timers: Vec<ActiveTimerSnapshot>,
+    pub outcome: MatchOutcome,
+    pub timeline: Vec<TimelineEvent>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +55,8 @@ struct ObjectiveAccumulator {
     baron_buff: Option<KillRecord>,
     elder_buff: Option<KillRecord>,
     summary: MatchEventsSummary,
+    timeline: Vec<TimelineEvent>,
+    outcome: MatchOutcome,
     last_dragon_kill_sec: Option<u32>,
     last_dragon_is_elder: bool,
     last_baron_kill_sec: Option<u32>,
@@ -77,6 +83,8 @@ pub fn parse_events_and_timers(
         summary: acc.summary,
         game_ended: acc.game_ended,
         active_timers,
+        outcome: acc.outcome,
+        timeline: acc.timeline,
     }
 }
 
@@ -85,6 +93,7 @@ fn apply_event(acc: &mut ObjectiveAccumulator, event: &LiveEvent, ctx: &EventPar
     match event.event_name.as_str() {
         "DragonKill" => handle_dragon_kill(acc, event, event_sec, ctx),
         "HordeKill" => {
+            push_objective(acc, event, event_sec, ctx, "Larve du Néant");
             acc.summary.voidgrubs_killed = acc.summary.voidgrubs_killed.saturating_add(1);
             acc.summary.last_event = Some(format!(
                 "Larve du Néant éliminée ({}/{})",
@@ -93,16 +102,18 @@ fn apply_event(acc: &mut ObjectiveAccumulator, event: &LiveEvent, ctx: &EventPar
             ));
         }
         "HeraldKill" => {
+            push_objective(acc, event, event_sec, ctx, "Héraut de la Faille");
             acc.summary.herald_killed = true;
             acc.summary.last_event = Some(String::from("Héraut de la Faille éliminé"));
         }
         "BaronKill" => {
+            push_objective(acc, event, event_sec, ctx, "Baron Nashor");
             acc.summary.barons_killed = acc.summary.barons_killed.saturating_add(1);
             acc.last_baron_kill_sec = Some(event_sec);
             acc.baron_buff = kill_record(event_sec, &event.killer_name, ctx);
             acc.summary.last_event = Some(format_objective_kill("Baron Nashor", &event.stolen));
         }
-        "ChampionKill" => handle_champion_kill(acc, event, ctx.players, ctx.ally_team),
+        "ChampionKill" => handle_champion_kill(acc, event, event_sec, ctx),
         "TurretKilled" => handle_turret_killed(acc, event, ctx.players, ctx.ally_team),
         "InhibKilled" => handle_inhib_killed(acc, event, event_sec, ctx),
         "InhibRespawned" => {
@@ -110,6 +121,11 @@ fn apply_event(acc: &mut ObjectiveAccumulator, event: &LiveEvent, ctx: &EventPar
         }
         "GameEnd" => {
             acc.game_ended = true;
+            acc.outcome = match event.result.as_str() {
+                "Win" => MatchOutcome::Win,
+                "Lose" => MatchOutcome::Loss,
+                _ => MatchOutcome::Unknown,
+            };
             acc.summary.last_event = Some(String::from("Partie terminée"));
         }
         _ => {}
@@ -148,6 +164,24 @@ fn handle_dragon_kill(
         dragon_label(&event.dragon_type, ctx.map_terrain)
     };
     acc.summary.last_event = Some(format_objective_kill(&label, &event.stolen));
+    push_objective(acc, event, event_sec, ctx, &label);
+}
+
+fn push_objective(
+    acc: &mut ObjectiveAccumulator,
+    event: &LiveEvent,
+    event_sec: u32,
+    ctx: &EventParseContext<'_>,
+    label: &str,
+) {
+    if let Some(team) = resolve_player_team(&event.killer_name, ctx.players) {
+        acc.timeline.push(TimelineEvent {
+            sec: event_sec,
+            kind: TimelineEventKind::Objective,
+            label: String::from(label),
+            ally: team.eq_ignore_ascii_case(ctx.ally_team),
+        });
+    }
 }
 
 fn kill_record(at_sec: u32, killer_name: &str, ctx: &EventParseContext<'_>) -> Option<KillRecord> {
@@ -242,17 +276,26 @@ fn inhibitor_label(name: &str, rift: bool) -> String {
 fn handle_champion_kill(
     acc: &mut ObjectiveAccumulator,
     event: &LiveEvent,
-    players: &[LivePlayer],
-    ally_team: &str,
+    event_sec: u32,
+    ctx: &EventParseContext<'_>,
 ) {
+    let (players, ally_team) = (ctx.players, ctx.ally_team);
     let killer_is_ally = resolve_player_team(&event.killer_name, players)
         .map(|team| team.eq_ignore_ascii_case(ally_team))
         .or_else(|| {
             resolve_player_team(&event.victim_name, players)
                 .map(|victim_team| !victim_team.eq_ignore_ascii_case(ally_team))
         });
-
     if let Some(is_ally) = killer_is_ally {
+        let victim = find_player_index_by_name(&event.victim_name, players)
+            .and_then(|idx| players.get(idx))
+            .map_or_default(|p| p.champion_name.clone());
+        acc.timeline.push(TimelineEvent {
+            sec: event_sec,
+            kind: TimelineEventKind::Kill,
+            label: victim,
+            ally: is_ally,
+        });
         if is_ally {
             acc.summary.ally_kills = acc.summary.ally_kills.saturating_add(1);
         } else {

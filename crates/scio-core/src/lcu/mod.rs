@@ -1,5 +1,6 @@
 pub mod item_sets;
 pub mod lockfile;
+pub mod post_game;
 pub mod types;
 
 use std::collections::BTreeSet;
@@ -14,10 +15,12 @@ use crate::error::CoreError;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
+use crate::lcu::post_game::{EOG_ENDPOINT, EogWire, HISTORY_ENDPOINT, HistoryWire};
 use crate::lcu::types::{
     LcuAction, LcuChampSelectSession, LcuCurrentSummoner, LcuGameflowSession, LcuPerkPage,
     LcuPerkPageWrite, LcuTeamMember,
 };
+use crate::memory::{HistoryGame, PostGame};
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{ChampSelectState, DraftPick, GameMode};
 
@@ -218,6 +221,37 @@ impl LcuClient {
                 raw_phase: phase,
             },
         }
+    }
+
+    pub async fn post_game(&mut self) -> PostGame {
+        let Some((lockfile, phase)) = self.fetch_phase().await else {
+            return PostGame::Pending;
+        };
+        if matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect") {
+            return PostGame::Playing;
+        }
+        match self
+            .get_optional_json::<EogWire>(&lockfile, EOG_ENDPOINT)
+            .await
+        {
+            Ok(Some(wire)) => wire.into_stats().map_or(PostGame::Pending, PostGame::Ended),
+            _ => PostGame::Pending,
+        }
+    }
+
+    pub async fn match_history(&mut self) -> Result<Vec<HistoryGame>, CoreError> {
+        let lockfile = self
+            .refresh_lockfile()
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            })?;
+        let wire: HistoryWire = self
+            .get_optional_json(&lockfile, HISTORY_ENDPOINT)
+            .await?
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("historique des parties indisponible"),
+            })?;
+        Ok(wire.into_games())
     }
 
     pub async fn import_runes(

@@ -18,7 +18,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use tracing::{debug, info, warn};
 
 use crate::{
-    AppController, emit_build_choice, emit_snapshot, import_live_item_set,
+    AppController, emit_build_choice, emit_snapshot, import_live_item_set, memory,
     read_champ_select_import_state, window,
 };
 
@@ -148,6 +148,7 @@ async fn poll_once(app: &AppHandle) {
     }
 
     apply_and_emit_live(app, &controller, next).await;
+    memory::settle_finished_match(app, &controller).await;
     maybe_auto_import_item_set(app, &controller);
 }
 
@@ -320,6 +321,9 @@ async fn apply_and_emit_live(app: &AppHandle, controller: &AppController, mut ne
             return Ok(None);
         }
         merge_detected_augments(&mut next, rt.detected_augments.as_ref());
+        if let (Some(mode), Some(game)) = (next.game_mode, next.in_game.as_ref()) {
+            rt.recorder.observe(mode, game);
+        }
         let prev_phase = rt.machine.snapshot().phase;
         let changed = apply_live_snapshot(&mut rt.machine, next)?;
         if !changed {

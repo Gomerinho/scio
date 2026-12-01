@@ -20,6 +20,7 @@ use crate::live_client::timers::{
 use crate::live_client::types::{
     LiveAbilities, LiveAbility, LiveActivePlayer, LiveAllGameData, LiveItem, LivePlayer,
 };
+use crate::memory::MatchOutcome;
 use crate::state::{
     AramModifiersSnapshot, GameMode, InGameState, ItemSnapshot, MayhemStateSnapshot,
     PlayerSnapshot, SkillRanks,
@@ -33,7 +34,9 @@ const INVENTORY_SLOT_COUNT: u8 = 6;
 #[derive(Debug, Clone, PartialEq)]
 pub enum LivePollResult {
     Inactive,
-    GameEnded,
+    GameEnded {
+        outcome: MatchOutcome,
+    },
     Active {
         game_mode: GameMode,
         state: Box<InGameState>,
@@ -302,7 +305,9 @@ impl LiveClientConnector {
         );
         if parsed_events.game_ended {
             self.reset_session();
-            return LivePollResult::GameEnded;
+            return LivePollResult::GameEnded {
+                outcome: parsed_events.outcome,
+            };
         }
 
         let state = self.build_in_game_state(
@@ -363,11 +368,10 @@ impl LiveClientConnector {
             item_ids: local_snap.map_or_default(|p| p.items.iter().map(|it| it.id).collect()),
         });
 
-        let spike_alerts = self
-            .spikes
-            .update(meta.game_time_sec, &players, meta.ally_team, db);
-
         InGameState {
+            spike_alerts: self
+                .spikes
+                .update(meta.game_time_sec, &players, meta.ally_team, db),
             game_time_sec: meta.game_time_sec,
             active_champion: active_champion.clone(),
             current_gold,
@@ -381,6 +385,7 @@ impl LiveClientConnector {
             players,
             objectives: parsed_events.objectives,
             events_summary: parsed_events.summary,
+            timeline: parsed_events.timeline,
             aram_modifiers: resolve_aram_modifiers(meta.game_mode, &active_champion, db),
             mayhem: (meta.game_mode == GameMode::AramMayhem).then(|| MayhemStateSnapshot {
                 picked_augments: Vec::new(),
@@ -391,7 +396,6 @@ impl LiveClientConnector {
             }),
             skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
             active_timers: parsed_events.active_timers,
-            spike_alerts,
         }
     }
 }

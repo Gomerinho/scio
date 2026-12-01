@@ -1,5 +1,6 @@
 import type { JSX } from "solid-js";
 
+import type { PoolSuggestion, StatGroup } from "../shared/memory-types";
 import type { AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
 import type { Updater } from "../shared/updater";
 import { AiHotkeysCard } from "./AiHotkeysCard";
@@ -18,6 +19,8 @@ interface SettingsViewProps {
   readonly onSaveApiKey: (provider: AiProvider, key: string) => void;
   readonly onClearApiKey: (provider: AiProvider) => void;
   readonly onSyncPatch: () => void;
+  readonly stats: StatGroup;
+  readonly onImportHistory: () => Promise<readonly PoolSuggestion[]>;
 }
 
 export function SettingsView(props: SettingsViewProps): JSX.Element {
@@ -48,6 +51,8 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
       <ChampionPoolCard
         pool={props.config.championPool}
         championNames={props.championNames}
+        stats={props.stats}
+        onImportHistory={props.onImportHistory}
         onChange={(championPool) => {
           props.onSave({ ...props.config, championPool });
         }}

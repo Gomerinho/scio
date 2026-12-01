@@ -2,7 +2,8 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatWidgetLabel } from "../shared/format";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
-import type { OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
+import { OpeningMatchupNote } from "../shared/MatchupNote";
+import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
 
 export const ALL_WIDGETS: readonly OverlayWidget[] = [
   "goldDiff",
@@ -254,5 +255,15 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
         />
       </Show>
     </div>
+  );
+}
+
+export function OpeningNoteSlot(props: { readonly game: InGameState; readonly decision: MatchDecision | null }): JSX.Element {
+  return (
+    <OpeningMatchupNote
+      game={props.game}
+      decision={props.decision}
+      class="pointer-events-none absolute top-2 left-1/2 z-10 w-max max-w-[80%] -translate-x-1/2"
+    />
   );
 }

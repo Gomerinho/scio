@@ -127,3 +127,7 @@ export function formatModifierPercent(multiplier: number): string {
   }
   return `${delta > 0 ? "+" : ""}${String(delta)}%`;
 }
+
+export function formatWinRatio(wins: number, games: number): string {
+  return games > 0 ? `${String(Math.round((wins / games) * 100))} %` : "– %";
+}

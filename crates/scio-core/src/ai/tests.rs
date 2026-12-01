@@ -128,6 +128,14 @@ impl DecisionAdvisor for CountingAdvisor {
         let _ = self.calls.fetch_add(1, Ordering::Relaxed);
         self.inner.advise_augments(ctx)
     }
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a crate::memory::MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>> {
+        let res = crate::ai::parse::first_finding_lesson(debrief);
+        Box::pin(async move { res })
+    }
 }
 
 fn sample_rift_context() -> Result<MatchDecisionContext, AdvisorError> {

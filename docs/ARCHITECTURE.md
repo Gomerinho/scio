@@ -32,7 +32,7 @@
 | **Frontend** | **SolidJS + TypeScript (Vite)** | Rendu réactif fin sans Virtual DOM, idéal pour les mises à jour de timers et d'inventaire à faible coût CPU. |
 | **UI & Thème** | **Tailwind CSS v4 + DaisyUI v5** | Thème sombre sobre **« Scio Dark »**, police `tabular-nums`, opacité réglable par widget. |
 | **Langue** | **Français (`fr_FR`)** | Interface FR et assets/noms d'items, champions et augments synchronisés sur la locale du client LoL. |
-| **Persistance** | **JSON / TOML local + Cache par patch** | Config utilisateur, Champion Pool, positions des widgets en `%` relatifs, cache disque CommunityDragon/OP.GG, logs rotatifs. |
+| **Persistance** | **JSON / TOML local + SQLite + Cache par patch** | Parties et notes de matchup (`memory.db`, écrite hors partie), config utilisateur, Champion Pool, positions des widgets en `%` relatifs, cache disque CommunityDragon/OP.GG, logs rotatifs. |
 | **Packaging & CI** | **Installeur Windows NSIS (+ portable)** | Autostart Windows optionnel (off par défaut), workflow GitHub Actions de build Windows. |
 
 ### Règles strictes anti-chute de FPS
@@ -90,6 +90,11 @@ Contrairement aux overlays génériques qui surchargent l'écran avec des stats 
 - **Détection automatique (Windows)** : `scio-core::augment_vision` localise les trois cartes par un profil 1-D de luminosité sur une bande de ~17 px (`locator`), lit les titres via `Windows.Media.Ocr` (`title`, `src-tauri/src/ocr.rs`) puis les rapproche du vocabulaire fermé FR+EN par distance d'édition (`lexicon`). `watch` suit l'offre (relances par carte, choix déduit de la carte survolée, écran masqué puis réaffiché). Aucune icône n'est comparée.
 - **Notation & arbitrage par Jev (ou scoring local en fallback)** : compare les 3 augments proposées **+ l'option `Reroll`** en tenant compte de ton champion, de ton build en cours, de tes augments déjà acquises et de la compo adverse.
 
+### Débrief post-game & mémoire locale
+- `memory::recorder` garde la timeline en RAM (or par minute, achats, or non dépensé, composants tampons, objectifs, augments). Aucune écriture disque pendant la partie.
+- Au retour client, le poller lit `/lol-end-of-game/v1/eog-stats-block` (repli sur le résultat `GameEnd` de la Live Client API après 60 s), puis `memory::store` écrit la partie dans `memory.db` et `memory::audit` en tire les repères et les constats. Remakes, parties personnalisées et contre bots ne sont pas enregistrés.
+- L'historique LCU ne sert qu'à proposer le Champion Pool et compléter les winrates, sur clic explicite.
+
 ### Interactivité & Raccourcis Globaux (configurables)
 - **Click-through permanent en mode verrouillé** : l'overlay ne change jamais de style Win32 au survol. Le curseur est suivi nativement (~20 Hz) face aux zones publiées par la WebView ; après ~0,1 s de survol, le widget déplie ses détails. Un clic gauche sur un widget survolé est relayé à la WebView (événement `scio://overlay-click`, qui clique le bouton sous le curseur) en plus d'être reçu par le jeu ; le clic droit, la molette et les déplacements ne sont jamais interceptés. Aucun changement tant qu'un bouton de souris est maintenu.
 - **Impression bloquée** : Ctrl+P et `window.print` neutralisés dans les deux fenêtres, menu contextuel désactivé dans l'overlay, dès le chargement de la page (les réglages WebView2 équivalents ne s'appliqueraient qu'à la navigation suivante).
@@ -142,6 +147,7 @@ scio/
 │       │   ├── items.rs         # Scoring items complets + bottes + sitting components
 │       │   ├── components.rs    # Arbre de composants priorisé + panier de back optimal
 │       │   └── timers.rs        # Objectifs épiques + rappels + CD summoners exacts
+│       ├── memory/              # Mémoire locale : timeline RAM, audit, SQLite
 │       ├── ai/                  # Couche décisionnelle rapide (trait DecisionAdvisor + Jev)
 │       ├── window/              # Ancrage Win32, DPI, click-through, Alt+Tab, tray
 │       └── state.rs             # Machine à états & diffusion events vers SolidJS
@@ -156,4 +162,4 @@ scio/
 
 ## 7. Roadmap Post-v1
 - **v1.5** : OCR local Windows déclenché par raccourci pour lire automatiquement les 3 cartes d'augments en ARAM: Mayhem ; historique des décisions de build en fin de partie.
-- **v2** : Stockage SQLite local (historique perso, notes sur les matchups/joueurs), tableau de bord post-game, intégration optionnelle d'une clé Riot Games API.
+- **v2** : Intégration optionnelle d'une clé Riot Games API.

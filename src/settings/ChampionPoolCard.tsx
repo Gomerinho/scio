@@ -1,15 +1,20 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatRoleLabel } from "../shared/format";
+import { formatRoleLabel, formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl, roleIconUrl } from "../shared/icons";
+import { findWinRate } from "../shared/memory";
+import type { PoolSuggestion, StatGroup } from "../shared/memory-types";
 import type { ChampionPoolConfig, PoolRoleKey } from "../shared/types";
+import { HistorySync } from "./PoolHistorySync";
 
 const ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
 
 interface ChampionPoolCardProps {
   readonly pool: ChampionPoolConfig;
   readonly championNames: readonly string[];
+  readonly stats: StatGroup;
+  readonly onImportHistory: () => Promise<readonly PoolSuggestion[]>;
   readonly onChange: (next: ChampionPoolConfig) => void;
 }
 
@@ -51,6 +56,7 @@ function PoolHeaderTabs(props: {
 function PoolChips(props: {
   readonly role: PoolRoleKey;
   readonly champions: readonly string[];
+  readonly stats: StatGroup;
   readonly onRemove: (name: string) => void;
 }): JSX.Element {
   return (
@@ -69,6 +75,13 @@ function PoolChips(props: {
             <span class="group flex items-center gap-2 rounded-full bg-base-100 py-1 pr-2.5 pl-1 text-sm ring-1 ring-line">
               <GameIcon src={championIconUrl(champ)} label={champ} size={26} round />
               {champ}
+              <Show when={findWinRate(props.stats.champions, champ)}>
+                {(rate) => (
+                  <span class="text-xs text-muted tabular-nums">
+                    {formatWinRatio(rate().wins, rate().games)} · {rate().games}
+                  </span>
+                )}
+              </Show>
               <button
                 type="button"
                 class="text-base-content/40 hover:text-error"
@@ -195,6 +208,7 @@ export function ChampionPoolCard(props: ChampionPoolCardProps): JSX.Element {
         <PoolChips
           role={role()}
           champions={currentList()}
+          stats={props.stats}
           onRemove={(name) => {
             props.onChange({
               ...props.pool,
@@ -202,6 +216,7 @@ export function ChampionPoolCard(props: ChampionPoolCardProps): JSX.Element {
             });
           }}
         />
+        <HistorySync pool={props.pool} onImportHistory={props.onImportHistory} onChange={props.onChange} />
       </div>
     </div>
   );

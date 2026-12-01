@@ -32,4 +32,5 @@ H1 + un paragraphe, puis exactement quatre H2 : `Sub-features`, `How to get to i
 - [En jeu](./in-game.md) : tableau décisionnel, item visé, panier au back, temps.
 - [Overlay](./overlay.md) : affichage, modes, raccourcis globaux, sorts ennemis, disposition.
 - [ARAM et Mayhem](./aram-mayhem.md) : modificateurs, augments, reroll, correction manuelle.
+- [Débrief](./debrief.md) : fiche post-game, notes de matchup, stats perso, historique.
 - [Paramètres](./settings.md) : widgets, élo, champion pool, clés IA, raccourcis, persistance.

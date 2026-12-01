@@ -3,6 +3,7 @@ import { Show, type JSX } from "solid-js";
 import type { ItemAdvisorAiProps } from "../overlay/ItemAdvisorAi";
 import { AugmentRankingPanel, createAugmentRanking } from "../overlay/AugmentRanking";
 import { MayhemWidget } from "../overlay/MayhemWidget";
+import { OpeningMatchupNote } from "../shared/MatchupNote";
 import type { InGameState, MatchDecision } from "../shared/types";
 import { DecisionColumn } from "./DecisionColumn";
 import { MatchHeader } from "./MatchHeader";
@@ -23,6 +24,7 @@ export function InGameView(props: InGameViewProps): JSX.Element {
 
   return (
     <div class="space-y-4">
+      <OpeningMatchupNote game={props.game} decision={props.decision} />
       <MatchHeader game={props.game} decision={props.decision} />
       <Show when={props.game.aramModifiers !== null}>
         <MayhemWidget

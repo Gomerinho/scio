@@ -159,6 +159,22 @@ pub struct MatchEventsSummary {
     pub last_event: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TimelineEventKind {
+    Objective,
+    Kill,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEvent {
+    pub sec: u32,
+    pub kind: TimelineEventKind,
+    pub label: String,
+    pub ally: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectiveTimerSnapshot {
@@ -300,6 +316,8 @@ pub struct InGameState {
     pub active_timers: Vec<ActiveTimerSnapshot>,
     #[serde(default)]
     pub spike_alerts: Vec<EnemySpikeAlert>,
+    #[serde(skip)]
+    pub timeline: Vec<TimelineEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
