@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::types::{ExclusivityGroup, ItemEntry, ItemTier, PatchDatabase};
 use crate::engine::components::consume_one;
 use crate::engine::evidence::{
-    ItemEvidence, champion_item_pool, kit_fit, stat_axes, weigh_candidates,
+    ItemEvidence, champion_item_pool, kit_fit, owned_axes, stat_axes, weigh_candidates,
 };
 use crate::engine::items::{
     ChampionIdentity, ItemizationContext, SOLID_POPULARITY, ScorePoolParams,
@@ -121,7 +121,8 @@ fn best_swap(
     let mut rest = owned.to_vec();
     let _ = consume_one(&mut rest, sold.id);
     let build = build_context(ctx, db, &rest, identity);
-    let mut candidates = collect_legendary_candidates(ctx, db, &rest, (identity, Some(pool)));
+    let mut candidates =
+        collect_legendary_candidates(ctx, db, &rest, &build, (identity, Some(pool)));
     let _ = candidates.insert(sold.id);
     let mut evidence = weigh_candidates(ctx.meta, db, &rest, &candidates, ItemSlot::Slot5);
     let kept = marginal_evidence(ctx, db, (&rest, sold.id), &candidates)?;
@@ -200,16 +201,7 @@ fn is_tied_to_picked_augment(entry: &ItemEntry, ctx: &ItemizationContext<'_>) ->
 
 fn suits_build(db: &PatchDatabase, rest: &[u32], swap: (&ItemEntry, u32)) -> bool {
     let (sold, target_id) = swap;
-    let mut axes = [0.0; 9];
-    for entry in rest
-        .iter()
-        .filter_map(|&id| db.item(id))
-        .filter(|e| e.tier == ItemTier::Legendary)
-    {
-        for (total, value) in axes.iter_mut().zip(stat_axes(&entry.stats)) {
-            *total += value;
-        }
-    }
+    let (axes, _) = owned_axes(db, rest);
     let sold_fit = kit_fit(&axes, &stat_axes(&sold.stats));
     db.item(target_id)
         .is_some_and(|e| kit_fit(&axes, &stat_axes(&e.stats)) >= sold_fit.max(MIN_BUILD_FIT))

@@ -18,6 +18,8 @@ pub mod tempo;
 pub mod threat;
 
 #[cfg(test)]
+mod invariants;
+#[cfg(test)]
 mod tests;
 
 use serde::{Deserialize, Serialize};

@@ -21,6 +21,7 @@ const ITEM_SLOTS: [ItemSlot; 5] = [
 ];
 
 pub type StatAxes = [f32; 9];
+const CRIT: usize = 3;
 const DURABILITY: usize = 4;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -141,10 +142,10 @@ fn slot_relevance(target: ItemSlot, observed: ItemSlot) -> f32 {
     match (target, observed) {
         (a, b) if a == b => 1.0,
         (ItemSlot::Slot2, ItemSlot::Slot3) => 0.3,
-        (
-            ItemSlot::Slot3 | ItemSlot::Slot4 | ItemSlot::Slot5,
-            ItemSlot::Slot2 | ItemSlot::Slot3 | ItemSlot::Slot4 | ItemSlot::Slot5,
-        ) => 1.0,
+        (ItemSlot::Slot3, ItemSlot::Slot2 | ItemSlot::Slot4 | ItemSlot::Slot5)
+        | (ItemSlot::Slot4 | ItemSlot::Slot5, ItemSlot::Slot4 | ItemSlot::Slot5) => 1.0,
+        (ItemSlot::Slot4 | ItemSlot::Slot5, ItemSlot::Slot3) => 0.75,
+        (ItemSlot::Slot4 | ItemSlot::Slot5, ItemSlot::Slot2) => 0.35,
         _ => 0.0,
     }
 }
@@ -275,7 +276,29 @@ pub fn stat_axes(s: &NormalizedStats) -> StatAxes {
 }
 
 #[must_use]
-pub fn champion_axes(meta: &MetaBuildData, db: &PatchDatabase, owned_ids: &[u32]) -> StatAxes {
+pub fn owned_axes(db: &PatchDatabase, owned_ids: &[u32]) -> (StatAxes, usize) {
+    let mut axes = StatAxes::default();
+    let mut count = 0_usize;
+    for entry in owned_ids
+        .iter()
+        .filter_map(|&id| db.item(id))
+        .filter(|e| e.tier == ItemTier::Legendary)
+    {
+        count += 1;
+        for (total, value) in axes.iter_mut().zip(stat_axes(&entry.stats)) {
+            *total += value;
+        }
+    }
+    (axes, count)
+}
+
+#[must_use]
+pub fn champion_axes(
+    meta: &MetaBuildData,
+    db: &PatchDatabase,
+    owned_profile: (&StatAxes, usize),
+) -> StatAxes {
+    let (owned, count) = owned_profile;
     let mut weights: BTreeMap<u32, f32> = BTreeMap::new();
     for slot in ITEM_SLOTS {
         for stat in meta.slot_priors.get(&slot).into_iter().flatten() {
@@ -285,31 +308,73 @@ pub fn champion_axes(meta: &MetaBuildData, db: &PatchDatabase, owned_ids: &[u32]
     for id in &meta.core_items {
         *weights.entry(*id).or_insert(0.0) += 0.2;
     }
-    for id in owned_ids {
-        if let Some(weight) = weights.get_mut(id) {
-            *weight += 0.5;
-        }
-    }
-    let mut axes = StatAxes::default();
+    let mut meta_axes = StatAxes::default();
     for (id, weight) in weights {
         if let Some(entry) = db.item(id).filter(|e| e.tier == ItemTier::Legendary) {
-            for (total, value) in axes.iter_mut().zip(stat_axes(&entry.stats)) {
+            for (total, value) in meta_axes.iter_mut().zip(stat_axes(&entry.stats)) {
                 *total = weight.mul_add(value, *total);
             }
         }
     }
-    axes
+    if count == 0 {
+        return meta_axes;
+    }
+    let meta_unit = normalize_axes(&meta_axes);
+    let owned_unit = normalize_axes(owned);
+    if norm_slice(&meta_unit) <= 0.0 {
+        return *owned;
+    }
+    let owned_weight = len_to_f32(count) / (len_to_f32(count) + 1.5);
+    let mut blended = StatAxes::default();
+    for (idx, total) in blended.iter_mut().enumerate() {
+        *total = owned_weight.mul_add(owned_unit[idx], (1.0 - owned_weight) * meta_unit[idx]);
+    }
+    blended
+}
+
+fn norm_slice(values: &[f32]) -> f32 {
+    values.iter().map(|v| v * v).sum::<f32>().sqrt()
+}
+
+fn normalize_axes(axes: &StatAxes) -> StatAxes {
+    let norm = norm_slice(axes);
+    if norm <= 0.0 {
+        return StatAxes::default();
+    }
+    let mut out = StatAxes::default();
+    for (dst, &src) in out.iter_mut().zip(axes) {
+        *dst = src / norm;
+    }
+    out
+}
+
+fn cosine_fit(a: &[f32], b: &[f32]) -> Option<f32> {
+    let scale = norm_slice(a) * norm_slice(b);
+    if scale <= 0.0 {
+        return None;
+    }
+    let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    Some((dot / scale).clamp(0.0, 1.0))
 }
 
 #[must_use]
 pub fn kit_fit(profile: &StatAxes, item: &StatAxes) -> f32 {
-    let norm = |axes: &StatAxes| axes.iter().map(|v| v * v).sum::<f32>().sqrt();
-    let scale = norm(profile) * norm(item);
-    if scale <= 0.0 {
-        return 1.0;
+    cosine_fit(profile, item).unwrap_or(1.0)
+}
+
+#[must_use]
+pub fn offense_fit(owned: &StatAxes, item: &StatAxes) -> Option<f32> {
+    cosine_fit(&owned[..4], &item[..4])
+}
+
+#[must_use]
+pub fn crit_share(profile: &StatAxes) -> f32 {
+    let total: f32 = profile.iter().sum();
+    if total > 0.0 {
+        profile[CRIT] / total
+    } else {
+        0.0
     }
-    let dot: f32 = profile.iter().zip(item).map(|(a, b)| a * b).sum();
-    (dot / scale).clamp(0.0, 1.0)
 }
 
 #[must_use]

@@ -652,6 +652,168 @@ const ITEM_FIXTURES: &[ItemSpec] = &[
         from: &[3067],
         stats: &[("ap", 25.0), ("hp", 200.0), ("hsp", 0.12)],
     },
+    ItemSpec {
+        id: 3153,
+        name: "Lame du roi déchu",
+        tier: ItemTier::Legendary,
+        gold: (700, 3200),
+        maps: (true, true),
+        from: &[1037],
+        stats: &[("ad", 40.0), ("as", 0.25), ("ls", 0.10)],
+    },
+    ItemSpec {
+        id: 3124,
+        name: "Lame enragée de Guinsoo",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[1037],
+        stats: &[("ad", 30.0), ("ap", 30.0), ("as", 0.25)],
+    },
+    ItemSpec {
+        id: 3091,
+        name: "Au bout du rouleau",
+        tier: ItemTier::Legendary,
+        gold: (700, 2800),
+        maps: (true, true),
+        from: &[1033],
+        stats: &[("as", 0.50), ("mr", 45.0), ("tenacity", 0.20)],
+    },
+    ItemSpec {
+        id: 3302,
+        name: "Terminus",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[1037],
+        stats: &[("ad", 30.0), ("as", 0.35)],
+    },
+    ItemSpec {
+        id: 2510,
+        name: "Crépuscule et Aube",
+        tier: ItemTier::Legendary,
+        gold: (300, 3100),
+        maps: (true, true),
+        from: &[1026, 3067],
+        stats: &[("ap", 60.0), ("hp", 300.0), ("as", 0.20), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 3143,
+        name: "Présage de Randuin",
+        tier: ItemTier::Legendary,
+        gold: (800, 2700),
+        maps: (true, true),
+        from: &[1011],
+        stats: &[("hp", 350.0), ("armor", 75.0)],
+    },
+    ItemSpec {
+        id: 6665,
+        name: "Jak'Sho, le Protéiforme",
+        tier: ItemTier::Legendary,
+        gold: (650, 3200),
+        maps: (true, true),
+        from: &[1011, 1031, 1057],
+        stats: &[("hp", 350.0), ("armor", 45.0), ("mr", 45.0)],
+    },
+    ItemSpec {
+        id: 2504,
+        name: "Rookern kaénique",
+        tier: ItemTier::Legendary,
+        gold: (700, 2900),
+        maps: (true, true),
+        from: &[1028],
+        stats: &[("hp", 400.0), ("mr", 80.0)],
+    },
+    ItemSpec {
+        id: 3046,
+        name: "Danseur fantôme",
+        tier: ItemTier::Legendary,
+        gold: (700, 2650),
+        maps: (true, true),
+        from: &[1018],
+        stats: &[("as", 0.60), ("crit", 0.25)],
+    },
+    ItemSpec {
+        id: 6333,
+        name: "Danse de la mort",
+        tier: ItemTier::Legendary,
+        gold: (700, 3300),
+        maps: (true, true),
+        from: &[3133, 1037],
+        stats: &[("ad", 60.0), ("armor", 50.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 3026,
+        name: "Ange gardien",
+        tier: ItemTier::Legendary,
+        gold: (700, 3200),
+        maps: (true, true),
+        from: &[1038],
+        stats: &[("ad", 55.0), ("armor", 45.0)],
+    },
+    ItemSpec {
+        id: 6694,
+        name: "Rancune de Serylda",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[3133],
+        stats: &[("ad", 45.0), ("ah", 15.0), ("apen", 0.35)],
+    },
+    ItemSpec {
+        id: 3814,
+        name: "Manteau de la nuit",
+        tier: ItemTier::Legendary,
+        gold: (700, 3000),
+        maps: (true, true),
+        from: &[1037, 1028],
+        stats: &[("ad", 50.0), ("leth", 15.0), ("hp", 250.0)],
+    },
+    ItemSpec {
+        id: 3072,
+        name: "Soif-de-sang",
+        tier: ItemTier::Legendary,
+        gold: (700, 3400),
+        maps: (true, true),
+        from: &[1038, 1037],
+        stats: &[("ad", 80.0), ("ls", 0.15)],
+    },
+    ItemSpec {
+        id: 6609,
+        name: "Épée dentelée chimico-punk",
+        tier: ItemTier::Legendary,
+        gold: (700, 3100),
+        maps: (true, true),
+        from: &[3123, 3067],
+        stats: &[("ad", 45.0), ("hp", 450.0), ("ah", 15.0)],
+    },
+    ItemSpec {
+        id: 1011,
+        name: "Ceinture du géant",
+        tier: ItemTier::Epic,
+        gold: (500, 900),
+        maps: (true, true),
+        from: &[1028],
+        stats: &[("hp", 350.0)],
+    },
+    ItemSpec {
+        id: 1031,
+        name: "Cotte de mailles",
+        tier: ItemTier::Epic,
+        gold: (500, 800),
+        maps: (true, true),
+        from: &[],
+        stats: &[("armor", 40.0)],
+    },
+    ItemSpec {
+        id: 1057,
+        name: "Manteau de négatron",
+        tier: ItemTier::Epic,
+        gold: (450, 850),
+        maps: (true, true),
+        from: &[1033],
+        stats: &[("mr", 45.0)],
+    },
 ];
 
 const CHAMP_FIXTURES: &[ChampSpec] = &[
@@ -753,6 +915,62 @@ const CHAMP_FIXTURES: &[ChampSpec] = &[
         damage: (0.08, 0.90, 0.02),
         scaling: (0.25, 0.65, 0.98),
     },
+    ChampSpec {
+        id: 86,
+        key: "Garen",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
+        damage: (0.75, 0.0, 0.25),
+        scaling: (0.55, 0.72, 0.65),
+    },
+    ChampSpec {
+        id: 23,
+        key: "Tryndamere",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
+        damage: (0.95, 0.03, 0.02),
+        scaling: (0.55, 0.75, 0.85),
+    },
+    ChampSpec {
+        id: 895,
+        key: "Nilah",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
+        damage: (0.95, 0.03, 0.02),
+        scaling: (0.40, 0.75, 0.90),
+    },
+    ChampSpec {
+        id: 59,
+        key: "Jarvan IV",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
+        damage: (0.85, 0.13, 0.02),
+        scaling: (0.75, 0.70, 0.50),
+    },
+    ChampSpec {
+        id: 142,
+        key: "Zoé",
+        archetypes: &[ChampionArchetype::Mage],
+        damage: (0.08, 0.88, 0.04),
+        scaling: (0.65, 0.82, 0.62),
+    },
+    ChampSpec {
+        id: 157,
+        key: "Yasuo",
+        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
+        damage: (0.86, 0.12, 0.02),
+        scaling: (0.45, 0.80, 0.85),
+    },
+    ChampSpec {
+        id: 69,
+        key: "Cassiopeia",
+        archetypes: &[ChampionArchetype::Mage],
+        damage: (0.05, 0.93, 0.02),
+        scaling: (0.50, 0.82, 0.95),
+    },
+    ChampSpec {
+        id: 412,
+        key: "Thresh",
+        archetypes: &[ChampionArchetype::Support, ChampionArchetype::Tank],
+        damage: (0.35, 0.63, 0.02),
+        scaling: (0.64, 0.72, 0.64),
+    },
 ];
 
 fn build_stats(entries: &[(&str, f32)]) -> NormalizedStats {
@@ -775,6 +993,7 @@ fn build_stats(entries: &[(&str, f32)]) -> NormalizedStats {
             "mana" => s.mana = val,
             "tenacity" => s.tenacity = val,
             "hsp" => s.heal_shield_power = val,
+            "ls" => s.lifesteal = val,
             _ => {}
         }
     }
@@ -825,7 +1044,7 @@ fn build_item_entry(spec: &ItemSpec, sem: &ItemSemantics) -> ItemEntry {
     }
 }
 
-fn fixture_db() -> Result<PatchDatabase, CoreError> {
+pub(super) fn fixture_db() -> Result<PatchDatabase, CoreError> {
     let sem = ItemSemantics::embedded()?;
     let items = ITEM_FIXTURES
         .iter()
@@ -867,7 +1086,7 @@ fn fixture_db() -> Result<PatchDatabase, CoreError> {
     })
 }
 
-fn player(
+pub(super) fn player(
     identity: (&str, &str, &str),
     level: u8,
     kda_cs: (u16, u16, u16, u16),
@@ -901,7 +1120,7 @@ fn player(
     }
 }
 
-fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
+pub(super) fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
     SlotItemStat {
         item_id,
         raw_win_rate: wr,
@@ -912,7 +1131,7 @@ fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
     }
 }
 
-fn build_meta(
+pub(super) fn build_meta(
     champion_id: u32,
     role: LaneRole,
     core_items: Vec<u32>,
@@ -944,7 +1163,7 @@ fn build_meta(
     }
 }
 
-fn ahri_meta() -> MetaBuildData {
+pub(super) fn ahri_meta() -> MetaBuildData {
     build_meta(
         103,
         LaneRole::Mid,
@@ -981,7 +1200,7 @@ fn ahri_meta() -> MetaBuildData {
     )
 }
 
-fn bruiser_meta() -> MetaBuildData {
+pub(super) fn bruiser_meta() -> MetaBuildData {
     build_meta(
         58,
         LaneRole::Top,
@@ -1001,7 +1220,7 @@ fn bruiser_meta() -> MetaBuildData {
     )
 }
 
-fn jinx_meta() -> MetaBuildData {
+pub(super) fn jinx_meta() -> MetaBuildData {
     build_meta(
         222,
         LaneRole::Bottom,
@@ -1025,7 +1244,7 @@ fn jinx_meta() -> MetaBuildData {
     )
 }
 
-fn make_in_game(
+pub(super) fn make_in_game(
     active: &str,
     time: u32,
     gold: u32,
@@ -3561,6 +3780,798 @@ fn real_resistances_settle_close_penetration_choices() -> Result<(), CoreError> 
             .itemization
             .combat_summary
             .is_some_and(|s| s.contains("% DPS vs tanks"))
+    );
+    Ok(())
+}
+
+pub(super) fn kayle_aram_meta() -> MetaBuildData {
+    let late = vec![
+        stat(3089, 0.560, 0.25),
+        stat(2510, 0.545, 0.18),
+        stat(3157, 0.540, 0.16),
+        stat(6672, 0.525, 0.08),
+    ];
+    let mut meta = build_meta(
+        10,
+        LaneRole::AramMayhem,
+        vec![3115, 3089, 4645],
+        &[
+            (
+                ItemSlot::Boots,
+                vec![stat(3006, 0.525, 0.55), stat(3020, 0.530, 0.35)],
+            ),
+            (
+                ItemSlot::Slot1,
+                vec![
+                    stat(3115, 0.540, 0.55),
+                    stat(3153, 0.525, 0.20),
+                    stat(6672, 0.520, 0.15),
+                ],
+            ),
+            (
+                ItemSlot::Slot2,
+                vec![
+                    stat(3089, 0.555, 0.35),
+                    stat(2510, 0.545, 0.25),
+                    stat(3124, 0.530, 0.20),
+                    stat(6672, 0.520, 0.12),
+                ],
+            ),
+            (
+                ItemSlot::Slot3,
+                vec![
+                    stat(4645, 0.550, 0.28),
+                    stat(3157, 0.540, 0.18),
+                    stat(2510, 0.540, 0.16),
+                    stat(3302, 0.535, 0.12),
+                    stat(3091, 0.530, 0.10),
+                ],
+            ),
+            (ItemSlot::Slot4, late.clone()),
+            (ItemSlot::Slot5, late),
+        ],
+    );
+    meta.core_paths = vec![
+        core_path(&[3115, 3089, 4645], 6000, 3300),
+        core_path(&[3153, 3124, 3302], 1800, 960),
+    ];
+    meta
+}
+
+pub(super) fn kayle_crit_enemies() -> Vec<PlayerSnapshot> {
+    vec![
+        player(
+            ("Garen", "CHAOS", "NONE"),
+            21,
+            (22, 12, 9, 60),
+            &[3006, 3046, 6676, 3031, 3036, 1038],
+            false,
+        ),
+        player(
+            ("Jarvan IV", "CHAOS", "NONE"),
+            21,
+            (10, 11, 28, 55),
+            &[6697, 3068, 6692, 6676, 3031],
+            false,
+        ),
+        player(
+            ("Tryndamere", "CHAOS", "NONE"),
+            20,
+            (6, 8, 29, 50),
+            &[3006, 3153, 3031, 3033, 1037],
+            false,
+        ),
+        player(
+            ("Nilah", "CHAOS", "NONE"),
+            21,
+            (6, 10, 20, 50),
+            &[6676, 3006, 3031, 1037],
+            false,
+        ),
+        player(
+            ("Zoé", "CHAOS", "NONE"),
+            21,
+            (1, 9, 26, 45),
+            &[6655, 4645, 3020],
+            false,
+        ),
+    ]
+}
+
+#[test]
+fn slot5_onhit_kayle_pivots_to_randuin_and_jaksho_over_dusk_and_kraken_vs_crit_ad()
+-> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = kayle_aram_meta();
+    let mut players = vec![player(
+        ("Kayle", "ORDER", "NONE"),
+        21,
+        (12, 8, 30, 80),
+        &[3006, 3153, 3124, 3091, 3302, 1028],
+        true,
+    )];
+    players.extend(kayle_crit_enemies());
+    let game = make_in_game("Kayle", 1100, 2400, 0, players.clone());
+    let decision = evaluate_match_for_target(
+        &game,
+        GameMode::AramMayhem,
+        &db,
+        &meta,
+        BuildSelection::default(),
+    );
+    let ids: Vec<u32> = decision
+        .itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect();
+    assert_eq!(ids.first(), Some(&3143));
+    let rank = |id: u32| ids.iter().position(|&item| item == id);
+    let jaksho = rank(6665).ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(rank(2510).is_none_or(|dusk| jaksho < dusk));
+    assert!(rank(6672).is_none_or(|kraken| jaksho < kraken));
+
+    let _ = players[0].items.pop();
+    players[0].items.push(ItemSnapshot {
+        id: 3143,
+        name: String::new(),
+        total_gold: 0,
+    });
+    let full = make_in_game("Kayle", 1200, 3500, 0, players);
+    let full_decision = evaluate_match(&full, GameMode::AramMayhem, &db, &meta);
+    assert_eq!(full_decision.itemization.sell_advice, None);
+    Ok(())
+}
+
+#[test]
+fn slot5_onhit_kayle_picks_jaksho_vs_mixed_burst_and_ap_kayle_keeps_zhonya() -> Result<(), CoreError>
+{
+    let db = fixture_db()?;
+    let meta = kayle_aram_meta();
+    let mixed = vec![
+        player(
+            ("Zed", "CHAOS", "MID"),
+            18,
+            (12, 3, 5, 220),
+            &[6697, 6692, 3158],
+            false,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            18,
+            (11, 3, 6, 210),
+            &[6655, 4645, 3089, 3020],
+            false,
+        ),
+        player(
+            ("Renekton", "CHAOS", "TOP"),
+            18,
+            (8, 4, 8, 200),
+            &[6692, 3071, 3053, 3047],
+            false,
+        ),
+    ];
+    let first_rec = |items: &[u32], free_slots: u8| {
+        let mut players = vec![player(
+            ("Kayle", "ORDER", "TOP"),
+            18,
+            (9, 4, 10, 240),
+            items,
+            true,
+        )];
+        players.extend(mixed.clone());
+        evaluate_match(
+            &make_in_game("Kayle", 1900, 2600, free_slots, players),
+            GameMode::RankedSolo,
+            &db,
+            &meta,
+        )
+        .itemization
+        .recommended_items
+        .first()
+        .map(|r| r.item_id)
+    };
+    assert_eq!(
+        first_rec(&[3006, 3153, 3124, 3091, 3302, 1028], 0),
+        Some(6665)
+    );
+    assert_eq!(first_rec(&[3020, 3115, 3089, 4645, 2510], 1), Some(3157));
+    Ok(())
+}
+
+#[test]
+fn slot5_build_coherence_keeps_onhit_offense_ahead_of_pure_ap() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = kayle_aram_meta();
+    let calm = vec![
+        player(
+            ("Kayle", "ORDER", "TOP"),
+            18,
+            (8, 2, 8, 250),
+            &[3006, 3153, 3124, 3091, 3302],
+            true,
+        ),
+        player(
+            ("Dr. Mundo", "CHAOS", "TOP"),
+            18,
+            (3, 5, 4, 210),
+            &[3084, 3083],
+            false,
+        ),
+    ];
+    let calm_ids: Vec<u32> = evaluate_match(
+        &make_in_game("Kayle", 1900, 2600, 1, calm),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+    )
+    .itemization
+    .recommended_items
+    .iter()
+    .map(|r| r.item_id)
+    .collect();
+    let kraken_pos = calm_ids
+        .iter()
+        .position(|&id| id == 6672)
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    let rabadon_pos = calm_ids
+        .iter()
+        .position(|&id| id == 3089)
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(kraken_pos < rabadon_pos);
+    Ok(())
+}
+
+#[test]
+fn slot5_carry_without_mr_injects_kaenic_against_heavy_ap() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut full_ap = vec![player(
+        ("Jinx", "ORDER", "BOTTOM"),
+        18,
+        (8, 4, 7, 260),
+        &[3006, 3032, 3031, 3036, 6676],
+        true,
+    )];
+    full_ap.extend(heavy_ap_enemies());
+    let vs_ap = evaluate_match(
+        &make_in_game("Jinx", 2000, 2900, 1, full_ap),
+        GameMode::RankedSolo,
+        &db,
+        &jinx_meta(),
+    );
+    let ids: Vec<u32> = vs_ap
+        .itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect();
+    assert!(ids.contains(&2504));
+    assert!(!ids.contains(&6665));
+    Ok(())
+}
+
+pub(super) fn heavy_ap_enemies() -> Vec<PlayerSnapshot> {
+    vec![
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            18,
+            (12, 2, 6, 220),
+            &[6655, 4645, 3089, 3020],
+            false,
+        ),
+        player(
+            ("Vladimir", "CHAOS", "TOP"),
+            18,
+            (10, 2, 5, 210),
+            &[4645, 3089, 3157, 3020],
+            false,
+        ),
+        player(
+            ("Ahri", "CHAOS", "UTILITY"),
+            17,
+            (8, 3, 12, 160),
+            &[3118, 4645, 3020],
+            false,
+        ),
+    ]
+}
+
+pub(super) fn zed_meta() -> MetaBuildData {
+    let late = vec![
+        stat(6694, 0.540, 0.24),
+        stat(3814, 0.535, 0.20),
+        stat(6333, 0.545, 0.16),
+        stat(3026, 0.540, 0.14),
+        stat(3156, 0.535, 0.12),
+    ];
+    build_meta(
+        238,
+        LaneRole::Mid,
+        vec![6697, 6692, 6694],
+        &[
+            (ItemSlot::Boots, vec![stat(3158, 0.530, 0.65)]),
+            (ItemSlot::Slot1, vec![stat(6697, 0.535, 0.50)]),
+            (ItemSlot::Slot2, vec![stat(6692, 0.535, 0.45)]),
+            (ItemSlot::Slot3, late.clone()),
+            (ItemSlot::Slot4, late.clone()),
+            (ItemSlot::Slot5, late),
+        ],
+    )
+}
+
+#[test]
+fn slot5_ap_mage_never_gets_pure_tank_items_over_zhonya_or_banshee() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = ahri_meta();
+    let rec_ids = |ahri_items: &[u32], enemies: Vec<PlayerSnapshot>| -> Vec<u32> {
+        let mut players = vec![player(
+            ("Ahri", "ORDER", "MID"),
+            18,
+            (9, 4, 10, 250),
+            ahri_items,
+            true,
+        )];
+        players.extend(enemies);
+        evaluate_match(
+            &make_in_game("Ahri", 2000, 3200, 1, players),
+            GameMode::RankedSolo,
+            &db,
+            &meta,
+        )
+        .itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect()
+    };
+
+    let vs_crit_no_zhonya = rec_ids(&[3020, 3118, 4645, 3089, 3135], kayle_crit_enemies());
+    assert_eq!(vs_crit_no_zhonya.first(), Some(&3157));
+    assert!(!vs_crit_no_zhonya.contains(&3143) && !vs_crit_no_zhonya.contains(&6665));
+
+    let vs_crit_with_zhonya = rec_ids(&[3020, 3118, 4645, 3089, 3157], kayle_crit_enemies());
+    assert!(!vs_crit_with_zhonya.contains(&3143) && !vs_crit_with_zhonya.contains(&6665));
+
+    let vs_ap = rec_ids(&[3020, 3118, 4645, 3089, 3135], heavy_ap_enemies());
+    assert_eq!(vs_ap.first(), Some(&3102));
+    assert!(!vs_ap.contains(&2504) && !vs_ap.contains(&6665));
+    Ok(())
+}
+
+#[test]
+fn slot5_ad_assassin_stays_on_fighter_defenses_never_pure_tank() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = zed_meta();
+    let rec_ids = |enemies: Vec<PlayerSnapshot>| -> Vec<u32> {
+        let mut players = vec![player(
+            ("Zed", "ORDER", "MID"),
+            18,
+            (11, 4, 6, 240),
+            &[3158, 6697, 6692, 6676, 6694],
+            true,
+        )];
+        players.extend(enemies);
+        evaluate_match(
+            &make_in_game("Zed", 2000, 3200, 1, players),
+            GameMode::RankedSolo,
+            &db,
+            &meta,
+        )
+        .itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect()
+    };
+
+    let vs_crit = rec_ids(kayle_crit_enemies());
+    assert!(matches!(vs_crit.first(), Some(6333 | 3026)));
+    assert!(!vs_crit.contains(&3143) && !vs_crit.contains(&6665));
+
+    let vs_ap = rec_ids(heavy_ap_enemies());
+    assert!(matches!(vs_ap.first(), Some(3156 | 3814)));
+    assert!(vs_ap.contains(&3156));
+    assert!(!vs_ap.contains(&2504) && !vs_ap.contains(&6665));
+    Ok(())
+}
+
+#[test]
+fn crit_adc_waits_for_slot5_and_lifeline_locked_bruiser_pivots_to_mr_tank() -> Result<(), CoreError>
+{
+    let db = fixture_db()?;
+    let mut jinx_players = vec![player(
+        ("Jinx", "ORDER", "BOTTOM"),
+        16,
+        (7, 3, 6, 230),
+        &[3006, 3032, 3031, 3036],
+        true,
+    )];
+    jinx_players.extend(kayle_crit_enemies());
+    let jinx_slot4: Vec<u32> = evaluate_match(
+        &make_in_game("Jinx", 1700, 3000, 2, jinx_players),
+        GameMode::RankedSolo,
+        &db,
+        &jinx_meta(),
+    )
+    .itemization
+    .recommended_items
+    .iter()
+    .map(|r| r.item_id)
+    .collect();
+    assert_eq!(jinx_slot4.first(), Some(&6673));
+    assert!(!jinx_slot4.contains(&3143) && !jinx_slot4.contains(&6665));
+
+    let mut renekton_players = vec![player(
+        ("Renekton", "ORDER", "TOP"),
+        16,
+        (6, 4, 6, 220),
+        &[3047, 6692, 3071, 3053],
+        true,
+    )];
+    renekton_players.extend(heavy_ap_enemies());
+    let renekton_slot4: Vec<u32> = evaluate_match(
+        &make_in_game("Renekton", 1800, 3000, 2, renekton_players),
+        GameMode::RankedSolo,
+        &db,
+        &bruiser_meta(),
+    )
+    .itemization
+    .recommended_items
+    .iter()
+    .map(|r| r.item_id)
+    .collect();
+    assert!(!renekton_slot4.contains(&3156));
+    assert!(matches!(renekton_slot4.first(), Some(2504 | 6665)));
+    Ok(())
+}
+
+#[test]
+fn hp_mage_with_liandry_morello_zhonya_never_turns_into_tank() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut players = vec![player(
+        ("Ahri", "ORDER", "MID"),
+        18,
+        (9, 4, 10, 250),
+        &[3020, 3118, 6653, 3165, 3157],
+        true,
+    )];
+    players.extend(kayle_crit_enemies());
+    let ids: Vec<u32> = evaluate_match(
+        &make_in_game("Ahri", 2100, 3600, 1, players),
+        GameMode::RankedSolo,
+        &db,
+        &ahri_meta(),
+    )
+    .itemization
+    .recommended_items
+    .iter()
+    .map(|r| r.item_id)
+    .collect();
+    assert!(!ids.contains(&3143) && !ids.contains(&6665));
+    assert!(matches!(ids.first(), Some(3089 | 4645 | 3135)));
+    Ok(())
+}
+
+#[test]
+fn explicit_slot5_yields_to_extreme_counter_and_covered_carry_resumes_offense()
+-> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = kayle_aram_meta();
+    let mut explicit_players = vec![player(
+        ("Kayle", "ORDER", "NONE"),
+        21,
+        (12, 8, 30, 80),
+        &[3006, 3153, 3124, 3091, 3302, 1028],
+        true,
+    )];
+    explicit_players.extend(kayle_crit_enemies());
+    let explicit = evaluate_match_for_target(
+        &make_in_game("Kayle", 1100, 2400, 0, explicit_players),
+        GameMode::AramMayhem,
+        &db,
+        &meta,
+        BuildSelection {
+            page_id: Some("3153-3124-3302"),
+            target_item_id: None,
+        },
+    );
+    assert_eq!(
+        explicit
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(3143)
+    );
+
+    let mut covered_players = vec![player(
+        ("Kayle", "ORDER", "NONE"),
+        21,
+        (12, 8, 30, 80),
+        &[3006, 3153, 3124, 3302, 3143],
+        true,
+    )];
+    covered_players.extend(kayle_crit_enemies());
+    let covered = evaluate_match(
+        &make_in_game("Kayle", 1100, 2800, 1, covered_players),
+        GameMode::AramMayhem,
+        &db,
+        &meta,
+    );
+    assert_ne!(
+        covered
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(6665)
+    );
+    Ok(())
+}
+
+#[test]
+fn tank_stacks_second_mr_and_pure_crit_enemy_triggers_burst_ad() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let tank_meta = build_meta(
+        36,
+        LaneRole::Top,
+        vec![3084, 3083, 3065],
+        &[
+            (ItemSlot::Boots, vec![stat(3047, 0.52, 0.60)]),
+            (ItemSlot::Slot1, vec![stat(3084, 0.53, 0.65)]),
+            (ItemSlot::Slot2, vec![stat(3083, 0.53, 0.55)]),
+            (
+                ItemSlot::Slot3,
+                vec![
+                    stat(3065, 0.53, 0.45),
+                    stat(3068, 0.52, 0.25),
+                    stat(3075, 0.52, 0.20),
+                ],
+            ),
+        ],
+    );
+    let mut mundo_players = vec![player(
+        ("Dr. Mundo", "ORDER", "TOP"),
+        17,
+        (4, 4, 8, 220),
+        &[3047, 3084, 3083, 3065],
+        true,
+    )];
+    mundo_players.extend(heavy_ap_enemies());
+    let mundo = evaluate_match(
+        &make_in_game("Dr. Mundo", 1900, 2900, 2, mundo_players),
+        GameMode::RankedSolo,
+        &db,
+        &tank_meta,
+    );
+    assert!(
+        mundo
+            .itemization
+            .recommended_items
+            .iter()
+            .any(|r| r.item_id == 2504)
+    );
+
+    let pure_crit = vec![
+        player(("Ahri", "ORDER", "MID"), 17, (5, 5, 5, 220), &[3118], true),
+        player(
+            ("Tryndamere", "CHAOS", "TOP"),
+            18,
+            (15, 2, 4, 260),
+            &[3006, 3046, 3031, 3036, 3032],
+            false,
+        ),
+    ];
+    let threat = compute_enemy_threat(
+        &make_in_game("Ahri", 1900, 2000, 3, pure_crit),
+        &db,
+        GameMap::SummonersRift,
+    );
+    assert!(threat.burst_ad >= 0.42);
+    Ok(())
+}
+
+#[test]
+fn shared_basic_component_does_not_hijack_higher_scoring_target() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = build_meta(
+        58,
+        LaneRole::Top,
+        vec![3071, 3053, 6692],
+        &[
+            (ItemSlot::Boots, vec![stat(3047, 0.52, 0.60)]),
+            (ItemSlot::Slot1, vec![stat(3071, 0.54, 0.60)]),
+            (
+                ItemSlot::Slot2,
+                vec![stat(3053, 0.55, 0.50), stat(6692, 0.51, 0.15)],
+            ),
+            (
+                ItemSlot::Slot3,
+                vec![stat(3053, 0.55, 0.45), stat(6692, 0.51, 0.15)],
+            ),
+        ],
+    );
+    let players = vec![
+        player(
+            ("Renekton", "ORDER", "TOP"),
+            12,
+            (4, 2, 3, 160),
+            &[3047, 3071, 1037],
+            true,
+        ),
+        player(
+            ("Zed", "CHAOS", "MID"),
+            13,
+            (8, 2, 3, 170),
+            &[6697, 6692, 3158],
+            false,
+        ),
+    ];
+    let decision = evaluate_match(
+        &make_in_game("Renekton", 1200, 900, 3, players),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+    );
+    assert_eq!(
+        decision
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(3053)
+    );
+    Ok(())
+}
+
+#[test]
+fn bruiser_with_chempunk_gets_executioners_sitting_against_healers() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut meta = bruiser_meta();
+    meta.slot_priors
+        .entry(ItemSlot::Slot3)
+        .or_default()
+        .push(stat(6609, 0.535, 0.14));
+    let players = vec![
+        player(
+            ("Renekton", "ORDER", "TOP"),
+            14,
+            (5, 3, 4, 190),
+            &[3047, 6692, 3071],
+            true,
+        ),
+        player(
+            ("Aatrox", "CHAOS", "TOP"),
+            14,
+            (7, 2, 3, 190),
+            &[6692, 3071],
+            false,
+        ),
+        player(
+            ("Soraka", "CHAOS", "UTILITY"),
+            12,
+            (1, 2, 14, 20),
+            &[6617, 3083],
+            false,
+        ),
+    ];
+    let dec = evaluate_match(
+        &make_in_game("Renekton", 1500, 1200, 3, players),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+    );
+    assert!(dec.itemization.sitting_components.iter().any(|s| {
+        s.kind == SittingComponentKind::AntiHeal
+            && s.item_id == 3123
+            && s.upgrades_into == Some(6609)
+    }));
+    Ok(())
+}
+
+#[test]
+fn slot5_skipped_page_later_items_never_override_counter() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = kayle_aram_meta();
+    let mut kayle_players = vec![player(
+        ("Kayle", "ORDER", "TOP"),
+        18,
+        (10, 4, 12, 240),
+        &[3006, 3153, 3091, 6672, 3115],
+        true,
+    )];
+    kayle_players.extend(kayle_crit_enemies());
+    let skipped = evaluate_match_for_target(
+        &make_in_game("Kayle", 1900, 2800, 1, kayle_players),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+        BuildSelection {
+            page_id: Some("3153-3124-3302"),
+            target_item_id: None,
+        },
+    );
+    assert_eq!(
+        skipped
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(3143)
+    );
+    Ok(())
+}
+
+#[test]
+fn tank_support_with_primary_support_tag_gets_late_capstones() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let thresh_meta = build_meta(
+        412,
+        LaneRole::Support,
+        vec![3068, 3075, 3065],
+        &[
+            (ItemSlot::Boots, vec![stat(3047, 0.52, 0.55)]),
+            (ItemSlot::Slot1, vec![stat(3068, 0.53, 0.50)]),
+            (ItemSlot::Slot2, vec![stat(3075, 0.53, 0.45)]),
+            (
+                ItemSlot::Slot3,
+                vec![stat(3065, 0.53, 0.35), stat(3083, 0.52, 0.25)],
+            ),
+        ],
+    );
+    let mut thresh_players = vec![player(
+        ("Thresh", "ORDER", "UTILITY"),
+        16,
+        (1, 5, 22, 40),
+        &[3047, 3068, 3075, 3065],
+        true,
+    )];
+    thresh_players.extend(kayle_crit_enemies());
+    let thresh = evaluate_match(
+        &make_in_game("Thresh", 1800, 2700, 2, thresh_players),
+        GameMode::RankedSolo,
+        &db,
+        &thresh_meta,
+    );
+    assert!(
+        thresh
+            .itemization
+            .recommended_items
+            .iter()
+            .any(|r| r.item_id == 3143)
+    );
+    Ok(())
+}
+
+#[test]
+fn defensive_boots_adapt_outside_narrow_pool() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut jinx_players = vec![player(
+        ("Jinx", "ORDER", "BOTTOM"),
+        11,
+        (3, 3, 4, 130),
+        &[3032, 1001],
+        true,
+    )];
+    jinx_players.extend(heavy_ap_enemies());
+    jinx_players.push(player(
+        ("Nautilus", "CHAOS", "TOP"),
+        11,
+        (2, 2, 10, 60),
+        &[3068, 3111],
+        false,
+    ));
+    let dec = evaluate_match(
+        &make_in_game("Jinx", 1100, 1300, 4, jinx_players),
+        GameMode::RankedSolo,
+        &db,
+        &jinx_meta(),
+    );
+    assert!(
+        dec.itemization
+            .boots_candidates
+            .iter()
+            .any(|b| b.item_id == 3111)
     );
     Ok(())
 }
