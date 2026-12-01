@@ -5,10 +5,11 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::ai::context::{compact_augment_payload, compact_match_payload};
+use crate::ai::context::{compact_augment_payload, compact_match_payload, debrief_payload};
 use crate::ai::parse::{
-    enforce_reroll_legality, normalize_confidence, parse_augment_decision, parse_sitting_choice,
-    parse_win_condition, resolve_enemy_name, validate_model_segment, validate_provider_base_url,
+    enforce_reroll_legality, finalize_lesson, normalize_confidence, parse_augment_decision,
+    parse_sitting_choice, parse_win_condition, resolve_enemy_name, validate_model_segment,
+    validate_provider_base_url,
 };
 use crate::ai::types::{
     AI_CONFIDENCE_THRESHOLD, AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionChoice,
@@ -16,6 +17,7 @@ use crate::ai::types::{
     SittingComponentChoice, WinCondition,
 };
 use crate::http::{BoxFuture, JsonHttpClient, JsonHttpRequest};
+use crate::memory::MatchDebrief;
 
 pub const DEFAULT_JEV_BASE_URL: &str = "https://api.typesafe.ai/v1/systemone";
 pub const DEFAULT_JEV_MODEL: &str = "jev-1";
@@ -126,6 +128,57 @@ impl DecisionAdvisor for JevAdvisor {
             interpret_jev_augments(&answers, ctx)
         })
     }
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>> {
+        Box::pin(async move {
+            if debrief.findings.is_empty() {
+                return Err(AdvisorError::NoCandidates);
+            }
+            let answers = self
+                .evaluate(debrief_payload(debrief), build_lesson_questions(debrief))
+                .await?;
+            interpret_jev_lesson(&answers, debrief)
+        })
+    }
+}
+
+fn build_lesson_questions(debrief: &MatchDebrief) -> Map<String, Value> {
+    let criteria: Map<String, Value> = debrief
+        .findings
+        .iter()
+        .enumerate()
+        .map(|(idx, finding)| (idx.to_string(), Value::String(finding.text.clone())))
+        .collect();
+    let mut questions = Map::new();
+    let _ = questions.insert(
+        String::from("lesson"),
+        json!({
+            "type": "choice",
+            "instructions": "Finding the player should work on first in the next game",
+            "criteria": criteria,
+        }),
+    );
+    questions
+}
+
+fn interpret_jev_lesson(
+    answers: &BTreeMap<String, JevAnswer>,
+    debrief: &MatchDebrief,
+) -> Result<String, AdvisorError> {
+    let key = answers
+        .get("lesson")
+        .and_then(|answer| answer.choice.as_deref())
+        .ok_or_else(|| AdvisorError::InvalidResponse(String::from("choix Jev absent")))?;
+    let finding = key
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .and_then(|idx| debrief.findings.get(idx))
+        .ok_or_else(|| AdvisorError::InvalidResponse(format!("constat Jev invalide : {key}")))?;
+    finalize_lesson(&finding.advice)
 }
 
 #[derive(Debug, Deserialize)]

@@ -1046,6 +1046,7 @@ fn make_in_game(
         skill_ranks: None,
         active_timers: Vec::new(),
         spike_alerts: Vec::new(),
+        timeline: Vec::new(),
     }
 }
 

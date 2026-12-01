@@ -1,0 +1,181 @@
+pub mod audit;
+pub mod recorder;
+pub mod store;
+
+use serde::{Deserialize, Serialize};
+
+use crate::meta::types::LaneRole;
+use crate::state::{GameMode, TimelineEvent};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchOutcome {
+    Win,
+    Loss,
+    #[default]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoldPoint {
+    pub sec: u32,
+    pub diff: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Purchase {
+    pub sec: u32,
+    pub item_id: u32,
+    pub name: String,
+    pub recommended: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdleGoldSpan {
+    pub start_sec: u32,
+    pub end_sec: u32,
+    pub peak_gold: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BufferDelay {
+    pub item_id: u32,
+    pub name: String,
+    pub outstanding_sec: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MatchTimeline {
+    pub gold: Vec<GoldPoint>,
+    pub purchases: Vec<Purchase>,
+    pub idle_gold: Vec<IdleGoldSpan>,
+    pub buffers: Vec<BufferDelay>,
+    pub events: Vec<TimelineEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchRecord {
+    pub id: i64,
+    pub game_id: Option<i64>,
+    pub ended_at_ms: i64,
+    pub mode: GameMode,
+    pub champion_id: u32,
+    pub champion: String,
+    pub role: String,
+    pub opponent: Option<String>,
+    pub outcome: MatchOutcome,
+    pub duration_sec: u32,
+    pub kills: u16,
+    pub deaths: u16,
+    pub assists: u16,
+    pub creep_score: u16,
+    pub page: Option<String>,
+    pub augments: Vec<String>,
+    pub timeline: MatchTimeline,
+    pub lesson: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurveMark {
+    pub sec: u32,
+    pub label: String,
+    pub ally: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FindingKind {
+    IdleGold,
+    LateBuffer,
+    Purchases,
+    GoldSwing,
+    PeakLead,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub kind: FindingKind,
+    pub text: String,
+    pub advice: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchDebrief {
+    pub record: MatchRecord,
+    pub marks: Vec<CurveMark>,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WinRate {
+    pub champion: String,
+    pub subject: String,
+    pub games: u32,
+    pub wins: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatGroup {
+    pub champions: Vec<WinRate>,
+    pub matchups: Vec<WinRate>,
+    pub pages: Vec<WinRate>,
+    pub augments: Vec<WinRate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalStats {
+    pub rift: StatGroup,
+    pub aram: StatGroup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryGame {
+    pub game_id: i64,
+    pub ended_at_ms: i64,
+    pub mode: GameMode,
+    pub champion_id: u32,
+    pub role: Option<LaneRole>,
+    pub outcome: MatchOutcome,
+    pub duration_sec: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolSuggestion {
+    pub role: LaneRole,
+    pub champion: String,
+    pub games: u32,
+    pub wins: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EogStats {
+    pub game_id: i64,
+    pub champion_id: u32,
+    pub duration_sec: u32,
+    pub outcome: MatchOutcome,
+    pub kills: u16,
+    pub deaths: u16,
+    pub assists: u16,
+    pub creep_score: u16,
+    pub counts: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PostGame {
+    Playing,
+    Pending,
+    Ended(EogStats),
+}

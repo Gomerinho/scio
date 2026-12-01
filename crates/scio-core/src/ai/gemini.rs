@@ -4,16 +4,20 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::ai::context::{compact_augment_payload, compact_match_payload};
+use crate::ai::context::{
+    LESSON_SYSTEM_PROMPT, compact_augment_payload, compact_match_payload, debrief_payload,
+};
 use crate::ai::parse::{
-    WireAugmentResponse, WireMatchResponse, extract_json_slice, validate_model_segment,
-    validate_provider_base_url, validate_wire_augments, validate_wire_match,
+    WireAugmentResponse, WireMatchResponse, extract_json_slice, parse_lesson,
+    validate_model_segment, validate_provider_base_url, validate_wire_augments,
+    validate_wire_match,
 };
 use crate::ai::types::{
     AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionContext, DecisionAdvisor,
     MatchAdvice, MatchDecisionContext,
 };
 use crate::http::{BoxFuture, JsonHttpClient, JsonHttpRequest};
+use crate::memory::MatchDebrief;
 
 pub const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash-lite";
@@ -146,6 +150,19 @@ impl DecisionAdvisor for GeminiFlashLiteAdvisor {
             validate_wire_augments(&wire, ctx, AdviceSource::GeminiFlashLite)
         })
     }
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>> {
+        Box::pin(async move {
+            let prompt = format!("{LESSON_SYSTEM_PROMPT}\n{}", debrief_payload(debrief));
+            let raw = self
+                .call_structured(prompt, lesson_response_schema())
+                .await?;
+            parse_lesson(&raw)
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,6 +200,14 @@ fn parse_gemini_text(raw: &str) -> Result<String, AdvisorError> {
                 .find_map(|p| p.text.filter(|t| !t.trim().is_empty()))
         })
         .ok_or_else(|| AdvisorError::InvalidResponse(String::from("réponse Gemini vide")))
+}
+
+fn lesson_response_schema() -> Value {
+    json!({
+        "type": "OBJECT",
+        "properties": { "lesson": { "type": "STRING" } },
+        "required": ["lesson"]
+    })
 }
 
 fn match_response_schema() -> Value {

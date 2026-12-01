@@ -142,6 +142,8 @@ pub struct LiveEvent {
     pub inhib_killed: String,
     #[serde(rename = "InhibRespawned")]
     pub inhib_respawned: String,
+    #[serde(rename = "Result")]
+    pub result: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

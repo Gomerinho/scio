@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use crate::config::AiProvider;
 use crate::http::BoxFuture;
+use crate::memory::MatchDebrief;
 use crate::meta::types::ItemSlot;
 
 pub const AI_CONFIDENCE_THRESHOLD: f32 = 0.60;
@@ -307,4 +308,9 @@ pub trait DecisionAdvisor: Send + Sync + fmt::Debug {
         &'a self,
         ctx: &'a AugmentDecisionContext,
     ) -> BoxFuture<'a, Result<AugmentAdvice, AdvisorError>>;
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>>;
 }

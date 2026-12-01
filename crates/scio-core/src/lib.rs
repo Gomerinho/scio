@@ -10,6 +10,7 @@ pub mod error;
 pub mod http;
 pub mod lcu;
 pub mod live_client;
+pub mod memory;
 pub mod meta;
 pub mod mock;
 pub mod secrets;

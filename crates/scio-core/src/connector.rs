@@ -7,6 +7,7 @@ use crate::http::LocalApiClient;
 use crate::lcu::item_sets::LcuItemSetPayload;
 use crate::lcu::{LcuClient, LcuPollResult};
 use crate::live_client::{LiveClientConnector, LivePollResult};
+use crate::memory::{HistoryGame, MatchOutcome, PostGame};
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{
     AppPhase, AppSnapshot, ChampSelectState, GameMode, MockScenarioId, StateMachine,
@@ -20,6 +21,7 @@ pub struct LiveConnectorCoordinator {
     live: LiveClientConnector,
     last_lcu_mode: Option<GameMode>,
     in_game_miss_streak: u8,
+    live_outcome: MatchOutcome,
     imported_rune_key: Option<(u32, Option<u32>, String)>,
     imported_item_set_key: Option<(u32, String)>,
 }
@@ -36,6 +38,7 @@ impl LiveConnectorCoordinator {
             live: LiveClientConnector::new(http, live_base_url),
             last_lcu_mode: None,
             in_game_miss_streak: 0,
+            live_outcome: MatchOutcome::Unknown,
             imported_rune_key: None,
             imported_item_set_key: None,
         }
@@ -50,7 +53,21 @@ impl LiveConnectorCoordinator {
         self.lcu.detected_client_patch()
     }
 
+    #[must_use]
+    pub const fn live_outcome(&self) -> MatchOutcome {
+        self.live_outcome
+    }
+
+    pub async fn post_game(&mut self) -> PostGame {
+        self.lcu.post_game().await
+    }
+
+    pub async fn match_history(&mut self) -> Result<Vec<HistoryGame>, CoreError> {
+        self.lcu.match_history().await
+    }
+
     pub fn reset(&mut self) {
+        self.live_outcome = MatchOutcome::Unknown;
         self.last_lcu_mode = None;
         self.in_game_miss_streak = 0;
         self.imported_rune_key = None;
@@ -66,6 +83,7 @@ impl LiveConnectorCoordinator {
         match self.live.poll(self.last_lcu_mode, db).await {
             LivePollResult::Active { game_mode, state } => {
                 self.in_game_miss_streak = 0;
+                self.live_outcome = MatchOutcome::Unknown;
                 self.imported_rune_key = None;
                 self.imported_item_set_key = None;
                 let note = state
@@ -83,8 +101,9 @@ impl LiveConnectorCoordinator {
                     last_event_note: note,
                 };
             }
-            LivePollResult::GameEnded => {
+            LivePollResult::GameEnded { outcome } => {
                 self.in_game_miss_streak = 0;
+                self.live_outcome = outcome;
                 self.live.reset_session();
             }
             LivePollResult::Inactive => {

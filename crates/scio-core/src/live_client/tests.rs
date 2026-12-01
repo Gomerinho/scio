@@ -17,6 +17,7 @@ use crate::live_client::{LiveClientConnector, LivePollResult};
 use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use crate::state::{
     ActiveTimerKind, EnemySpike, EnemySpikeEffect, GameMode, InGameState, SkillRanks,
+    TimelineEventKind,
 };
 
 #[derive(Debug)]
@@ -133,7 +134,7 @@ fn live_payload(
 fn expect_active(result: LivePollResult) -> Result<InGameState, CoreError> {
     match result {
         LivePollResult::Active { state, .. } => Ok(*state),
-        LivePollResult::Inactive | LivePollResult::GameEnded => {
+        LivePollResult::Inactive | LivePollResult::GameEnded { .. } => {
             Err(CoreError::OfflineCacheUnavailable)
         }
     }
@@ -337,13 +338,19 @@ fn game_end_resets_locked_champions_for_next_match() -> Result<(), CoreError> {
             vec![LiveEvent {
                 event_name: String::from("GameEnd"),
                 event_time: 1200.0,
+                result: String::from("Win"),
                 ..LiveEvent::default()
             }],
         ),
         Some(GameMode::RankedSolo),
         Some(&db),
     );
-    assert_eq!(ended, LivePollResult::GameEnded);
+    assert_eq!(
+        ended,
+        LivePollResult::GameEnded {
+            outcome: crate::memory::MatchOutcome::Win
+        }
+    );
 
     let next = normalize_state(
         &mut connector,
@@ -745,5 +752,48 @@ fn skill_ranks_need_all_four_abilities_in_the_live_payload() -> Result<(), CoreE
         })
     );
     assert_eq!(ranks_of("{}")?, None);
+    Ok(())
+}
+
+#[test]
+fn events_feed_the_timeline_with_resolved_sides_only() -> Result<(), CoreError> {
+    let db = transform_db();
+    let mut connector = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let players = vec![
+        live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri"),
+        live_player("Rival#EUW", "CHAOS", "MIDDLE", "Zed", "Zed"),
+    ];
+    let event = |name: &str, time: f64, killer: &str, victim: &str| LiveEvent {
+        event_name: String::from(name),
+        event_time: time,
+        killer_name: String::from(killer),
+        victim_name: String::from(victim),
+        dragon_type: String::from("Fire"),
+        ..LiveEvent::default()
+    };
+    let events = vec![
+        event("DragonKill", 400.0, "Gomerinho#EUW", ""),
+        event("ChampionKill", 450.0, "Rival#EUW", "Gomerinho#EUW"),
+        event("ChampionKill", 460.0, "Inconnu", "Rival#EUW"),
+        event("BaronKill", 1300.0, "Inconnu", ""),
+    ];
+    let state = expect_active(connector.normalize(
+        &live_payload("Gomerinho#EUW", 1400.0, players, events),
+        Some(GameMode::RankedSolo),
+        Some(&db),
+    ))?;
+    let summary: Vec<(u32, TimelineEventKind, &str, bool)> = state
+        .timeline
+        .iter()
+        .map(|e| (e.sec, e.kind, e.label.as_str(), e.ally))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (400, TimelineEventKind::Objective, "Dragon infernal", true),
+            (450, TimelineEventKind::Kill, "Ahri", false),
+            (460, TimelineEventKind::Kill, "Zed", true),
+        ]
+    );
     Ok(())
 }

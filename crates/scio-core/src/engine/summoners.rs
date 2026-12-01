@@ -230,6 +230,7 @@ mod tests {
             skill_ranks: None,
             active_timers: Vec::new(),
             spike_alerts: Vec::new(),
+            timeline: Vec::new(),
         };
 
         let result = compute_enemy_summoners(&game, GameMap::HowlingAbyss);

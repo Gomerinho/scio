@@ -471,6 +471,7 @@ pub(super) fn build_in_game_rift() -> AppSnapshot {
                 seconds_remaining: 180,
             }],
             spike_alerts: Vec::new(),
+            timeline: Vec::new(),
         }),
         last_event_note: Some(String::from("Faille 14:20 — Syndra 6/1 + Kai'Sa AP")),
     }
@@ -509,6 +510,7 @@ pub(super) fn build_in_game_aram() -> AppSnapshot {
             skill_ranks: None,
             active_timers: Vec::new(),
             spike_alerts: Vec::new(),
+            timeline: Vec::new(),
         }),
         last_event_note: Some(String::from("ARAM 12:00 — +70 Summoner Haste actif")),
     }
@@ -593,6 +595,7 @@ pub(super) fn build_in_game_mayhem() -> AppSnapshot {
             skill_ranks: None,
             active_timers: Vec::new(),
             spike_alerts: Vec::new(),
+            timeline: Vec::new(),
         }),
         last_event_note: Some(String::from(
             "ARAM: Mayhem — tirage de 3 augments disponible",

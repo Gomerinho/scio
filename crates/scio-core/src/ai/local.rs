@@ -1,11 +1,13 @@
 use std::time::Duration;
 
+use crate::ai::parse::first_finding_lesson;
 use crate::ai::types::{
     AI_CONFIDENCE_THRESHOLD, AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionChoice,
     AugmentDecisionContext, AugmentScoreAdvice, DecisionAdvisor, MatchAdvice, MatchDecisionContext,
     SittingComponentChoice, WinCondition,
 };
 use crate::http::BoxFuture;
+use crate::memory::MatchDebrief;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LocalHeuristicAdvisor;
@@ -111,6 +113,14 @@ impl DecisionAdvisor for LocalHeuristicAdvisor {
         ctx: &'a AugmentDecisionContext,
     ) -> BoxFuture<'a, Result<AugmentAdvice, AdvisorError>> {
         let res = Self::evaluate_augments(ctx);
+        Box::pin(async move { res })
+    }
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>> {
+        let res = first_finding_lesson(debrief);
         Box::pin(async move { res })
     }
 }
@@ -251,6 +261,14 @@ impl DecisionAdvisor for MockAdvisor {
             }
             Self::build_mock_augments(ctx)
         })
+    }
+
+    fn summarize_debrief<'a>(
+        &'a self,
+        debrief: &'a MatchDebrief,
+    ) -> BoxFuture<'a, Result<String, AdvisorError>> {
+        let res = first_finding_lesson(debrief);
+        Box::pin(async move { res })
     }
 }
 

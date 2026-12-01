@@ -10,8 +10,15 @@ use crate::engine::MatchDecision;
 use crate::engine::gold::resolve_ally_team;
 use crate::engine::items::SittingComponentKind;
 use crate::engine::threat::EnemyThreatProfile;
+use crate::memory::MatchDebrief;
 use crate::meta::mayhem::MayhemPickAdvice;
 use crate::state::{GameMode, InGameState, MayhemAugmentSnapshot, PlayerSnapshot};
+
+pub const LESSON_SYSTEM_PROMPT: &str = concat!(
+    "Tu es un coach LoL FR concis. À partir du bilan JSON d'une partie, réponds uniquement ",
+    "en JSON strict {\"lesson\": \"...\"} avec une seule phrase actionnable en français ",
+    "de 160 caractères maximum pour la prochaine partie."
+);
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
@@ -485,4 +492,25 @@ fn round2(val: f32) -> f32 {
 
 fn round3(val: f32) -> f32 {
     (val * 1000.0).round() / 1000.0
+}
+
+#[must_use]
+pub fn debrief_payload(debrief: &MatchDebrief) -> Value {
+    let record = &debrief.record;
+    json!({
+        "champion": record.champion,
+        "opponent": record.opponent,
+        "role": record.role,
+        "outcome": serde_json::to_value(record.outcome).unwrap_or(Value::Null),
+        "durationSec": record.duration_sec,
+        "kda": [record.kills, record.deaths, record.assists],
+        "cs": record.creep_score,
+        "findings": debrief.findings.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
+        "marks": debrief.marks.iter().map(|m| json!({
+            "sec": m.sec,
+            "label": m.label,
+            "ally": m.ally,
+        })).collect::<Vec<_>>(),
+        "goldDiffs": record.timeline.gold.iter().map(|g| json!([g.sec, g.diff])).collect::<Vec<_>>(),
+    })
 }

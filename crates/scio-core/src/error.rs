@@ -29,4 +29,8 @@ pub enum CoreError {
     InvalidRunePage { reason: String },
     #[error("set d'items invalide : {reason}")]
     InvalidItemSet { reason: String },
+    #[error("mémoire locale illisible : {0}")]
+    Memory(#[from] rusqlite::Error),
+    #[error("mémoire locale d'une version plus récente (v{found}, connue v{known})")]
+    MemorySchemaTooNew { found: i64, known: i64 },
 }
