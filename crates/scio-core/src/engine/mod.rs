@@ -1,7 +1,9 @@
+pub mod allies;
 pub mod build_insight;
 pub mod build_pages;
 pub mod champ_select;
 pub mod choice;
+pub mod combat;
 pub mod components;
 pub mod draft;
 pub mod draft_kits;
@@ -22,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::EloBracket;
 use crate::data::types::{GameMap, PatchDatabase};
+use crate::engine::allies::compute_ally_profile;
 pub use crate::engine::build_pages::{BuildPage, PageAlternative, PageSlot};
 use crate::engine::build_pages::{active_page, build_pages};
 pub use crate::engine::champ_select::{
@@ -29,6 +32,7 @@ pub use crate::engine::champ_select::{
     build_champ_select_bundle, infer_primary_role, resolve_lane_role,
 };
 pub use crate::engine::choice::{BuildChoice, BuildSelection};
+use crate::engine::combat::CombatModel;
 use crate::engine::components::{
     BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind, consume_one,
     prioritize_components, solve_back_basket,
@@ -100,6 +104,8 @@ fn evaluate_with_pages(
     let map = GameMap::from_game_mode(mode);
     let gold = compute_team_gold(in_game, db, map);
     let threat = compute_enemy_threat(in_game, db, map);
+    let allies = compute_ally_profile(in_game, db, map);
+    let combat = CombatModel::new(in_game, db, &threat);
     let lane_diff = gold.lane_diff.as_ref().map_or(0, |ld| ld.diff);
     let page = active_page(&pages, selection.page_id, &local_owned_ids(in_game));
     let mut itemization = recommend_items(
@@ -107,6 +113,8 @@ fn evaluate_with_pages(
             in_game,
             map,
             threat: &threat,
+            allies: &allies,
+            combat: combat.as_ref(),
             lane_diff,
             meta,
             page,
@@ -123,7 +131,6 @@ fn evaluate_with_pages(
         (lane_diff, target_item_id),
     );
     itemization.sell_advice = itemization.sell_advice.take().or(starter_sale);
-    let enemy_summoners = compute_enemy_summoners(in_game, map);
     let back_window = compute_back_window(in_game, map, back_basket.as_ref(), db);
     let skill_up = pending_skill(in_game, meta);
     let mayhem_advice = in_game.mayhem.as_ref().map(|mayhem| {
@@ -142,7 +149,7 @@ fn evaluate_with_pages(
         itemization,
         component_order,
         back_basket,
-        enemy_summoners,
+        enemy_summoners: compute_enemy_summoners(in_game, map),
         skill_priority: meta.skill_priority.clone(),
         skill_order: meta.skill_order.clone(),
         mayhem_advice,

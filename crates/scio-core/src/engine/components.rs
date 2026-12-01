@@ -661,7 +661,7 @@ fn recipe_purchase_delta(
     Some((cost, slot_delta, pool))
 }
 
-fn consume_recipe_owned(
+pub(super) fn consume_recipe_owned(
     db: &PatchDatabase,
     item_id: u32,
     pool: &mut Vec<u32>,

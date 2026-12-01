@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -130,6 +130,7 @@ fn best_swap(
         identity,
         slot: ItemSlot::Slot5,
         evidence: &evidence,
+        combat_edges: &BTreeMap::new(),
         is_boots: false,
         limit: 1,
     };

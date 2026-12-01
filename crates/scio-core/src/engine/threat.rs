@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::data::traits::{ChampionTraits, champion_traits};
 use crate::data::types::{
     ChampionArchetype, ChampionProfile, DamageProfile, ExclusivityGroup, FunctionalTag, GameMap,
     NormalizedStats, PatchDatabase, ScalingCurve, normalize_lookup,
@@ -82,9 +83,9 @@ struct ItemStatAggregate {
     heal_items: u8,
 }
 
-struct EnemyEval {
-    summary: EnemyThreatSummary,
-    raw_weight: f32,
+pub(super) struct EnemyEval {
+    pub(super) summary: EnemyThreatSummary,
+    pub(super) raw_weight: f32,
     signals: EnemySignals,
 }
 
@@ -116,7 +117,7 @@ pub fn compute_enemy_threat(
         .players
         .iter()
         .filter(|p| !p.team.eq_ignore_ascii_case(ally_team))
-        .map(|enemy| evaluate_enemy(enemy, db, in_game.game_time_sec, map, (avg_gold, avg_level)))
+        .map(|enemy| evaluate_player(enemy, db, in_game.game_time_sec, map, (avg_gold, avg_level)))
         .collect();
 
     if evals.is_empty() {
@@ -132,7 +133,7 @@ pub fn compute_enemy_threat(
     aggregate_profile(&evals)
 }
 
-fn match_averages(players: &[PlayerSnapshot], db: &PatchDatabase) -> (f32, f32) {
+pub(super) fn match_averages(players: &[PlayerSnapshot], db: &PatchDatabase) -> (f32, f32) {
     if players.is_empty() {
         return (1000.0, 1.0);
     }
@@ -147,7 +148,7 @@ fn match_averages(players: &[PlayerSnapshot], db: &PatchDatabase) -> (f32, f32) 
     (avg_gold, avg_lvl)
 }
 
-fn evaluate_enemy(
+pub(super) fn evaluate_player(
     enemy: &PlayerSnapshot,
     db: &PatchDatabase,
     game_time_sec: u32,
@@ -165,7 +166,7 @@ fn evaluate_enemy(
         game_time_sec,
         (map, averages.0, averages.1),
     );
-    let norm_name = normalize_lookup(&enemy.champion);
+    let norm_name = normalize_lookup(profile.map_or(enemy.champion.as_str(), |p| p.key.as_str()));
     let signals = compute_enemy_signals(&norm_name, profile, &agg, &damage_profile);
     let tags = build_enemy_tags(&signals, &damage_profile, profile, &agg);
 
@@ -188,6 +189,17 @@ fn evaluate_enemy(
         raw_weight: threat_score.max(0.05).powf(1.4),
         signals,
     }
+}
+
+pub(super) fn player_damage_profile(player: &PlayerSnapshot, db: &PatchDatabase) -> DamageProfile {
+    dynamic_damage_profile(
+        db.champion_by_name(&player.champion),
+        &aggregate_enemy_items(player, db),
+    )
+}
+
+pub(super) fn player_item_stats(player: &PlayerSnapshot, db: &PatchDatabase) -> NormalizedStats {
+    aggregate_enemy_items(player, db).stats
 }
 
 fn compute_threat_score(
@@ -348,7 +360,7 @@ fn dynamic_damage_profile(
     })
 }
 
-fn normalize_damage_profile(dp: DamageProfile) -> DamageProfile {
+pub(super) fn normalize_damage_profile(dp: DamageProfile) -> DamageProfile {
     let sum = dp.physical + dp.magic + dp.true_dmg;
     if sum <= 0.001 {
         return DamageProfile::default();
@@ -380,7 +392,8 @@ fn compute_enemy_signals(
     let armor_stacking = compute_resist_signal(is_tank, s.armor);
     let mr_stacking = compute_resist_signal(is_tank, s.mr);
 
-    let kit_heal = kit_healing_score(norm_name);
+    let kit = champion_traits(norm_name);
+    let kit_heal = kit.healing;
     let item_heal = f32::from(agg.heal_items).mul_add(
         0.22,
         (s.lifesteal + s.omnivamp).mul_add(2.2, s.heal_shield_power * 1.6),
@@ -390,7 +403,7 @@ fn compute_enemy_signals(
         .max(kit_heal.mul_add(0.7, item_heal * 0.6))
         .clamp(0.0, 1.0);
 
-    let kit_shield = kit_shielding_score(norm_name);
+    let kit_shield = kit.shielding;
     let item_shield = f32::from(agg.shield_items).mul_add(0.24, s.heal_shield_power * 1.8)
         + if agg.lifeline_items > 0 { 0.20 } else { 0.0 };
     let shielding = kit_shield
@@ -398,9 +411,13 @@ fn compute_enemy_signals(
         .max(kit_shield.mul_add(0.7, item_shield * 0.6))
         .clamp(0.0, 1.0);
 
-    let suppression = kit_suppression_score(norm_name);
-    let hard_cc = kit_hard_cc_score(norm_name).max(suppression);
-    let poke = kit_poke_score(norm_name);
+    let ChampionTraits {
+        suppression,
+        hard_cc,
+        poke,
+        ..
+    } = kit;
+    let hard_cc = hard_cc.max(suppression);
 
     EnemySignals {
         burst_ad: physical_burst,
@@ -623,59 +640,6 @@ fn build_global_alerts(profile: &EnemyThreatProfile, evals: &[EnemyEval]) -> Vec
     }
     alerts.truncate(4);
     alerts
-}
-
-fn kit_healing_score(name: &str) -> f32 {
-    match name {
-        "soraka" | "aatrox" | "drmundo" | "vladimir" | "warwick" | "briar" | "yuumi" => 0.85,
-        "sylas" | "swain" | "zac" | "fiora" | "illaoi" | "olaf" | "kayn" | "sona" | "nami"
-        | "milio" => 0.70,
-        "darius" | "irelia" | "maokai" | "hecarim" | "trundle" | "volibear" | "taric" | "senna"
-        | "samira" | "nilah" => 0.50,
-        _ => 0.0,
-    }
-}
-
-fn kit_shielding_score(name: &str) -> f32 {
-    match name {
-        "lulu" | "karma" | "janna" | "sett" | "tahmkench" | "ivern" | "seraphine" => 0.80,
-        "mordekaiser" | "riven" | "shen" | "milio" | "lux" | "orianna" | "ambessa" | "sona" => 0.60,
-        "nautilus" | "vi" | "volibear" | "camille" | "sion" | "yone" | "yasuo" | "thresh"
-        | "morgana" => 0.38,
-        _ => 0.0,
-    }
-}
-
-fn kit_suppression_score(name: &str) -> f32 {
-    match name {
-        "malzahar" => 0.95,
-        "skarner" => 0.90,
-        "warwick" | "mordekaiser" => 0.85,
-        "lissandra" => 0.60,
-        _ => 0.0,
-    }
-}
-
-pub(crate) fn kit_hard_cc_score(name: &str) -> f32 {
-    match name {
-        "leona" | "nautilus" | "amumu" | "sejuani" | "morgana" | "lissandra" | "alistar"
-        | "maokai" | "rell" | "thresh" | "vi" => 0.80,
-        "syndra" | "ahri" | "annie" | "lux" | "twistedfate" | "pantheon" | "renekton" | "zac"
-        | "ornn" | "galio" | "veigar" | "neeko" | "braum" | "ashe" | "kennen" | "fiddlesticks"
-        | "blitzcrank" | "pyke" | "rakan" | "vex" | "seraphine" | "zyra" | "bard" => 0.58,
-        _ => 0.15,
-    }
-}
-
-pub(crate) fn kit_poke_score(name: &str) -> f32 {
-    match name {
-        "xerath" | "lux" | "jayce" | "varus" | "ziggs" | "velkoz" | "zoe" | "ezreal" | "hwei" => {
-            0.82
-        }
-        "nidalee" | "kogmaw" | "corki" | "caitlyn" | "karma" | "brand" | "jhin" | "viktor"
-        | "syndra" => 0.55,
-        _ => 0.10,
-    }
 }
 
 fn u32_to_f32(val: u32) -> f32 {

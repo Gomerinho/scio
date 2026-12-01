@@ -129,6 +129,12 @@ pub enum FunctionalTag {
     OnHit,
     Waveclear,
     Mobility,
+    AllyPhysicalAmp,
+    AllyMagicAmp,
+    CarryAttackBuff,
+    CarryMagicBuff,
+    CarryProtection,
+    CarryCleanse,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -225,6 +231,37 @@ impl Default for AramBalanceModifiers {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChampionBaseStats {
+    pub hp: f32,
+    #[serde(alias = "hpperlevel")]
+    pub hp_per_level: f32,
+    pub armor: f32,
+    #[serde(alias = "armorperlevel")]
+    pub armor_per_level: f32,
+    #[serde(alias = "spellblock")]
+    pub mr: f32,
+    #[serde(alias = "spellblockperlevel")]
+    pub mr_per_level: f32,
+    #[serde(alias = "attackspeed")]
+    pub attack_speed: f32,
+}
+
+impl Default for ChampionBaseStats {
+    fn default() -> Self {
+        Self {
+            hp: 615.0,
+            hp_per_level: 104.0,
+            armor: 30.0,
+            armor_per_level: 4.5,
+            mr: 31.0,
+            mr_per_level: 1.5,
+            attack_speed: 0.65,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChampionProfile {
@@ -237,6 +274,8 @@ pub struct ChampionProfile {
     pub damage_profile: DamageProfile,
     pub scaling: ScalingCurve,
     pub aram_modifiers: AramBalanceModifiers,
+    #[serde(default)]
+    pub base_stats: ChampionBaseStats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -322,7 +361,8 @@ impl PatchDatabase {
 
     fn find_champion_by_normalized(&self, needle: &str) -> Option<&ChampionProfile> {
         self.champions.values().find(|champ| {
-            normalize_lookup(&champ.key) == needle || normalize_lookup(&champ.name) == needle
+            normalized_chars(&champ.key).eq(needle.chars())
+                || normalized_chars(&champ.name).eq(needle.chars())
         })
     }
 
@@ -466,11 +506,14 @@ fn consume_owned(pool: &mut Vec<u32>, item_id: u32) -> bool {
 
 #[must_use]
 pub fn normalize_lookup(input: &str) -> String {
+    normalized_chars(input).collect()
+}
+
+fn normalized_chars(input: &str) -> impl Iterator<Item = char> + '_ {
     input
         .chars()
         .filter(|ch| ch.is_alphanumeric())
         .map(strip_french_accent)
-        .collect()
 }
 
 #[must_use]
@@ -535,6 +578,9 @@ pub fn known_champion_primary_role(name_or_key: &str) -> Option<LaneRole> {
 }
 
 fn strip_french_accent(ch: char) -> char {
+    if ch.is_ascii() {
+        return ch.to_ascii_lowercase();
+    }
     let lower = ch.to_lowercase().next().unwrap_or(ch);
     match lower {
         'à' | 'â' | 'ä' => 'a',

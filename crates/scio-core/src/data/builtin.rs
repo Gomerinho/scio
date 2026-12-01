@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
-    AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
-    DamageProfile, FunctionalTag, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats,
-    PatchDatabase, ScalingCurve, known_champion_primary_role,
+    AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionBaseStats,
+    ChampionProfile, DamageProfile, FunctionalTag, ItemEntry, ItemGold, ItemTier, MapMask,
+    NormalizedStats, PatchDatabase, ScalingCurve, known_champion_primary_role,
 };
 
 struct BuiltinItem {
@@ -1029,6 +1029,7 @@ fn build_champion(spec: &BuiltinChamp) -> ChampionProfile {
             ability_haste: spec.aram.3,
             ..AramBalanceModifiers::default()
         },
+        base_stats: ChampionBaseStats::default(),
     }
 }
 

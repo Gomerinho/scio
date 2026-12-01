@@ -334,8 +334,8 @@ mod tests {
     use super::{MetaService, can_disk_cache_query};
     use crate::config::EloBracket;
     use crate::data::types::{
-        AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
-        DamageProfile, PatchDatabase, ScalingCurve,
+        AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionBaseStats,
+        ChampionProfile, DamageProfile, PatchDatabase, ScalingCurve,
     };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
@@ -486,6 +486,7 @@ mod tests {
             },
             scaling: ScalingCurve::default(),
             aram_modifiers: AramBalanceModifiers::default(),
+            base_stats: ChampionBaseStats::default(),
         }
     }
 

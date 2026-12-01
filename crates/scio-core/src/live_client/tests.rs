@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::config::EloBracket;
 use crate::data::builtin::builtin_fallback_db;
 use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, PatchDatabase,
-    ScalingCurve,
+    AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
+    PatchDatabase, ScalingCurve,
 };
 use crate::engine::{evaluate_match, meta_query_for_match};
 use crate::error::CoreError;
@@ -48,6 +48,7 @@ fn champ_profile(id: u32, key: &str, name: &str, arch: ChampionArchetype) -> Cha
         damage_profile: DamageProfile::default(),
         scaling: ScalingCurve::default(),
         aram_modifiers: AramBalanceModifiers::default(),
+        base_stats: ChampionBaseStats::default(),
     }
 }
 
@@ -107,6 +108,7 @@ fn live_payload(
             champion_stats: LiveChampionStats {
                 current_health: 950.0,
                 max_health: 1200.0,
+                ..LiveChampionStats::default()
             },
             current_gold: 1600.0,
             level: 9,
@@ -795,5 +797,66 @@ fn events_feed_the_timeline_with_resolved_sides_only() -> Result<(), CoreError> 
             (460, TimelineEventKind::Kill, "Zed", true),
         ]
     );
+    Ok(())
+}
+
+fn stats_state(stats: LiveChampionStats) -> Result<InGameState, CoreError> {
+    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut payload = viego_tick(
+        120.0,
+        ("Viego", "game_character_displayname_Viego"),
+        ("Neeko", "game_character_displayname_Neeko"),
+        ("Gnar", "game_character_displayname_Gnar"),
+    );
+    payload.active_player.champion_stats = stats;
+    normalize_state(&mut conn, &payload, None)
+}
+
+#[test]
+fn champion_stats_convert_remaining_fraction_penetration() -> Result<(), CoreError> {
+    let snapshot = stats_state(LiveChampionStats {
+        max_health: 2400.0,
+        attack_damage: 210.0,
+        crit_damage: 175.0,
+        armor_penetration_percent: 0.65,
+        bonus_armor_penetration_percent: 0.8,
+        magic_penetration_percent: 0.9,
+        physical_lethality: 18.0,
+        ..LiveChampionStats::default()
+    })?;
+    let stats = snapshot
+        .champion_stats
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!((stats.armor_pen_pct - 0.48).abs() < 1e-4);
+    assert!((stats.magic_pen_pct - 0.10).abs() < 1e-4);
+    assert!((stats.crit_damage - 1.75).abs() < 1e-4);
+    assert!((stats.lethality - 18.0).abs() < 1e-4);
+    Ok(())
+}
+
+#[test]
+fn champion_stats_missing_penetration_means_none_and_crit_damage_defaults() -> Result<(), CoreError>
+{
+    let snapshot = stats_state(LiveChampionStats {
+        max_health: 1800.0,
+        attack_damage: 90.0,
+        ..LiveChampionStats::default()
+    })?;
+    let stats = snapshot
+        .champion_stats
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(stats.armor_pen_pct.abs() < 1e-6);
+    assert!(stats.magic_pen_pct.abs() < 1e-6);
+    assert!((stats.crit_damage - 1.75).abs() < 1e-4);
+    Ok(())
+}
+
+#[test]
+fn champion_stats_absent_without_attack_damage() -> Result<(), CoreError> {
+    let snapshot = stats_state(LiveChampionStats {
+        max_health: 1800.0,
+        ..LiveChampionStats::default()
+    })?;
+    assert!(snapshot.champion_stats.is_none());
     Ok(())
 }

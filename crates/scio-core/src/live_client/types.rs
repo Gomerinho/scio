@@ -41,11 +41,48 @@ pub struct LiveAbility {
     pub ability_level: u8,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LiveChampionStats {
-    pub current_health: f64,
-    pub max_health: f64,
+    pub current_health: f32,
+    pub max_health: f32,
+    pub ability_power: f32,
+    pub ability_haste: f32,
+    pub armor: f32,
+    pub attack_damage: f32,
+    pub attack_speed: f32,
+    pub crit_chance: f32,
+    pub crit_damage: f32,
+    pub magic_resist: f32,
+    pub physical_lethality: f32,
+    pub magic_penetration_flat: f32,
+    pub armor_penetration_percent: f32,
+    pub bonus_armor_penetration_percent: f32,
+    pub magic_penetration_percent: f32,
+    pub bonus_magic_penetration_percent: f32,
+}
+
+impl Default for LiveChampionStats {
+    fn default() -> Self {
+        Self {
+            current_health: 0.0,
+            max_health: 0.0,
+            ability_power: 0.0,
+            ability_haste: 0.0,
+            armor: 0.0,
+            attack_damage: 0.0,
+            attack_speed: 0.0,
+            crit_chance: 0.0,
+            crit_damage: 0.0,
+            magic_resist: 0.0,
+            physical_lethality: 0.0,
+            magic_penetration_flat: 0.0,
+            armor_penetration_percent: 1.0,
+            bonus_armor_penetration_percent: 1.0,
+            magic_penetration_percent: 1.0,
+            bonus_magic_penetration_percent: 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -126,6 +126,7 @@ export interface ItemizationAdvice {
   readonly bootsDue: boolean;
   readonly sittingComponents: readonly SittingComponentRecommendation[];
   readonly sellAdvice: SellAdvice | null;
+  readonly combatSummary: string | null;
 }
 
 export interface ComponentPriorityStep {
