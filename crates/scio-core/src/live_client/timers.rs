@@ -1,7 +1,11 @@
+use std::collections::BTreeMap;
+
 use crate::data::types::GameMap;
 use crate::live_client::non_negative_f64_to_u32;
 use crate::live_client::types::{LiveEvent, LivePlayer};
-use crate::state::{MatchEventsSummary, ObjectiveTimerSnapshot};
+use crate::state::{
+    ActiveTimerKind, ActiveTimerSnapshot, MatchEventsSummary, ObjectiveTimerSnapshot,
+};
 
 const DRAGON_INITIAL_SPAWN_SEC: u32 = 300;
 const DRAGON_RESPAWN_SEC: u32 = 300;
@@ -14,6 +18,9 @@ const HERALD_DESPAWN_SEC: u32 = 1185;
 const BARON_INITIAL_SPAWN_SEC: u32 = 1200;
 const BARON_RESPAWN_SEC: u32 = 360;
 const REMINDER_WINDOW_SEC: u32 = 60;
+const INHIBITOR_RESPAWN_SEC: u32 = 300;
+const BARON_BUFF_SEC: u32 = 180;
+const ELDER_BUFF_SEC: u32 = 150;
 
 #[derive(Debug, Clone, Copy)]
 pub struct EventParseContext<'a> {
@@ -29,10 +36,20 @@ pub struct ParsedMatchEvents {
     pub objectives: Vec<ObjectiveTimerSnapshot>,
     pub summary: MatchEventsSummary,
     pub game_ended: bool,
+    pub active_timers: Vec<ActiveTimerSnapshot>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct KillRecord {
+    at_sec: u32,
+    favors_ally: bool,
 }
 
 #[derive(Debug, Default)]
 struct ObjectiveAccumulator {
+    inhibitors: BTreeMap<String, KillRecord>,
+    baron_buff: Option<KillRecord>,
+    elder_buff: Option<KillRecord>,
     summary: MatchEventsSummary,
     last_dragon_kill_sec: Option<u32>,
     last_dragon_is_elder: bool,
@@ -54,10 +71,12 @@ pub fn parse_events_and_timers(
     } else {
         Vec::new()
     };
+    let active_timers = build_active_timers(&acc, ctx);
     ParsedMatchEvents {
         objectives,
         summary: acc.summary,
         game_ended: acc.game_ended,
+        active_timers,
     }
 }
 
@@ -80,12 +99,14 @@ fn apply_event(acc: &mut ObjectiveAccumulator, event: &LiveEvent, ctx: &EventPar
         "BaronKill" => {
             acc.summary.barons_killed = acc.summary.barons_killed.saturating_add(1);
             acc.last_baron_kill_sec = Some(event_sec);
+            acc.baron_buff = kill_record(event_sec, &event.killer_name, ctx);
             acc.summary.last_event = Some(format_objective_kill("Baron Nashor", &event.stolen));
         }
         "ChampionKill" => handle_champion_kill(acc, event, ctx.players, ctx.ally_team),
         "TurretKilled" => handle_turret_killed(acc, event, ctx.players, ctx.ally_team),
-        "InhibKilled" => {
-            acc.summary.last_event = Some(String::from("Inhibiteur détruit"));
+        "InhibKilled" => handle_inhib_killed(acc, event, event_sec, ctx),
+        "InhibRespawned" => {
+            let _ = acc.inhibitors.remove(&event.inhib_respawned);
         }
         "GameEnd" => {
             acc.game_ended = true;
@@ -104,6 +125,9 @@ fn handle_dragon_kill(
     let is_elder = event.dragon_type.eq_ignore_ascii_case("Elder");
     acc.last_dragon_kill_sec = Some(event_sec);
     acc.last_dragon_is_elder = is_elder;
+    if is_elder {
+        acc.elder_buff = kill_record(event_sec, &event.killer_name, ctx);
+    }
 
     if !is_elder && let Some(killer_team) = resolve_player_team(&event.killer_name, ctx.players) {
         if killer_team.eq_ignore_ascii_case(ctx.ally_team) {
@@ -124,6 +148,95 @@ fn handle_dragon_kill(
         dragon_label(&event.dragon_type, ctx.map_terrain)
     };
     acc.summary.last_event = Some(format_objective_kill(&label, &event.stolen));
+}
+
+fn kill_record(at_sec: u32, killer_name: &str, ctx: &EventParseContext<'_>) -> Option<KillRecord> {
+    resolve_player_team(killer_name, ctx.players).map(|team| KillRecord {
+        at_sec,
+        favors_ally: team.eq_ignore_ascii_case(ctx.ally_team),
+    })
+}
+
+fn handle_inhib_killed(
+    acc: &mut ObjectiveAccumulator,
+    event: &LiveEvent,
+    event_sec: u32,
+    ctx: &EventParseContext<'_>,
+) {
+    acc.summary.last_event = Some(String::from("Inhibiteur détruit"));
+    let record = structure_owner_team(&event.inhib_killed)
+        .map(|owner| KillRecord {
+            at_sec: event_sec,
+            favors_ally: !owner.eq_ignore_ascii_case(ctx.ally_team),
+        })
+        .or_else(|| kill_record(event_sec, &event.killer_name, ctx));
+    if let Some(record) = record {
+        let _ = acc.inhibitors.insert(event.inhib_killed.clone(), record);
+    }
+}
+
+fn build_active_timers(
+    acc: &ObjectiveAccumulator,
+    ctx: &EventParseContext<'_>,
+) -> Vec<ActiveTimerSnapshot> {
+    let rift = ctx.map == GameMap::SummonersRift;
+    let inhibitors = acc.inhibitors.iter().map(|(name, record)| {
+        (
+            ActiveTimerKind::Inhibitor,
+            inhibitor_label(name, rift),
+            *record,
+            INHIBITOR_RESPAWN_SEC,
+        )
+    });
+    let buffs = [
+        (
+            ActiveTimerKind::Baron,
+            "Baron",
+            acc.baron_buff,
+            BARON_BUFF_SEC,
+        ),
+        (
+            ActiveTimerKind::Elder,
+            "Dragon ancestral",
+            acc.elder_buff,
+            ELDER_BUFF_SEC,
+        ),
+    ]
+    .into_iter()
+    .filter(|_| rift)
+    .filter_map(|(kind, label, record, duration)| {
+        record.map(|record| (kind, String::from(label), record, duration))
+    });
+    let mut timers: Vec<ActiveTimerSnapshot> = inhibitors
+        .chain(buffs)
+        .filter_map(|(kind, label, record, duration)| {
+            let seconds_remaining = record
+                .at_sec
+                .saturating_add(duration)
+                .saturating_sub(ctx.game_time_sec);
+            (seconds_remaining > 0).then_some(ActiveTimerSnapshot {
+                kind,
+                label,
+                favors_ally: record.favors_ally,
+                seconds_remaining,
+            })
+        })
+        .collect();
+    timers.sort_by_key(|timer| timer.seconds_remaining);
+    timers
+}
+
+fn inhibitor_label(name: &str, rift: bool) -> String {
+    let lane = name
+        .rsplit('_')
+        .next()
+        .and_then(|suffix| suffix.chars().next());
+    match (rift, lane) {
+        (true, Some('L')) => String::from("Inhib top"),
+        (true, Some('C')) => String::from("Inhib mid"),
+        (true, Some('R')) => String::from("Inhib bot"),
+        _ => String::from("Inhibiteur"),
+    }
 }
 
 fn handle_champion_kill(
@@ -154,7 +267,7 @@ fn handle_turret_killed(
     players: &[LivePlayer],
     ally_team: &str,
 ) {
-    let destroyed_by_ally = turret_owner_team(&event.turret_killed)
+    let destroyed_by_ally = structure_owner_team(&event.turret_killed)
         .map(|owner| !owner.eq_ignore_ascii_case(ally_team))
         .or_else(|| {
             resolve_player_team(&event.killer_name, players)
@@ -306,10 +419,10 @@ fn dragon_label(dragon_type: &str, map_terrain: &str) -> String {
     }
 }
 
-fn turret_owner_team(turret_name: &str) -> Option<&'static str> {
-    if turret_name.contains("_T1_") {
+fn structure_owner_team(structure_name: &str) -> Option<&'static str> {
+    if structure_name.contains("_T1_") {
         Some("ORDER")
-    } else if turret_name.contains("_T2_") {
+    } else if structure_name.contains("_T2_") {
         Some("CHAOS")
     } else {
         None

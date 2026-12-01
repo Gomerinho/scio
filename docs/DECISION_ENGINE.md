@@ -281,6 +281,17 @@ Implémentations prévues :
 
 ---
 
+## 7bis. Copilote de tempo en jeu
+
+Quatre signaux supplémentaires, tous tirés de la Live Client Data API (aucune lecture mémoire) :
+
+- **Fenêtre de back** (`engine/tempo.rs`, `MatchDecision.backWindow`) : Faille uniquement, hors fontaine et hors mort. Le prochain objectif doit apparaître dans `[30 s, 70 s[` (en dessous de 30 s, recall + trajet ne reviennent plus à temps). L'item affiché est la complétion du panier au back, sinon le composant du panier au `component_spike_score >= 0.80`.
+- **Spikes ennemis** (`live_client/spikes.rs`, `InGameState.spikeAlerts`) : diff d'un poll à l'autre par index de joueur (première vue = baseline, sans alerte). Niveaux 6/11/16, Stase / Purge (3139, 3140) / Anti-soin au premier item de l'effet, sinon item légendaire. Un item n'alerte qu'une fois par partie ; l'alerte dure 3 s, 3 alertes max.
+- **Point de compétence** (`engine/skills.rs`, `MatchDecision.skillUp`) : `abilities.{Q,W,E,R}.abilityLevel` donne les rangs ; si `min(niveau, 18)` dépasse les rangs payés, la prochaine touche suit `skill_order`, puis `skill_priority` quand l'ordre est épuisé. Elise, Nidalee, Karma et Jayce ont un rang de R gratuit ; Aphelios n'a pas de badge.
+- **Timers d'inhibiteurs et buffs** (`live_client/timers.rs`, `InGameState.activeTimers`) : inhibiteur 300 s (`InhibKilled` / `InhibRespawned`), buff Baron 180 s, buff Ancestral 150 s. Camp favorisé = équipe de l'inhibiteur détruit (sinon l'équipe adverse du tueur) ou équipe du tueur du buff ; sans équipe identifiable, pas de timer.
+
+---
+
 ## 8. Résumé de ce qui distingue Scio des overlays existants
 
 | Critère | Overlays classiques (Blitz, Porofessor, U.GG) | **Scio** |

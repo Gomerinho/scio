@@ -2,7 +2,8 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatGold, formatGoldCompact, formatGoldShort, formatPercent, goldDiffTone } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl } from "../shared/icons";
+import { championIconUrl, itemIconUrl } from "../shared/icons";
+import type { EnemySpike, EnemySpikeAlert, EnemySpikeEffect } from "../shared/tempo-types";
 import type {
   EnemyThreatProfile,
   EnemyThreatSummary,
@@ -10,6 +11,8 @@ import type {
   MatchDecision,
   PlayerGoldBreakdown,
 } from "../shared/types";
+
+import { HoverPanel } from "./HoverPanel";
 
 interface GoldThreatWidgetProps {
   readonly game: InGameState;
@@ -89,6 +92,48 @@ function EnemyGoldRow(props: { readonly players: readonly PlayerGoldBreakdown[] 
   );
 }
 
+const SPIKE_EFFECT_LABELS: Record<EnemySpikeEffect, string> = {
+  legendary: "",
+  stasis: "Stase",
+  cleanse: "Purge",
+  antiHeal: "Anti-soin",
+};
+
+function SpikeLabel(props: { readonly spike: EnemySpike }): JSX.Element {
+  return (
+    <Show
+      when={props.spike.kind === "item" ? props.spike : null}
+      fallback={<span class="font-semibold">Niv. {props.spike.kind === "level" ? props.spike.level : 0}</span>}
+    >
+      {(item) => (
+        <>
+          <GameIcon src={itemIconUrl(item().itemId)} label={item().name} size={16} class="ring-1 ring-frame" />
+          <span class="font-semibold">{item().name}</span>
+          <span class="text-warning">{SPIKE_EFFECT_LABELS[item().effect]}</span>
+        </>
+      )}
+    </Show>
+  );
+}
+
+function SpikeAlerts(props: { readonly alerts: readonly EnemySpikeAlert[] }): JSX.Element {
+  return (
+    <HoverPanel
+      class="pointer-events-none w-max"
+      renderBody={() => (
+        <For each={props.alerts}>
+          {(alert) => (
+            <div class="flex items-center gap-1.5 text-[11px]">
+              <GameIcon src={championIconUrl(alert.champion)} label={alert.champion} size={18} round class="ring-[1.5px] ring-error" />
+              <SpikeLabel spike={alert.spike} />
+            </div>
+          )}
+        </For>
+      )}
+    />
+  );
+}
+
 function ThreatDetails(props: { readonly threat: EnemyThreatProfile }): JSX.Element {
   return (
     <div class="text-[10px] leading-snug text-base-content/70">
@@ -133,6 +178,9 @@ export function GoldThreatWidget(props: GoldThreatWidgetProps): JSX.Element {
             <DamageEdge threat={threat()} />
           </>
         )}
+      </Show>
+      <Show when={props.game.spikeAlerts.length > 0}>
+        <SpikeAlerts alerts={props.game.spikeAlerts} />
       </Show>
       <Show when={props.expanded ? props.decision : null}>
         {(decision) => (

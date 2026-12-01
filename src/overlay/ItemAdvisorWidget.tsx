@@ -153,7 +153,7 @@ function DecisionBody(props: {
       <Show when={resolveTarget(props.decision, props.decision.targetItemId)}>{(target) => <TargetRow target={target()} />}</Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
       <Show when={props.decision.backBasket}>
-        {(basket) => <BackBasketRow basket={basket()} highlighted={props.highlightedBack} />}
+        {(basket) => <BackBasketRow basket={basket()} window={props.decision.backWindow} highlighted={props.highlightedBack} />}
       </Show>
       <Show when={props.showDetails}>
         <HoverPanel
@@ -212,16 +212,28 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
         fallback={<p class="text-xs text-base-content/60 tabular-nums">Calcul… ({formatGold(props.game.currentGold)})</p>}
       >
         {(dec) => (
-          <DecisionBody
-            decision={dec()}
-            ai={props.ai}
-            owned={localOwnedIds(props.game)}
-            showDetails={props.expanded}
-            highlightedBack={props.game.atFountain || props.game.isDead}
-            onSelectTarget={props.onSelectTarget}
-            onSelectPage={props.onSelectPage}
-            onQuickAction={props.onQuickAction}
-          />
+          <>
+            <Show when={dec().skillUp}>
+              {(key) => (
+                <span
+                  class="absolute -top-2 -right-2 rounded-sm bg-accent px-1 text-[11px] font-bold leading-4 text-accent-content"
+                  title="Point de compétence à dépenser"
+                >
+                  +{key()}
+                </span>
+              )}
+            </Show>
+            <DecisionBody
+              decision={dec()}
+              ai={props.ai}
+              owned={localOwnedIds(props.game)}
+              showDetails={props.expanded}
+              highlightedBack={props.game.atFountain || props.game.isDead}
+              onSelectTarget={props.onSelectTarget}
+              onSelectPage={props.onSelectPage}
+              onQuickAction={props.onQuickAction}
+            />
+          </>
         )}
       </Show>
     </section>

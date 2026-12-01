@@ -11,11 +11,13 @@ use crate::error::CoreError;
 use crate::http::{BoxFuture, LocalApiClient, LocalRequest, LocalResponse};
 use crate::live_client::types::{
     LiveActivePlayer, LiveAllGameData, LiveChampionStats, LiveEvent, LiveEventsEnvelope,
-    LiveGameData, LivePlayer,
+    LiveGameData, LiveItem, LivePlayer,
 };
 use crate::live_client::{LiveClientConnector, LivePollResult};
 use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
-use crate::state::{GameMode, InGameState};
+use crate::state::{
+    ActiveTimerKind, EnemySpike, EnemySpikeEffect, GameMode, InGameState, SkillRanks,
+};
 
 #[derive(Debug)]
 struct NoopLocalApi;
@@ -115,6 +117,7 @@ fn live_payload(
                 .to_owned(),
             summoner_name: String::from(local_riot_id),
             full_runes: None,
+            abilities: None,
         },
         all_players: players,
         events: LiveEventsEnvelope { events },
@@ -512,5 +515,235 @@ fn unknown_entity_on_first_tick_waits_for_real_champion_before_locking() -> Resu
     )?;
     assert_eq!(revealed.active_champion, "Neeko");
     assert_eq!(copied.active_champion, "Neeko");
+    Ok(())
+}
+
+fn spike_tick(time: f64, enemy_level: u8, enemy_items: &[u32]) -> LiveAllGameData {
+    let mut ally = live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri");
+    let mut enemy = live_player("Foe#EUW", "CHAOS", "MIDDLE", "Zed", "Zed");
+    ally.level = enemy_level;
+    enemy.level = enemy_level;
+    for player in [&mut ally, &mut enemy] {
+        player.items = enemy_items
+            .iter()
+            .zip(0..)
+            .map(|(&item_id, slot)| LiveItem {
+                item_id,
+                count: 1,
+                slot,
+                ..LiveItem::default()
+            })
+            .collect();
+    }
+    live_payload("Gomerinho#EUW", time, vec![ally, enemy], Vec::new())
+}
+
+fn spikes_at(
+    conn: &mut LiveClientConnector,
+    db: &PatchDatabase,
+    tick: (f64, u8, &[u32]),
+) -> Result<Vec<EnemySpike>, CoreError> {
+    let payload = spike_tick(tick.0, tick.1, tick.2);
+    let state = normalize_state(conn, &payload, Some(db))?;
+    Ok(state.spike_alerts.into_iter().map(|a| a.spike).collect())
+}
+
+fn spike_effects(spikes: Vec<EnemySpike>) -> Vec<(Option<u32>, Option<EnemySpikeEffect>)> {
+    spikes
+        .into_iter()
+        .map(|spike| match spike {
+            EnemySpike::Level { level } => (Some(u32::from(level)), None),
+            EnemySpike::Item {
+                item_id, effect, ..
+            } => (Some(item_id), Some(effect)),
+        })
+        .collect()
+}
+
+#[test]
+fn enemy_spikes_alert_once_then_expire_and_ignore_allies() -> Result<(), CoreError> {
+    let db = builtin_fallback_db();
+    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    assert_eq!(spikes_at(&mut conn, &db, (100.0, 5, &[]))?.len(), 0);
+    assert_eq!(
+        spike_effects(spikes_at(&mut conn, &db, (101.0, 6, &[]))?),
+        vec![(Some(6), None)]
+    );
+    assert_eq!(
+        spike_effects(spikes_at(&mut conn, &db, (102.0, 6, &[3157]))?),
+        vec![
+            (Some(3157), Some(EnemySpikeEffect::Stasis)),
+            (Some(6), None)
+        ]
+    );
+    assert_eq!(spikes_at(&mut conn, &db, (105.0, 6, &[3157]))?.len(), 0);
+    assert_eq!(spikes_at(&mut conn, &db, (106.0, 6, &[]))?.len(), 0);
+    assert_eq!(spikes_at(&mut conn, &db, (107.0, 6, &[3157]))?.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn enemy_item_spikes_distinguish_utility_from_plain_legendaries() -> Result<(), CoreError> {
+    let db = builtin_fallback_db();
+    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    assert_eq!(spikes_at(&mut conn, &db, (200.0, 9, &[]))?.len(), 0);
+    assert_eq!(
+        spike_effects(spikes_at(&mut conn, &db, (201.0, 9, &[3031]))?),
+        vec![(Some(3031), Some(EnemySpikeEffect::Legendary))]
+    );
+    assert_eq!(
+        spike_effects(spikes_at(&mut conn, &db, (205.0, 9, &[3031, 3123]))?),
+        vec![(Some(3123), Some(EnemySpikeEffect::AntiHeal))]
+    );
+    assert_eq!(
+        spike_effects(spikes_at(&mut conn, &db, (209.0, 9, &[3031, 3123, 3033]))?),
+        vec![(Some(3033), Some(EnemySpikeEffect::Legendary))]
+    );
+    assert_eq!(
+        spike_effects(spikes_at(
+            &mut conn,
+            &db,
+            (213.0, 9, &[3031, 3123, 3033, 3140])
+        )?),
+        vec![(Some(3140), Some(EnemySpikeEffect::Cleanse))]
+    );
+    Ok(())
+}
+
+#[test]
+fn enemy_spikes_restart_from_a_baseline_when_a_new_game_begins() -> Result<(), CoreError> {
+    let db = builtin_fallback_db();
+    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let _ = spikes_at(&mut conn, &db, (500.0, 5, &[]))?;
+    assert_eq!(spikes_at(&mut conn, &db, (501.0, 6, &[]))?.len(), 1);
+    assert_eq!(spikes_at(&mut conn, &db, (10.0, 6, &[]))?.len(), 0);
+    Ok(())
+}
+
+fn timer_events(events: &[(&str, f64, &str, &str)]) -> Vec<LiveEvent> {
+    events
+        .iter()
+        .map(|&(name, time, killer, target)| {
+            let mut event = LiveEvent {
+                event_name: String::from(name),
+                event_time: time,
+                killer_name: String::from(killer),
+                ..LiveEvent::default()
+            };
+            match name {
+                "InhibKilled" => event.inhib_killed = String::from(target),
+                "InhibRespawned" => event.inhib_respawned = String::from(target),
+                _ => event.dragon_type = String::from(target),
+            }
+            event
+        })
+        .collect()
+}
+
+fn timers_at(
+    time: f64,
+    events: &[(&str, f64, &str, &str)],
+) -> Result<Vec<(ActiveTimerKind, String, bool, u32)>, CoreError> {
+    let players = vec![
+        live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri"),
+        live_player("Foe#EUW", "CHAOS", "MIDDLE", "Zed", "Zed"),
+    ];
+    let payload = live_payload("Gomerinho#EUW", time, players, timer_events(events));
+    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    Ok(normalize_state(&mut conn, &payload, None)?
+        .active_timers
+        .into_iter()
+        .map(|t| (t.kind, t.label, t.favors_ally, t.seconds_remaining))
+        .collect())
+}
+
+#[test]
+fn inhibitor_timers_track_respawn_and_owner_side() -> Result<(), CoreError> {
+    let kills = [
+        ("InhibKilled", 400.0, "Gomerinho#EUW", "Barracks_T2_L1"),
+        ("InhibKilled", 450.0, "Foe#EUW", "Barracks_T1_C1"),
+        ("InhibKilled", 460.0, "Foe#EUW", "Barracks_T9_R1"),
+    ];
+    assert_eq!(
+        timers_at(500.0, &kills)?,
+        vec![
+            (
+                ActiveTimerKind::Inhibitor,
+                String::from("Inhib top"),
+                true,
+                200
+            ),
+            (
+                ActiveTimerKind::Inhibitor,
+                String::from("Inhib mid"),
+                false,
+                250
+            ),
+            (
+                ActiveTimerKind::Inhibitor,
+                String::from("Inhib bot"),
+                false,
+                260
+            ),
+        ]
+    );
+    let mut with_respawn = kills.to_vec();
+    with_respawn.push(("InhibRespawned", 480.0, "", "Barracks_T2_L1"));
+    assert_eq!(timers_at(500.0, &with_respawn)?.len(), 2);
+    assert_eq!(timers_at(701.0, &kills)?.len(), 2);
+    assert_eq!(timers_at(761.0, &kills)?.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn baron_and_elder_buffs_count_down_for_the_killing_team() -> Result<(), CoreError> {
+    let kills = [
+        ("BaronKill", 1300.0, "Foe#EUW", ""),
+        ("DragonKill", 1400.0, "Gomerinho#EUW", "Elder"),
+    ];
+    assert_eq!(
+        timers_at(1450.0, &kills)?,
+        vec![
+            (ActiveTimerKind::Baron, String::from("Baron"), false, 30),
+            (
+                ActiveTimerKind::Elder,
+                String::from("Dragon ancestral"),
+                true,
+                100
+            ),
+        ]
+    );
+    assert_eq!(timers_at(1551.0, &kills)?.len(), 0);
+    let unknown = [("BaronKill", 1300.0, "Minion", "")];
+    assert_eq!(timers_at(1350.0, &unknown)?.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn skill_ranks_need_all_four_abilities_in_the_live_payload() -> Result<(), CoreError> {
+    let payload = |abilities: &str| {
+        format!(
+            r#"{{"activePlayer":{{"abilities":{abilities},"level":4,"riotId":"A#1"}},
+            "allPlayers":[{{"championName":"Ahri","team":"ORDER","riotId":"A#1"}}],
+            "events":{{"Events":[]}},"gameData":{{"gameMode":"CLASSIC","gameTime":120.0,"mapNumber":11}}}}"#
+        )
+    };
+    let ranks_of = |abilities: &str| -> Result<Option<SkillRanks>, CoreError> {
+        let raw = serde_json::from_str::<LiveAllGameData>(&payload(abilities))
+            .map_err(|_| CoreError::OfflineCacheUnavailable)?;
+        let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+        Ok(normalize_state(&mut conn, &raw, None)?.skill_ranks)
+    };
+    let full = r#"{"Passive":{"id":"p"},"Q":{"abilityLevel":2},"W":{"abilityLevel":1},"E":{"abilityLevel":1},"R":{"abilityLevel":0}}"#;
+    assert_eq!(
+        ranks_of(full)?,
+        Some(SkillRanks {
+            q: 2,
+            w: 1,
+            e: 1,
+            r: 0
+        })
+    );
+    assert_eq!(ranks_of("{}")?, None);
     Ok(())
 }

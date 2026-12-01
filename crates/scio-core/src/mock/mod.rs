@@ -1,6 +1,8 @@
 mod scenarios;
 
-use crate::state::{AppSnapshot, ItemSnapshot, MockScenarioId};
+use crate::state::{
+    AppSnapshot, EnemySpike, EnemySpikeAlert, EnemySpikeEffect, ItemSnapshot, MockScenarioId,
+};
 
 #[derive(Debug, Default)]
 pub struct MockEngine {
@@ -38,6 +40,14 @@ impl MockEngine {
             }
         }
 
+        for timer in &mut in_game.active_timers {
+            timer.seconds_remaining = timer.seconds_remaining.saturating_sub(delta_sec);
+        }
+        in_game
+            .active_timers
+            .retain(|timer| timer.seconds_remaining > 0);
+        in_game.spike_alerts.clear();
+
         if self.snapshot.active_scenario == MockScenarioId::InGameRift
             && in_game.game_time_sec >= 980
             && let Some(kaisa) = in_game
@@ -53,6 +63,15 @@ impl MockEngine {
             });
             kaisa.equipped_gold = kaisa.items.iter().map(|entry| entry.total_gold).sum();
             in_game.team_gold_diff = scenarios::compute_team_gold_diff(&in_game.players);
+            in_game.spike_alerts.push(EnemySpikeAlert {
+                champion: String::from("Kai'Sa"),
+                spike: EnemySpike::Item {
+                    item_id: 3157,
+                    name: String::from("Sablier de Zhonya"),
+                    effect: EnemySpikeEffect::Stasis,
+                },
+                expires_at_sec: in_game.game_time_sec.saturating_add(3),
+            });
         }
 
         self.snapshot.last_event_note = Some(format!(

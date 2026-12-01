@@ -19,6 +19,26 @@ pub struct LiveActivePlayer {
     pub riot_id_game_name: String,
     pub summoner_name: String,
     pub full_runes: Option<LiveFullRunes>,
+    pub abilities: Option<LiveAbilities>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct LiveAbilities {
+    #[serde(rename = "Q")]
+    pub q: Option<LiveAbility>,
+    #[serde(rename = "W")]
+    pub w: Option<LiveAbility>,
+    #[serde(rename = "E")]
+    pub e: Option<LiveAbility>,
+    #[serde(rename = "R")]
+    pub r: Option<LiveAbility>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LiveAbility {
+    pub ability_level: u8,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -118,6 +138,10 @@ pub struct LiveEvent {
     pub stolen: String,
     #[serde(rename = "TurretKilled")]
     pub turret_killed: String,
+    #[serde(rename = "InhibKilled")]
+    pub inhib_killed: String,
+    #[serde(rename = "InhibRespawned")]
+    pub inhib_respawned: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

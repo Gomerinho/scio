@@ -50,6 +50,7 @@ export type {
 } from "./meta-types";
 
 import type { OfferedCard } from "./decision-types";
+import type { InGameTempo } from "./tempo-types";
 
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
 
@@ -194,7 +195,7 @@ export interface MayhemStateSnapshot {
   readonly detectionNote: string | null;
 }
 
-export interface InGameState {
+export interface InGameState extends InGameTempo {
   readonly gameTimeSec: number;
   readonly activeChampion: string;
   readonly currentGold: number;

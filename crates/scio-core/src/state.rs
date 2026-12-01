@@ -217,6 +217,66 @@ impl MayhemStateSnapshot {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillRanks {
+    pub q: u8,
+    pub w: u8,
+    pub e: u8,
+    pub r: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActiveTimerKind {
+    Inhibitor,
+    Baron,
+    Elder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveTimerSnapshot {
+    pub kind: ActiveTimerKind,
+    pub label: String,
+    pub favors_ally: bool,
+    pub seconds_remaining: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EnemySpikeEffect {
+    Legendary,
+    Stasis,
+    Cleanse,
+    AntiHeal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum EnemySpike {
+    Level {
+        level: u8,
+    },
+    Item {
+        item_id: u32,
+        name: String,
+        effect: EnemySpikeEffect,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemySpikeAlert {
+    pub champion: String,
+    pub spike: EnemySpike,
+    pub expires_at_sec: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InGameState {
@@ -234,6 +294,12 @@ pub struct InGameState {
     pub events_summary: MatchEventsSummary,
     pub aram_modifiers: Option<AramModifiersSnapshot>,
     pub mayhem: Option<MayhemStateSnapshot>,
+    #[serde(default)]
+    pub skill_ranks: Option<SkillRanks>,
+    #[serde(default)]
+    pub active_timers: Vec<ActiveTimerSnapshot>,
+    #[serde(default)]
+    pub spike_alerts: Vec<EnemySpikeAlert>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

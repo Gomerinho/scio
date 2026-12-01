@@ -9,6 +9,7 @@ Pendant une partie, l'onglet `En jeu` montre l'écart d'or, la menace, l'item co
 - `ig-target` vise un autre item.
 - `ig-time` fait avancer temps, or et objectifs.
 - `ig-back` recalcule le panier à la fontaine.
+- `ig-tempo` montre les signaux de tempo du mock : timer d'inhibiteur, badge de point de compétence, alerte Zhonya ennemie.
 
 ## How to get to it (user POV)
 
@@ -52,6 +53,14 @@ Preconditions: baseline, scénario `Veille`.
   $V wait "Achète maintenant"
   $V wait "2 150g → reste"
   $V capture ig-back
+  ```
+- **Tempo.** Dans l'overlay (scénario `2. Faille`), le timer `Inhib bot` à `3:00` apparaît avec les objectifs et le badge `+` suit le point de compétence libre d'Ahri. Après `+2m`, l'alerte `Sablier de Zhonya` / `Stase` de Kai'Sa s'affiche une seule étape, puis disparaît au `+` suivant.
+  ```bash
+  $V click "2. Faille"
+  $V wait "Inhib bot" --window overlay
+  $V click "+2m"
+  $V wait "Stase" --window overlay
+  $V capture ig-tempo --window overlay
   ```
 
 ## Gotchas
