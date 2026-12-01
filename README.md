@@ -14,6 +14,7 @@
   - **Conseiller d'itemisation adaptative & panier au back** : ancrage sur le Core Build + winrates par slot, ordre prioritaire des composants et panier optimal calculé sur votre or exact en poche.
   - **Tracker des sorts d'invocateur ennemis** : calcul automatique des cooldowns réels (Bottes de lucidité, Savoir cosmique, +70 Haste en ARAM/Mayhem), clic gauche pour démarrer ou annuler (clic droit et molette en mode interactif).
   - **ARAM & ARAM: Mayhem** : modificateurs d'équilibrage du champion et aide au choix parmi 3 augments (+ décision *Reroll*), notés d'après le winrate OP.GG de l'augment sur le champion, avec classement complet par rareté. Les augments proposés sont **détectés automatiquement** : une fine bande de l'écran de jeu est capturée (sans lecture mémoire) pour repérer les trois cartes, puis leurs titres sont lus par la reconnaissance de texte intégrée à Windows (FR et EN) et rapprochés des noms officiels du patch. Un badge « ★ MEILLEUR » est affiché au-dessus de chaque carte, avec les relances gratuites conseillées (chaque carte a la sienne). L'augment choisi est déduit de la carte survolée au moment du clic. La saisie manuelle reste disponible en secours.
+- **Débrief & mémoire locale** : après chaque partie, une fiche en 10 secondes (courbe d'écart d'or annotée, 2 à 3 constats factuels, achats comparés au plan Scio, synthèse IA optionnelle en un seul appel). Notes personnelles par matchup, réaffichées en Champ Select et pendant les 2 premières minutes. Winrates personnels par champion, matchup, page de build et augment Mayhem, et Champion Pool proposé depuis l'historique du client LoL. Tout reste dans une base SQLite locale, écrite uniquement hors partie.
 - **System Tray & instance unique** : fermer la fenêtre principale masque Scio dans la zone de notification Windows. Un clic sur l'icône, *« Ouvrir Scio »* ou une relance de l'exécutable réaffiche la fenêtre existante sans dupliquer le processus.
 - **Conforme Riot Games & Vanguard** : aucune lecture/écriture mémoire, aucune injection DirectX/DLL, aucune automatisation de draft ou matchmaking, aucune clé API Riot requise. Scio utilise uniquement l'API LCU locale, la Live Client Data API (`127.0.0.1:2999`) et, en *ARAM: Mayhem*, la capture d'une bande de l'écran de jeu et la reconnaissance de texte Windows pour lire les augments.
 
@@ -43,7 +44,7 @@ Téléchargez la dernière version depuis la page **GitHub Releases** :
 > **Note SmartScreen & intégrité** : les binaires publiés ne sont pas signés Authenticode ; Windows SmartScreen peut afficher un avertissement au premier lancement (*Informations complémentaires → Exécuter quand même*). Un fichier `SHA256SUMS.txt` est joint à chaque release pour vérifier l'empreinte des archives.
 
 ### Données locales sous Windows
-- Configuration & clés chiffrées : `%APPDATA%\dev.gomerinho.scio\` (`config.toml`, `ai_secrets.json`).
+- Configuration & clés chiffrées : `%APPDATA%\dev.gomerinho.scio\` (`config.toml`, `ai_secrets.json`) et mémoire des parties et notes (`memory.db`).
 - Cache de patch (Data Dragon / CommunityDragon / méta) & logs rotatifs : `%LOCALAPPDATA%\dev.gomerinho.scio\`.
 
 ---
