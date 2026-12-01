@@ -5,6 +5,6 @@
          .filter(|entry| !is_scio_item_set(entry))
          .collect();
 +    sets.dedup_by_key(|entry| entry.get("uid").cloned());
-     sets.push(serde_json::to_value(scio_set)?);
- 
-     let resolved_account = root
+     for scio_set in scio_sets {
+         sets.push(serde_json::to_value(scio_set)?);
+     }

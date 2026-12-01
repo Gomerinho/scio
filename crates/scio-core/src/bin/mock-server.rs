@@ -16,8 +16,8 @@ use scio_core::data::icons::icon_manifest;
 use scio_core::data::types::{GameMap, PatchDatabase};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
-    ChampSelectContext, build_champ_select_bundle, evaluate_match_for_target, meta_query_for_match,
-    resolve_lane_role,
+    BuildChoice, ChampSelectContext, build_champ_select_bundle, evaluate_match_for_target,
+    meta_query_for_match, resolve_lane_role,
 };
 use scio_core::http::{AiHttpClient, JsonHttpClient};
 use scio_core::lcu::types::ImportRunesRequest;
@@ -35,6 +35,7 @@ struct DevRuntime {
     machine: StateMachine,
     mock: MockEngine,
     config: AppConfig,
+    build_choice: BuildChoice,
     db: PatchDatabase,
     secrets: BTreeMap<String, String>,
     ai: AiCoordinator,
@@ -55,6 +56,7 @@ impl DevRuntime {
             machine: StateMachine::default(),
             mock: MockEngine::default(),
             config: AppConfig::default(),
+            build_choice: BuildChoice::default(),
             db: builtin_fallback_db(),
             secrets: BTreeMap::new(),
             ai: AiCoordinator::default(),
@@ -80,13 +82,6 @@ struct AdvancePayload {
 #[serde(rename_all = "camelCase")]
 struct BackPayload {
     gold: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DecisionPayload {
-    #[serde(default)]
-    target_item_id: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -131,8 +126,6 @@ struct SecretClearPayload {
 #[serde(rename_all = "camelCase")]
 struct AiMatchPayload {
     #[serde(default)]
-    target_item_id: Option<u32>,
-    #[serde(default)]
     force: bool,
 }
 
@@ -157,16 +150,17 @@ fn apply_snapshot(rt: &mut DevRuntime, next: AppSnapshot) -> (u16, String) {
     if !StateMachine::can_transition(rt.machine.snapshot().phase, next.phase) {
         let _ = rt.machine.reset_to_idle();
     }
+    let previous = rt.machine.snapshot().phase;
     match rt.machine.transition_to(next) {
-        Ok(snapshot) => json_ok(snapshot),
+        Ok(snapshot) => {
+            let _ = rt.build_choice.reconcile(previous, snapshot);
+            json_ok(snapshot)
+        }
         Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
     }
 }
 
-fn handle_decision(rt: &DevRuntime, body: &str) -> (u16, String) {
-    let payload: DecisionPayload = serde_json::from_str(body).unwrap_or(DecisionPayload {
-        target_item_id: None,
-    });
+fn handle_decision(rt: &DevRuntime) -> (u16, String) {
     let snap = rt.machine.snapshot();
     let Some(in_game) = snap.in_game.as_ref() else {
         return json_ok(&Option::<()>::None);
@@ -183,8 +177,10 @@ fn handle_decision(rt: &DevRuntime, body: &str) -> (u16, String) {
     if query.role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
     }
-    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, payload.target_item_id);
-    json_ok(&decision)
+    let selection = rt.build_choice.selection(query.champion_id);
+    json_ok(&evaluate_match_for_target(
+        in_game, mode, &rt.db, &meta, selection,
+    ))
 }
 
 fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
@@ -197,10 +193,8 @@ fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
 }
 
 fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    let payload: AiMatchPayload = serde_json::from_str(body).unwrap_or(AiMatchPayload {
-        target_item_id: None,
-        force: false,
-    });
+    let payload: AiMatchPayload =
+        serde_json::from_str(body).unwrap_or(AiMatchPayload { force: false });
     let snap = rt.machine.snapshot();
     let Some(in_game) = snap.in_game.as_ref() else {
         return json_ok(&Option::<()>::None);
@@ -214,7 +208,8 @@ fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
         &rt.db,
     );
     let meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
-    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, payload.target_item_id);
+    let selection = rt.build_choice.selection(query.champion_id);
+    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
     let ctx = build_match_context(in_game, mode, &decision, &rt.db);
     let advisor = build_dev_advisor(rt);
     match rt.tokio_rt.block_on(rt.ai.advise_match(
@@ -368,6 +363,7 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
         "/mock/scenario" => Some(match serde_json::from_str::<ScenarioPayload>(body) {
             Ok(payload) => {
                 rt.ai.reset();
+                rt.build_choice = BuildChoice::default();
                 let next = rt.mock.load_scenario(payload.scenario);
                 apply_snapshot(rt, next)
             }
@@ -439,6 +435,16 @@ fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u1
     }
 }
 
+fn handle_build_choice(rt: &mut DevRuntime, body: &str) -> (u16, String) {
+    match serde_json::from_str::<BuildChoice>(body) {
+        Ok(choice) => {
+            rt.build_choice = choice.for_match(rt.machine.snapshot(), &rt.db);
+            json_ok(&rt.build_choice)
+        }
+        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+    }
+}
+
 fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String) {
     if let Some(resp) = handle_secret_post(rt, path, body) {
         return resp;
@@ -455,7 +461,8 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         },
-        "/decision" => handle_decision(rt, body),
+        "/build-choice" => handle_build_choice(rt, body),
+        "/decision" => handle_decision(rt),
         "/ai/match" => handle_ai_match(rt, body),
         "/ai/augments" => handle_ai_augments(rt, body),
         "/champ-select/bundle" => handle_champ_select_bundle(rt, body),
@@ -500,6 +507,7 @@ fn route(rt: &mut DevRuntime, method: &str, path: &str, body: &str) -> (u16, Str
     match (method, path) {
         ("GET", "/snapshot") => json_ok(rt.machine.snapshot()),
         ("GET", "/config") => json_ok(&rt.config),
+        ("GET", "/build-choice") => json_ok(&rt.build_choice),
         ("GET", "/secrets") => json_ok(&status_from_map(&rt.secrets)),
         ("GET", "/icons") => json_ok(&icon_manifest(&rt.db)),
         ("GET", "/champions") => {
@@ -639,7 +647,6 @@ mod tests {
         assert_eq!(dec_status, 200);
         assert!(dec_body.contains(r#""backBasket""#));
         assert!(dec_body.contains(r#""enemySummoners""#));
-
         let (ai_status, ai_body) = route(
             &mut rt,
             "POST",
@@ -661,6 +668,21 @@ mod tests {
 
         let (missing_status, _) = route(&mut rt, "GET", "/unknown", "");
         assert_eq!(missing_status, 404);
+        Ok(())
+    }
+
+    #[test]
+    fn http_routes_store_the_build_choice() -> std::io::Result<()> {
+        let mut rt = DevRuntime::new()?;
+        let (set_status, _) = route(
+            &mut rt,
+            "POST",
+            "/build-choice",
+            r#"{"championId":103,"pageId":"1-2-3","targetItemId":null}"#,
+        );
+        assert_eq!(set_status, 200);
+        let (_, stored) = route(&mut rt, "GET", "/build-choice", "");
+        assert!(stored.contains(r#""pageId":"1-2-3""#));
         Ok(())
     }
 

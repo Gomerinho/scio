@@ -4,7 +4,6 @@ import { AugmentRankingPanel } from "../overlay/AugmentRanking";
 import { roleKey } from "../shared/icons";
 import type {
   AugmentSynergy,
-  BuildVariant,
   ChampSelectBundle,
   ChampSelectState,
   GameMode,
@@ -28,15 +27,15 @@ interface ChampSelectViewProps {
   readonly bundle: ChampSelectBundle | null;
   readonly opponentOverride: string | null;
   readonly roleOverride: PoolRoleKey | null;
-  readonly selectedBuildVariantIdx: number;
+  readonly choicePageId: string | null;
   readonly importedItemSetKey: string | null;
   readonly importingItemSet: boolean;
   readonly isLoadingScreen: boolean;
   readonly onSelectOpponent: (championName: string | null) => void;
   readonly onSelectRole: (role: PoolRoleKey | null) => void;
-  readonly onSelectBuildVariant: (idx: number) => void;
+  readonly onSelectBuildPage: (pageId: string) => void;
   readonly onImportRunes: (page: RunePageRecommendation | null) => void;
-  readonly onImportItemSet: (variant: BuildVariant | null, variantKey: string) => Promise<boolean>;
+  readonly onImportItemSet: (pageId: string | null, importKey: string) => Promise<boolean>;
 }
 
 function ViewTabs(props: {
@@ -95,10 +94,10 @@ function ChampSelectBundleTabs(props: {
           <BuildOverviewCard
             state={props.cs}
             bundle={props.bundle}
-            selectedIdx={props.viewProps.selectedBuildVariantIdx}
+            choicePageId={props.viewProps.choicePageId}
             importedKey={props.viewProps.importedItemSetKey}
             importingItemSet={props.viewProps.importingItemSet}
-            onSelectVariant={props.viewProps.onSelectBuildVariant}
+            onSelectPage={props.viewProps.onSelectBuildPage}
             onImportItemSet={props.viewProps.onImportItemSet}
           />
         </Match>

@@ -89,15 +89,15 @@ export function persistConfig(config: AppConfig): Promise<AppConfig> {
     : devMockRequest({ path: "/config", method: "POST", fallback: config, guard: isAppConfig, body: config });
 }
 
-export function fetchMatchDecision(targetItemId: number | null): Promise<MatchDecision | null> {
+export function fetchMatchDecision(): Promise<MatchDecision | null> {
   return isTauriRuntime()
-    ? invoke<MatchDecision>("get_match_decision", { targetItemId })
+    ? invoke<MatchDecision>("get_match_decision")
     : devMockRequest<MatchDecision | null>({
         path: "/decision",
         method: "POST",
         fallback: null,
         guard: (v): v is MatchDecision | null => v === null || isMatchDecision(v),
-        body: { targetItemId },
+        body: {},
       });
 }
 

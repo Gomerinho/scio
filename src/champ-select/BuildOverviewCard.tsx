@@ -1,39 +1,34 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
 
 import { formatGamesCount, formatPickRate, formatWinRate, isLowSample } from "../shared/format";
+import { activePage, BuildPageBoard } from "../shared/BuildPageBoard";
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl, summonerIconById } from "../shared/icons";
 import { summonerSpellName } from "../shared/runes";
 import type {
   BuildInsight,
-  BuildVariant,
+  BuildPage,
   ChampSelectBundle,
   ChampSelectState,
-  ResolvedBuildVariant,
   ResolvedItemRef,
   SkillKey,
 } from "../shared/types";
 
 const SKILL_ROWS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 
-function ItemStep(props: { readonly label: string; readonly items: readonly ResolvedItemRef[]; readonly alternatives?: boolean }): JSX.Element {
+function StarterItems(props: { readonly items: readonly ResolvedItemRef[] }): JSX.Element {
   return (
     <div class="space-y-1.5">
-      <span class="scio-label">{props.label}</span>
+      <span class="scio-label">Départ</span>
       <div class="flex items-start gap-1.5">
         <For each={props.items}>
-          {(item, idx) => (
-            <>
-              <Show when={props.alternatives === true && idx() > 0}>
-                <span class="mt-3 text-[10px] text-muted">ou</span>
+          {(item) => (
+            <div class="flex w-12 flex-col items-center gap-1" title={item.name}>
+              <GameIcon src={itemIconUrl(item.id)} label={item.name} size={40} class="ring-1 ring-frame" />
+              <Show when={item.totalGold > 0}>
+                <span class="text-[11px] font-semibold text-gold tabular-nums">{item.totalGold.toLocaleString("fr-FR")}</span>
               </Show>
-              <div class="flex w-12 flex-col items-center gap-1" title={item.name}>
-                <GameIcon src={itemIconUrl(item.id)} label={item.name} size={40} class="ring-1 ring-frame" />
-                <Show when={item.totalGold > 0}>
-                  <span class="text-[11px] font-semibold text-gold tabular-nums">{item.totalGold.toLocaleString("fr-FR")}</span>
-                </Show>
-              </div>
-            </>
+            </div>
           )}
         </For>
       </div>
@@ -108,12 +103,9 @@ function InsightList(props: { readonly items: readonly string[]; readonly positi
 function BuildInsightPanel(props: { readonly insight: BuildInsight; readonly hasAlternatives: boolean }): JSX.Element {
   return (
     <div class="space-y-2 rounded-sm bg-base-100/60 p-2.5 ring-1 ring-line">
-      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-        <span class="font-semibold text-accent">{props.insight.style}</span>
-        <Show when={props.insight.signatureItems.length > 0}>
-          <span class="text-muted">se distingue par {props.insight.signatureItems.join(", ")}</span>
-        </Show>
-      </div>
+      <Show when={props.insight.signatureItems.length > 0}>
+        <p class="text-xs text-muted">Se distingue par {props.insight.signatureItems.join(", ")}</p>
+      </Show>
       <Show
         when={props.insight.pros.length > 0 || props.insight.cons.length > 0}
         fallback={
@@ -131,149 +123,94 @@ function BuildInsightPanel(props: { readonly insight: BuildInsight; readonly has
   );
 }
 
-function BuildVariantHeader(props: {
-  readonly variants: readonly ResolvedBuildVariant[];
-  readonly activeVariant: ResolvedBuildVariant | null;
-  readonly selectedIdx: number;
-  readonly importing: boolean;
-  readonly disabled: boolean;
-  readonly imported: boolean;
-  readonly onSelect: (idx: number) => void;
-  readonly onImport: () => void;
-}): JSX.Element {
+function PageMetrics(props: { readonly page: BuildPage }): JSX.Element {
   return (
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-      <div class="space-y-1.5">
-        <Show when={props.variants.length > 1}>
-          <div class="flex flex-wrap gap-1.5">
-            <For each={props.variants}>
-              {(variant, idx) => (
-                <button
-                  type="button"
-                  class="flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-semibold transition-colors"
-                  classList={{
-                    "bg-accent/20 text-accent ring-1 ring-accent/60": props.selectedIdx === idx(),
-                    "bg-base-100 text-base-content/70 ring-1 ring-line hover:text-base-content": props.selectedIdx !== idx(),
-                  }}
-                  onClick={() => { props.onSelect(idx()); }}
-                >
-                  <span>{variant.label}</span>
-                  <span class="text-[11px] font-normal opacity-80">{variant.insight.style}</span>
-                  <span class="text-[11px] opacity-80 tabular-nums">{formatWinRate(variant.winRate)}</span>
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
-        <Show when={props.activeVariant}>
-          {(variant) => (
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span
-                class="font-semibold"
-                classList={{ "text-success": variant().winRate >= 0.5, "text-warning": variant().winRate < 0.5 }}
-              >
-                {formatWinRate(variant().winRate)} WR
-              </span>
-              <Show when={variant().pickRate > 0}>
-                <span class="text-muted">• {formatPickRate(variant().pickRate)} pick</span>
-              </Show>
-              <span class="text-muted">
-                • {variant().games > 0 ? formatGamesCount(variant().games) : "Preset local"}
-              </span>
-              <Show when={isLowSample(variant().games)}>
-                <span class="rounded-sm bg-warning/15 px-1.5 text-[10px] font-semibold text-warning">
-                  Échantillon faible
-                </span>
-              </Show>
-            </div>
-          )}
-        </Show>
-      </div>
-      <div class="flex flex-col items-end gap-1">
-        <button
-          type="button"
-          class="btn btn-sm"
-          classList={{ "btn-success btn-outline": props.imported, "btn-primary": !props.imported }}
-          disabled={props.disabled}
-          onClick={() => { props.onImport(); }}
-        >
-          <Show when={!props.importing} fallback="Import en cours...">
-            {props.imported ? "✓ Set importé" : "Importer le set d'items (1 clic)"}
-          </Show>
-        </button>
-        <span class="text-[10px] text-muted">
-          Boutique LoL • {props.variants.length > 1 ? "inclut les alternatives • " : ""}préserve tes sets perso
-        </span>
-      </div>
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums">
+      <span class="font-semibold" classList={{ "text-success": props.page.winRate >= 0.5, "text-warning": props.page.winRate < 0.5 }}>
+        {formatWinRate(props.page.winRate)} WR
+      </span>
+      <Show when={props.page.pickRate > 0}>
+        <span class="text-muted">• {formatPickRate(props.page.pickRate)} pick</span>
+      </Show>
+      <span class="text-muted">• {props.page.games > 0 ? formatGamesCount(props.page.games) : "Preset local"}</span>
+      <Show when={isLowSample(props.page.games)}>
+        <span class="rounded-sm bg-warning/15 px-1.5 text-[10px] font-semibold text-warning">Échantillon faible</span>
+      </Show>
     </div>
   );
 }
 
-function pickItems(
-  variantItems: readonly ResolvedItemRef[] | undefined,
-  fallback: readonly ResolvedItemRef[],
-): readonly ResolvedItemRef[] {
-  return variantItems !== undefined && variantItems.length > 0 ? variantItems : fallback;
+function ImportButton(props: {
+  readonly importing: boolean;
+  readonly disabled: boolean;
+  readonly imported: boolean;
+  readonly pageCount: number;
+  readonly onImport: () => void;
+}): JSX.Element {
+  const label = (): string => {
+    if (props.pageCount < 2) {
+      return props.imported ? "✓ Page importée" : "Importer la page d'items";
+    }
+    const count = String(props.pageCount);
+    return props.imported ? `✓ ${count} pages importées` : `Importer les ${count} pages d'items`;
+  };
+  return (
+    <div class="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        class="btn btn-sm"
+        classList={{ "btn-success btn-outline": props.imported, "btn-primary": !props.imported }}
+        disabled={props.disabled}
+        onClick={() => { props.onImport(); }}
+      >
+        <Show when={!props.importing} fallback="Import en cours...">
+          {label()}
+        </Show>
+      </button>
+      <span class="text-[10px] text-muted">Boutique LoL • préserve tes sets perso</span>
+    </div>
+  );
 }
 
 export function BuildOverviewCard(props: {
   readonly state: ChampSelectState;
   readonly bundle: ChampSelectBundle;
-  readonly selectedIdx: number;
+  readonly choicePageId: string | null;
   readonly importedKey: string | null;
   readonly importingItemSet: boolean;
-  readonly onSelectVariant: (idx: number) => void;
-  readonly onImportItemSet: (variant: BuildVariant | null, variantKey: string) => Promise<boolean>;
+  readonly onSelectPage: (pageId: string) => void;
+  readonly onImportItemSet: (pageId: string | null, importKey: string) => Promise<boolean>;
 }): JSX.Element {
-  const contextKey = createMemo(
+  const page = (): BuildPage | null => activePage(props.bundle.buildPages, props.choicePageId);
+  const importKey = createMemo(
     () => `${String(props.state.localChampionId)}:${props.bundle.resolvedRole}:${String(props.bundle.opponentId ?? "")}`,
   );
-  const effectiveIdx = (): number =>
-    props.selectedIdx < props.bundle.buildVariants.length ? props.selectedIdx : 0;
-
-  const activeVariant = (): ResolvedBuildVariant | null =>
-    props.bundle.buildVariants[effectiveIdx()] ?? props.bundle.buildVariants[0] ?? null;
-  const activeRawVariant = (): BuildVariant | null =>
-    props.bundle.meta.buildVariants[effectiveIdx()] ?? props.bundle.meta.buildVariants[0] ?? null;
-  const variantKey = createMemo(
-    () => `${contextKey()}:${String(effectiveIdx())}:${activeVariant()?.label ?? "default"}`,
-  );
   const isSetImported = (): boolean =>
-    props.state.itemSetImported &&
-    (props.importedKey === variantKey() || (props.importedKey === null && effectiveIdx() === 0));
-
-  const starters = (): readonly ResolvedItemRef[] => pickItems(activeVariant()?.starterItems, props.bundle.starterItems);
-  const boots = (): readonly ResolvedItemRef[] => pickItems(activeVariant()?.bootsItems, props.bundle.bootsItems);
-  const core = (): readonly ResolvedItemRef[] => pickItems(activeVariant()?.coreItems, props.bundle.coreItems);
-  const summoners = (): readonly [number, number] | null =>
-    activeVariant()?.summonerSpells ?? props.bundle.meta.summonerSpells;
+    props.state.itemSetImported && (props.importedKey === null || props.importedKey === importKey());
+  const starters = (): readonly ResolvedItemRef[] => page()?.starterItems ?? props.bundle.starterItems;
+  const summoners = (): readonly [number, number] | null => page()?.summonerSpells ?? props.bundle.meta.summonerSpells;
 
   return (
     <div class="scio-panel space-y-4 p-4">
-      <BuildVariantHeader
-        variants={props.bundle.buildVariants}
-        activeVariant={activeVariant()}
-        selectedIdx={effectiveIdx()}
-        importing={props.importingItemSet}
-        disabled={props.importingItemSet || props.state.localChampionId === 0}
-        imported={isSetImported()}
-        onSelect={(idx) => { props.onSelectVariant(idx); }}
-        onImport={() => { void props.onImportItemSet(activeRawVariant(), variantKey()); }}
-      />
-      <Show when={activeVariant()}>
-        {(variant) => (
-          <BuildInsightPanel insight={variant().insight} hasAlternatives={props.bundle.buildVariants.length > 1} />
-        )}
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+        <div class="min-w-0 flex-1 space-y-2">
+          <BuildPageBoard pages={props.bundle.buildPages} activeId={props.choicePageId} onSelectPage={props.onSelectPage} />
+          <Show when={page()}>{(active) => <PageMetrics page={active()} />}</Show>
+        </div>
+        <ImportButton
+          importing={props.importingItemSet}
+          disabled={props.importingItemSet || props.state.localChampionId === 0}
+          imported={isSetImported()}
+          pageCount={props.bundle.buildPages.length}
+          onImport={() => { void props.onImportItemSet(page()?.id ?? null, importKey()); }}
+        />
+      </div>
+      <Show when={page()}>
+        {(active) => <BuildInsightPanel insight={active().insight} hasAlternatives={props.bundle.buildPages.length > 1} />}
       </Show>
       <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
         <Show when={starters().length > 0}>
-          <ItemStep label="Départ" items={starters()} />
-        </Show>
-        <Show when={boots().length > 0}>
-          <ItemStep label="Bottes" items={boots()} alternatives />
-        </Show>
-        <Show when={core().length > 0}>
-          <ItemStep label="Build principal" items={core()} />
+          <StarterItems items={starters()} />
         </Show>
         <Show when={summoners()}>
           {(spells) => (

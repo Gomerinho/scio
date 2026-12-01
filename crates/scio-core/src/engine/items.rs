@@ -6,9 +6,10 @@ use crate::data::types::{
     ChampionArchetype, ChampionProfile, ExclusivityGroup, FunctionalTag, GameMap, ItemEntry,
     ItemTier, PatchDatabase,
 };
+use crate::engine::build_pages::ActivePage;
 use crate::engine::evidence::{
     ItemEvidence, StatAxes, augment_axes, augment_synergy, champion_axes, champion_item_pool,
-    durability_share, kit_fit, stat_axes, weigh_candidates,
+    durability_share, kit_fit, stacked_source, stat_axes, weigh_candidates,
 };
 use crate::engine::gold::normalize_role;
 use crate::engine::swap::{SellAdvice, swap_advice};
@@ -54,10 +55,18 @@ pub struct SittingComponentRecommendation {
     pub upgrades_into: Option<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedItem {
+    pub item_id: u32,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemizationAdvice {
     pub target_slot: ItemSlot,
+    pub planned_item: Option<PlannedItem>,
     pub recommended_items: Vec<ScoredItemRecommendation>,
     pub boots_recommendation: Option<ScoredItemRecommendation>,
     pub boots_candidates: Vec<ScoredItemRecommendation>,
@@ -73,13 +82,21 @@ pub struct ItemizationContext<'a> {
     pub threat: &'a EnemyThreatProfile,
     pub lane_diff: i32,
     pub meta: &'a MetaBuildData,
+    pub page: Option<ActivePage<'a>>,
 }
 
-const SNOWBALL_ONLY_ITEM: u32 = 3041;
+pub(super) const SNOWBALL_ONLY_ITEM: u32 = 3041;
 const MAX_BUILD_SLOTS: usize = 6;
 const AUGMENT_WEIGHT: f32 = 0.10;
 const HINT_ONLY_PRIORITY: f32 = 0.60;
 pub(super) const SOLID_POPULARITY: f32 = 0.30;
+const NEXT_PAGE_ITEM_BONUS: f32 = 0.15;
+const INFERRED_NEXT_ITEM_BONUS: f32 = 0.10;
+const LATER_PAGE_ITEM_BONUS: f32 = 0.12;
+const PAGE_ALTERNATIVE_BONUS: f32 = 0.06;
+const PAGE_BOOTS_BONUS: f32 = 0.12;
+const COMMIT_TENTHS: u32 = 3;
+const OFF_PAGE_COMMIT_TENTHS: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DamageAffinity {
@@ -112,6 +129,92 @@ pub(super) struct BuildContext {
     augments: StatAxes,
     covered: BTreeSet<&'static str>,
     covered_factor: f32,
+    page: PagePlan,
+}
+
+#[derive(Debug, Default)]
+struct PagePlan {
+    next: Option<PlannedItem>,
+    later: BTreeSet<u32>,
+    alternatives: BTreeSet<u32>,
+    members: BTreeSet<u32>,
+    boots: Option<u32>,
+    name: String,
+    explicit: bool,
+}
+
+impl PagePlan {
+    fn new(active: Option<ActivePage<'_>>, owned_ids: &[u32]) -> Self {
+        let Some(ActivePage { page, explicit }) = active else {
+            return Self::default();
+        };
+        let owned: BTreeSet<u32> = owned_ids.iter().map(|&id| stacked_source(id)).collect();
+        let mut pending = page.items.iter().filter(|slot| !slot.is_filled(&owned));
+        let next = pending.next().map(|slot| PlannedItem {
+            item_id: slot.item.id,
+            name: slot.item.name.clone(),
+        });
+        Self {
+            next,
+            later: pending.map(|slot| slot.item.id).collect(),
+            alternatives: page
+                .items
+                .iter()
+                .flat_map(|slot| slot.alternatives.iter().map(|alt| alt.item.id))
+                .collect(),
+            members: page.items.iter().map(|slot| slot.item.id).collect(),
+            boots: page.boots.as_ref().map(|slot| slot.item.id),
+            name: page.name.clone(),
+            explicit,
+        }
+    }
+
+    fn planned(&self, build_complete: bool) -> Option<PlannedItem> {
+        self.next
+            .clone()
+            .filter(|_| self.explicit && !build_complete)
+    }
+
+    fn is_next(&self, id: u32) -> bool {
+        self.next
+            .as_ref()
+            .is_some_and(|next| next.item_id == stacked_source(id))
+    }
+
+    fn bonus(&self, id: u32, is_boots: bool) -> f32 {
+        let id = stacked_source(id);
+        if !self.explicit {
+            return if !is_boots && self.is_next(id) {
+                INFERRED_NEXT_ITEM_BONUS
+            } else {
+                0.0
+            };
+        }
+        if is_boots {
+            return if self.boots == Some(id) {
+                PAGE_BOOTS_BONUS
+            } else {
+                0.0
+            };
+        }
+        if self.is_next(id) {
+            NEXT_PAGE_ITEM_BONUS
+        } else if self.later.contains(&id) {
+            LATER_PAGE_ITEM_BONUS
+        } else if self.alternatives.contains(&id) {
+            PAGE_ALTERNATIVE_BONUS
+        } else {
+            0.0
+        }
+    }
+
+    fn commit_tenths(&self, id: u32) -> u32 {
+        if !self.explicit || self.members.contains(&stacked_source(id)) {
+            COMMIT_TENTHS
+        } else {
+            OFF_PAGE_COMMIT_TENTHS
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -165,7 +268,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
     let boots_recommendation = boots_candidates.first().cloned();
     let legendary_in_progress = recommended_items
         .first()
-        .is_some_and(|r| committed_gold(r) > 0);
+        .is_some_and(|r| committed_gold(r, build.page.commit_tenths(r.item_id)) > 0);
     let boots_due =
         completed_legendaries >= 1 && boots_recommendation.is_some() && !legendary_in_progress;
 
@@ -180,6 +283,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
 
     ItemizationAdvice {
         target_slot,
+        planned_item: build.page.planned(build_complete),
         recommended_items,
         boots_recommendation,
         boots_candidates,
@@ -189,9 +293,10 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
     }
 }
 
-const fn committed_gold(item: &ScoredItemRecommendation) -> u32 {
+const fn committed_gold(item: &ScoredItemRecommendation, min_tenths: u32) -> u32 {
     let spent = item.total_gold.saturating_sub(item.remaining_cost);
-    let started = spent > 0 && spent.saturating_mul(10) >= item.total_gold.saturating_mul(3);
+    let started =
+        spent > 0 && spent.saturating_mul(10) >= item.total_gold.saturating_mul(min_tenths);
     if started { spent } else { 0 }
 }
 
@@ -253,6 +358,7 @@ pub(super) fn build_context(
             .map_or_default(|m| augment_axes(&m.picked_augments)),
         covered: hits.into_iter().map(|(_, label)| label).collect(),
         covered_factor: durability_share(&axes).mul_add(0.75, 0.25),
+        page: PagePlan::new(ctx.page, owned_ids),
     }
 }
 
@@ -264,7 +370,7 @@ const fn threat_weight(slot: ItemSlot) -> f32 {
     }
 }
 
-const fn slot_from_completed_count(count: usize) -> ItemSlot {
+pub(super) const fn slot_from_completed_count(count: usize) -> ItemSlot {
     match count {
         0 => ItemSlot::Slot1,
         1 => ItemSlot::Slot2,
@@ -287,7 +393,7 @@ fn is_completed_boots(item_id: u32, db: &PatchDatabase) -> bool {
     })
 }
 
-fn is_tier2_boots_candidate(item_id: u32, db: &PatchDatabase) -> bool {
+pub(super) fn is_tier2_boots_candidate(item_id: u32, db: &PatchDatabase) -> bool {
     db.item(item_id)
         .is_some_and(|e| e.tier == ItemTier::Boots && e.from.contains(&1001))
 }
@@ -354,7 +460,7 @@ fn score_candidate_pool(
         if params.is_boots {
             0
         } else {
-            committed_gold(item)
+            committed_gold(item, state.1.page.commit_tenths(item.item_id))
         }
     };
     scored.sort_by(|a, b| {
@@ -391,21 +497,26 @@ pub(super) fn score_candidate(
     threat.score *= fit;
     let core_wr = evidence.score();
     let threat_part = threat_weight(params.slot) * threat.score;
+    let page_part =
+        build.page.bonus(id, params.is_boots) + popularity_gap(params, build, id, core_wr);
     let augment_part = AUGMENT_WEIGHT * augment_synergy(&build.augments, &axes);
     let progress = if params.is_boots {
         0.0
     } else {
         compute_progress_bonus(entry.gold.total, remaining)
     };
-    let (short_reason, detailed_reason) =
+    let (mut short_reason, detailed_reason) =
         format_item_reasons(entry, &threat, evidence, ctx.threat, threat_part);
+    if !params.is_boots && build.page.is_next(id) && short_reason == popularity_label(evidence) {
+        short_reason = format!("Suite du build {}", build.page.name);
+    }
 
     Some(ScoredItemRecommendation {
         item_id: id,
         name: entry.name.clone(),
         total_gold: entry.gold.total,
         remaining_cost: remaining,
-        score: (core_wr + threat_part + augment_part + progress).clamp(0.0, 1.5),
+        score: (core_wr + threat_part + augment_part + progress + page_part).clamp(0.0, 1.5),
         core_wr_score: core_wr,
         threat_match_score: threat.score,
         progress_bonus: progress,
@@ -413,6 +524,23 @@ pub(super) fn score_candidate(
         short_reason,
         detailed_reason,
     })
+}
+
+fn popularity_gap(
+    params: &ScorePoolParams<'_>,
+    build: &BuildContext,
+    id: u32,
+    core_wr: f32,
+) -> f32 {
+    if params.is_boots || !build.page.explicit || !build.page.is_next(id) {
+        return 0.0;
+    }
+    let peak = params
+        .evidence
+        .values()
+        .map(ItemEvidence::score)
+        .fold(core_wr, f32::max);
+    peak - core_wr
 }
 
 pub(super) fn collect_legendary_candidates(
@@ -428,7 +556,7 @@ pub(super) fn collect_legendary_candidates(
         .iter()
         .copied()
         .chain(ctx.meta.slot_priors.values().flatten().map(|s| s.item_id));
-    let ids: BTreeSet<u32> = pool.map_or_else(
+    let mut ids: BTreeSet<u32> = pool.map_or_else(
         || {
             let situational = db
                 .purchasable_items(ctx.map)
@@ -438,6 +566,11 @@ pub(super) fn collect_legendary_candidates(
             known.chain(situational).collect()
         },
         Clone::clone,
+    );
+    ids.extend(
+        ctx.page
+            .into_iter()
+            .flat_map(|active| active.page.items.iter().map(|slot| slot.item.id)),
     );
 
     ids.into_iter()

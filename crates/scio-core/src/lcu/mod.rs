@@ -265,11 +265,15 @@ impl LcuClient {
         Ok(formatted_name)
     }
 
-    pub async fn import_item_set(
+    pub async fn import_item_sets(
         &mut self,
-        item_set: &LcuItemSetPayload,
+        item_sets: &[LcuItemSetPayload],
     ) -> Result<String, CoreError> {
-        if item_set.blocks.is_empty() || item_set.associated_champions.is_empty() {
+        if item_sets.is_empty()
+            || item_sets
+                .iter()
+                .any(|set| set.blocks.is_empty() || set.associated_champions.is_empty())
+        {
             return Err(CoreError::InvalidItemSet {
                 reason: String::from("set d'items vide ou champion manquant"),
             });
@@ -307,7 +311,7 @@ impl LcuClient {
             .ok_or_else(|| CoreError::LcuUnavailable {
                 reason: String::from("sets d'items illisibles dans le client LoL"),
             })?;
-        let merged = merge_item_sets_payload(existing, account_id, item_set, now_epoch_ms())?;
+        let merged = merge_item_sets_payload(existing, account_id, item_sets, now_epoch_ms())?;
         let body = serde_json::to_string(&merged)?;
         let resp = self
             .send_lcu(&lockfile, HttpMethod::Put, &endpoint, Some(&body))
@@ -318,7 +322,8 @@ impl LcuClient {
                 message: format!("import set d'items refusé ({})", resp.status),
             });
         }
-        Ok(item_set.title.clone())
+        let titles: Vec<&str> = item_sets.iter().map(|set| set.title.as_str()).collect();
+        Ok(titles.join(", "))
     }
 }
 

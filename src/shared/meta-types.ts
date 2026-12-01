@@ -13,18 +13,6 @@ export interface RunePageRecommendation {
   readonly matchupSpecific: boolean;
 }
 
-export interface BuildVariant {
-  readonly label: string;
-  readonly starterItems: readonly number[];
-  readonly bootsItems: readonly number[];
-  readonly coreItems: readonly number[];
-  readonly summonerSpells: readonly [number, number] | null;
-  readonly winRate: number;
-  readonly pickRate: number;
-  readonly games: number;
-  readonly score: number;
-}
-
 export interface AugmentSynergy {
   readonly augmentId: number | null;
   readonly apiName: string;
@@ -50,7 +38,6 @@ export interface MetaBuildData {
   readonly coreItems: readonly number[];
   readonly runePage: RunePageRecommendation | null;
   readonly runePages: readonly RunePageRecommendation[];
-  readonly buildVariants: readonly BuildVariant[];
   readonly skillPriority: readonly SkillKey[];
   readonly skillOrder: readonly SkillKey[];
   readonly summonerSpells: readonly [number, number] | null;
@@ -70,17 +57,33 @@ export interface BuildInsight {
   readonly cons: readonly string[];
 }
 
-export interface ResolvedBuildVariant {
-  readonly label: string;
-  readonly starterItems: readonly ResolvedItemRef[];
-  readonly bootsItems: readonly ResolvedItemRef[];
-  readonly coreItems: readonly ResolvedItemRef[];
-  readonly summonerSpells: readonly [number, number] | null;
+export interface PageAlternative {
+  readonly item: ResolvedItemRef;
+  readonly reason: string;
+}
+
+export interface PageSlot {
+  readonly item: ResolvedItemRef;
+  readonly alternatives: readonly PageAlternative[];
+}
+
+export interface BuildPage {
+  readonly id: string;
+  readonly name: string;
   readonly winRate: number;
   readonly pickRate: number;
   readonly games: number;
-  readonly score: number;
+  readonly starterItems: readonly ResolvedItemRef[];
+  readonly boots: PageSlot | null;
+  readonly items: readonly PageSlot[];
+  readonly summonerSpells: readonly [number, number] | null;
   readonly insight: BuildInsight;
+}
+
+export interface BuildChoice {
+  readonly championId: number;
+  readonly pageId: string | null;
+  readonly targetItemId: number | null;
 }
 
 export interface ResolvedCounter {
@@ -101,9 +104,7 @@ export interface ChampSelectBundle {
   readonly opponentName: string;
   readonly opponentOverridden: boolean;
   readonly starterItems: readonly ResolvedItemRef[];
-  readonly coreItems: readonly ResolvedItemRef[];
-  readonly bootsItems: readonly ResolvedItemRef[];
-  readonly buildVariants: readonly ResolvedBuildVariant[];
+  readonly buildPages: readonly BuildPage[];
   readonly counters: readonly ResolvedCounter[];
   readonly aramModifiers: AramBalanceModifiers | null;
 }
@@ -119,7 +120,7 @@ export interface AugmentEntry {
 }
 
 export interface ImportItemSetRequest {
-  readonly variant: BuildVariant | null;
+  readonly pageId: string | null;
   readonly opponentOverride: string | null;
   readonly roleOverride: PoolRoleKey | null;
   readonly expectedChampionId: number | null;

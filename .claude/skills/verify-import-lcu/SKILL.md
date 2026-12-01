@@ -1,6 +1,6 @@
 ---
 name: verify-import-lcu
-description: Vérification formelle bornée (exploration exhaustive du vrai code Rust) que les imports de runes et de sets d'items de Scio ne détruisent rien au joueur dans le client LoL, même en cas de panne, d'arrêt ou d'action concurrente. À utiliser dès qu'un changement touche l'écriture LCU — `LcuClient::import_runes`, `import_item_set`, `merge_item_sets_payload`, `is_scio_item_set`, `get_optional_json`, `send_lcu`, `LiveConnectorCoordinator::import_*` — ou ajoute une écriture vers le client LoL.
+description: Vérification formelle bornée (exploration exhaustive du vrai code Rust) que les imports de runes et de sets d'items de Scio ne détruisent rien au joueur dans le client LoL, même en cas de panne, d'arrêt ou d'action concurrente. À utiliser dès qu'un changement touche l'écriture LCU — `LcuClient::import_runes`, `import_item_sets`, `merge_item_sets_payload`, `is_scio_item_set`, `get_optional_json`, `send_lcu`, `LiveConnectorCoordinator::import_*` — ou ajoute une écriture vers le client LoL.
 ---
 
 # Vérifier les imports LCU
@@ -12,7 +12,7 @@ description: Vérification formelle bornée (exploration exhaustive du vrai code
 | --- | --- | --- |
 | R1 | Scio ne supprime ni ne réécrit jamais une page perso. | à l'effet de chaque `DELETE` ou `PUT` de page |
 | S1 | Chaque set perso présent juste avant le `PUT` est présent après, identique et dans le même ordre. | à l'effet de chaque `PUT` de sets |
-| V0 | Garde-fou : sans événement, un import valide réussit, même sans emplacement libre, et laisse la page Scio courante sans en créer une de trop (ou un seul set Scio). Un import invalide n'envoie aucune requête. | à la fin de chaque import sans événement |
+| V0 | Garde-fou : sans événement, un import valide réussit, même sans emplacement libre, et laisse la page Scio courante sans en créer une de trop (ou exactement les sets Scio demandés). Un import invalide n'envoie aucune requête. | à la fin de chaque import sans événement |
 
 « Perso » est une vérité terrain du client simulé : qui a créé l'objet, pas son nom.
 
@@ -29,10 +29,10 @@ grep -rnE 'HttpMethod::(Post|Put|Delete)' crates/scio-core/src src-tauri/src --i
 
 | Code couvert | Ce que la vérification en attend |
 | --- | --- |
-| `crates/scio-core/src/lcu/mod.rs` : `import_runes`, `import_item_set`, `get_optional_json`, `send_lcu`, `collect_valid_perks`, `format_scio_page_name`, `refresh_lockfile` | exécuté tel quel |
+| `crates/scio-core/src/lcu/mod.rs` : `import_runes`, `import_item_sets`, `get_optional_json`, `send_lcu`, `collect_valid_perks`, `format_scio_page_name`, `refresh_lockfile` | exécuté tel quel |
 | `crates/scio-core/src/lcu/item_sets.rs` : `merge_item_sets_payload`, `is_scio_item_set` | exécuté tel quel |
 | `crates/scio-core/src/lcu/types.rs` : `LcuPerkPage`, `LcuPerkPageWrite`, `LcuCurrentSummoner` | exécuté tel quel |
-| `crates/scio-core/src/connector.rs` : `import_runes`, `import_item_set` | exécuté tel quel |
+| `crates/scio-core/src/connector.rs` : `import_runes`, `import_item_sets` | exécuté tel quel |
 | `crates/scio-core/src/http.rs` : `LocalApiClient`, `LocalRequest`, `LocalResponse` | remplacé ; une requête est une étape indivisible du client |
 | `src-tauri/src/lib.rs` : `import_runes`, `import_live_item_set` ; `src-tauri/src/connectors.rs` : `maybe_auto_import_item_set` | hypothèse, non exécuté : toute écriture passe par `controller.coordinator.lock().await`, donc deux imports ne se chevauchent pas |
 
@@ -79,7 +79,7 @@ Remettre en phase après des changements passés à côté de cette skill : `/ma
 ## Bornes et hypothèses
 
 - Runes : toutes les listes de 0 à 3 pages parmi perso, perso nommée « Scion… », Scio, Scio temporaire, préréglage verrouillé, et page « Scio • … » du joueur seulement modifiable ou seulement supprimable ; page courante quelconque ; 0 à 2 emplacements libres ; 3 noms de page et une page invalide.
-- Sets : document absent, ou 0 à 3 sets parmi 3 formes perso et 2 formes Scio, avec champs inconnus, `uid` absents ou dupliqués et `sortrank` décroissants ; un set valide, un invalide.
+- Sets : document absent, ou 0 à 3 sets parmi 3 formes perso et 2 formes Scio, avec champs inconnus, `uid` absents ou dupliqués et `sortrank` décroissants ; 3 sets à écrire, valides ou avec un dernier set sans blocs, et une liste vide.
 - Un import depuis chaque état initial, avec au plus une panne et une action du joueur, à chaque requête ; l'import ne garde rien d'un appel à l'autre qui décide d'une suppression, donc une reprise est un import depuis un autre état initial, énuméré tant qu'il reste dans ces bornes (3 pages, 3 sets). Sans événement, un second import suit, pour vérifier que Scio reconnaît ce qu'il a créé. Pannes : 500, 404, connexion coupée, réponse perdue après effet, application fermée avant ou après l'effet, corps inattendus.
 - Hypothèses sur le client LoL, non vérifiées ici sur un vrai client : `POST` d'une page `isTemporary` accepté sans emplacement libre, `POST` d'une page permanente refusé alors (`Max pages reached`), `POST` et `PUT` d'une page la rendent courante (mesurés par [rank-analysis](https://github.com/wnzzer/rank-analysis/blob/main/docs/superpowers/specs/2026-09-15-rune-recommend-design.md), V1, V2 et V4) ; une page temporaire est modifiable et supprimable, sinon chaque import en créerait une nouvelle ; un `PUT` remplace tout le document de sets ; le client répond toujours un document de sets, au pire `itemSets: []`, et tout autre corps est traité comme illisible.
 

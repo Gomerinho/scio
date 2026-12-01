@@ -288,6 +288,7 @@ fn extract_core_paths(combos: &[OpGgItemCombo]) -> Vec<CorePath> {
         .map(|combo| CorePath {
             items: combo.ids.clone(),
             games: combo.play,
+            wins: combo.win,
         })
         .collect()
 }

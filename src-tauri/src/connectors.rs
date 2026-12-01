@@ -12,13 +12,14 @@ use scio_core::data::{DataSyncStatus, patches_same_cycle};
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::lcu::item_sets::ImportItemSetRequest;
 use scio_core::meta::types::{LaneRole, MetaQuery};
-use scio_core::state::{AppPhase, ChampSelectState};
+use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState};
 use tauri::{AppHandle, Manager};
 use tokio::time::{MissedTickBehavior, interval};
 use tracing::{debug, info, warn};
 
 use crate::{
-    AppController, emit_snapshot, import_live_item_set, read_champ_select_import_state, window,
+    AppController, emit_build_choice, emit_snapshot, import_live_item_set,
+    read_champ_select_import_state, window,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -187,8 +188,19 @@ fn maybe_auto_import_item_set(app: &AppHandle, controller: &AppController) {
     let app_clone = app.clone();
     drop(tauri::async_runtime::spawn(async move {
         let ctrl = app_clone.state::<AppController>();
+        let page_id = ctrl
+            .with_runtime(|rt| {
+                Ok(rt
+                    .build_choice
+                    .selection(champion_id)
+                    .page_id
+                    .map(str::to_owned))
+            })
+            .ok()
+            .flatten();
         let request = ImportItemSetRequest {
             expected_champion_id: Some(champion_id),
+            page_id,
             ..ImportItemSetRequest::default()
         };
         let result = match read_champ_select_import_state(&ctrl) {
@@ -260,10 +272,7 @@ fn maybe_trigger_lcu_patch_sync(app: &AppHandle, controller: &AppController, det
     }));
 }
 
-pub(crate) fn merge_detected_augments(
-    next: &mut scio_core::state::AppSnapshot,
-    detected: Option<&DetectedAugments>,
-) {
+pub(crate) fn merge_detected_augments(next: &mut AppSnapshot, detected: Option<&DetectedAugments>) {
     if let (Some(detected), Some(mayhem)) = (
         detected,
         next.in_game.as_mut().and_then(|game| game.mayhem.as_mut()),
@@ -283,11 +292,29 @@ pub(crate) fn merge_detected_augments(
     }
 }
 
-async fn apply_and_emit_live(
+fn reconcile_build_choice(
     app: &AppHandle,
     controller: &AppController,
-    mut next: scio_core::state::AppSnapshot,
+    prev_phase: AppPhase,
+    snapshot: &AppSnapshot,
 ) {
+    let updated = controller.with_runtime(|rt| {
+        if prev_phase != AppPhase::ChampSelect && snapshot.phase == AppPhase::ChampSelect {
+            rt.champ_select_build = None;
+        }
+        Ok(rt
+            .build_choice
+            .reconcile(prev_phase, snapshot)
+            .then(|| rt.build_choice.clone()))
+    });
+    if let Ok(Some(choice)) = updated
+        && let Err(err) = emit_build_choice(app, &choice)
+    {
+        warn!(%err, "impossible de diffuser le choix de build");
+    }
+}
+
+async fn apply_and_emit_live(app: &AppHandle, controller: &AppController, mut next: AppSnapshot) {
     let updated = controller.with_runtime(|rt| {
         if rt.active_data_source != DataSourceMode::Live {
             return Ok(None);
@@ -309,12 +336,7 @@ async fn apply_and_emit_live(
 
     match updated {
         Ok(Some((prev_phase, snapshot))) => {
-            if prev_phase != AppPhase::ChampSelect && snapshot.phase == AppPhase::ChampSelect {
-                let _ = controller.with_runtime(|rt| {
-                    rt.champ_select_build = None;
-                    Ok(())
-                });
-            }
+            reconcile_build_choice(app, controller, prev_phase, &snapshot);
             if prev_phase == AppPhase::InGame && snapshot.phase != AppPhase::InGame {
                 controller.ai_coordinator.lock().await.reset();
             }

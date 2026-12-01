@@ -20,6 +20,8 @@ import {
   syncPatchData,
   toggleOverlayWindow,
 } from "./ipc";
+import { saveBuildChoice } from "./ipc-build";
+import { DEFAULT_BUILD_CHOICE } from "./ipc-defaults";
 import {
   attachDerivedEffects,
   attachInitialSubscriptions,
@@ -31,6 +33,7 @@ import type {
   AiProvider,
   AppConfig,
   AppSnapshot,
+  BuildChoice,
   ChampSelectBundle,
   DataSourceMode,
   DataSyncStatus,
@@ -56,11 +59,11 @@ export interface ScioStore {
   readonly aiMatchAdvice: Accessor<MatchAdviceEnvelope | null>;
   readonly aiPrefsKey: Accessor<string>;
   readonly aiLoading: Accessor<boolean>;
-  readonly targetItemId: Accessor<number | null>;
+  readonly buildChoice: Accessor<BuildChoice>;
+  readonly championId: Accessor<number>;
   readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
   readonly opponentOverride: Accessor<string | null>;
   readonly roleOverride: Accessor<PoolRoleKey | null>;
-  readonly selectedBuildVariantIdx: Accessor<number>;
   readonly importedItemSetKey: Accessor<string | null>;
   readonly importingItemSet: Accessor<boolean>;
   readonly championNames: Accessor<readonly string[]>;
@@ -76,9 +79,9 @@ export interface ScioStore {
   readonly requestAiMatchAdvice: () => Promise<void>;
   readonly selectOpponentOverride: (opponentName: string | null) => void;
   readonly selectRoleOverride: (role: PoolRoleKey | null) => void;
-  readonly selectBuildVariantIdx: (idx: number) => void;
+  readonly selectBuildPage: (championId: number, pageId: string) => void;
   readonly importRunes: (request: ImportRunesRequest) => Promise<void>;
-  readonly importItemSet: (request: ImportItemSetRequest, variantKey: string) => Promise<boolean>;
+  readonly importItemSet: (request: ImportItemSetRequest, importKey: string) => Promise<boolean>;
   readonly rerollAugments: () => Promise<void>;
   readonly updateConfig: (next: AppConfig) => Promise<void>;
   readonly setOverlayMode: (mode: OverlayInteractionMode) => Promise<void>;
@@ -101,13 +104,13 @@ async function runSyncPatch(s: StoreSignals): Promise<void> {
 async function runImportItemSet(
   s: StoreSignals,
   request: ImportItemSetRequest,
-  variantKey: string,
+  importKey: string,
 ): Promise<boolean> {
   s.setError(null);
   s.setImportingItemSet(true);
   try {
     s.setSnapshot(await importItemSet(request));
-    s.setImportedItemSetKey(variantKey);
+    s.setImportedItemSetKey(importKey);
     return true;
   } catch (err: unknown) {
     s.setError(errorMessage(err));
@@ -132,6 +135,18 @@ function runSnap(s: StoreSignals, action: () => Promise<AppSnapshot>): Promise<v
   });
 }
 
+function currentChampionId(s: StoreSignals): number {
+  const snap = s.snapshot();
+  const picked = snap.phase === "champSelect" ? (snap.champSelect?.localChampionId ?? 0) : 0;
+  return picked === 0 ? s.buildChoice().championId : picked;
+}
+
+function saveChoice(s: StoreSignals, choice: BuildChoice): void {
+  void runGuarded(s, async () => {
+    s.setBuildChoice(await saveBuildChoice(choice));
+  });
+}
+
 function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore {
   return {
     snapshot: s.snapshot,
@@ -142,11 +157,11 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     aiMatchAdvice: s.aiMatchAdvice,
     aiPrefsKey: ai.aiPrefsKey,
     aiLoading: s.aiLoading,
-    targetItemId: s.targetItemId,
+    buildChoice: s.buildChoice,
+    championId: () => currentChampionId(s),
     champSelectBundle: s.champSelectBundle,
     opponentOverride: s.opponentOverride,
     roleOverride: s.roleOverride,
-    selectedBuildVariantIdx: s.selectedBuildVariantIdx,
     importedItemSetKey: s.importedItemSetKey,
     importingItemSet: s.importingItemSet,
     championNames: s.championNames,
@@ -155,10 +170,8 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     syncingPatch: s.syncingPatch,
     error: s.error,
     loadScenario: (scenario) => {
-      s.setTargetItemId(null);
       s.setOpponentOverride(null);
       s.setRoleOverride(null);
-      s.setSelectedBuildVariantIdx(0);
       s.setImportedItemSetKey(null);
       ai.cancelAiMatchRequests();
       return runSnap(s, () => selectMockScenario(scenario));
@@ -169,13 +182,16 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     },
     advanceTime: (deltaSec) => runSnap(s, () => advanceMockTime(deltaSec)),
     simulateBack: (gold) => runSnap(s, () => simulateMockBack(gold)),
-    selectTargetItem: (id) => { s.setTargetItemId(id); },
+    selectTargetItem: (id) => {
+      const choice = s.buildChoice();
+      saveChoice(s, { ...choice, championId: currentChampionId(s), targetItemId: choice.targetItemId === id ? null : id });
+    },
     requestAiMatchAdvice: ai.requestAiMatchAdvice,
     selectOpponentOverride: (name) => { s.setOpponentOverride(name); },
     selectRoleOverride: (role) => { s.setRoleOverride(role); },
-    selectBuildVariantIdx: (idx) => { s.setSelectedBuildVariantIdx(idx); },
+    selectBuildPage: (championId, pageId) => { saveChoice(s, { championId, pageId, targetItemId: null }); },
     importRunes: (request) => runSnap(s, () => importRunes(request)),
-    importItemSet: (request, variantKey) => runImportItemSet(s, request, variantKey),
+    importItemSet: (request, importKey) => runImportItemSet(s, request, importKey),
     rerollAugments: () => runSnap(s, rerollMockAugments),
     updateConfig: (next) => runGuarded(s, async () => { s.setConfig(await persistConfig(next)); }),
     setOverlayMode: (mode) => runGuarded(s, async () => { s.setOverlayStatus(await setOverlayInteractionMode(mode)); }),
@@ -193,11 +209,10 @@ export function createScioStore(): ScioStore {
   const [decision, setDecision] = createSignal<MatchDecision | null>(null);
   const [aiMatchAdvice, setAiMatchAdvice] = createSignal<MatchAdviceEnvelope | null>(null);
   const [aiLoading, setAiLoading] = createSignal(false);
-  const [targetItemId, setTargetItemId] = createSignal<number | null>(null);
+  const [buildChoice, setBuildChoice] = createSignal<BuildChoice>(DEFAULT_BUILD_CHOICE);
   const [champSelectBundle, setChampSelectBundle] = createSignal<ChampSelectBundle | null>(null);
   const [opponentOverride, setOpponentOverride] = createSignal<string | null>(null);
   const [roleOverride, setRoleOverride] = createSignal<PoolRoleKey | null>(null);
-  const [selectedBuildVariantIdx, setSelectedBuildVariantIdx] = createSignal(0);
   const [importedItemSetKey, setImportedItemSetKey] = createSignal<string | null>(null);
   const [importingItemSet, setImportingItemSet] = createSignal(false);
   const [championNames, setChampionNames] = createSignal<readonly string[]>([]);
@@ -219,16 +234,14 @@ export function createScioStore(): ScioStore {
     setAiMatchAdvice,
     aiLoading,
     setAiLoading,
-    targetItemId,
-    setTargetItemId,
+    buildChoice,
+    setBuildChoice,
     champSelectBundle,
     setChampSelectBundle,
     opponentOverride,
     setOpponentOverride,
     roleOverride,
     setRoleOverride,
-    selectedBuildVariantIdx,
-    setSelectedBuildVariantIdx,
     importedItemSetKey,
     setImportedItemSetKey,
     importingItemSet,

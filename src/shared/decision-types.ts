@@ -1,4 +1,4 @@
-import type { ItemSlot, SkillKey } from "./types";
+import type { BuildPage, ItemSlot, SkillKey } from "./types";
 
 export interface PlayerGoldBreakdown {
   readonly champion: string;
@@ -112,8 +112,14 @@ export interface SellAdvice {
   readonly reason: string;
 }
 
+export interface PlannedItem {
+  readonly itemId: number;
+  readonly name: string;
+}
+
 export interface ItemizationAdvice {
   readonly targetSlot: ItemSlot;
+  readonly plannedItem: PlannedItem | null;
   readonly recommendedItems: readonly ScoredItemRecommendation[];
   readonly bootsRecommendation: ScoredItemRecommendation | null;
   readonly bootsCandidates: readonly ScoredItemRecommendation[];
@@ -218,4 +224,7 @@ export interface MatchDecision {
   readonly skillPriority: readonly SkillKey[];
   readonly skillOrder: readonly SkillKey[];
   readonly mayhemAdvice: MayhemPickAdvice | null;
+  readonly buildPages: readonly BuildPage[];
+  readonly activePageId: string | null;
+  readonly targetItemId: number | null;
 }

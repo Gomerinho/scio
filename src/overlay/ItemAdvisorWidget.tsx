@@ -1,11 +1,13 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { localOwnedIds } from "../shared/BuildPageBoard";
 import { formatGold, formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl } from "../shared/icons";
 import type { InGameState, MatchDecision, ScoredItemRecommendation, SkillKey } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
 import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
+import { PageName, PageProgress } from "./ItemAdvisorPage";
 import { BackBasketRow, compactGold, ComponentChain, SellRow, SittingHint } from "./ItemAdvisorRows";
 
 export type { ItemAdvisorAiProps } from "./ItemAdvisorAi";
@@ -14,9 +16,9 @@ interface ItemAdvisorWidgetProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
   readonly ai: ItemAdvisorAiProps;
-  readonly targetItemId: number | null;
   readonly expanded: boolean;
   readonly onSelectTarget: (itemId: number | null) => void;
+  readonly onSelectPage: (pageId: string) => void;
   readonly onQuickAction: () => void;
 }
 
@@ -136,18 +138,19 @@ function AlternativesRow(props: {
 function DecisionBody(props: {
   readonly decision: MatchDecision;
   readonly ai: ItemAdvisorAiProps;
-  readonly activeTargetId: number | null;
-  readonly targetItemId: number | null;
+  readonly owned: ReadonlySet<number>;
   readonly showDetails: boolean;
   readonly highlightedBack: boolean;
   readonly onSelectTarget: (itemId: number | null) => void;
+  readonly onSelectPage: (pageId: string) => void;
   readonly onQuickAction: () => void;
 }): JSX.Element {
   const topThree = (): readonly ScoredItemRecommendation[] => props.decision.itemization.recommendedItems.slice(0, 3);
 
   return (
     <div class="space-y-1.5">
-      <Show when={resolveTarget(props.decision, props.activeTargetId)}>{(target) => <TargetRow target={target()} />}</Show>
+      <PageName pages={props.decision.buildPages} activeId={props.decision.activePageId} />
+      <Show when={resolveTarget(props.decision, props.decision.targetItemId)}>{(target) => <TargetRow target={target()} />}</Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
       <Show when={props.decision.backBasket}>
         {(basket) => <BackBasketRow basket={basket()} highlighted={props.highlightedBack} />}
@@ -157,6 +160,17 @@ function DecisionBody(props: {
           class="w-full space-y-1.5"
           renderBody={() => (
             <>
+              <PageProgress
+                pages={props.decision.buildPages}
+                activeId={props.decision.activePageId}
+                owned={props.owned}
+                targetId={props.decision.targetItemId}
+                onSelectPage={props.onSelectPage}
+                onSelectTarget={(itemId) => {
+                  props.onSelectTarget(itemId);
+                  props.onQuickAction();
+                }}
+              />
               <Show when={props.decision.componentOrder}>
                 {(order) => <ComponentChain order={order()} showDetails />}
               </Show>
@@ -168,10 +182,10 @@ function DecisionBody(props: {
               </Show>
               <AlternativesRow
                 items={topThree()}
-                activeId={props.activeTargetId}
+                activeId={props.decision.targetItemId}
                 priority={props.decision.skillPriority}
                 onSelect={(itemId) => {
-                  props.onSelectTarget(props.targetItemId === itemId ? null : itemId);
+                  props.onSelectTarget(itemId);
                   props.onQuickAction();
                 }}
               />
@@ -191,8 +205,6 @@ function DecisionBody(props: {
 }
 
 export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
-  const activeTargetId = (): number | null => props.targetItemId ?? props.decision?.componentOrder?.targetItemId ?? null;
-
   return (
     <section class="scio-surface relative w-56 rounded-box px-2 py-1.5">
       <Show
@@ -203,11 +215,11 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
           <DecisionBody
             decision={dec()}
             ai={props.ai}
-            activeTargetId={activeTargetId()}
-            targetItemId={props.targetItemId}
+            owned={localOwnedIds(props.game)}
             showDetails={props.expanded}
             highlightedBack={props.game.atFountain || props.game.isDead}
             onSelectTarget={props.onSelectTarget}
+            onSelectPage={props.onSelectPage}
             onQuickAction={props.onQuickAction}
           />
         )}

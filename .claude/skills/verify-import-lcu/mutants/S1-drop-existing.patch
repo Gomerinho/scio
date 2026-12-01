@@ -7,4 +7,4 @@
 +        .take(0)
          .filter(|entry| !is_scio_item_set(entry))
          .collect();
-     sets.push(serde_json::to_value(scio_set)?);
+     for scio_set in scio_sets {

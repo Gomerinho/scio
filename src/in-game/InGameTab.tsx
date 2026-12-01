@@ -30,9 +30,9 @@ export function InGameTab(props: { readonly store: ScioStore }): JSX.Element {
             config={props.store.config().overlay}
             mode={props.store.overlayMode()}
             hoveredWidget={null}
-            targetItemId={props.store.targetItemId()}
             isStandaloneWindow={false}
             onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
+            onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
             onRerollAugments={() => void props.store.rerollAugments()}
             onUpdateOverlayConfig={(overlay) => { void props.store.updateConfig({ ...props.store.config(), overlay }); }}
             onSetMode={(mode) => void props.store.setOverlayMode(mode)}
@@ -44,8 +44,8 @@ export function InGameTab(props: { readonly store: ScioStore }): JSX.Element {
             game={game()}
             decision={props.store.decision()}
             ai={overlayAiProps(props.store)}
-            targetItemId={props.store.targetItemId()}
             onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
+            onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
             onRerollAugments={() => void props.store.rerollAugments()}
           />
         )}

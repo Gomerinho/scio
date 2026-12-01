@@ -19,18 +19,15 @@ export interface AiAugmentAdviceRequest {
   readonly force: boolean;
 }
 
-export function fetchAiMatchAdvice(
-  targetItemId: number | null,
-  force: boolean,
-): Promise<MatchAdviceEnvelope | null> {
+export function fetchAiMatchAdvice(force: boolean): Promise<MatchAdviceEnvelope | null> {
   return isTauriRuntime()
-    ? invoke<MatchAdviceEnvelope>("get_ai_match_advice", { targetItemId, force })
+    ? invoke<MatchAdviceEnvelope>("get_ai_match_advice", { force })
     : devMockRequest<MatchAdviceEnvelope | null>({
         path: "/ai/match",
         method: "POST",
         fallback: null,
         guard: (v): v is MatchAdviceEnvelope | null => v === null || isMatchAdviceEnvelope(v),
-        body: { targetItemId, force },
+        body: { force },
       });
 }
 

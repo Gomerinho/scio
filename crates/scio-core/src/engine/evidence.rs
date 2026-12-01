@@ -128,7 +128,7 @@ fn quest_shifted_slot(meta: &MetaBuildData, db: &PatchDatabase, slot: ItemSlot) 
     }
 }
 
-const fn stacked_source(item_id: u32) -> u32 {
+pub(crate) const fn stacked_source(item_id: u32) -> u32 {
     match item_id {
         3040 => 3003,
         3042 => 3004,

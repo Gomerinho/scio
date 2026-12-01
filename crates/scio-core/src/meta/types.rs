@@ -7,7 +7,7 @@ use crate::data::types::{AugmentRarity, GameMap};
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
-pub const META_CACHE_SCHEMA_VERSION: u8 = 6;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -199,6 +199,8 @@ pub struct BuildVariant {
 pub struct CorePath {
     pub items: Vec<u32>,
     pub games: u32,
+    #[serde(default)]
+    pub wins: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

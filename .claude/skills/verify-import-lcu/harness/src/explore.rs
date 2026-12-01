@@ -24,8 +24,8 @@ const RULES: [Rule; 2] = [Rule::R1, Rule::S1];
 pub enum Request {
     Runes(RunePageRecommendation, &'static str),
     InvalidRunes(RunePageRecommendation),
-    Sets(LcuItemSetPayload),
-    InvalidSets(LcuItemSetPayload),
+    Sets(Vec<LcuItemSetPayload>),
+    InvalidSets(Vec<LcuItemSetPayload>),
 }
 
 pub struct Scenario {
@@ -100,7 +100,20 @@ fn rune_page(name: &str) -> RunePageRecommendation {
     }
 }
 
-fn item_set(blocks: bool) -> LcuItemSetPayload {
+const SET_PAGES: [(&str, &str); 3] = [
+    (SCIO_UID, "Scio • BURST AP"),
+    ("scio-active-item-set-2", "Scio • AP BRÛLURE"),
+    ("scio-active-item-set-3", "Scio • ON-HIT AP"),
+];
+
+fn item_sets(last_has_blocks: bool) -> Vec<LcuItemSetPayload> {
+    (0..SET_PAGES.len())
+        .map(|rank| item_set(rank, last_has_blocks || rank + 1 < SET_PAGES.len()))
+        .collect()
+}
+
+fn item_set(rank: usize, blocks: bool) -> LcuItemSetPayload {
+    let (uid, title) = SET_PAGES[rank];
     let block = LcuItemSetBlock {
         block_type: String::from("Départ"),
         items: vec![LcuItemSetItem {
@@ -109,15 +122,15 @@ fn item_set(blocks: bool) -> LcuItemSetPayload {
         }],
     };
     LcuItemSetPayload {
-        uid: String::from(SCIO_UID),
-        title: String::from("Scio • Ahri"),
+        uid: String::from(uid),
+        title: String::from(title),
         set_type: String::from("custom"),
         map: String::from("any"),
         mode: String::from("any"),
         associated_champions: vec![103],
         associated_maps: vec![11],
         blocks: if blocks { vec![block] } else { Vec::new() },
-        sortrank: 0,
+        sortrank: SET_PAGES.len() - rank,
         started_from: String::from("blank"),
         is_global_for_champions: false,
         is_global_for_maps: false,
@@ -253,17 +266,20 @@ pub fn scenarios() -> Vec<Scenario> {
         });
     }
     for world in set_worlds() {
-        let label = String::from("import du set d'items « Scio • Ahri »");
         out.push(Scenario {
             world: world.clone(),
-            request: Request::Sets(item_set(true)),
-            label,
+            request: Request::Sets(item_sets(true)),
+            label: String::from("import de 3 pages d'items"),
         });
-        let label = String::from("import d'un set d'items invalide (sans blocs)");
+        out.push(Scenario {
+            world: world.clone(),
+            request: Request::InvalidSets(item_sets(false)),
+            label: String::from("import de 3 pages d'items, la dernière sans blocs"),
+        });
         out.push(Scenario {
             world,
-            request: Request::InvalidSets(item_set(false)),
-            label,
+            request: Request::InvalidSets(Vec::new()),
+            label: String::from("import sans aucune page d'items"),
         });
     }
     out
@@ -300,18 +316,22 @@ fn v0_error(scn: &Scenario, w: &World, res: &Res) -> Option<String> {
                 && scio.iter().any(|p| p.current && p.name == *expected);
             (!good).then(|| format!("import Ok mais pages Scio inattendues : {} (attendu « {expected} » courante, sans doublon)", scio.len()))
         }
-        (Request::Sets(_), Some(Ok(_))) => {
+        (Request::Sets(wanted), Some(Ok(_))) => {
             let sets = w.sets.as_ref().and_then(|d| d["itemSets"].as_array());
             let scio: Vec<&Value> = sets
                 .into_iter()
                 .flatten()
                 .filter(|s| s.get(TAG).is_none())
                 .collect();
-            let good = scio.len() == 1 && scio[0]["uid"] == SCIO_UID;
+            let good = scio
+                .iter()
+                .map(|s| s["uid"].as_str())
+                .eq(wanted.iter().map(|set| Some(set.uid.as_str())));
             (!good).then(|| {
                 format!(
-                    "import Ok mais {} sets Scio présents au lieu d'un seul",
-                    scio.len()
+                    "import Ok mais {} sets Scio présents au lieu de {}",
+                    scio.len(),
+                    wanted.len()
                 )
             })
         }
@@ -335,7 +355,7 @@ pub fn execute(scn: &Scenario, events: Events, lock: &Path, log: bool) -> Outcom
                 poll_once(coord.import_runes(page, None))
             }
             Request::Sets(set) | Request::InvalidSets(set) => {
-                poll_once(coord.import_item_set(set, None))
+                poll_once(coord.import_item_sets(set, None))
             }
         };
         let mut w = api.world();

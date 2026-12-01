@@ -11,7 +11,7 @@ const SECTIONS: readonly (readonly [string, string])[] = [
   ],
   [
     "Achats",
-    "L'item que tu construis, l'or qu'il te manque et ta progression. « Back » liste ce que ton or actuel permet d'acheter tout de suite, surligné à la fontaine. Au survol : l'ordre des composants et les autres items possibles (un clic change la cible).",
+    "La page de build active et l'item à acheter, l'or qu'il te manque et ta progression ; « Back » liste ce que ton or permet d'acheter, surligné à la fontaine, et au survol tu vois la page complète, ses onglets et les autres items possibles (un clic change la cible).",
   ],
   [
     "Summoners ennemis",
