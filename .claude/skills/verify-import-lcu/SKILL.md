@@ -36,7 +36,7 @@ grep -rnE 'HttpMethod::(Post|Put|Delete)' crates/scio-core/src src-tauri/src --i
 | `crates/scio-core/src/http.rs` : `LocalApiClient`, `LocalRequest`, `LocalResponse` | remplacé ; une requête est une étape indivisible du client |
 | `src-tauri/src/lib.rs` : `import_runes`, `import_live_item_set` ; `src-tauri/src/connectors.rs` : `maybe_auto_import_item_set` | hypothèse, non exécuté : toute écriture passe par `controller.coordinator.lock().await`, donc deux imports ne se chevauchent pas |
 
-Commit de synchronisation : `34e09fbc3580f4a1669d78b32e353863a081676f`
+Commit de synchronisation : `801cf21692e05eda645bb631842e35193f4b4d08`
 
 N'avancer ce commit qu'après avoir lu le diff des fonctions ci-dessus, vérifié que les trois colonnes restent vraies au nouveau commit et relancé `check`. Dans `src-tauri`, un diff hors des fonctions citées ne compte pas.
 
