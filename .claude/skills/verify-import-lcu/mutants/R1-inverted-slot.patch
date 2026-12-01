@@ -1,0 +1,11 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -622,7 +622,7 @@
+         .iter()
+         .filter(|p| p.is_editable && p.is_deletable)
+         .collect();
+-    if owned_page_count > 0 && editable_pages.len() < owned_page_count {
++    if owned_page_count > 0 && editable_pages.len() <= owned_page_count {
+         return Ok(None);
+     }
+ 

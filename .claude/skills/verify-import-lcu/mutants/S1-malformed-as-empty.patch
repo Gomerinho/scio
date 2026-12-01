@@ -1,0 +1,16 @@
+--- a/crates/scio-core/src/lcu/item_sets.rs
++++ b/crates/scio-core/src/lcu/item_sets.rs
+@@ -388,12 +388,7 @@
+     let existing_sets = match root.remove("itemSets") {
+         None | Some(Value::Null) => Vec::new(),
+         Some(Value::Array(arr)) => arr,
+-        Some(_) => {
+-            return Err(CoreError::InvalidPayload {
+-                source_name: "LCU item-sets",
+-                reason: String::from("champ itemSets invalide (tableau JSON requis)"),
+-            });
+-        }
++        Some(_) => Vec::new(),
+     };
+     let mut sets: Vec<Value> = existing_sets
+         .into_iter()

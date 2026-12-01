@@ -1,0 +1,11 @@
+--- a/crates/scio-core/src/lcu/item_sets.rs
++++ b/crates/scio-core/src/lcu/item_sets.rs
+@@ -420,7 +420,7 @@
+     let title_match = entry
+         .get("title")
+         .and_then(Value::as_str)
+-        .is_some_and(|title| title.starts_with(SCIO_ITEM_SET_PREFIX));
++        .is_some_and(|title| title.starts_with("Scio"));
+     uid_match || title_match
+ }
+ 

@@ -1,0 +1,11 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -613,7 +613,7 @@ fn select_page_to_delete(
+ ) -> Result<Option<u64>, CoreError> {
+     if let Some(scio_page) = pages
+         .iter()
+-        .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX))
++        .find(|p| p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX))
+     {
+         return Ok(Some(scio_page.id));
+     }

@@ -1,0 +1,16 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -611,13 +611,6 @@
+     pages: &[LcuPerkPage],
+     owned_page_count: usize,
+ ) -> Result<Option<u64>, CoreError> {
+-    if let Some(scio_page) = pages
+-        .iter()
+-        .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX))
+-    {
+-        return Ok(Some(scio_page.id));
+-    }
+-
+     let editable_pages: Vec<&LcuPerkPage> = pages
+         .iter()
+         .filter(|p| p.is_editable && p.is_deletable)

@@ -1,0 +1,18 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -224,7 +224,6 @@
+         &mut self,
+         page: &RunePageRecommendation,
+     ) -> Result<String, CoreError> {
+-        let perks = collect_valid_perks(page)?;
+         let lockfile = self
+             .refresh_lockfile()
+             .ok_or_else(|| CoreError::LcuUnavailable {
+@@ -253,6 +252,7 @@
+             }
+         }
+ 
++        let perks = collect_valid_perks(page)?;
+         let formatted_name = format_scio_page_name(&page.name);
+         let payload = LcuCreatePerkPage {
+             name: formatted_name.clone(),

@@ -1,0 +1,10 @@
+--- a/crates/scio-core/src/lcu/item_sets.rs
++++ b/crates/scio-core/src/lcu/item_sets.rs
+@@ -397,6 +397,7 @@
+     };
+     let mut sets: Vec<Value> = existing_sets
+         .into_iter()
++        .take(0)
+         .filter(|entry| !is_scio_item_set(entry))
+         .collect();
+     sets.push(serde_json::to_value(scio_set)?);

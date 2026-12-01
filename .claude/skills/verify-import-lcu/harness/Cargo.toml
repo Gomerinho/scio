@@ -1,0 +1,15 @@
+[package]
+name = "verify-import-lcu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+scio-core = { path = "../../../../crates/scio-core" }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+debug = false
+
+[workspace]

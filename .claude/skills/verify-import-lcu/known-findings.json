@@ -1,0 +1,82 @@
+[
+  {
+    "id": "C1",
+    "titre": "Capacité de pages inconnue (inventaire en 404 ou {}) : une page perso est supprimée alors qu'un emplacement est libre",
+    "signatures": {
+      "R1 création-page-perso@GET /lol-perks/v1/pages + introuvable-404@GET /lol-perks/v1/inventory": 426,
+      "R1 création-page-perso@GET /lol-perks/v1/pages + objet-vide@GET /lol-perks/v1/inventory": 426,
+      "R1 introuvable-404@GET /lol-perks/v1/inventory": 1026,
+      "R1 objet-vide@GET /lol-perks/v1/inventory": 1026,
+      "R1 suppression-page-perso@GET /lol-perks/v1/pages + introuvable-404@GET /lol-perks/v1/inventory": 270,
+      "R1 suppression-page-perso@GET /lol-perks/v1/pages + objet-vide@GET /lol-perks/v1/inventory": 270
+    }
+  },
+  {
+    "id": "C2",
+    "titre": "Préfixe « Scio » trop large : une page perso nommée « Scion… » est prise pour une page Scio et supprimée sans nécessité",
+    "signatures": {
+      "R1 sans événement [page perso nommée Scio…]": 2205,
+      "R1 sans événement, au 2e import [page perso nommée Scio…]": 696,
+      "R1 suppression-page-perso@GET /lol-perks/v1/pages [page perso nommée Scio…]": 684
+    }
+  },
+  {
+    "id": "C3",
+    "titre": "Suppression puis création de page non atomiques : panne, arrêt, refus ou page créée par le joueur entre les deux laissent le joueur sans page perso et sans page Scio",
+    "signatures": {
+      "R2 arrêt-après@DELETE /lol-perks/v1/pages/{id}": 513,
+      "R2 arrêt-après@DELETE /lol-perks/v1/pages/{id} [page perso nommée Scio…]": 2457,
+      "R2 arrêt-avant@POST /lol-perks/v1/pages": 513,
+      "R2 arrêt-avant@POST /lol-perks/v1/pages [page perso nommée Scio…]": 2457,
+      "R2 création-page-perso@GET /lol-perks/v1/pages + arrêt-après@DELETE /lol-perks/v1/pages/{id}": 939,
+      "R2 création-page-perso@GET /lol-perks/v1/pages + arrêt-avant@POST /lol-perks/v1/pages": 939,
+      "R2 création-page-perso@GET /lol-perks/v1/pages + erreur-connexion@POST /lol-perks/v1/pages": 939,
+      "R2 création-page-perso@GET /lol-perks/v1/pages + introuvable-404@POST /lol-perks/v1/pages": 939,
+      "R2 création-page-perso@GET /lol-perks/v1/pages + refus-500@POST /lol-perks/v1/pages": 939,
+      "R2 création-page-perso@GET /lol-perks/v1/pages + réponse-perdue@DELETE /lol-perks/v1/pages/{id}": 939,
+      "R2 création-page-perso@POST /lol-perks/v1/pages": 513,
+      "R2 création-page-perso@POST /lol-perks/v1/pages [page perso nommée Scio…]": 819,
+      "R2 erreur-connexion@POST /lol-perks/v1/pages": 513,
+      "R2 erreur-connexion@POST /lol-perks/v1/pages [page perso nommée Scio…]": 2457,
+      "R2 introuvable-404@POST /lol-perks/v1/pages": 513,
+      "R2 introuvable-404@POST /lol-perks/v1/pages [page perso nommée Scio…]": 2457,
+      "R2 refus-500@POST /lol-perks/v1/pages": 513,
+      "R2 refus-500@POST /lol-perks/v1/pages [page perso nommée Scio…]": 2457,
+      "R2 réponse-perdue@DELETE /lol-perks/v1/pages/{id}": 513,
+      "R2 réponse-perdue@DELETE /lol-perks/v1/pages/{id} [page perso nommée Scio…]": 2457
+    }
+  },
+  {
+    "id": "C4",
+    "titre": "Course entre la lecture des pages et la suppression : une page perso est supprimée alors qu'un emplacement vient d'être libéré",
+    "signatures": {
+      "R1 suppression-page-perso@DELETE /lol-perks/v1/pages/{id}": 141,
+      "R1 suppression-page-perso@DELETE /lol-perks/v1/pages/{id} [page perso nommée Scio…]": 519,
+      "R1 suppression-page-perso@GET /lol-perks/v1/inventory": 141,
+      "R1 suppression-page-perso@GET /lol-perks/v1/inventory [page perso nommée Scio…]": 519
+    }
+  },
+  {
+    "id": "C5",
+    "titre": "Document d'item sets absent ou vidé (404, {} ou itemSets null) : tous les sets perso sont écrasés par le PUT",
+    "signatures": {
+      "S1 ajout-set-perso@GET /lol-item-sets/v1/item-sets/{id}/sets + introuvable-404@GET /lol-item-sets/v1/item-sets/{id}/sets": 16,
+      "S1 ajout-set-perso@GET /lol-item-sets/v1/item-sets/{id}/sets + itemSets-null@GET /lol-item-sets/v1/item-sets/{id}/sets": 16,
+      "S1 ajout-set-perso@GET /lol-item-sets/v1/item-sets/{id}/sets + objet-vide@GET /lol-item-sets/v1/item-sets/{id}/sets": 16,
+      "S1 ajout-set-perso@GET /lol-summoner/v1/current-summoner + introuvable-404@GET /lol-item-sets/v1/item-sets/{id}/sets": 16,
+      "S1 ajout-set-perso@GET /lol-summoner/v1/current-summoner + itemSets-null@GET /lol-item-sets/v1/item-sets/{id}/sets": 16,
+      "S1 ajout-set-perso@GET /lol-summoner/v1/current-summoner + objet-vide@GET /lol-item-sets/v1/item-sets/{id}/sets": 16,
+      "S1 introuvable-404@GET /lol-item-sets/v1/item-sets/{id}/sets": 141,
+      "S1 itemSets-null@GET /lol-item-sets/v1/item-sets/{id}/sets": 141,
+      "S1 objet-vide@GET /lol-item-sets/v1/item-sets/{id}/sets": 141
+    }
+  },
+  {
+    "id": "C6",
+    "titre": "Course lecture-modification-écriture des item sets : un set perso ajouté ou édité entre le GET et le PUT est perdu ou écrasé",
+    "signatures": {
+      "S1 ajout-set-perso@PUT /lol-item-sets/v1/item-sets/{id}/sets": 157,
+      "S1 édition-set-perso@PUT /lol-item-sets/v1/item-sets/{id}/sets": 258
+    }
+  }
+]
