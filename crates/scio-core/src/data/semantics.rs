@@ -129,6 +129,12 @@ fn parse_functional_tag(key: &str) -> Option<FunctionalTag> {
         "on_hit" => Some(FunctionalTag::OnHit),
         "waveclear" => Some(FunctionalTag::Waveclear),
         "mobility" => Some(FunctionalTag::Mobility),
+        "ally_physical_amp" => Some(FunctionalTag::AllyPhysicalAmp),
+        "ally_magic_amp" => Some(FunctionalTag::AllyMagicAmp),
+        "carry_attack_buff" => Some(FunctionalTag::CarryAttackBuff),
+        "carry_magic_buff" => Some(FunctionalTag::CarryMagicBuff),
+        "carry_protection" => Some(FunctionalTag::CarryProtection),
+        "carry_cleanse" => Some(FunctionalTag::CarryCleanse),
         _ => None,
     }
 }

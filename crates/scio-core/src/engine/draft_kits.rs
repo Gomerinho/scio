@@ -1,7 +1,7 @@
 use serde::Serialize;
 
+use crate::data::traits::champion_traits;
 use crate::data::types::{ChampionArchetype, ChampionProfile, normalize_lookup};
-use crate::engine::threat::{kit_hard_cc_score, kit_poke_score};
 
 const STRONG_CC: f32 = 0.55;
 const SIDE_SHARE: f32 = 0.30;
@@ -57,6 +57,7 @@ impl DraftKit {
 #[must_use]
 pub fn kit_for(profile: &ChampionProfile) -> DraftKit {
     let name = normalize_lookup(&profile.name);
+    let traits = champion_traits(&normalize_lookup(&profile.key));
     let (physical, magic) = (
         profile.damage_profile.physical,
         profile.damage_profile.magic,
@@ -80,8 +81,8 @@ pub fn kit_for(profile: &ChampionProfile) -> DraftKit {
         physical,
         magic,
         frontline,
-        hard_cc: kit_hard_cc_score(&name),
-        poke: kit_poke_score(&name),
+        hard_cc: traits.hard_cc,
+        poke: traits.poke,
         engage: is_engage(&name),
         waveclear: is_waveclear(&name),
         archetypes: profile.archetypes.clone(),

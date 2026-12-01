@@ -1,0 +1,176 @@
+# Kits des champions utilisés par le moteur décisionnel (clé = id Data Dragon en minuscules).
+# Champs omis = valeur par défaut (hard_cc 0.15, poke 0.10, le reste 0).
+
+aatrox = { healing = 0.85, hard_cc = 0.35 }
+ahri = { hard_cc = 0.58 }
+akali = {}
+akshan = {}
+alistar = { hard_cc = 0.8 }
+ambessa = { shielding = 0.6, hard_cc = 0.58 }
+amumu = { hard_cc = 0.8, aoe = 0.8 }
+anivia = { hard_cc = 0.58, aoe = 0.8 }
+annie = { hard_cc = 0.58 }
+aphelios = { hard_cc = 0.35 }
+ashe = { hard_cc = 0.58, poke = 0.55 }
+aurelionsol = { hard_cc = 0.58, aoe = 0.8 }
+aurora = {}
+azir = { hard_cc = 0.35 }
+bard = { hard_cc = 0.58 }
+belveth = { hard_cc = 0.35 }
+blitzcrank = { hard_cc = 0.58 }
+brand = { hard_cc = 0.58, poke = 0.55, aoe = 0.8 }
+braum = { hard_cc = 0.58 }
+briar = { healing = 0.85, hard_cc = 0.35 }
+caitlyn = { hard_cc = 0.58, poke = 0.55 }
+camille = { shielding = 0.38, hard_cc = 0.58 }
+cassiopeia = { hard_cc = 0.58, poke = 0.55, aoe = 0.8 }
+chogath = { hard_cc = 0.58 }
+corki = { poke = 0.55 }
+darius = { healing = 0.5, hard_cc = 0.35 }
+diana = { shielding = 0.6, hard_cc = 0.35 }
+draven = { hard_cc = 0.35 }
+drmundo = { healing = 0.85 }
+ekko = { shielding = 0.6, hard_cc = 0.35 }
+elise = { hard_cc = 0.58 }
+evelynn = { hard_cc = 0.35 }
+ezreal = { poke = 0.82 }
+fiddlesticks = { hard_cc = 0.58, aoe = 0.8 }
+fiora = { healing = 0.7, hard_cc = 0.35 }
+fizz = { hard_cc = 0.35 }
+galio = { shielding = 0.6, hard_cc = 0.58 }
+gangplank = { healing = 0.5 }
+garen = { shielding = 0.38 }
+gnar = { hard_cc = 0.58 }
+gragas = { hard_cc = 0.58 }
+graves = {}
+gwen = { healing = 0.5 }
+hecarim = { healing = 0.5, hard_cc = 0.58 }
+heimerdinger = { hard_cc = 0.58, poke = 0.55, aoe = 0.8 }
+hwei = { hard_cc = 0.35, poke = 0.82, aoe = 0.8 }
+illaoi = { healing = 0.7 }
+irelia = { healing = 0.5, hard_cc = 0.35 }
+ivern = { shielding = 0.8, hard_cc = 0.35 }
+janna = { shielding = 0.8, hard_cc = 0.58 }
+jarvaniv = { shielding = 0.38, hard_cc = 0.58 }
+jax = { hard_cc = 0.58 }
+jayce = { hard_cc = 0.35, poke = 0.82 }
+jhin = { hard_cc = 0.35, poke = 0.55 }
+jinx = { hard_cc = 0.35 }
+kaisa = {}
+kalista = { hard_cc = 0.35 }
+karma = { shielding = 0.8, hard_cc = 0.58, poke = 0.55 }
+karthus = { poke = 0.55, aoe = 0.8 }
+kassadin = { shielding = 0.38 }
+katarina = {}
+kayle = { healing = 0.5 }
+kayn = { healing = 0.7, hard_cc = 0.35 }
+kennen = { hard_cc = 0.58, aoe = 0.8 }
+khazix = {}
+kindred = {}
+kled = { hard_cc = 0.35 }
+kogmaw = { poke = 0.55 }
+ksante = { hard_cc = 0.58 }
+leblanc = { hard_cc = 0.58 }
+leesin = { shielding = 0.38, hard_cc = 0.58 }
+leona = { hard_cc = 0.8 }
+lillia = { hard_cc = 0.58, aoe = 0.8 }
+lissandra = { suppression = 0.6, hard_cc = 0.8 }
+locke = { healing = 0.5 }
+lucian = {}
+lulu = { shielding = 0.8, hard_cc = 0.58 }
+lux = { shielding = 0.6, hard_cc = 0.58, poke = 0.82 }
+malphite = { shielding = 0.38, hard_cc = 0.8 }
+malzahar = { suppression = 0.95, aoe = 0.8 }
+maokai = { healing = 0.5, hard_cc = 0.8 }
+masteryi = {}
+mel = { shielding = 0.6, hard_cc = 0.58, poke = 0.55 }
+milio = { healing = 0.7, shielding = 0.6 }
+missfortune = {}
+monkeyking = { hard_cc = 0.58 }
+mordekaiser = { shielding = 0.6, suppression = 0.85 }
+morgana = { shielding = 0.38, hard_cc = 0.8, aoe = 0.8 }
+naafiri = {}
+nami = { healing = 0.7, hard_cc = 0.58 }
+nasus = {}
+nautilus = { shielding = 0.38, hard_cc = 0.8 }
+neeko = { hard_cc = 0.58 }
+nidalee = { healing = 0.5, poke = 0.55 }
+nilah = { healing = 0.5, hard_cc = 0.35 }
+nocturne = { hard_cc = 0.58 }
+nunu = { hard_cc = 0.35 }
+olaf = { healing = 0.7 }
+orianna = { shielding = 0.6, hard_cc = 0.58 }
+ornn = { hard_cc = 0.58 }
+pantheon = { hard_cc = 0.58 }
+poppy = { shielding = 0.38, hard_cc = 0.58 }
+pyke = { hard_cc = 0.58 }
+qiyana = { hard_cc = 0.58 }
+quinn = { hard_cc = 0.35 }
+rakan = { shielding = 0.6, hard_cc = 0.58 }
+rammus = { hard_cc = 0.58 }
+reksai = { hard_cc = 0.58 }
+rell = { hard_cc = 0.8 }
+renata = { shielding = 0.6, hard_cc = 0.58 }
+renekton = { hard_cc = 0.58 }
+rengar = { hard_cc = 0.35 }
+riven = { shielding = 0.6, hard_cc = 0.58 }
+rumble = { shielding = 0.6, aoe = 0.8 }
+ryze = { hard_cc = 0.35 }
+samira = { healing = 0.5 }
+sejuani = { hard_cc = 0.8 }
+senna = { healing = 0.5, hard_cc = 0.35, poke = 0.55 }
+seraphine = { shielding = 0.8, hard_cc = 0.58, poke = 0.55 }
+sett = { shielding = 0.8, hard_cc = 0.58 }
+shaco = { hard_cc = 0.35 }
+shen = { shielding = 0.6, hard_cc = 0.58 }
+shyvana = { hard_cc = 0.35 }
+singed = { hard_cc = 0.35, aoe = 0.8 }
+sion = { shielding = 0.38, hard_cc = 0.58 }
+sivir = { poke = 0.55 }
+skarner = { shielding = 0.6, suppression = 0.9 }
+smolder = {}
+sona = { healing = 0.7, shielding = 0.6, hard_cc = 0.58 }
+soraka = { healing = 0.85, hard_cc = 0.35 }
+swain = { healing = 0.7, hard_cc = 0.58, aoe = 0.8 }
+sylas = { healing = 0.7, hard_cc = 0.35 }
+syndra = { hard_cc = 0.58, poke = 0.55 }
+tahmkench = { shielding = 0.8, hard_cc = 0.58 }
+taliyah = { hard_cc = 0.35 }
+talon = {}
+taric = { healing = 0.5, hard_cc = 0.58 }
+teemo = { poke = 0.55 }
+thresh = { shielding = 0.38, hard_cc = 0.8 }
+tristana = { hard_cc = 0.35 }
+trundle = { healing = 0.5, hard_cc = 0.35 }
+tryndamere = { healing = 0.5 }
+twistedfate = { hard_cc = 0.58 }
+twitch = {}
+udyr = { shielding = 0.6, hard_cc = 0.35 }
+urgot = { hard_cc = 0.58 }
+varus = { hard_cc = 0.58, poke = 0.82 }
+vayne = { hard_cc = 0.35 }
+veigar = { hard_cc = 0.58 }
+velkoz = { hard_cc = 0.58, poke = 0.82 }
+vex = { hard_cc = 0.58 }
+vi = { shielding = 0.38, hard_cc = 0.8 }
+viego = { hard_cc = 0.58 }
+viktor = { hard_cc = 0.35, poke = 0.55, aoe = 0.8 }
+vladimir = { healing = 0.85, aoe = 0.8 }
+volibear = { healing = 0.5, shielding = 0.38, hard_cc = 0.58 }
+warwick = { healing = 0.85, suppression = 0.85 }
+xayah = { hard_cc = 0.58 }
+xerath = { hard_cc = 0.58, poke = 0.82 }
+xinzhao = { hard_cc = 0.58 }
+yasuo = { shielding = 0.38, hard_cc = 0.35 }
+yone = { shielding = 0.38, hard_cc = 0.58 }
+yorick = {}
+yunara = {}
+yuumi = { healing = 0.85, shielding = 0.6, hard_cc = 0.35 }
+zaahen = { healing = 0.5, hard_cc = 0.58 }
+zac = { healing = 0.7, hard_cc = 0.58 }
+zed = {}
+zeri = {}
+ziggs = { hard_cc = 0.35, poke = 0.82, aoe = 0.8 }
+zilean = { hard_cc = 0.58 }
+zoe = { hard_cc = 0.58, poke = 0.82 }
+zyra = { hard_cc = 0.58, poke = 0.55, aoe = 0.8 }
