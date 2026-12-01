@@ -354,7 +354,6 @@ pub struct InGameState {
     pub spike_alerts: Vec<EnemySpikeAlert>,
     #[serde(skip)]
     pub timeline: Vec<TimelineEvent>,
-    #[serde(default)]
     pub champion_stats: Option<ChampionStatsSnapshot>,
 }
 

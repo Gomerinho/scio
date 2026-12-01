@@ -77,6 +77,8 @@ struct RawDDragonChampion {
     tags: Vec<String>,
     #[serde(default)]
     info: RawChampionInfo,
+    #[serde(default)]
+    stats: ChampionBaseStats,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -465,7 +467,7 @@ pub fn parse_champions(
                 damage_profile,
                 scaling,
                 aram_modifiers,
-                base_stats: ChampionBaseStats::default(),
+                base_stats: raw.stats,
             },
         );
     }
@@ -775,5 +777,37 @@ fn rarity_from_str(raw: &str) -> AugmentRarity {
         "kSilver" | "Silver" => AugmentRarity::Silver,
         "kGold" | "Gold" => AugmentRarity::Gold,
         _ => AugmentRarity::Prismatic,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DDRAGON: &str = r#"{"data":{
+        "Garen":{"id":"Garen","key":"86","name":"Garen","tags":["Fighter"],
+            "stats":{"hp":690,"hpperlevel":98,"armor":36,"armorperlevel":4.2,
+            "spellblock":32,"spellblockperlevel":2.05,"attackspeed":0.625}},
+        "Ahri":{"id":"Ahri","key":"103","name":"Ahri","tags":["Mage"]}}}"#;
+
+    #[test]
+    fn champion_base_stats_parse_or_fall_back_to_default() -> Result<(), CoreError> {
+        let champions = parse_champions(DDRAGON, None)?;
+        let garen = champions.get(&86).map(|c| c.base_stats);
+        let ahri = champions.get(&103).map(|c| c.base_stats);
+        assert_eq!(
+            garen,
+            Some(ChampionBaseStats {
+                hp: 690.0,
+                hp_per_level: 98.0,
+                armor: 36.0,
+                armor_per_level: 4.2,
+                mr: 32.0,
+                mr_per_level: 2.05,
+                attack_speed: 0.625,
+            })
+        );
+        assert_eq!(ahri, Some(ChampionBaseStats::default()));
+        Ok(())
     }
 }

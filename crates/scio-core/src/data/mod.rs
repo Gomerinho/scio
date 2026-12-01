@@ -16,7 +16,7 @@ use crate::data::parsers::{
     parse_augments, parse_champions, parse_items, parse_latest_patch, parse_versions_list,
 };
 use crate::data::semantics::ItemSemantics;
-use crate::data::types::PatchDatabase;
+use crate::data::types::{ChampionBaseStats, PatchDatabase};
 use crate::error::CoreError;
 use crate::http::HttpClient;
 use crate::{is_file_fresh, sanitize_patch_slug};
@@ -230,7 +230,11 @@ fn load_cached_patch(path: &Path, ttl: Duration) -> CachedPatch {
     let Ok(db) = PatchDatabase::load_from_file(path) else {
         return CachedPatch::Missing;
     };
-    if db.complete && is_file_fresh(path, ttl) {
+    let has_base_stats = db
+        .champions
+        .values()
+        .any(|champion| champion.base_stats != ChampionBaseStats::default());
+    if db.complete && has_base_stats && is_file_fresh(path, ttl) {
         CachedPatch::Fresh(db)
     } else {
         CachedPatch::StaleOrPartial(db)
@@ -342,7 +346,8 @@ mod tests {
 
     use super::{DataSyncService, SyncSource};
     use crate::data::types::{
-        ExclusivityGroup, FunctionalTag, GameMap, ItemTier, PatchDatabase, PurchaseRejection,
+        ChampionBaseStats, ExclusivityGroup, FunctionalTag, GameMap, ItemTier, PatchDatabase,
+        PurchaseRejection,
     };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
@@ -398,7 +403,7 @@ mod tests {
             String::from(
                 r#"{
                   "data": {
-                    "Ahri": {"id":"Ahri","key":"103","name":"Ahri","tags":["Mage","Assassin"],"info":{"attack":3,"magic":8}},
+                    "Ahri": {"id":"Ahri","key":"103","name":"Ahri","tags":["Mage","Assassin"],"info":{"attack":3,"magic":8},"stats":{"hp":590,"armor":21}},
                     "Kayle": {"id":"Kayle","key":"10","name":"Kayle","tags":["Fighter","Support"],"info":{"attack":6,"magic":7}}
                   }
                 }"#,
@@ -561,6 +566,15 @@ mod tests {
 
         let (_, hit_status) = full_svc.sync(None).await?;
         assert_eq!(hit_status.source, SyncSource::PatchCacheHit);
+
+        let cache_path = full_svc.cache_path_for("16.23.1");
+        let mut legacy = PatchDatabase::load_from_file(&cache_path)?;
+        for champion in legacy.champions.values_mut() {
+            champion.base_stats = ChampionBaseStats::default();
+        }
+        legacy.save_to_file(&cache_path)?;
+        let (_, legacy_status) = full_svc.sync(None).await?;
+        assert_eq!(legacy_status.source, SyncSource::RemoteSynced);
 
         fs::write(dir.path().join("item_db_99.9.1.json"), "{corrupt")?;
         let offline = DataSyncService::new(

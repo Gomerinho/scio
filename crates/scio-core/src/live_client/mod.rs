@@ -18,12 +18,13 @@ use crate::live_client::timers::{
     EventParseContext, find_player_index_by_name, parse_events_and_timers,
 };
 use crate::live_client::types::{
-    LiveAbilities, LiveAbility, LiveActivePlayer, LiveAllGameData, LiveItem, LivePlayer,
+    LiveAbilities, LiveAbility, LiveActivePlayer, LiveAllGameData, LiveChampionStats, LiveItem,
+    LivePlayer,
 };
 use crate::memory::MatchOutcome;
 use crate::state::{
-    AramModifiersSnapshot, GameMode, InGameState, ItemSnapshot, MayhemStateSnapshot,
-    PlayerSnapshot, SkillRanks,
+    AramModifiersSnapshot, ChampionStatsSnapshot, GameMode, InGameState, ItemSnapshot,
+    MayhemStateSnapshot, PlayerSnapshot, SkillRanks,
 };
 
 pub const DEFAULT_LIVE_CLIENT_BASE_URL: &str = "https://127.0.0.1:2999";
@@ -362,8 +363,8 @@ impl LiveClientConnector {
             game_time_sec: meta.game_time_sec,
             map: meta.map,
             is_dead,
-            current_hp: raw.active_player.champion_stats.current_health,
-            max_hp: raw.active_player.champion_stats.max_health,
+            current_hp: f64::from(raw.active_player.champion_stats.current_health),
+            max_hp: f64::from(raw.active_player.champion_stats.max_health),
             current_gold,
             item_ids: local_snap.map_or_default(|p| p.items.iter().map(|it| it.id).collect()),
         });
@@ -396,7 +397,7 @@ impl LiveClientConnector {
             }),
             skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
             active_timers: parsed_events.active_timers,
-            champion_stats: None,
+            champion_stats: champion_stats_snapshot(&raw.active_player.champion_stats),
         }
     }
 }
@@ -436,6 +437,49 @@ pub(crate) fn non_negative_f64_to_u32(value: f64) -> u32 {
     }
     let clamped = value.floor().min(f64::from(u32::MAX));
     format!("{clamped:.0}").parse::<u32>().unwrap_or(u32::MAX)
+}
+
+const fn non_negative(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn champion_stats_snapshot(raw: &LiveChampionStats) -> Option<ChampionStatsSnapshot> {
+    let max_health = non_negative(raw.max_health);
+    let attack_damage = non_negative(raw.attack_damage);
+    if max_health <= 0.0 || attack_damage <= 0.0 {
+        return None;
+    }
+    let crit_damage = non_negative(raw.crit_damage) / 100.0;
+    let penetration = |percent: f32, bonus: f32| {
+        non_negative(percent)
+            .mul_add(-non_negative(bonus), 1.0)
+            .clamp(0.0, 1.0)
+    };
+    Some(ChampionStatsSnapshot {
+        attack_damage,
+        ability_power: non_negative(raw.ability_power),
+        attack_speed: non_negative(raw.attack_speed),
+        crit_chance: non_negative(raw.crit_chance).min(1.0),
+        crit_damage: if crit_damage < 1.0 { 1.75 } else { crit_damage },
+        ability_haste: non_negative(raw.ability_haste),
+        max_health,
+        armor: non_negative(raw.armor),
+        magic_resist: non_negative(raw.magic_resist),
+        lethality: non_negative(raw.physical_lethality),
+        armor_pen_pct: penetration(
+            raw.armor_penetration_percent,
+            raw.bonus_armor_penetration_percent,
+        ),
+        magic_pen_flat: non_negative(raw.magic_penetration_flat),
+        magic_pen_pct: penetration(
+            raw.magic_penetration_percent,
+            raw.bonus_magic_penetration_percent,
+        ),
+    })
 }
 
 fn resolve_live_game_mode(game_data: &types::LiveGameData, lcu_hint: Option<GameMode>) -> GameMode {
