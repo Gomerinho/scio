@@ -1,0 +1,11 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -237,7 +237,7 @@ impl LcuClient {
+             .unwrap_or_default();
+         let scio_page = pages
+             .iter()
+-            .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX));
++            .find(|p| p.is_editable && p.name.starts_with(SCIO_PAGE_PREFIX));
+         let formatted_name = format_scio_page_name(&page.name);
+         let payload = LcuPerkPageWrite {
+             id: scio_page.map(|p| p.id),

@@ -1,0 +1,17 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -238,6 +238,14 @@ impl LcuClient {
+         let scio_page = pages
+             .iter()
+             .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX));
++        if scio_page.is_none()
++            && let Some(victim) = pages.iter().find(|p| p.is_editable && p.is_deletable)
++        {
++            let endpoint = format!("/lol-perks/v1/pages/{}", victim.id);
++            let _ = self
++                .send_lcu(&lockfile, HttpMethod::Delete, &endpoint, None)
++                .await?;
++        }
+         let formatted_name = format_scio_page_name(&page.name);
+         let payload = LcuPerkPageWrite {
+             id: scio_page.map(|p| p.id),

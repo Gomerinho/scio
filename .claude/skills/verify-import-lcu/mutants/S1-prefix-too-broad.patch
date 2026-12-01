@@ -1,6 +1,6 @@
 --- a/crates/scio-core/src/lcu/item_sets.rs
 +++ b/crates/scio-core/src/lcu/item_sets.rs
-@@ -420,7 +420,7 @@
+@@ -412,7 +412,7 @@ fn is_scio_item_set(entry: &Value) -> bool {
      let title_match = entry
          .get("title")
          .and_then(Value::as_str)

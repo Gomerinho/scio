@@ -19,7 +19,7 @@ use crate::world::{
 
 pub const SCIO_UID: &str = "scio-active-item-set";
 const LATE_REQUESTS: u8 = 2;
-const RULES: [Rule; 3] = [Rule::R1, Rule::R2, Rule::S1];
+const RULES: [Rule; 2] = [Rule::R1, Rule::S1];
 
 pub enum Request {
     Runes(RunePageRecommendation, &'static str),
@@ -49,7 +49,8 @@ pub type Best = (usize, usize, usize, Events);
 pub struct Tally {
     pub runs: usize,
     pub requests: usize,
-    pub legit: usize,
+    pub page_posts: usize,
+    pub page_rewrites: usize,
     pub puts: usize,
     pub ok: usize,
     pub err: usize,
@@ -63,7 +64,8 @@ impl Tally {
     pub fn merge(&mut self, other: Self) {
         self.runs += other.runs;
         self.requests += other.requests;
-        self.legit += other.legit;
+        self.page_posts += other.page_posts;
+        self.page_rewrites += other.page_rewrites;
         self.puts += other.puts;
         self.ok += other.ok;
         self.err += other.err;
@@ -137,10 +139,10 @@ fn page_of(symbol: usize, i: usize) -> Page {
     let (name, editable, deletable, owner) = match symbol {
         0 => (format!("Perso {n}"), true, true, Owner::Player),
         1 => (format!("Scion perso {n}"), true, true, Owner::Player),
-        2 => (String::from("Scio • Old"), true, true, Owner::Scio),
+        2 | 6 => (String::from("Scio • Old"), true, true, Owner::Scio),
         3 => (format!("Préréglage {n}"), false, false, Owner::Player),
-        4 => (format!("Scion figée {n}"), false, true, Owner::Player),
-        _ => (format!("Scion fixe {n}"), true, false, Owner::Player),
+        4 => (format!("Scio • Figée {n}"), false, true, Owner::Player),
+        _ => (format!("Scio • Fixe {n}"), true, false, Owner::Player),
     };
     Page {
         id: i as u64 + 1,
@@ -148,19 +150,23 @@ fn page_of(symbol: usize, i: usize) -> Page {
         editable,
         deletable,
         current: false,
+        temporary: symbol == 6,
         owner,
     }
 }
 
 fn rune_worlds() -> Vec<World> {
     let mut out = Vec::new();
-    for seq in sequences(6) {
+    for seq in sequences(7) {
         let pages: Vec<Page> = seq
             .iter()
             .enumerate()
             .map(|(i, &s)| page_of(s, i))
             .collect();
-        let taken = pages.iter().filter(|p| p.editable && p.deletable).count();
+        let taken = pages
+            .iter()
+            .filter(|p| p.editable && p.deletable && !p.temporary)
+            .count();
         let owned_options = if taken == 0 {
             vec![0, 1, 2]
         } else {
@@ -279,17 +285,20 @@ fn v0_error(scn: &Scenario, w: &World, res: &Res) -> Option<String> {
         (Request::InvalidRunes(_) | Request::InvalidSets(_), res) => (w.requests != 0
             || !matches!(res, Some(Err(_))))
         .then(|| String::from("une requête invalide doit échouer sans aucune écriture")),
+        (Request::Runes(..), _) if !matches!(res, Some(Ok(_))) => Some(String::from(
+            "sans événement, l'import de runes doit réussir, même sans emplacement libre",
+        )),
+        (Request::Sets(_), _) if scn.world.sets.is_some() && !matches!(res, Some(Ok(_))) => Some(
+            String::from("sans événement, l'import du set d'items doit réussir"),
+        ),
         (Request::Runes(_, expected), Some(Ok(name))) => {
             let scio: Vec<&Page> = w.pages.iter().filter(|p| p.owner == Owner::Scio).collect();
             let before = &scn.world.pages;
-            let clean = before.iter().filter(|p| p.owner == Owner::Scio).count() <= 1
-                && !before
-                    .iter()
-                    .any(|p| p.owner == Owner::Player && p.name.starts_with("Scio"));
-            let good = (!clean || scio.len() == 1)
+            let owned = before.iter().filter(|p| p.owner == Owner::Scio).count();
+            let good = scio.len() == owned.max(1)
                 && name == expected
                 && scio.iter().any(|p| p.current && p.name == *expected);
-            (!good).then(|| format!("import Ok mais pages Scio inattendues : {} (attendu « {expected} » courante, seule page Scio si le monde est sain)", scio.len()))
+            (!good).then(|| format!("import Ok mais pages Scio inattendues : {} (attendu « {expected} » courante, sans doublon)", scio.len()))
         }
         (Request::Sets(_), Some(Ok(_))) => {
             let sets = w.sets.as_ref().and_then(|d| d["itemSets"].as_array());
@@ -318,7 +327,7 @@ pub fn execute(scn: &Scenario, events: Events, lock: &Path, log: bool) -> Outcom
     let http: Arc<dyn LocalApiClient> = api.clone();
     let mut coord = LiveConnectorCoordinator::new(http, Some(lock.to_path_buf()), None);
     let quiet = events == Events::default();
-    let (mut res, mut first, mut v0) = (Vec::new(), [None; 3], None);
+    let (mut res, mut first, mut v0) = (Vec::new(), [None; 2], None);
     for n in 0..if quiet { 2 } else { 1 } {
         api.world().begin_import();
         let one = match &scn.request {
@@ -399,7 +408,8 @@ impl Cx<'_> {
         let t = &mut *self.tally;
         t.runs += 1;
         t.requests += o.w.requests;
-        t.legit += o.w.legit;
+        t.page_posts += o.w.page_posts;
+        t.page_rewrites += o.w.page_rewrites;
         t.puts += o.w.puts;
         t.unknown |= o.w.unknown_endpoint;
         for r in &o.res {
@@ -566,7 +576,7 @@ pub fn explore(idx: usize, scn: &Scenario, lock: &Path, tally: &mut Tally) {
         seen: HashMap::new(),
     };
     let zero = cx.run(Events::default());
-    cx.record(Events::default(), &zero, [None; 3]);
+    cx.record(Events::default(), &zero, [None; 2]);
     if zero.w.requests == 0 {
         return;
     }

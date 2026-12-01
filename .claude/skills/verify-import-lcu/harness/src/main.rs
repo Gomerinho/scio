@@ -130,8 +130,8 @@ fn print_counters(scns: &[Scenario], t: &Tally) {
         count(|r| matches!(r, Request::InvalidSets(_)))
     );
     println!(
-        "Compteurs : {} exécutions, {} requêtes HTTP, {} suppressions de pages perso jugées légitimes, {} PUT d'item sets, imports Ok {} / Err {} / interrompus {}",
-        t.runs, t.requests, t.legit, t.puts, t.ok, t.err, t.interrupted
+        "Compteurs : {} exécutions, {} requêtes HTTP, {} créations et {} réécritures de pages Scio, {} PUT d'item sets, imports Ok {} / Err {} / interrompus {}",
+        t.runs, t.requests, t.page_posts, t.page_rewrites, t.puts, t.ok, t.err, t.interrupted
     );
 }
 
@@ -270,9 +270,9 @@ fn main() {
     if let Some((idx, msg)) = &tally.v0 {
         unusable.push(format!("V0 en échec (monde n°{idx}) : {msg}"));
     }
-    if tally.legit == 0 || tally.puts == 0 {
+    if tally.page_posts == 0 || tally.page_rewrites == 0 || tally.puts == 0 {
         unusable.push(String::from(
-            "non-vacuité : aucune suppression légitime ou aucun PUT observé",
+            "non-vacuité : aucune création de page, réécriture de page Scio ou PUT de sets observé",
         ));
     }
     for msg in &unusable {

@@ -87,60 +87,40 @@ field() {
 judge_mutant() {
   local code="$1" out="$2" rule="$3" fresh=0
   field NOUVELLE "$out" | awk -F'\t' -v r="$rule" 'index($2, r " ") == 1 { found = 1 } END { exit !found }' && fresh=1
-  if [[ "$code" -eq 1 && "$fresh" -eq 1 ]]; then
+  if [[ "$rule" == V0 && "$code" -eq 2 ]] && grep -q '^GARDE-FOU : V0' "$out"; then
+    echo "TUÉ"
+  elif [[ "$code" -eq 1 && "$fresh" -eq 1 ]]; then
     echo "TUÉ"
   else
     echo "SURVIT (exit $code)"
   fi
 }
 
-judge_fix() {
-  local code="$1" out="$2" ids="$3" id problems="" fresh
-  [[ "$code" -eq 1 ]] || problems+="exit $code ; "
-  for id in ${ids//+/ }; do
-    field CONSTAT "$out" | awk -F'\t' -v id="$id" '$2 == id && $3 == "absent" { ok = 1 } END { exit !ok }' || problems+="$id toujours présent ; "
-  done
-  fresh="$(field NOUVELLE "$out" | wc -l)"
-  if [[ -n "$problems" ]]; then echo "ÉCHEC (${problems% ; })"; elif [[ "$fresh" -eq 0 ]]; then echo "OK"; else echo "OK ($fresh signatures nouvelles démasquées ou renommées, à relire)"; fi
-}
-
 mutants() {
-  local base="$ROOT/target/verify-import-lcu-mutants" failed=0 patch kind name dest out code verdict key
+  local base="$ROOT/target/verify-import-lcu-mutants" failed=0 patch name dest out code verdict row
   mkdir -p "$base"
   local rows=()
-  for patch in "$SKILL"/mutants/*.patch "$SKILL"/fixes/*.patch; do
+  for patch in "$SKILL"/mutants/*.patch; do
     [[ -f "$patch" ]] || continue
-    kind="$(basename "$(dirname "$patch")")"
     name="$(basename "$patch" .patch)"
-    dest="$base/$kind-$name"
+    dest="$base/$name"
     prepare_copy "$dest"
     if ! (cd "$dest" && patch -p1 -s < "$patch"); then
-      echo "Le patch $kind/$name ne s'applique pas." >&2
+      echo "Le patch $name ne s'applique pas." >&2
       exit 2
     fi
     if ! build_harness "$dest"; then
-      echo "Échec de compilation avec le patch $kind/$name." >&2
+      echo "Échec de compilation avec le patch $name." >&2
       exit 2
     fi
     out="$dest/sortie.txt"
     code=0
     "$CARGO_TARGET_DIR/release/verify-import-lcu" --baseline "$BASELINE" >"$out" 2>"$dest/erreur.txt" || code=$?
-    if [[ "$kind" == "mutants" ]]; then
-      verdict="$(judge_mutant "$code" "$out" "${name%%-*}")"
-      key="mutant"
-    else
-      verdict="$(judge_fix "$code" "$out" "${name%%-*}")"
-      key="correctif"
-    fi
-    rows+=("$key|$name|$verdict")
-    [[ "$verdict" == TUÉ* || "$verdict" == OK* ]] || failed=1
+    verdict="$(judge_mutant "$code" "$out" "${name%%-*}")"
+    rows+=("$(printf '%-30s %s' "$name" "$verdict")")
+    [[ "$verdict" == TUÉ ]] || failed=1
   done
-  printf '\n%-10s %-34s %s\n' "TYPE" "NOM" "VERDICT"
-  local row
-  for row in "${rows[@]}"; do
-    IFS='|' read -r key name verdict <<<"$row"
-    printf '%-10s %-34s %s\n' "$key" "$name" "$verdict"
-  done
+  for row in "${rows[@]}"; do echo "$row"; done
   exit "$failed"
 }
 

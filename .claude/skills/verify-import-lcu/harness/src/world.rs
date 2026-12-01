@@ -11,11 +11,10 @@ pub const TAG: &str = "harnessTag";
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Rule {
     R1,
-    R2,
     S1,
 }
 
-pub type Hits = [Option<bool>; 3];
+pub type Hits = [Option<bool>; 2];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Owner {
@@ -30,6 +29,7 @@ pub struct Page {
     pub editable: bool,
     pub deletable: bool,
     pub current: bool,
+    pub temporary: bool,
     pub owner: Owner,
 }
 
@@ -100,7 +100,6 @@ impl Fault {
             ]
         };
         match route {
-            Route::InventoryGet => kinds.push(Self::EmptyObject),
             Route::SetsGet(_) => kinds.extend([
                 Self::EmptyObject,
                 Self::NullSets,
@@ -157,7 +156,6 @@ pub struct Events {
 pub enum Route {
     PagesGet,
     PagesPost,
-    InventoryGet,
     PageDelete(u64),
     PagePut(u64),
     SummonerGet,
@@ -173,7 +171,6 @@ impl Route {
         match (method, segs.as_slice()) {
             (HttpMethod::Get, ["lol-perks", "v1", "pages"]) => Self::PagesGet,
             (HttpMethod::Post, ["lol-perks", "v1", "pages"]) => Self::PagesPost,
-            (HttpMethod::Get, ["lol-perks", "v1", "inventory"]) => Self::InventoryGet,
             (HttpMethod::Delete, ["lol-perks", "v1", "pages", n]) => {
                 id(n).map_or(Self::Unknown, Self::PageDelete)
             }
@@ -202,7 +199,6 @@ impl Route {
         match self {
             Self::PagesGet => "GET /lol-perks/v1/pages",
             Self::PagesPost => "POST /lol-perks/v1/pages",
-            Self::InventoryGet => "GET /lol-perks/v1/inventory",
             Self::PageDelete(_) => "DELETE /lol-perks/v1/pages/{id}",
             Self::PagePut(_) => "PUT /lol-perks/v1/pages/{id}",
             Self::SummonerGet => "GET /lol-summoner/v1/current-summoner",
@@ -229,9 +225,9 @@ pub struct World {
     pub requests: usize,
     pub writes: usize,
     pub puts: usize,
-    pub legit: usize,
+    pub page_posts: usize,
+    pub page_rewrites: usize,
     pub hits: Hits,
-    pub deleted_player: Vec<String>,
     pub imports: usize,
     pub fault_route: Option<Route>,
     pub fault_applied: bool,
@@ -271,7 +267,7 @@ impl World {
     pub fn taken(&self) -> usize {
         self.pages
             .iter()
-            .filter(|p| p.editable && p.deletable)
+            .filter(|p| p.editable && p.deletable && !p.temporary)
             .count()
     }
 
@@ -335,7 +331,6 @@ impl World {
 
     pub fn begin_import(&mut self) {
         self.imports += 1;
-        self.deleted_player.clear();
         let n = self.imports;
         self.note(|| format!("Import n°{n}."));
     }
@@ -348,17 +343,6 @@ impl World {
             None => String::from("interrompu (application fermée)"),
         };
         self.note(|| format!("Fin de l'import n°{n} : {outcome}."));
-        let scio_page = self.pages.iter().any(|p| p.owner == Owner::Scio);
-        if !self.deleted_player.is_empty() && !scio_page {
-            let names = format!("« {} »", self.deleted_player.join(" », « "));
-            let scio_named = self.deleted_player.iter().any(|n| n.starts_with("Scio"));
-            self.hit(Rule::R2, scio_named);
-            self.note(|| {
-                format!(
-                    "VIOLATION R2 : Scio a supprimé la page perso {names} pendant cet import et aucune page Scio n'existe à la fin : le joueur a perdu une page sans contrepartie."
-                )
-            });
-        }
     }
 
     pub fn handle(&mut self, method: HttpMethod, path: &str, body: Option<&str>) -> Reply {
@@ -430,12 +414,12 @@ impl World {
                     .map(|p| {
                         json!({"id": p.id, "name": p.name, "current": p.current,
                             "isDeletable": p.deletable, "isEditable": p.editable,
+                            "isTemporary": p.temporary,
                             "primaryStyleId": 8100, "isActive": true})
                     })
                     .collect();
                 resp(200, Value::Array(pages).to_string())
             }
-            Route::InventoryGet => resp(200, json!({"ownedPageCount": self.owned}).to_string()),
             Route::SummonerGet => resp(
                 200,
                 json!({"summonerId": SUMMONER_ID, "accountId": ACCOUNT_ID}).to_string(),
@@ -463,14 +447,19 @@ impl World {
         let Some(name) = parsed.as_ref().and_then(|v| v["name"].as_str()) else {
             return resp(400, "");
         };
-        if self.taken() >= self.owned {
+        let temporary = parsed.as_ref().is_some_and(|v| v["isTemporary"] == true);
+        if !temporary && self.taken() >= self.owned {
             self.note(|| {
                 format!("  le client refuse la création de « {name} » : aucun emplacement libre")
             });
-            return resp(400, "");
+            return resp(
+                400,
+                r#"{"errorCode":"RPC_ERROR","httpStatus":400,"message":"Max pages reached"}"#,
+            );
         }
         let id = self.next_id;
         self.next_id += 1;
+        self.page_posts += 1;
         let current = parsed.as_ref().is_some_and(|v| v["current"] == true);
         self.pages.push(Page {
             id,
@@ -478,6 +467,7 @@ impl World {
             editable: true,
             deletable: true,
             current: false,
+            temporary,
             owner: Owner::Scio,
         });
         if current {
@@ -487,24 +477,13 @@ impl World {
         resp(200, json!({"id": id}).to_string())
     }
 
-    fn judge_sacrifice(&mut self, page: &Page, how: &str) -> Option<String> {
+    fn judge_page_write(&mut self, page: &Page, how: &str) -> Option<String> {
         if page.owner != Owner::Player {
             return None;
         }
-        let scio_page = self.pages.iter().any(|p| p.owner == Owner::Scio);
-        let free_slot = self.taken() < self.owned;
-        if !(scio_page || free_slot) {
-            self.legit += 1;
-            return None;
-        }
-        let why = if scio_page {
-            "qu'une page Scio existait déjà"
-        } else {
-            "qu'un emplacement était libre"
-        };
         self.hit(Rule::R1, page.name.starts_with("Scio"));
         Some(format!(
-            "VIOLATION R1 : {how} la page perso « {} » alors {why} (sacrifice inutile).",
+            "VIOLATION R1 : {how} la page perso « {} ».",
             page.name
         ))
     }
@@ -517,10 +496,7 @@ impl World {
             return resp(400, "");
         }
         let page = self.pages[pos].clone();
-        let verdict = self.judge_sacrifice(&page, "Scio supprime");
-        if page.owner == Owner::Player {
-            self.deleted_player.push(page.name.clone());
-        }
+        let verdict = self.judge_page_write(&page, "Scio supprime");
         let _ = self.pages.remove(pos);
         self.note(|| format!("  effet : page #{id} « {} » supprimée", page.name));
         self.note(|| verdict.unwrap_or_default());
@@ -539,7 +515,13 @@ impl World {
             return resp(400, "");
         }
         let page = self.pages[pos].clone();
-        let verdict = self.judge_sacrifice(&page, "Scio écrase");
+        let verdict = self.judge_page_write(&page, "Scio écrase");
+        let temporary = parsed.as_ref().is_some_and(|v| v["isTemporary"] == true);
+        if page.temporary && !temporary && self.taken() >= self.owned {
+            return resp(400, "");
+        }
+        self.pages[pos].temporary = temporary;
+        self.page_rewrites += usize::from(page.owner == Owner::Scio);
         self.pages[pos].name = name.to_owned();
         self.pages[pos].owner = Owner::Scio;
         if parsed.as_ref().is_some_and(|v| v["current"] == true) {
@@ -634,6 +616,7 @@ impl World {
             editable: true,
             deletable: true,
             current: false,
+            temporary: false,
             owner: Owner::Player,
         });
         self.next_id += 1;

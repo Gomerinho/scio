@@ -1,6 +1,6 @@
 --- a/crates/scio-core/src/lcu/item_sets.rs
 +++ b/crates/scio-core/src/lcu/item_sets.rs
-@@ -397,6 +397,7 @@
+@@ -389,6 +389,7 @@ pub fn merge_item_sets_payload(
      };
      let mut sets: Vec<Value> = existing_sets
          .into_iter()
