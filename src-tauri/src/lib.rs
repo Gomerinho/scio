@@ -1635,8 +1635,8 @@ mod tests {
     use scio_core::http::{
         AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
     };
-    use scio_core::memory::recorder::MatchRecorder;
     use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetSync};
+    use scio_core::memory::recorder::MatchRecorder;
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;

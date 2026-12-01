@@ -147,6 +147,23 @@ function ChampSelectBundleTabs(props: {
   );
 }
 
+function MatchupMemorySection(props: {
+  readonly cs: ChampSelectState;
+  readonly viewProps: ChampSelectViewProps;
+  readonly isAram: boolean;
+  readonly opponent: string;
+}): JSX.Element {
+  return (
+    <Show when={!props.isAram && props.cs.localChampionId > 0 && (props.viewProps.bundle?.opponentId ?? null) !== null}>
+      <MatchupMemory
+        champion={props.cs.localChampion}
+        opponent={props.opponent}
+        stats={props.viewProps.personalStats}
+      />
+    </Show>
+  );
+}
+
 function ActiveChampSelectBody(props: {
   readonly cs: ChampSelectState;
   readonly viewProps: ChampSelectViewProps;
@@ -177,13 +194,12 @@ function ActiveChampSelectBody(props: {
           props.viewProps.onSelectRole(role === roleKey(props.cs.assignedRole) ? null : role);
         }}
       />
-      <Show when={!props.isAram && props.cs.localChampionId > 0 && (props.viewProps.bundle?.opponentId ?? null) !== null}>
-        <MatchupMemory
-          champion={props.cs.localChampion}
-          opponent={effectiveOpponent()}
-          stats={props.viewProps.personalStats}
-        />
-      </Show>
+      <MatchupMemorySection
+        cs={props.cs}
+        viewProps={props.viewProps}
+        isAram={props.isAram}
+        opponent={effectiveOpponent()}
+      />
       <BenchPanel bench={props.viewProps.draftCoach?.bench ?? []} />
       <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(300px,0.9fr)]">
         <div class="scio-panel py-3 lg:col-span-2">
