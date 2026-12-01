@@ -11,7 +11,7 @@ use crate::engine::evidence::{
     weigh_candidates,
 };
 use crate::engine::items::{
-    SNOWBALL_ONLY_ITEM, is_tier2_boots_candidate, slot_from_completed_count,
+    SNOWBALL_ONLY_ITEM, is_bootless_champion, is_tier2_boots_candidate, slot_from_completed_count,
 };
 use crate::meta::types::{BuildVariant, ItemSlot, MetaBuildData, count_to_f32};
 
@@ -312,6 +312,12 @@ fn alternative(db: &PatchDatabase, id: u32, share: f32) -> PageAlternative {
 }
 
 fn boots_slot(meta: &MetaBuildData, db: &PatchDatabase, map: GameMap) -> Option<PageSlot> {
+    if db
+        .champion_by_id(meta.champion_id)
+        .is_some_and(|champ| is_bootless_champion(&champ.key))
+    {
+        return None;
+    }
     let ids: BTreeSet<u32> = meta
         .slot_priors
         .get(&ItemSlot::Boots)

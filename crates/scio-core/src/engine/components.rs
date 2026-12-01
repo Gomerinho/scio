@@ -827,7 +827,9 @@ fn compute_context_urgency(
         };
         return (urgency, String::from("Bouclier / RM anti-AP"));
     }
-    if (has(FunctionalTag::AntiBurstAd) || s.armor >= 15.0) && threat.burst_ad >= 0.45 {
+    if (has(FunctionalTag::AntiBurstAd) || s.armor >= 15.0)
+        && (threat.burst_ad >= 0.45 || threat.physical_share >= 0.60)
+    {
         let urgency = if has(FunctionalTag::AntiBurstAd) {
             0.90
         } else {

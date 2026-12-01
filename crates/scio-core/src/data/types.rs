@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -420,7 +420,6 @@ impl PatchDatabase {
             return Ok(());
         }
 
-        let target_groups: BTreeSet<ExclusivityGroup> = entry.exclusivity.iter().copied().collect();
         for &owned_id in owned_ids {
             if self.is_recipe_component(item_id, owned_id) {
                 continue;
@@ -429,7 +428,7 @@ impl PatchDatabase {
                 && let Some(&group) = owned
                     .exclusivity
                     .iter()
-                    .find(|group| target_groups.contains(group))
+                    .find(|group| entry.exclusivity.contains(group))
             {
                 return Err(PurchaseRejection::ExclusivityConflict { owned_id, group });
             }

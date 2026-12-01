@@ -440,7 +440,7 @@ fn compute_burst_ad(is_assassin: bool, phys_share: f32, s: &NormalizedStats) -> 
     }
     let base = if is_assassin { 0.45 } else { 0.10 };
     let from_items = (s.lethality / 25.0)
-        .mul_add(0.55, (s.ad / 160.0) * 0.35)
+        .mul_add(0.55, (s.ad / 160.0).mul_add(0.35, s.crit_chance * 0.25))
         .clamp(0.0, 0.85);
     (base + from_items).min(1.0) * phys_share.max(0.5)
 }
