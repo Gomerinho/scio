@@ -21,6 +21,7 @@ import {
   toggleOverlayWindow,
 } from "./ipc";
 import { saveBuildChoice } from "./ipc-build";
+import { importSummonerSpells } from "./ipc-draft";
 import { DEFAULT_BUILD_CHOICE } from "./ipc-defaults";
 import {
   attachDerivedEffects,
@@ -37,6 +38,7 @@ import type {
   ChampSelectBundle,
   DataSourceMode,
   DataSyncStatus,
+  DraftCoach,
   ImportItemSetRequest,
   ImportRunesRequest,
   MatchAdviceEnvelope,
@@ -64,7 +66,7 @@ export interface ScioStore {
   readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
   readonly opponentOverride: Accessor<string | null>;
   readonly roleOverride: Accessor<PoolRoleKey | null>;
-  readonly importedItemSetKey: Accessor<string | null>;
+  readonly draftCoach: Accessor<DraftCoach | null>;
   readonly importingItemSet: Accessor<boolean>;
   readonly championNames: Accessor<readonly string[]>;
   readonly secretStatus: Accessor<SecretStatus>;
@@ -81,7 +83,8 @@ export interface ScioStore {
   readonly selectRoleOverride: (role: PoolRoleKey | null) => void;
   readonly selectBuildPage: (championId: number, pageId: string) => void;
   readonly importRunes: (request: ImportRunesRequest) => Promise<void>;
-  readonly importItemSet: (request: ImportItemSetRequest, importKey: string) => Promise<boolean>;
+  readonly importItemSet: (request: ImportItemSetRequest) => Promise<boolean>;
+  readonly importSpells: (spells: readonly [number, number], expectedChampionId: number) => Promise<void>;
   readonly rerollAugments: () => Promise<void>;
   readonly updateConfig: (next: AppConfig) => Promise<void>;
   readonly setOverlayMode: (mode: OverlayInteractionMode) => Promise<void>;
@@ -104,13 +107,11 @@ async function runSyncPatch(s: StoreSignals): Promise<void> {
 async function runImportItemSet(
   s: StoreSignals,
   request: ImportItemSetRequest,
-  importKey: string,
 ): Promise<boolean> {
   s.setError(null);
   s.setImportingItemSet(true);
   try {
     s.setSnapshot(await importItemSet(request));
-    s.setImportedItemSetKey(importKey);
     return true;
   } catch (err: unknown) {
     s.setError(errorMessage(err));
@@ -162,7 +163,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     champSelectBundle: s.champSelectBundle,
     opponentOverride: s.opponentOverride,
     roleOverride: s.roleOverride,
-    importedItemSetKey: s.importedItemSetKey,
+    draftCoach: s.draftCoach,
     importingItemSet: s.importingItemSet,
     championNames: s.championNames,
     secretStatus: s.secretStatus,
@@ -172,7 +173,6 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     loadScenario: (scenario) => {
       s.setOpponentOverride(null);
       s.setRoleOverride(null);
-      s.setImportedItemSetKey(null);
       ai.cancelAiMatchRequests();
       return runSnap(s, () => selectMockScenario(scenario));
     },
@@ -191,7 +191,8 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     selectRoleOverride: (role) => { s.setRoleOverride(role); },
     selectBuildPage: (championId, pageId) => { saveChoice(s, { championId, pageId, targetItemId: null }); },
     importRunes: (request) => runSnap(s, () => importRunes(request)),
-    importItemSet: (request, importKey) => runImportItemSet(s, request, importKey),
+    importItemSet: (request) => runImportItemSet(s, request),
+    importSpells: (spells, id) => runSnap(s, () => importSummonerSpells(spells, id)),
     rerollAugments: () => runSnap(s, rerollMockAugments),
     updateConfig: (next) => runGuarded(s, async () => { s.setConfig(await persistConfig(next)); }),
     setOverlayMode: (mode) => runGuarded(s, async () => { s.setOverlayStatus(await setOverlayInteractionMode(mode)); }),
@@ -213,7 +214,7 @@ export function createScioStore(): ScioStore {
   const [champSelectBundle, setChampSelectBundle] = createSignal<ChampSelectBundle | null>(null);
   const [opponentOverride, setOpponentOverride] = createSignal<string | null>(null);
   const [roleOverride, setRoleOverride] = createSignal<PoolRoleKey | null>(null);
-  const [importedItemSetKey, setImportedItemSetKey] = createSignal<string | null>(null);
+  const [draftCoach, setDraftCoach] = createSignal<DraftCoach | null>(null);
   const [importingItemSet, setImportingItemSet] = createSignal(false);
   const [championNames, setChampionNames] = createSignal<readonly string[]>([]);
   const [secretStatus, setSecretStatus] = createSignal<SecretStatus>(DEFAULT_SECRET_STATUS);
@@ -242,8 +243,8 @@ export function createScioStore(): ScioStore {
     setOpponentOverride,
     roleOverride,
     setRoleOverride,
-    importedItemSetKey,
-    setImportedItemSetKey,
+    draftCoach,
+    setDraftCoach,
     importingItemSet,
     setImportingItemSet,
     championNames,

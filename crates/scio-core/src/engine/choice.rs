@@ -89,6 +89,7 @@ mod tests {
                 allies: Vec::new(),
                 enemies: Vec::new(),
                 bans: Vec::new(),
+                ..ChampSelectState::default()
             }),
             ..AppSnapshot::default()
         }

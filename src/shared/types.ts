@@ -35,6 +35,16 @@ export type {
   TeamGoldSummary,
 } from "./decision-types";
 export type {
+  AdaptedRunePage,
+  BanSuggestion,
+  BenchPick,
+  ChampSelectState,
+  DraftPick,
+  DraftCoach,
+  ImportedRunes,
+  PoolPick,
+} from "./draft-types";
+export type {
   AugmentEntry,
   AugmentSynergy,
   BuildInsight,
@@ -51,6 +61,7 @@ export type {
 
 import type { OfferedCard } from "./decision-types";
 import type { InGameTempo } from "./tempo-types";
+import type { ChampSelectState } from "./draft-types";
 
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
 
@@ -64,11 +75,14 @@ export type GameMode =
 export type MockScenarioId =
   | "idle"
   | "champSelectRanked"
+  | "champSelectAram"
   | "inGameRift"
   | "inGameAram"
   | "inGameMayhem";
 
 export type EloBracket = "emeraldPlus" | "gold" | "allRanks";
+
+export type FlashKey = "d" | "f";
 
 export type DataSourceMode = "live" | "mock";
 
@@ -92,27 +106,6 @@ export type SkillKey = "Q" | "W" | "E" | "R";
 export type ItemSlot = "boots" | "slot1" | "slot2" | "slot3" | "slot4" | "slot5";
 
 export type PoolRoleKey = "top" | "jungle" | "mid" | "bottom" | "support";
-
-export interface DraftPick {
-  readonly role: string;
-  readonly champion: string;
-  readonly isLocalPlayer: boolean;
-}
-
-export interface ChampSelectState {
-  readonly localChampion: string;
-  readonly localChampionId: number;
-  readonly assignedRole: string;
-  readonly detectedOpponent: string;
-  readonly detectedOpponentId: number | null;
-  readonly runePageName: string;
-  readonly runesImported: boolean;
-  readonly itemSetName: string;
-  readonly itemSetImported: boolean;
-  readonly allies: readonly DraftPick[];
-  readonly enemies: readonly DraftPick[];
-  readonly bans: readonly string[];
-}
 
 export interface ItemSnapshot {
   readonly id: number;
@@ -261,6 +254,7 @@ export interface AppConfig {
   readonly autoHideMainOnGameStart: boolean;
   readonly autoCheckUpdates: boolean;
   readonly dataSource: DataSourceMode;
+  readonly flashKey: FlashKey;
   readonly lcuLockfilePath: string;
   readonly championPool: ChampionPoolConfig;
   readonly hotkeys: HotkeyConfig;

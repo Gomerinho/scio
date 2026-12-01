@@ -1,9 +1,12 @@
+pub mod item_set_sync;
 pub mod item_sets;
 pub mod lockfile;
 pub mod post_game;
+pub mod records;
+pub mod spells;
 pub mod types;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -16,6 +19,8 @@ use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
 use crate::lcu::post_game::{EOG_ENDPOINT, EogWire, HISTORY_ENDPOINT, HistoryWire};
+use crate::lcu::records::{PersonalRecord, parse_personal_records};
+use crate::lcu::spells::{launch_imminent, local_spells, validate_spells};
 use crate::lcu::types::{
     LcuAction, LcuChampSelectSession, LcuCurrentSummoner, LcuGameflowSession, LcuPerkPage,
     LcuPerkPageWrite, LcuTeamMember,
@@ -35,7 +40,7 @@ pub enum LcuPollResult {
     },
     ChampSelect {
         game_mode: GameMode,
-        state: ChampSelectState,
+        state: Box<ChampSelectState>,
     },
     InProgress {
         game_mode: Option<GameMode>,
@@ -205,7 +210,7 @@ impl LcuClient {
                 {
                     Ok(Some(cs)) => LcuPollResult::ChampSelect {
                         game_mode,
-                        state: normalize_champ_select(&cs, game_mode, db),
+                        state: Box::new(normalize_champ_select(&cs, game_mode, db, now_epoch_ms())),
                     },
                     _ => LcuPollResult::Client {
                         game_mode: session_mode,
@@ -297,6 +302,47 @@ impl LcuClient {
             });
         }
         Ok(formatted_name)
+    }
+
+    pub async fn import_summoner_spells(&mut self, spells: [u32; 2]) -> Result<(), CoreError> {
+        validate_spells(spells)?;
+        let lockfile = self
+            .refresh_lockfile()
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            })?;
+        let endpoint = "/lol-champ-select/v1/session/my-selection";
+        let body = format!(r#"{{"spell1Id":{},"spell2Id":{}}}"#, spells[0], spells[1]);
+        let resp = self
+            .send_lcu(&lockfile, HttpMethod::Patch, endpoint, Some(&body))
+            .await?;
+        if !(200..300).contains(&resp.status) {
+            return Err(CoreError::Http {
+                url: endpoint.to_owned(),
+                message: format!("import des sorts refusé ({})", resp.status),
+            });
+        }
+        Ok(())
+    }
+
+    pub async fn personal_records(&mut self) -> Result<BTreeMap<u32, PersonalRecord>, CoreError> {
+        let lockfile = self
+            .refresh_lockfile()
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            })?;
+        let endpoint =
+            "/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=49";
+        let resp = self
+            .send_lcu(&lockfile, HttpMethod::Get, endpoint, None)
+            .await?;
+        if !(200..300).contains(&resp.status) {
+            return Err(CoreError::Http {
+                url: endpoint.to_owned(),
+                message: format!("historique de parties indisponible ({})", resp.status),
+            });
+        }
+        parse_personal_records(&resp.body)
     }
 
     pub async fn import_item_sets(
@@ -420,6 +466,7 @@ pub fn normalize_champ_select(
     session: &LcuChampSelectSession,
     mode: GameMode,
     db: Option<&PatchDatabase>,
+    now_ms: u64,
 ) -> ChampSelectState {
     let flat_actions: Vec<&LcuAction> = session.actions.iter().flatten().collect();
     let default_role = default_role_for_mode(mode);
@@ -458,6 +505,15 @@ pub fn normalize_champ_select(
         allies,
         enemies,
         bans,
+        bench: session
+            .bench_champions
+            .iter()
+            .map(|bench| bench.champion_id)
+            .filter(|&id| id > 0)
+            .collect(),
+        spells: local_spells(session),
+        launch_imminent: launch_imminent(session.timer.as_ref(), now_ms),
+        imported_runes: None,
     }
 }
 
@@ -601,7 +657,7 @@ fn build_rune_page_label(local_champ: &str, opponent: &str) -> String {
     format!("Scio • {local_champ} vs {opponent}")
 }
 
-pub(crate) fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u32>, CoreError> {
+pub fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u32>, CoreError> {
     if page.primary_style_id == 0
         || page.sub_style_id == 0
         || page.primary_style_id == page.sub_style_id

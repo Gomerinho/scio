@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -5,12 +6,13 @@ use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::LocalApiClient;
 use crate::lcu::item_sets::LcuItemSetPayload;
-use crate::lcu::{LcuClient, LcuPollResult};
+use crate::lcu::records::PersonalRecord;
+use crate::lcu::{LcuClient, LcuPollResult, collect_valid_perks};
 use crate::live_client::{LiveClientConnector, LivePollResult};
 use crate::memory::{HistoryGame, MatchOutcome, PostGame};
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{
-    AppPhase, AppSnapshot, ChampSelectState, GameMode, MockScenarioId, StateMachine,
+    AppPhase, AppSnapshot, ChampSelectState, GameMode, ImportedRunes, MockScenarioId, StateMachine,
 };
 
 const IN_GAME_MISS_GRACE_TICKS: u8 = 2;
@@ -22,7 +24,7 @@ pub struct LiveConnectorCoordinator {
     last_lcu_mode: Option<GameMode>,
     in_game_miss_streak: u8,
     live_outcome: MatchOutcome,
-    imported_rune_key: Option<(u32, Option<u32>, String)>,
+    imported_rune_key: Option<ImportedRunes>,
     imported_item_set_key: Option<(u32, String)>,
 }
 
@@ -151,7 +153,7 @@ impl LiveConnectorCoordinator {
                 self.last_lcu_mode = Some(game_mode);
                 self.live
                     .set_champ_select_champion(extract_champ_select_champion(&state));
-                self.champ_select_snapshot(game_mode, state)
+                self.champ_select_snapshot(game_mode, *state)
             }
         }
     }
@@ -161,12 +163,14 @@ impl LiveConnectorCoordinator {
         game_mode: GameMode,
         mut state: ChampSelectState,
     ) -> AppSnapshot {
-        if let Some((champ_id, opp_id, page_name)) = &self.imported_rune_key
-            && *champ_id == state.local_champion_id
-            && *opp_id == state.detected_opponent_id
-        {
-            state.runes_imported = true;
-            state.rune_page_name.clone_from(page_name);
+        if let Some(imported) = &self.imported_rune_key {
+            if imported.champion_id == state.local_champion_id
+                && imported.opponent_id == state.detected_opponent_id
+            {
+                state.runes_imported = true;
+                state.rune_page_name.clone_from(&imported.page_name);
+            }
+            state.imported_runes = Some(imported.clone());
         }
         if let Some((champ_id, set_name)) = &self.imported_item_set_key
             && *champ_id == state.local_champion_id
@@ -195,14 +199,25 @@ impl LiveConnectorCoordinator {
         current_cs: Option<&ChampSelectState>,
     ) -> Result<String, CoreError> {
         let imported_name = self.lcu.import_runes(page).await?;
-        self.imported_rune_key = current_cs.map(|cs| {
-            (
-                cs.local_champion_id,
-                cs.detected_opponent_id,
-                imported_name.clone(),
-            )
+        self.imported_rune_key = current_cs.map(|cs| ImportedRunes {
+            champion_id: cs.local_champion_id,
+            opponent_id: cs.detected_opponent_id,
+            page_name: imported_name.clone(),
+            perk_ids: collect_valid_perks(page).unwrap_or_default(),
         });
         Ok(imported_name)
+    }
+
+    pub async fn import_summoner_spells(&mut self, spells: [u32; 2]) -> Result<(), CoreError> {
+        self.lcu.import_summoner_spells(spells).await
+    }
+
+    pub async fn personal_records(&mut self) -> Result<BTreeMap<u32, PersonalRecord>, CoreError> {
+        self.lcu.personal_records().await
+    }
+
+    pub fn forget_item_set_import(&mut self) {
+        self.imported_item_set_key = None;
     }
 
     pub async fn import_item_sets(
@@ -337,6 +352,7 @@ mod tests {
                 HttpMethod::Get => "GET",
                 HttpMethod::Post => "POST",
                 HttpMethod::Put => "PUT",
+                HttpMethod::Patch => "PATCH",
                 HttpMethod::Delete => "DELETE",
             }
             .to_owned();
@@ -1185,6 +1201,74 @@ mod tests {
         let body = put.body.ok_or(CoreError::OfflineCacheUnavailable)?;
         assert!(body.contains(r#""uid":"perso-1""#) && body.contains(SCIO_ITEM_SET_UID));
         assert!(!body.contains("Scio • Old"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn spell_import_patches_exactly_two_keys_and_rejects_invalid_pairs()
+    -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let lockfile = dir.path().join("lockfile");
+        std::fs::write(&lockfile, "LeagueClient:99:55555:pw:https")?;
+        let api = Arc::new(FakeLocalApi::default());
+        api.set(
+            "PATCH",
+            "https://127.0.0.1:55555/lol-champ-select/v1/session/my-selection",
+            204,
+            "",
+        );
+        let mut coord =
+            LiveConnectorCoordinator::new(Arc::<FakeLocalApi>::clone(&api), Some(lockfile), None);
+
+        for invalid in [[0, 14], [4, 0], [4, 4]] {
+            assert!(matches!(
+                coord.import_summoner_spells(invalid).await,
+                Err(CoreError::InvalidSummonerSpells { .. })
+            ));
+        }
+        assert!(api.calls().is_empty());
+
+        coord.import_summoner_spells([4, 14]).await?;
+        let calls = api.calls();
+        assert!(matches!(calls.as_slice(), [call] if call.method == "PATCH"
+                && call.body.as_deref() == Some(r#"{"spell1Id":4,"spell2Id":14}"#)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn imported_runes_keep_their_champion_after_a_champion_change() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let lockfile = dir.path().join("lockfile");
+        std::fs::write(&lockfile, "LeagueClient:99:55556:secret:https")?;
+        let api = Arc::new(FakeLocalApi::default());
+        seed_champ_select_routes(&api, 55556, 420);
+        seed_rune_routes(&api, 55556);
+        let db = mini_db();
+        let mut coord =
+            LiveConnectorCoordinator::new(Arc::<FakeLocalApi>::clone(&api), Some(lockfile), None);
+        let before = coord
+            .poll_next(StateMachine::default().snapshot(), Some(&db))
+            .await;
+        let _ = coord
+            .import_runes(&sample_rune_page(), before.champ_select.as_ref())
+            .await?;
+
+        api.set(
+            "GET",
+            "https://127.0.0.1:55556/lol-champ-select/v1/session",
+            200,
+            r#"{"localPlayerCellId":2,"myTeam":[{"cellId":2,"championId":234,"assignedPosition":"middle"}],"theirTeam":[{"cellId":7,"championId":134,"assignedPosition":"middle"}],"actions":[]}"#,
+        );
+        let after = coord.poll_next(&before, Some(&db)).await;
+        let cs = after
+            .champ_select
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert!(!cs.runes_imported);
+        let imported = cs
+            .imported_runes
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(imported.champion_id, 103);
+        assert_eq!(imported.perk_ids.len(), 9);
         Ok(())
     }
 }

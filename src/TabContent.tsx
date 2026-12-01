@@ -7,7 +7,7 @@ import { DebriefView } from "./post-game/DebriefView";
 import { SettingsView } from "./settings/SettingsView";
 import type { Memory } from "./shared/memory";
 import type { ScioStore, Updater } from "./shared/store";
-import type { RunePageRecommendation } from "./shared/types";
+import type { FlashKey, RunePageRecommendation } from "./shared/types";
 
 function importChampSelectRunes(store: ScioStore, page: RunePageRecommendation | null): void {
   void store.importRunes({
@@ -21,17 +21,21 @@ function importChampSelectRunes(store: ScioStore, page: RunePageRecommendation |
 function importChampSelectItemSet(
   store: ScioStore,
   pageId: string | null,
-  importKey: string,
 ): Promise<boolean> {
-  return store.importItemSet(
-    {
-      pageId,
-      opponentOverride: store.opponentOverride(),
-      roleOverride: store.roleOverride(),
-      expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
-    },
-    importKey,
-  );
+  return store.importItemSet({
+    pageId,
+    opponentOverride: store.opponentOverride(),
+    roleOverride: store.roleOverride(),
+    expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
+  });
+}
+
+function importChampSelectSpells(store: ScioStore, spells: readonly [number, number]): void {
+  void store.importSpells(spells, store.champSelectBundle()?.meta.championId ?? 0);
+}
+
+function setFlashKey(store: ScioStore, flashKey: FlashKey): void {
+  void store.updateConfig({ ...store.config(), flashKey });
 }
 
 export function TabContent(props: {
@@ -54,7 +58,8 @@ export function TabContent(props: {
           opponentOverride={props.store.opponentOverride()}
           roleOverride={props.store.roleOverride()}
           choicePageId={props.store.buildChoice().pageId}
-          importedItemSetKey={props.store.importedItemSetKey()}
+          flashKey={props.store.config().flashKey}
+          draftCoach={props.store.draftCoach()}
           importingItemSet={props.store.importingItemSet()}
           personalStats={props.memory.stats().rift}
           isLoadingScreen={isLoading()}
@@ -62,7 +67,9 @@ export function TabContent(props: {
           onSelectRole={(role) => { props.store.selectRoleOverride(role); }}
           onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
           onImportRunes={(page) => { importChampSelectRunes(props.store, page); }}
-          onImportItemSet={(pageId, key) => importChampSelectItemSet(props.store, pageId, key)}
+          onImportItemSet={(pageId) => importChampSelectItemSet(props.store, pageId)}
+          onSetFlashKey={(key) => { setFlashKey(props.store, key); }}
+          onImportSpells={(spells) => { importChampSelectSpells(props.store, spells); }}
         />
       </Match>
       <Match when={props.tab === "overlay"}>

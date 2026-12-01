@@ -8,8 +8,9 @@ import {
 } from "./ipc";
 import { fetchBuildChoice, subscribeBuildChoice } from "./ipc-build";
 import { fetchAiMatchAdvice } from "./ipc-ai";
+import { attachDraftEffect } from "./draft-effect";
 import type {
-  AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSyncStatus,
+  AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSyncStatus, DraftCoach,
   MatchAdviceEnvelope, MatchDecision, OverlayStatus, PoolRoleKey, SecretStatus,
 } from "./types";
 
@@ -34,8 +35,8 @@ export interface StoreSignals {
   readonly setOpponentOverride: Setter<string | null>;
   readonly roleOverride: Accessor<PoolRoleKey | null>;
   readonly setRoleOverride: Setter<PoolRoleKey | null>;
-  readonly importedItemSetKey: Accessor<string | null>;
-  readonly setImportedItemSetKey: Setter<string | null>;
+  readonly draftCoach: Accessor<DraftCoach | null>;
+  readonly setDraftCoach: Setter<DraftCoach | null>;
   readonly importingItemSet: Accessor<boolean>;
   readonly setImportingItemSet: Setter<boolean>;
   readonly championNames: Accessor<readonly string[]>;
@@ -125,7 +126,6 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
 
 function resetChampSelectState(s: StoreSignals, clearOverrides: boolean): void {
   s.setChampSelectBundle(null);
-  s.setImportedItemSetKey(null);
   if (clearOverrides) {
     s.setOpponentOverride(null);
     s.setRoleOverride(null);
@@ -136,7 +136,7 @@ function attachChampSelectEffect(s: StoreSignals): void {
   let csSeq = 0;
   let lastChampSelectChamp = 0;
   const prefsKey = createMemo(
-    () => `${s.config().eloBracket}:${JSON.stringify(s.config().championPool)}`,
+    () => `${s.config().eloBracket}:${s.config().flashKey}:${JSON.stringify(s.config().championPool)}`,
   );
   const champId = createMemo((): number => {
     const snap = s.snapshot();
@@ -148,7 +148,9 @@ function attachChampSelectEffect(s: StoreSignals): void {
       return null;
     }
     const cs = snap.champSelect;
-    return `${snap.gameMode ?? ""}|${String(cs.localChampionId)}|${cs.assignedRole}|${String(cs.detectedOpponentId ?? "")}|${cs.detectedOpponent}`;
+    const enemies = cs.enemies.map((p) => p.champion).join(",");
+    const imported = String(cs.importedRunes?.championId ?? "");
+    return `${snap.gameMode ?? ""}|${String(cs.localChampionId)}|${cs.assignedRole}|${String(cs.detectedOpponentId ?? "")}|${cs.detectedOpponent}|${enemies}|${cs.spells.join(",")}|${imported}`;
   });
 
   createEffect(() => {
@@ -227,6 +229,7 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
   });
 
   attachChampSelectEffect(s);
+  attachDraftEffect(s);
   return attachAiMatchEffect(s);
 }
 

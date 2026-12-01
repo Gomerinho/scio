@@ -4,12 +4,14 @@ pub mod mayhem;
 pub mod opgg;
 pub mod types;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::config::EloBracket;
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
@@ -18,8 +20,8 @@ use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
 use crate::meta::opgg::OpGgProvider;
 use crate::meta::types::{
-    AugmentSynergy, BuildVariant, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaBuildData,
-    MetaQuery, MetaSource, elo_tier_slug, weighted_meta_score,
+    AugmentSynergy, BuildVariant, ChampionMatchups, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION,
+    MetaBuildData, MetaQuery, MetaSource, WinRateStat, elo_tier_slug, weighted_meta_score,
 };
 use crate::{is_file_fresh, sanitize_patch_slug};
 
@@ -66,6 +68,19 @@ impl MetaService {
     pub const fn with_cache_ttl(mut self, ttl: Duration) -> Self {
         self.cache_ttl = ttl;
         self
+    }
+
+    pub async fn fetch_matchups(
+        &self,
+        champion_id: u32,
+        role: LaneRole,
+        elo: EloBracket,
+    ) -> Result<ChampionMatchups, CoreError> {
+        self.opgg.fetch_matchups(champion_id, role, elo).await
+    }
+
+    pub async fn fetch_aram_win_rates(&self) -> Result<BTreeMap<u32, WinRateStat>, CoreError> {
+        self.opgg.fetch_aram_win_rates().await
     }
 
     #[must_use]
@@ -789,6 +804,27 @@ mod tests {
         assert_eq!(merged.source, MetaSource::Lolalytics);
         assert_eq!(merged.summoner_spells, Some([4, 14]));
         assert_eq!(merged.counters.first().map(|c| c.champion_id), Some(517));
+        Ok(())
+    }
+
+    #[test]
+    fn matchups_are_not_truncated_and_aram_stats_skip_null_entries() -> Result<(), CoreError> {
+        let counters: Vec<String> = (1..=15)
+            .map(|id| format!(r#"{{"champion_id":{id},"play":100,"win":45}}"#))
+            .collect();
+        let raw = format!(
+            r#"{{"data":{{"summary":{{"average_stats":{{"win_rate":0.5,"play":9000}}}},"counters":[{}]}}}}"#,
+            counters.join(",")
+        );
+        let matchups = OpGgProvider::parse_matchups(&raw, 103)?;
+        assert_eq!((matchups.matchups.len(), matchups.games), (15, 9000));
+        assert!(matchups.matchups.iter().all(|m| m.win_rate < 0.5));
+
+        let aram = OpGgProvider::parse_aram_win_rates(
+            r#"{"data":[{"id":1,"average_stats":{"play":500,"win_rate":0.53}},{"id":2,"average_stats":null}]}"#,
+        )?;
+        assert_eq!(aram.len(), 1);
+        assert_eq!(aram.get(&1).map(|stat| stat.games), Some(500));
         Ok(())
     }
 

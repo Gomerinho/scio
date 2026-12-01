@@ -16,6 +16,7 @@ pub enum HttpMethod {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -175,6 +176,7 @@ impl LocalApiClient for LoopbackHttpClient {
                 HttpMethod::Get => self.client.get(parsed_url),
                 HttpMethod::Post => self.client.post(parsed_url),
                 HttpMethod::Put => self.client.put(parsed_url),
+                HttpMethod::Patch => self.client.patch(parsed_url),
                 HttpMethod::Delete => self.client.delete(parsed_url),
             };
             if let Some((user, pass)) = auth_owned {

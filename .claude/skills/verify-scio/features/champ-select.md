@@ -11,6 +11,9 @@ Pendant la sélection, l'utilisateur voit son matchup, corrige rôle et vis-à-v
 - `cs-runes` choisit une page et l'importe.
 - `cs-build` choisit une page de build et importe le set d'items.
 - `cs-counters` liste les counters du vis-à-vis.
+- `cs-coach` classe le champion pool selon la draft et suggère des bans.
+- `cs-spells` place Saut éclair sur D ou F et importe les sorts.
+- `cs-bench` classe le banc ARAM.
 
 ## How to get to it (user POV)
 
@@ -68,8 +71,27 @@ Preconditions: baseline, scénario `Veille`.
   $V capture cs-counters
   ```
 
+- **Draft Coach.** Ouvrir l'onglet (pool vide par défaut : le remplir dans Paramètres).
+  ```bash
+  $V click "Draft Coach"
+  $V wait "Besoins de ton équipe"
+  ```
+- **Sorts.** Passer Saut éclair sur F puis importer.
+  ```bash
+  $V click "Build & runes"
+  $V click "F"
+  $V click "Importer les sorts"
+  $V wait "✓ Sorts importés"
+  ```
+- **Banc.** Scénario ARAM.
+  ```bash
+  $V click "1b. Champ Select ARAM"
+  $V wait "Banc ARAM"
+  ```
+
 ## Gotchas
 
+- En Mock, aucune statistique OP.GG : le coach et le banc ne se basent que sur la composition, et aucun ban n'est suggéré.
 - Les imports sont simulés en Mock : rien n'est écrit dans un client LoL.
 - `Recommandée` (runes) et `Recommandé` (build) sont deux contrôles distincts, et le préfixe `Recommandé` est ambigu.
 - L'état `✓` est lié à la page active : en choisir une autre le retire.

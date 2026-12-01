@@ -3,10 +3,10 @@ import { createEffect, createMemo, createSignal, For, Show, type JSX } from "sol
 import { formatGamesCount, formatPickRate, formatWinRate, isLowSample } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { runeIconUrl, runeName } from "../shared/runes";
-import type { ChampSelectState, RunePageRecommendation } from "../shared/types";
+import type { AdaptedRunePage, ChampSelectState, RunePageRecommendation } from "../shared/types";
 
-function normalizeRunePageName(name: string): string {
-  return name.replace(/^Scio\s*[•-]\s*/iu, "").trim().toLowerCase();
+function samePerks(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((id, idx) => id === b[idx]);
 }
 
 function RuneIcon(props: { readonly id: number; readonly size: number; readonly class?: string }): JSX.Element {
@@ -89,7 +89,7 @@ function RuneMetricsBar(props: { readonly page: RunePageRecommendation }): JSX.E
 }
 
 function RuneVariantTabs(props: {
-  readonly pages: readonly RunePageRecommendation[];
+  readonly pages: readonly AdaptedRunePage[];
   readonly selectedIdx: number;
   readonly onSelect: (idx: number) => void;
 }): JSX.Element {
@@ -97,7 +97,7 @@ function RuneVariantTabs(props: {
     <Show when={props.pages.length > 1}>
       <div class="flex flex-wrap gap-1.5">
         <For each={props.pages}>
-          {(page, idx) => (
+          {(adapted, idx) => (
             <button
               type="button"
               class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-[11px] font-semibold transition-colors"
@@ -107,11 +107,11 @@ function RuneVariantTabs(props: {
               }}
               onClick={() => { props.onSelect(idx()); }}
             >
-              <Show when={page.selectedPerkIds[0]}>
+              <Show when={adapted.page.selectedPerkIds[0]}>
                 {(keystone) => <RuneIcon id={keystone()} size={16} />}
               </Show>
               <span>{idx() === 0 ? "Recommandée" : `Alt #${String(idx() + 1)}`}</span>
-              <span class="text-[10px] opacity-80 tabular-nums">{formatWinRate(page.winRate)}</span>
+              <span class="text-[10px] opacity-80 tabular-nums">{formatWinRate(adapted.page.winRate)}</span>
             </button>
           )}
         </For>
@@ -123,12 +123,12 @@ function RuneVariantTabs(props: {
 export function RuneCard(props: {
   readonly state: ChampSelectState;
   readonly resolvedRole: string;
-  readonly runePages: readonly RunePageRecommendation[];
+  readonly runePages: readonly AdaptedRunePage[];
   readonly onImportRunes: (page: RunePageRecommendation | null) => void;
 }): JSX.Element {
   const [selectedIdx, setSelectedIdx] = createSignal(0);
   const resetKey = createMemo(
-    () => `${String(props.state.localChampionId)}:${props.resolvedRole}:${props.runePages[0]?.name ?? ""}`,
+    () => `${String(props.state.localChampionId)}:${props.resolvedRole}:${props.runePages[0]?.page.name ?? ""}`,
   );
 
   createEffect(() => {
@@ -136,15 +136,19 @@ export function RuneCard(props: {
     setSelectedIdx(0);
   });
 
-  const activePage = (): RunePageRecommendation | null =>
+  const activeAdapted = (): AdaptedRunePage | null =>
     props.runePages[selectedIdx()] ?? props.runePages[0] ?? null;
+  const activePage = (): RunePageRecommendation | null => activeAdapted()?.page ?? null;
 
   const isImported = (): boolean => {
-    if (!props.state.runesImported) {
-      return false;
-    }
     const page = activePage();
-    return page === null || normalizeRunePageName(props.state.runePageName) === normalizeRunePageName(page.name);
+    const imported = props.state.importedRunes;
+    return (
+      props.state.runesImported &&
+      page !== null &&
+      imported !== null &&
+      samePerks(imported.perkIds, [...page.selectedPerkIds, ...page.statShardIds])
+    );
   };
 
   return (
@@ -167,6 +171,11 @@ export function RuneCard(props: {
           <>
             <RuneMetricsBar page={page()} />
             <RuneTrees page={page()} />
+            <For each={activeAdapted()?.adaptations ?? []}>
+              {(note) => (
+                <p class="rounded-sm bg-accent/15 px-2 py-1 text-[11px] font-semibold text-accent">{note}</p>
+              )}
+            </For>
           </>
         )}
       </Show>

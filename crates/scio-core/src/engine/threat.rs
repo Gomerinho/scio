@@ -656,7 +656,7 @@ fn kit_suppression_score(name: &str) -> f32 {
     }
 }
 
-fn kit_hard_cc_score(name: &str) -> f32 {
+pub(crate) fn kit_hard_cc_score(name: &str) -> f32 {
     match name {
         "leona" | "nautilus" | "amumu" | "sejuani" | "morgana" | "lissandra" | "alistar"
         | "maokai" | "rell" | "thresh" | "vi" => 0.80,
@@ -667,7 +667,7 @@ fn kit_hard_cc_score(name: &str) -> f32 {
     }
 }
 
-fn kit_poke_score(name: &str) -> f32 {
+pub(crate) fn kit_poke_score(name: &str) -> f32 {
     match name {
         "xerath" | "lux" | "jayce" | "varus" | "ziggs" | "velkoz" | "zoe" | "ezreal" | "hwei" => {
             0.82

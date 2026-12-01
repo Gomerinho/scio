@@ -1,15 +1,16 @@
-import { createMemo, For, Show, type JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 
 import { formatGamesCount, formatPickRate, formatWinRate, isLowSample } from "../shared/format";
 import { activePage, BuildPageBoard } from "../shared/BuildPageBoard";
 import { GameIcon } from "../shared/GameIcon";
-import { itemIconUrl, summonerIconById } from "../shared/icons";
-import { summonerSpellName } from "../shared/runes";
+import { itemIconUrl } from "../shared/icons";
+import { SpellsBlock } from "./SpellsBlock";
 import type {
   BuildInsight,
   BuildPage,
   ChampSelectBundle,
   ChampSelectState,
+  FlashKey,
   ResolvedItemRef,
   SkillKey,
 } from "../shared/types";
@@ -176,17 +177,14 @@ export function BuildOverviewCard(props: {
   readonly state: ChampSelectState;
   readonly bundle: ChampSelectBundle;
   readonly choicePageId: string | null;
-  readonly importedKey: string | null;
+  readonly flashKey: FlashKey;
   readonly importingItemSet: boolean;
   readonly onSelectPage: (pageId: string) => void;
-  readonly onImportItemSet: (pageId: string | null, importKey: string) => Promise<boolean>;
+  readonly onImportItemSet: (pageId: string | null) => Promise<boolean>;
+  readonly onSetFlashKey: (key: FlashKey) => void;
+  readonly onImportSpells: (spells: readonly [number, number]) => void;
 }): JSX.Element {
   const page = (): BuildPage | null => activePage(props.bundle.buildPages, props.choicePageId);
-  const importKey = createMemo(
-    () => `${String(props.state.localChampionId)}:${props.bundle.resolvedRole}:${String(props.bundle.opponentId ?? "")}`,
-  );
-  const isSetImported = (): boolean =>
-    props.state.itemSetImported && (props.importedKey === null || props.importedKey === importKey());
   const starters = (): readonly ResolvedItemRef[] => page()?.starterItems ?? props.bundle.starterItems;
   const summoners = (): readonly [number, number] | null => page()?.summonerSpells ?? props.bundle.meta.summonerSpells;
 
@@ -200,9 +198,9 @@ export function BuildOverviewCard(props: {
         <ImportButton
           importing={props.importingItemSet}
           disabled={props.importingItemSet || props.state.localChampionId === 0}
-          imported={isSetImported()}
+          imported={props.state.itemSetImported}
           pageCount={props.bundle.buildPages.length}
-          onImport={() => { void props.onImportItemSet(page()?.id ?? null, importKey()); }}
+          onImport={() => { void props.onImportItemSet(page()?.id ?? null); }}
         />
       </div>
       <Show when={page()}>
@@ -214,14 +212,14 @@ export function BuildOverviewCard(props: {
         </Show>
         <Show when={summoners()}>
           {(spells) => (
-            <div class="space-y-1.5">
-              <span class="scio-label">Sorts</span>
-              <div class="flex gap-1.5">
-                <For each={spells()}>
-                  {(id) => <GameIcon src={summonerIconById(id)} label={summonerSpellName(id)} size={40} title={summonerSpellName(id)} class="ring-1 ring-frame" />}
-                </For>
-              </div>
-            </div>
+            <SpellsBlock
+              spells={spells()}
+              currentSpells={props.state.spells}
+              flashKey={props.flashKey}
+              disabled={props.state.localChampionId === 0}
+              onSetFlashKey={props.onSetFlashKey}
+              onImport={props.onImportSpells}
+            />
           )}
         </Show>
         <Show when={props.bundle.meta.skillPriority.length > 0}>

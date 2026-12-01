@@ -1,0 +1,11 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -278,7 +278,7 @@
+                 reason: String::from("lockfile introuvable (client LoL fermé)"),
+             })?;
+         let endpoint = "/lol-champ-select/v1/session/my-selection";
+-        let body = format!(r#"{{"spell1Id":{},"spell2Id":{}}}"#, spells[0], spells[1]);
++        let body = format!(r#"{{"championId":103,"spell1Id":{},"spell2Id":{}}}"#, spells[0], spells[1]);
+         let resp = self
+             .send_lcu(&lockfile, HttpMethod::Patch, endpoint, Some(&body))
+             .await?;

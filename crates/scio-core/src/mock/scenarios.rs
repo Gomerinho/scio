@@ -409,9 +409,39 @@ pub(super) fn build_champ_select_ranked() -> AppSnapshot {
                 String::from("LeBlanc"),
                 String::from("Lulu"),
             ],
+            spells: [4, 14],
+            ..ChampSelectState::default()
         }),
         in_game: None,
         last_event_note: Some(String::from("Draft Ranked détectée — vis-à-vis Syndra")),
+    }
+}
+
+pub(super) fn build_champ_select_aram() -> AppSnapshot {
+    AppSnapshot {
+        phase: AppPhase::ChampSelect,
+        game_mode: Some(GameMode::Aram),
+        active_scenario: MockScenarioId::ChampSelectAram,
+        is_mock: true,
+        champ_select: Some(ChampSelectState {
+            local_champion: String::from("Jinx"),
+            local_champion_id: 222,
+            assigned_role: String::from("ARAM"),
+            detected_opponent: String::from("Composition adverse"),
+            rune_page_name: String::from("Scio • Jinx"),
+            allies: vec![
+                pick("ARAM", "Yasuo", false),
+                pick("ARAM", "Zed", false),
+                pick("ARAM", "Jinx", true),
+                pick("ARAM", "Kai'Sa", false),
+                pick("ARAM", "Yone", false),
+            ],
+            bench: vec![103, 516, 99, 111],
+            spells: [4, 32],
+            ..ChampSelectState::default()
+        }),
+        in_game: None,
+        last_event_note: Some(String::from("ARAM détecté — banc de champions disponible")),
     }
 }
 

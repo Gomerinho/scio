@@ -33,4 +33,6 @@ pub enum CoreError {
     Memory(#[from] rusqlite::Error),
     #[error("mémoire locale d'une version plus récente (v{found}, connue v{known})")]
     MemorySchemaTooNew { found: i64, known: i64 },
+    #[error("sorts d'invocateur invalides : {reason}")]
+    InvalidSummonerSpells { reason: String },
 }

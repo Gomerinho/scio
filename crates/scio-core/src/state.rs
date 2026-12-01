@@ -76,6 +76,7 @@ pub struct OverlayStatus {
 pub enum MockScenarioId {
     Idle,
     ChampSelectRanked,
+    ChampSelectAram,
     InGameRift,
     InGameAram,
     InGameMayhem,
@@ -90,6 +91,15 @@ pub struct DraftPick {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedRunes {
+    pub champion_id: u32,
+    pub opponent_id: Option<u32>,
+    pub page_name: String,
+    pub perk_ids: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChampSelectState {
     pub local_champion: String,
@@ -108,6 +118,14 @@ pub struct ChampSelectState {
     pub allies: Vec<DraftPick>,
     pub enemies: Vec<DraftPick>,
     pub bans: Vec<String>,
+    #[serde(default)]
+    pub bench: Vec<u32>,
+    #[serde(default)]
+    pub spells: [u32; 2],
+    #[serde(default)]
+    pub launch_imminent: bool,
+    #[serde(default)]
+    pub imported_runes: Option<ImportedRunes>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,10 +11,12 @@ COVERED=(
   crates/scio-core/src/lcu/mod.rs
   crates/scio-core/src/lcu/item_sets.rs
   crates/scio-core/src/lcu/types.rs
+  crates/scio-core/src/lcu/spells.rs
   crates/scio-core/src/connector.rs
   crates/scio-core/src/http.rs
   src-tauri/src/lib.rs
   src-tauri/src/connectors.rs
+  src-tauri/src/draft.rs
 )
 
 drift() {

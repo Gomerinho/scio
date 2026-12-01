@@ -38,6 +38,7 @@ const RUNES: Readonly<Record<number, readonly [string, string]>> = {
   8369: ["Premier coup", "styles/inspiration/firststrike/firststrike.png"],
   8429: ["Conditionnement", "styles/resolve/conditioning/conditioning.png"],
   8437: ["Poigne de l'immortel", "styles/resolve/graspoftheundying/graspoftheundying.png"],
+  8444: ["Second souffle", "styles/resolve/secondwind/secondwind.png"],
   8439: ["Après-coup", "styles/resolve/veteranaftershock/veteranaftershock.png"],
   8446: ["Démolition", "styles/resolve/demolish/demolish.png"],
   8451: ["Surcroissance", "styles/resolve/overgrowth/overgrowth.png"],

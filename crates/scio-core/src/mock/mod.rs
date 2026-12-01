@@ -1,7 +1,10 @@
 mod scenarios;
 
+use crate::lcu::collect_valid_perks;
+use crate::meta::types::RunePageRecommendation;
 use crate::state::{
-    AppSnapshot, EnemySpike, EnemySpikeAlert, EnemySpikeEffect, ItemSnapshot, MockScenarioId,
+    AppSnapshot, EnemySpike, EnemySpikeAlert, EnemySpikeEffect, ImportedRunes, ItemSnapshot,
+    MockScenarioId,
 };
 
 #[derive(Debug, Default)]
@@ -14,6 +17,7 @@ impl MockEngine {
         self.snapshot = match scenario {
             MockScenarioId::Idle => AppSnapshot::default(),
             MockScenarioId::ChampSelectRanked => scenarios::build_champ_select_ranked(),
+            MockScenarioId::ChampSelectAram => scenarios::build_champ_select_aram(),
             MockScenarioId::InGameRift => scenarios::build_in_game_rift(),
             MockScenarioId::InGameAram => scenarios::build_in_game_aram(),
             MockScenarioId::InGameMayhem => scenarios::build_in_game_mayhem(),
@@ -93,25 +97,37 @@ impl MockEngine {
         self.snapshot.clone()
     }
 
-    pub fn simulate_rune_import(&mut self) -> AppSnapshot {
-        self.simulate_rune_import_with_name(None)
-    }
-
-    pub fn simulate_rune_import_with_name(&mut self, custom_name: Option<&str>) -> AppSnapshot {
+    pub fn simulate_rune_import(&mut self, page: Option<&RunePageRecommendation>) -> AppSnapshot {
         let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
             return self.snapshot.clone();
         };
 
-        if let Some(name) = custom_name
-            && !name.trim().is_empty()
-        {
-            name.trim().clone_into(&mut champ_select.rune_page_name);
+        if let Some(name) = page.map(|p| p.name.trim()).filter(|name| !name.is_empty()) {
+            name.clone_into(&mut champ_select.rune_page_name);
         }
         champ_select.runes_imported = true;
+        champ_select.imported_runes = Some(ImportedRunes {
+            champion_id: champ_select.local_champion_id,
+            opponent_id: champ_select.detected_opponent_id,
+            page_name: champ_select.rune_page_name.clone(),
+            perk_ids: page
+                .and_then(|p| collect_valid_perks(p).ok())
+                .unwrap_or_default(),
+        });
         self.snapshot.last_event_note = Some(format!(
             "Runes importées (simulé) : {}",
             champ_select.rune_page_name
         ));
+        self.snapshot.clone()
+    }
+
+    pub fn simulate_summoner_spells_import(&mut self, spells: [u32; 2]) -> AppSnapshot {
+        let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
+            return self.snapshot.clone();
+        };
+
+        champ_select.spells = spells;
+        self.snapshot.last_event_note = Some(String::from("Sorts importés (simulé)"));
         self.snapshot.clone()
     }
 
@@ -169,7 +185,7 @@ mod tests {
         let champ = engine.load_scenario(MockScenarioId::ChampSelectRanked);
         assert_eq!(champ.phase, AppPhase::ChampSelect);
         assert_eq!(champ.game_mode, Some(GameMode::RankedSolo));
-        let imported = engine.simulate_rune_import();
+        let imported = engine.simulate_rune_import(None);
         assert!(imported.champ_select.is_some_and(|cs| cs.runes_imported));
 
         let rift = engine.load_scenario(MockScenarioId::InGameRift);

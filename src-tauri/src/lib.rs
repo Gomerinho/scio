@@ -2,6 +2,7 @@
 
 pub mod augment_watcher;
 pub mod connectors;
+pub mod draft;
 pub mod error;
 pub mod logging;
 pub mod memory;
@@ -26,12 +27,16 @@ use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::{IconManifest, icon_manifest};
 use scio_core::data::types::{AugmentEntry, GameMap, PatchDatabase};
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
+use scio_core::engine::draft::DraftThreats;
+use scio_core::engine::rune_adapt::adapt_rune_page;
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
     BuildChoice, ChampSelectBundle, ChampSelectContext, MatchDecision, build_champ_select_bundle,
     evaluate_match_for_target, meta_query_for_match, resolve_lane_role,
 };
 use scio_core::http::{AiHttpClient, HttpClient, JsonHttpClient, ReqwestHttpClient};
+use scio_core::lcu::collect_valid_perks;
+use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetSync};
 use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_scio_item_sets};
 use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::memory::recorder::MatchRecorder;
@@ -49,9 +54,9 @@ use scio_core::secrets::{
     SecretStatus, clear_api_key, load_secret_status, read_api_key, set_api_key,
 };
 use scio_core::state::{
-    AppPhase, AppSnapshot, ChampSelectState, GameMode, InGameState, MayhemAugmentSnapshot,
-    MayhemStateSnapshot, MockScenarioId, OverlayInteractionMode, OverlayStatus,
-    OverlayVisibilityState, StateMachine,
+    AppPhase, AppSnapshot, ChampSelectState, GameMode, ImportedRunes, InGameState,
+    MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId, OverlayInteractionMode,
+    OverlayStatus, OverlayVisibilityState, StateMachine,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -63,6 +68,7 @@ use crate::connectors::{
     build_coordinator, effective_data_source, meta_query_for_champ_select, optional_lockfile_path,
     spawn_patch_sync_loop, spawn_poller, sync_patch_now,
 };
+use crate::draft::DraftStatsCache;
 use crate::error::AppError;
 use crate::logging::LogGuard;
 use crate::window::hotkeys::{
@@ -121,12 +127,6 @@ impl OverlayRuntimeState {
     }
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct AutoItemSetState {
-    pub(crate) attempted_champion_id: Option<u32>,
-    pub(crate) in_flight: bool,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct ChampSelectBuildPin {
     pub(crate) query: MetaQuery,
@@ -146,7 +146,8 @@ pub(crate) struct AppRuntime {
     pub(crate) builtin_db: Arc<PatchDatabase>,
     pub(crate) patch_status: Option<DataSyncStatus>,
     pub(crate) last_lcu_patch_attempt: Option<String>,
-    pub(crate) auto_item_set: AutoItemSetState,
+    pub(crate) item_set_sync: ItemSetSync,
+    pub(crate) draft_overrides: (u32, DraftOverrides),
     pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant)>,
     pub(crate) champ_select_build: Option<ChampSelectBuildPin>,
     pub(crate) build_choice: BuildChoice,
@@ -167,6 +168,7 @@ pub struct AppController {
     pub(crate) sync_service: DataSyncService,
     pub(crate) patch_sync_lock: AsyncMutex<()>,
     meta_service: MetaService,
+    draft_stats: AsyncMutex<DraftStatsCache>,
 }
 
 impl AppController {
@@ -213,7 +215,8 @@ impl AppController {
                 builtin_db: Arc::new(builtin_fallback_db()),
                 patch_status,
                 last_lcu_patch_attempt: None,
-                auto_item_set: AutoItemSetState::default(),
+                item_set_sync: ItemSetSync::default(),
+                draft_overrides: (0, DraftOverrides::default()),
                 cached_meta: Vec::new(),
                 champ_select_build: None,
                 build_choice: BuildChoice::default(),
@@ -230,6 +233,7 @@ impl AppController {
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
             meta_service,
+            draft_stats: AsyncMutex::default(),
         })
     }
 
@@ -919,20 +923,21 @@ async fn get_champ_select_bundle(
     opponent_override: Option<String>,
     role_override: Option<LaneRole>,
 ) -> Result<ChampSelectBundle, String> {
-    let (cs_opt, mode, pool) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.champ_select.clone(),
-                snap.game_mode.unwrap_or(GameMode::RankedSolo),
-                rt.config.champion_pool.clone(),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
+    let (_, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
     let Some(cs) = cs_opt else {
         return Err(String::from("aucune sélection de champion active"));
     };
 
+    let flash_key = controller
+        .with_runtime(|rt| {
+            let overrides = DraftOverrides {
+                opponent: opponent_override.clone(),
+                role: role_override,
+            };
+            rt.draft_overrides = (cs.local_champion_id, overrides);
+            Ok(rt.config.flash_key)
+        })
+        .map_err(|err| err.to_string())?;
     let resolved = resolve_champ_select_context(
         &controller,
         &cs,
@@ -963,6 +968,7 @@ async fn get_champ_select_bundle(
         pool: &pool,
         opponent_override: opponent_override.as_deref(),
         role_override,
+        flash_key,
     };
     Ok(build_champ_select_bundle(
         &cs,
@@ -1135,12 +1141,9 @@ async fn import_runes(
     let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
 
     if is_mock {
-        let custom_name = req.page.as_ref().map(|p| p.name.clone());
         let snapshot = controller
             .with_runtime(|rt| {
-                let next = rt
-                    .mock
-                    .simulate_rune_import_with_name(custom_name.as_deref());
+                let next = rt.mock.simulate_rune_import(req.page.as_ref());
                 Ok(rt.machine.transition_to(next)?.clone())
             })
             .map_err(|err| err.to_string())?;
@@ -1170,6 +1173,12 @@ async fn import_runes(
         |active_cs| {
             active_cs.runes_imported = true;
             imported_name.clone_into(&mut active_cs.rune_page_name);
+            active_cs.imported_runes = Some(ImportedRunes {
+                champion_id: active_cs.local_champion_id,
+                opponent_id: active_cs.detected_opponent_id,
+                page_name: imported_name.clone(),
+                perk_ids: collect_valid_perks(&rune_page).unwrap_or_default(),
+            });
         },
     )?;
     info!(page = %imported_name, "page de runes importée sur clic explicite");
@@ -1332,8 +1341,11 @@ async fn resolve_rune_page_for_import(
         resolved.local_only,
     )
     .await?;
-    meta.rune_page
-        .ok_or_else(|| String::from("aucune page de runes recommandée disponible"))
+    let page = meta
+        .rune_page
+        .ok_or_else(|| String::from("aucune page de runes recommandée disponible"))?;
+    let threats = DraftThreats::for_draft(cs, &resolved.db, req.opponent_override.as_deref());
+    Ok(adapt_rune_page(&page, &threats).page)
 }
 
 #[tauri::command]
@@ -1575,6 +1587,8 @@ pub fn run() {
             get_ai_match_advice,
             get_ai_augment_advice,
             get_champ_select_bundle,
+            draft::get_draft_coach,
+            draft::import_summoner_spells,
             search_augments,
             get_augment_ranking,
             evaluate_mayhem_augments,
@@ -1621,6 +1635,7 @@ mod tests {
     use scio_core::http::{
         AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
     };
+    use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetSync};
     use scio_core::memory::recorder::MatchRecorder;
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
@@ -1629,7 +1644,7 @@ mod tests {
     use tokio::sync::Mutex as AsyncMutex;
 
     use super::{
-        AppController, AppRuntime, AutoItemSetState, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState,
+        AppController, AppRuntime, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState,
         resolve_cached_meta,
     };
     use crate::connectors::{
@@ -1679,7 +1694,8 @@ mod tests {
                 builtin_db: Arc::new(builtin_fallback_db()),
                 patch_status: None,
                 last_lcu_patch_attempt: None,
-                auto_item_set: AutoItemSetState::default(),
+                item_set_sync: ItemSetSync::default(),
+                draft_overrides: (0, DraftOverrides::default()),
                 cached_meta: Vec::new(),
                 champ_select_build: None,
                 build_choice: BuildChoice::default(),
@@ -1696,6 +1712,7 @@ mod tests {
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
             meta_service: MetaService::new(cache_dir, http),
+            draft_stats: AsyncMutex::default(),
         })
     }
 
@@ -1716,6 +1733,7 @@ mod tests {
                     allies: Vec::new(),
                     enemies: Vec::new(),
                     bans: Vec::new(),
+                    ..ChampSelectState::default()
                 });
                 let phase = if champ_select.is_some() {
                     AppPhase::ChampSelect
@@ -1736,10 +1754,14 @@ mod tests {
     fn finish_auto_import(controller: &AppController) -> Result<(), String> {
         controller
             .with_runtime(|rt| {
-                rt.auto_item_set.in_flight = false;
+                rt.item_set_sync.finish(true);
                 Ok(())
             })
             .map_err(|err| err.to_string())
+    }
+
+    fn claimed_champion(controller: &AppController) -> Option<u32> {
+        claim_auto_item_set_import(controller).map(|(key, _)| key.champion_id)
     }
 
     #[test]
@@ -1749,23 +1771,23 @@ mod tests {
             make_test_controller(http, std::env::temp_dir().join("scio_test_auto_item_set"))?;
 
         enter_live_champ_select(&controller, 103)?;
-        assert_eq!(claim_auto_item_set_import(&controller), Some(103));
-        assert_eq!(claim_auto_item_set_import(&controller), None);
+        assert_eq!(claimed_champion(&controller), Some(103));
+        assert_eq!(claimed_champion(&controller), None);
         finish_auto_import(&controller)?;
-        assert_eq!(claim_auto_item_set_import(&controller), None);
+        assert_eq!(claimed_champion(&controller), None);
 
         enter_live_champ_select(&controller, 16)?;
-        assert_eq!(claim_auto_item_set_import(&controller), Some(16));
+        assert_eq!(claimed_champion(&controller), Some(16));
         enter_live_champ_select(&controller, 103)?;
-        assert_eq!(claim_auto_item_set_import(&controller), None);
+        assert_eq!(claimed_champion(&controller), None);
         finish_auto_import(&controller)?;
-        assert_eq!(claim_auto_item_set_import(&controller), Some(103));
+        assert_eq!(claimed_champion(&controller), Some(103));
         finish_auto_import(&controller)?;
 
         enter_live_champ_select(&controller, 0)?;
-        assert_eq!(claim_auto_item_set_import(&controller), None);
+        assert_eq!(claimed_champion(&controller), None);
         enter_live_champ_select(&controller, 103)?;
-        assert_eq!(claim_auto_item_set_import(&controller), Some(103));
+        assert_eq!(claimed_champion(&controller), Some(103));
         Ok(())
     }
 
