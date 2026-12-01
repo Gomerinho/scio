@@ -7,11 +7,12 @@ import type { AppPhase, GameMode } from "./shared/types";
 import type { Updater } from "./shared/updater";
 import { UpdateBanner } from "./UpdateBanner";
 
-export type ActiveTab = "champSelect" | "overlay" | "settings";
+export type ActiveTab = "champSelect" | "overlay" | "debrief" | "settings";
 
 const TABS: readonly (readonly [ActiveTab, string])[] = [
   ["champSelect", "Champ Select"],
   ["overlay", "En jeu"],
+  ["debrief", "Débrief"],
   ["settings", "Paramètres"],
 ];
 

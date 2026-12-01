@@ -4,6 +4,7 @@ pub mod augment_watcher;
 pub mod connectors;
 pub mod error;
 pub mod logging;
+pub mod memory;
 pub mod ocr;
 pub mod updater;
 pub mod window;
@@ -33,6 +34,8 @@ use scio_core::engine::{
 use scio_core::http::{AiHttpClient, HttpClient, JsonHttpClient, ReqwestHttpClient};
 use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_scio_item_sets};
 use scio_core::lcu::types::ImportRunesRequest;
+use scio_core::memory::recorder::MatchRecorder;
+use scio_core::memory::store::MemoryStore;
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{
@@ -148,6 +151,7 @@ pub(crate) struct AppRuntime {
     pub(crate) champ_select_build: Option<ChampSelectBuildPin>,
     pub(crate) build_choice: BuildChoice,
     pub(crate) detected_augments: Option<DetectedAugments>,
+    pub(crate) recorder: MatchRecorder,
     pub(crate) _log_guard: Option<LogGuard>,
 }
 
@@ -157,6 +161,9 @@ pub struct AppController {
     pub(crate) coordinator: AsyncMutex<LiveConnectorCoordinator>,
     pub(crate) ai_coordinator: AsyncMutex<AiCoordinator>,
     ai_http: Arc<dyn JsonHttpClient>,
+    pub(crate) summary_http: Arc<dyn JsonHttpClient>,
+    pub(crate) summary_lock: AsyncMutex<()>,
+    pub(crate) memory: Mutex<Option<MemoryStore>>,
     pub(crate) sync_service: DataSyncService,
     pub(crate) patch_sync_lock: AsyncMutex<()>,
     meta_service: MetaService,
@@ -182,6 +189,9 @@ impl AppController {
             Arc::new(ReqwestHttpClient::new(Duration::from_secs(10))?);
         let ai_http: Arc<dyn JsonHttpClient> =
             Arc::new(AiHttpClient::new(Duration::from_millis(1_600))?);
+        let summary_http: Arc<dyn JsonHttpClient> =
+            Arc::new(AiHttpClient::new(memory::SUMMARY_HTTP_TIMEOUT)?);
+        let memory = memory::open_store(&config_path.with_file_name("memory.db"));
         let sync_service = DataSyncService::new(cache_dir.clone(), sync_http)?;
         let meta_service = MetaService::new(cache_dir, meta_http);
         let (patch_db, patch_status) = load_initial_cached_db(&sync_service);
@@ -208,11 +218,15 @@ impl AppController {
                 champ_select_build: None,
                 build_choice: BuildChoice::default(),
                 detected_augments: None,
+                recorder: MatchRecorder::default(),
                 _log_guard: log_guard,
             }),
             coordinator: AsyncMutex::new(coordinator),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             ai_http,
+            summary_http,
+            summary_lock: AsyncMutex::new(()),
+            memory: Mutex::new(memory),
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
             meta_service,
@@ -361,6 +375,7 @@ async fn save_config(
             rt.config = reloaded.clone();
             let snap = if mode_changed {
                 rt.active_data_source = reloaded.data_source;
+                rt.recorder.clear();
                 reset_overlay_runtime(rt);
                 Some(reset_machine_for_mode(
                     &mut rt.machine,
@@ -419,6 +434,7 @@ async fn set_data_source(
     let snapshot = controller
         .with_runtime(|rt| {
             rt.active_data_source = mode;
+            rt.recorder.clear();
             reset_overlay_runtime(rt);
             reset_machine_for_mode(&mut rt.machine, mode)
         })
@@ -515,7 +531,7 @@ async fn clear_ai_api_key(
     Ok(status)
 }
 
-fn resolve_active_db(
+pub(crate) fn resolve_active_db(
     controller: &AppController,
 ) -> Result<(EloBracket, String, Arc<PatchDatabase>, bool), String> {
     let (elo, mut patch, mut db, builtin, is_mock) = controller
@@ -703,13 +719,18 @@ async fn get_match_decision(controller: State<'_, AppController>) -> Result<Matc
 
     let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
     let choice = current_build_choice(&controller)?;
-    Ok(evaluate_match_for_target(
+    let decision = evaluate_match_for_target(
         &in_game,
         mode,
         &db,
         &meta,
         choice.selection(meta.champion_id),
-    ))
+    );
+    let _ = controller.with_runtime(|rt| {
+        rt.recorder.note_decision(&decision);
+        Ok(())
+    });
+    Ok(decision)
 }
 
 fn current_build_choice(controller: &AppController) -> Result<BuildChoice, String> {
@@ -718,8 +739,9 @@ fn current_build_choice(controller: &AppController) -> Result<BuildChoice, Strin
         .map_err(|err| err.to_string())
 }
 
-fn resolve_ai_runtime(
+pub(crate) fn resolve_ai_runtime(
     controller: &AppController,
+    http: &Arc<dyn JsonHttpClient>,
 ) -> Result<(AiConfig, Option<Box<dyn DecisionAdvisor>>), String> {
     let (ai_cfg, secrets_path, is_mock) = controller
         .with_runtime(|rt| {
@@ -732,14 +754,9 @@ fn resolve_ai_runtime(
         return Ok((ai_cfg, None));
     }
     let api_key = read_api_key(&secrets_path, ai_cfg.provider).ok().flatten();
-    let advisor = build_advisor(
-        &ai_cfg,
-        api_key.as_deref(),
-        Arc::clone(&controller.ai_http),
-        is_mock,
-    )
-    .ok()
-    .flatten();
+    let advisor = build_advisor(&ai_cfg, api_key.as_deref(), Arc::clone(http), is_mock)
+        .ok()
+        .flatten();
     Ok((ai_cfg, advisor))
 }
 
@@ -770,7 +787,7 @@ async fn get_ai_match_advice(
         choice.selection(meta.champion_id),
     );
     let ctx = build_match_context(&in_game, mode, &decision, &db);
-    let (ai_cfg, advisor) = resolve_ai_runtime(&controller)?;
+    let (ai_cfg, advisor) = resolve_ai_runtime(&controller, &controller.ai_http)?;
     let mut ai = controller.ai_coordinator.lock().await;
     ai.advise_match(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
         .await
@@ -819,7 +836,7 @@ async fn get_ai_augment_advice(
         rerolls_remaining,
         (&local, threat.as_ref(), &db),
     );
-    let (ai_cfg, advisor) = resolve_ai_runtime(&controller)?;
+    let (ai_cfg, advisor) = resolve_ai_runtime(&controller, &controller.ai_http)?;
     let mut ai = controller.ai_coordinator.lock().await;
     ai.advise_augments(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
         .await
@@ -1515,8 +1532,8 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub fn run() {
-    let result = tauri::Builder::default()
+fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             handle_second_instance(app, &args);
         }))
@@ -1531,6 +1548,10 @@ pub fn run() {
                 .with_handler(handle_global_shortcut)
                 .build(),
         )
+}
+
+pub fn run() {
+    let result = with_plugins(tauri::Builder::default())
         .on_window_event(handle_window_event)
         .setup(|app| setup_app(app))
         .invoke_handler(tauri::generate_handler![
@@ -1565,6 +1586,12 @@ pub fn run() {
             mock_advance_time,
             mock_simulate_back,
             mock_reroll_augments,
+            memory::get_latest_debrief,
+            memory::get_matchup_note,
+            memory::save_matchup_note,
+            memory::get_personal_stats,
+            memory::import_match_history,
+            memory::summarize_debrief,
             updater::check_for_update,
             updater::install_update
         ])
@@ -1594,6 +1621,7 @@ mod tests {
     use scio_core::http::{
         AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
     };
+    use scio_core::memory::recorder::MatchRecorder;
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;
@@ -1656,10 +1684,14 @@ mod tests {
                 champ_select_build: None,
                 build_choice: BuildChoice::default(),
                 detected_augments: None,
+                recorder: MatchRecorder::default(),
                 _log_guard: None,
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
+            summary_http: Arc::clone(&ai_http),
+            summary_lock: AsyncMutex::new(()),
+            memory: Mutex::new(None),
             ai_http,
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
