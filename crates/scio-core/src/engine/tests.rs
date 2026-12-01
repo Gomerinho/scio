@@ -4,9 +4,9 @@ use std::time::Instant;
 use crate::config::EloBracket;
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, ExclusivityGroup,
-    FunctionalTag, GameMap, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase,
-    ScalingCurve,
+    AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
+    ExclusivityGroup, FunctionalTag, GameMap, ItemEntry, ItemGold, ItemTier, MapMask,
+    NormalizedStats, PatchDatabase, ScalingCurve,
 };
 use crate::engine::build_pages::{
     ActivePage, BuildPage, PageAlternative, active_page, build_pages, find_page,
@@ -850,6 +850,7 @@ fn fixture_db() -> Result<PatchDatabase, CoreError> {
                     late: spec.scaling.2,
                 },
                 aram_modifiers: AramBalanceModifiers::default(),
+                base_stats: ChampionBaseStats::default(),
             };
             (spec.id, profile)
         })
@@ -1047,6 +1048,7 @@ fn make_in_game(
         active_timers: Vec::new(),
         spike_alerts: Vec::new(),
         timeline: Vec::new(),
+        champion_stats: None,
     }
 }
 
@@ -2454,6 +2456,7 @@ fn role_resolution_infers_champion_role_without_blind_mid_fallback() {
         damage_profile: DamageProfile::default(),
         scaling: ScalingCurve::default(),
         aram_modifiers: AramBalanceModifiers::default(),
+        base_stats: ChampionBaseStats::default(),
     };
     let (gnar_role, gnar_overridden) = resolve_lane_role(
         GameMode::NormalDraft,
@@ -2494,6 +2497,7 @@ fn role_resolution_infers_champion_role_without_blind_mid_fallback() {
         damage_profile: DamageProfile::default(),
         scaling: ScalingCurve::default(),
         aram_modifiers: AramBalanceModifiers::default(),
+        base_stats: ChampionBaseStats::default(),
     };
     let (meraki_role, _) = resolve_lane_role(
         GameMode::NormalDraft,

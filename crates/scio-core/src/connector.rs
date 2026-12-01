@@ -297,8 +297,8 @@ mod tests {
 
     use crate::connector::{LiveConnectorCoordinator, apply_live_snapshot};
     use crate::data::types::{
-        AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, ItemEntry,
-        ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase, ScalingCurve,
+        AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
+        ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase, ScalingCurve,
     };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
@@ -426,6 +426,7 @@ mod tests {
                     damage_profile: DamageProfile::default(),
                     scaling: ScalingCurve::default(),
                     aram_modifiers: AramBalanceModifiers::default(),
+                    base_stats: ChampionBaseStats::default(),
                 },
             );
         }

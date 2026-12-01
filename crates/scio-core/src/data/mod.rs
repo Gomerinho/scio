@@ -2,6 +2,7 @@ pub mod builtin;
 pub mod icons;
 pub mod parsers;
 pub mod semantics;
+pub mod traits;
 pub mod types;
 
 use std::fs;

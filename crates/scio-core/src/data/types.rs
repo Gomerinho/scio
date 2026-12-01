@@ -225,6 +225,32 @@ impl Default for AramBalanceModifiers {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChampionBaseStats {
+    pub hp: f32,
+    pub hp_per_level: f32,
+    pub armor: f32,
+    pub armor_per_level: f32,
+    pub mr: f32,
+    pub mr_per_level: f32,
+    pub attack_speed: f32,
+}
+
+impl Default for ChampionBaseStats {
+    fn default() -> Self {
+        Self {
+            hp: 615.0,
+            hp_per_level: 104.0,
+            armor: 30.0,
+            armor_per_level: 4.5,
+            mr: 31.0,
+            mr_per_level: 1.5,
+            attack_speed: 0.65,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChampionProfile {
@@ -237,6 +263,8 @@ pub struct ChampionProfile {
     pub damage_profile: DamageProfile,
     pub scaling: ScalingCurve,
     pub aram_modifiers: AramBalanceModifiers,
+    #[serde(default)]
+    pub base_stats: ChampionBaseStats,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

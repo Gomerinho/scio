@@ -1,7 +1,9 @@
+pub mod allies;
 pub mod build_insight;
 pub mod build_pages;
 pub mod champ_select;
 pub mod choice;
+pub mod combat;
 pub mod components;
 pub mod draft;
 pub mod draft_kits;

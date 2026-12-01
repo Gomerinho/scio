@@ -452,8 +452,8 @@ mod tests {
     use super::{MemoryStore, pool_suggestions};
     use crate::data::builtin::builtin_fallback_db;
     use crate::data::types::{
-        AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, PatchDatabase,
-        ScalingCurve,
+        AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
+        PatchDatabase, ScalingCurve,
     };
     use crate::error::CoreError;
     use crate::memory::{GoldPoint, HistoryGame, MatchOutcome, MatchRecord, MatchTimeline};
@@ -474,6 +474,7 @@ mod tests {
                     damage_profile: DamageProfile::default(),
                     scaling: ScalingCurve::default(),
                     aram_modifiers: AramBalanceModifiers::default(),
+                    base_stats: ChampionBaseStats::default(),
                 },
             );
         }

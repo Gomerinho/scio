@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::config::EloBracket;
 use crate::data::builtin::builtin_fallback_db;
 use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, PatchDatabase,
-    ScalingCurve,
+    AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
+    PatchDatabase, ScalingCurve,
 };
 use crate::engine::{evaluate_match, meta_query_for_match};
 use crate::error::CoreError;
@@ -48,6 +48,7 @@ fn champ_profile(id: u32, key: &str, name: &str, arch: ChampionArchetype) -> Cha
         damage_profile: DamageProfile::default(),
         scaling: ScalingCurve::default(),
         aram_modifiers: AramBalanceModifiers::default(),
+        base_stats: ChampionBaseStats::default(),
     }
 }
 

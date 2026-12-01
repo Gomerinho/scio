@@ -311,6 +311,24 @@ pub struct EnemySpikeAlert {
     pub expires_at_sec: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChampionStatsSnapshot {
+    pub attack_damage: f32,
+    pub ability_power: f32,
+    pub attack_speed: f32,
+    pub crit_chance: f32,
+    pub crit_damage: f32,
+    pub ability_haste: f32,
+    pub max_health: f32,
+    pub armor: f32,
+    pub magic_resist: f32,
+    pub lethality: f32,
+    pub armor_pen_pct: f32,
+    pub magic_pen_flat: f32,
+    pub magic_pen_pct: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InGameState {
@@ -336,6 +354,8 @@ pub struct InGameState {
     pub spike_alerts: Vec<EnemySpikeAlert>,
     #[serde(skip)]
     pub timeline: Vec<TimelineEvent>,
+    #[serde(default)]
+    pub champion_stats: Option<ChampionStatsSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -9,8 +9,8 @@ use crate::data::semantics::{
     truncate_chars,
 };
 use crate::data::types::{
-    AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile,
-    DamageProfile, ExclusivityGroup, FunctionalTag, ItemEntry, ItemGold, ItemTier,
+    AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionBaseStats,
+    ChampionProfile, DamageProfile, ExclusivityGroup, FunctionalTag, ItemEntry, ItemGold, ItemTier,
     MAYHEM_MIN_AUGMENT_ID, MapMask, NormalizedStats, ScalingCurve, known_champion_primary_role,
     normalize_lookup,
 };
@@ -465,6 +465,7 @@ pub fn parse_champions(
                 damage_profile,
                 scaling,
                 aram_modifiers,
+                base_stats: ChampionBaseStats::default(),
             },
         );
     }

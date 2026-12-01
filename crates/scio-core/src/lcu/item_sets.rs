@@ -336,6 +336,7 @@ fn build_synthetic_draft_game(
         active_timers: Vec::new(),
         spike_alerts: Vec::new(),
         timeline: Vec::new(),
+        champion_stats: None,
     }
 }
 

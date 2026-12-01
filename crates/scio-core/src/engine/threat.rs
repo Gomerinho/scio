@@ -190,6 +190,17 @@ fn evaluate_enemy(
     }
 }
 
+pub(super) fn player_damage_profile(player: &PlayerSnapshot, db: &PatchDatabase) -> DamageProfile {
+    dynamic_damage_profile(
+        db.champion_by_name(&player.champion),
+        &aggregate_enemy_items(player, db),
+    )
+}
+
+pub(super) fn player_item_stats(player: &PlayerSnapshot, db: &PatchDatabase) -> NormalizedStats {
+    aggregate_enemy_items(player, db).stats
+}
+
 fn compute_threat_score(
     enemy: &PlayerSnapshot,
     equipped_gold: u32,

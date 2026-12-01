@@ -396,6 +396,7 @@ impl LiveClientConnector {
             }),
             skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
             active_timers: parsed_events.active_timers,
+            champion_stats: None,
         }
     }
 }
