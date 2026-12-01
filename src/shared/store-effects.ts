@@ -6,9 +6,10 @@ import {
   fetchOverlayStatus, fetchPatchStatus, fetchSecretStatus, fetchSnapshot,
   subscribeConfig, subscribeOverlayStatus, subscribeState,
 } from "./ipc";
+import { fetchBuildChoice, subscribeBuildChoice } from "./ipc-build";
 import { fetchAiMatchAdvice } from "./ipc-ai";
 import type {
-  AppConfig, AppSnapshot, ChampSelectBundle, DataSyncStatus,
+  AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSyncStatus,
   MatchAdviceEnvelope, MatchDecision, OverlayStatus, PoolRoleKey, SecretStatus,
 } from "./types";
 
@@ -25,16 +26,14 @@ export interface StoreSignals {
   readonly setAiMatchAdvice: Setter<MatchAdviceEnvelope | null>;
   readonly aiLoading: Accessor<boolean>;
   readonly setAiLoading: Setter<boolean>;
-  readonly targetItemId: Accessor<number | null>;
-  readonly setTargetItemId: Setter<number | null>;
+  readonly buildChoice: Accessor<BuildChoice>;
+  readonly setBuildChoice: Setter<BuildChoice>;
   readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
   readonly setChampSelectBundle: Setter<ChampSelectBundle | null>;
   readonly opponentOverride: Accessor<string | null>;
   readonly setOpponentOverride: Setter<string | null>;
   readonly roleOverride: Accessor<PoolRoleKey | null>;
   readonly setRoleOverride: Setter<PoolRoleKey | null>;
-  readonly selectedBuildVariantIdx: Accessor<number>;
-  readonly setSelectedBuildVariantIdx: Setter<number>;
   readonly importedItemSetKey: Accessor<string | null>;
   readonly setImportedItemSetKey: Setter<string | null>;
   readonly importingItemSet: Accessor<boolean>;
@@ -61,6 +60,10 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function choiceKey(choice: BuildChoice): string {
+  return `${choice.pageId ?? ""}|${String(choice.targetItemId ?? "")}`;
+}
+
 function buildAiTriggerKey(s: StoreSignals, aiPrefsKey: string): string | null {
   const snap = s.snapshot();
   if (snap.phase !== "inGame" || snap.inGame === null || s.config().ai.provider === "off") {
@@ -70,7 +73,7 @@ function buildAiTriggerKey(s: StoreSignals, aiPrefsKey: string): string | null {
   const buying = ig.atFountain || ig.isDead;
   const localItems = ig.players.find((p) => p.isLocalPlayer)?.items.map((it) => it.id).join(",") ?? "";
   const clockBucket = buying ? Math.floor(ig.gameTimeSec / 15) : Math.floor(ig.gameTimeSec / 120);
-  return `${ig.activeChampion}|${buying ? "1" : "0"}|${String(Math.floor(ig.currentGold / 200))}|${String(ig.freeItemSlots)}|${localItems}|${String(s.targetItemId() ?? "")}|${String(clockBucket)}|${aiPrefsKey}`;
+  return `${ig.activeChampion}|${buying ? "1" : "0"}|${String(Math.floor(ig.currentGold / 200))}|${String(ig.freeItemSlots)}|${localItems}|${choiceKey(s.buildChoice())}|${String(clockBucket)}|${aiPrefsKey}`;
 }
 
 function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
@@ -89,13 +92,12 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
 
   const runFetch = async (force: boolean): Promise<void> => {
     const key = aiPrefsKey();
-    const target = s.targetItemId();
     const seq = ++aiSeq;
     if (force) {
       s.setAiLoading(true);
     }
     try {
-      const res = await fetchAiMatchAdvice(target, force);
+      const res = await fetchAiMatchAdvice(force);
       if (seq === aiSeq && key === aiPrefsKey() && s.snapshot().phase === "inGame") {
         s.setAiMatchAdvice(res);
       }
@@ -123,7 +125,6 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
 
 function resetChampSelectState(s: StoreSignals, clearOverrides: boolean): void {
   s.setChampSelectBundle(null);
-  s.setSelectedBuildVariantIdx(0);
   s.setImportedItemSetKey(null);
   if (clearOverrides) {
     s.setOpponentOverride(null);
@@ -170,7 +171,6 @@ function attachChampSelectEffect(s: StoreSignals): void {
         return;
       }
     }
-    s.setSelectedBuildVariantIdx(0);
     const seq = ++csSeq;
     void fetchChampSelectBundle(opp, role)
       .then((bundle) => {
@@ -206,16 +206,16 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
 
   createEffect(() => {
     const snap = s.snapshot();
-    const target = s.targetItemId();
+    const choice = s.buildChoice();
     const elo = eloBracket();
     if (snap.phase !== "inGame" || snap.inGame === null) {
       s.setDecision(null);
       return;
     }
     const seq = ++decisionSeq;
-    void fetchMatchDecision(target)
+    void fetchMatchDecision()
       .then((res) => {
-        if (seq === decisionSeq && elo === eloBracket()) {
+        if (seq === decisionSeq && elo === eloBracket() && choice === s.buildChoice()) {
           s.setDecision(res);
         }
       })
@@ -278,6 +278,7 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     };
 
     syncChannel(subscribeState, fetchSnapshot(), (snap) => { s.setSnapshot(snap); });
+    syncChannel(subscribeBuildChoice, fetchBuildChoice(), (choice) => { s.setBuildChoice(choice); });
     syncChannel(subscribeConfig, fetchConfig(), (cfg) => { s.setConfig(cfg); });
     syncChannel(subscribeOverlayStatus, fetchOverlayStatus(), (status) => { s.setOverlayStatus(status); });
     hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });

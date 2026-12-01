@@ -1,5 +1,7 @@
 pub mod build_insight;
+pub mod build_pages;
 pub mod champ_select;
+pub mod choice;
 pub mod components;
 pub mod evidence;
 pub mod gold;
@@ -15,10 +17,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::EloBracket;
 use crate::data::types::{GameMap, PatchDatabase};
+pub use crate::engine::build_pages::{BuildPage, PageAlternative, PageSlot};
+use crate::engine::build_pages::{active_page, build_pages};
 pub use crate::engine::champ_select::{
-    ChampSelectBundle, ChampSelectContext, ResolvedBuildVariant, ResolvedCounter, ResolvedItemRef,
+    ChampSelectBundle, ChampSelectContext, ResolvedCounter, ResolvedItemRef,
     build_champ_select_bundle, infer_primary_role, resolve_lane_role,
 };
+pub use crate::engine::choice::{BuildChoice, BuildSelection};
 use crate::engine::components::{
     BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind, consume_one,
     prioritize_components, solve_back_basket,
@@ -44,6 +49,9 @@ pub struct MatchDecision {
     pub skill_priority: Vec<SkillKey>,
     pub skill_order: Vec<SkillKey>,
     pub mayhem_advice: Option<MayhemPickAdvice>,
+    pub build_pages: Vec<BuildPage>,
+    pub active_page_id: Option<String>,
+    pub target_item_id: Option<u32>,
 }
 
 #[must_use]
@@ -53,7 +61,11 @@ pub fn evaluate_match(
     db: &PatchDatabase,
     meta: &MetaBuildData,
 ) -> MatchDecision {
-    evaluate_match_for_target(in_game, mode, db, meta, None)
+    evaluate_with_pages(
+        (in_game, mode),
+        (db, meta),
+        (Vec::new(), BuildSelection::default()),
+    )
 }
 
 #[must_use]
@@ -62,12 +74,25 @@ pub fn evaluate_match_for_target(
     mode: GameMode,
     db: &PatchDatabase,
     meta: &MetaBuildData,
-    target_override: Option<u32>,
+    selection: BuildSelection<'_>,
 ) -> MatchDecision {
+    let pages = build_pages(meta, db, GameMap::from_game_mode(mode));
+    evaluate_with_pages((in_game, mode), (db, meta), (pages, selection))
+}
+
+fn evaluate_with_pages(
+    game: (&InGameState, GameMode),
+    data: (&PatchDatabase, &MetaBuildData),
+    plan: (Vec<BuildPage>, BuildSelection<'_>),
+) -> MatchDecision {
+    let (in_game, mode) = game;
+    let (db, meta) = data;
+    let (pages, selection) = plan;
     let map = GameMap::from_game_mode(mode);
     let gold = compute_team_gold(in_game, db, map);
     let threat = compute_enemy_threat(in_game, db, map);
     let lane_diff = gold.lane_diff.as_ref().map_or(0, |ld| ld.diff);
+    let page = active_page(&pages, selection.page_id, &local_owned_ids(in_game));
     let mut itemization = recommend_items(
         &ItemizationContext {
             in_game,
@@ -75,15 +100,18 @@ pub fn evaluate_match_for_target(
             threat: &threat,
             lane_diff,
             meta,
+            page,
         },
         db,
     );
+    let active_page_id = page.map(|active| active.page.id.clone());
+    let target_item_id = choose_target(in_game, map, db, (&itemization, selection.target_item_id));
     let (component_order, back_basket, starter_sale) = build_component_and_basket(
         in_game,
         map,
         db,
         (&threat, &itemization),
-        (lane_diff, target_override),
+        (lane_diff, target_item_id),
     );
     itemization.sell_advice = itemization.sell_advice.take().or(starter_sale);
     let enemy_summoners = compute_enemy_summoners(in_game, map);
@@ -107,7 +135,39 @@ pub fn evaluate_match_for_target(
         skill_priority: meta.skill_priority.clone(),
         skill_order: meta.skill_order.clone(),
         mayhem_advice,
+        build_pages: pages,
+        active_page_id,
+        target_item_id,
     }
+}
+
+fn local_owned_ids(in_game: &InGameState) -> Vec<u32> {
+    in_game
+        .players
+        .iter()
+        .find(|p| p.is_local_player)
+        .map_or_default(|p| p.items.iter().map(|it| it.id).collect())
+}
+
+fn choose_target(
+    in_game: &InGameState,
+    map: GameMap,
+    db: &PatchDatabase,
+    choice: (&ItemizationAdvice, Option<u32>),
+) -> Option<u32> {
+    let (itemization, target_override) = choice;
+    let owned = local_owned_ids(in_game);
+    target_override
+        .filter(|&id| db.can_purchase_item(id, &owned, map).is_ok())
+        .or_else(|| {
+            itemization
+                .boots_recommendation
+                .as_ref()
+                .filter(|_| itemization.boots_due)
+                .map(|b| b.item_id)
+        })
+        .or_else(|| itemization.recommended_items.first().map(|r| r.item_id))
+        .or_else(|| itemization.boots_recommendation.as_ref().map(|b| b.item_id))
 }
 
 fn build_component_and_basket(
@@ -122,24 +182,9 @@ fn build_component_and_basket(
     Option<SellAdvice>,
 ) {
     let (threat, itemization) = eval;
-    let (lane_diff, target_override) = params;
-    let local_owned: Vec<u32> = in_game
-        .players
-        .iter()
-        .find(|p| p.is_local_player)
-        .map_or_default(|p| p.items.iter().map(|it| it.id).collect());
+    let (lane_diff, chosen_target) = params;
+    let local_owned = local_owned_ids(in_game);
     let champion = db.champion_by_name(&in_game.active_champion);
-    let chosen_target = target_override
-        .filter(|&id| db.can_purchase_item(id, &local_owned, map).is_ok())
-        .or_else(|| {
-            itemization
-                .boots_recommendation
-                .as_ref()
-                .filter(|_| itemization.boots_due)
-                .map(|b| b.item_id)
-        })
-        .or_else(|| itemization.recommended_items.first().map(|r| r.item_id))
-        .or_else(|| itemization.boots_recommendation.as_ref().map(|b| b.item_id));
     let comp_ctx = ComponentContext {
         owned_ids: &local_owned,
         champion,

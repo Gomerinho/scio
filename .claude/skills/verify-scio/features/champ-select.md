@@ -9,7 +9,7 @@ Pendant la sélection, l'utilisateur voit son matchup, corrige rôle et vis-à-v
 - `cs-opponent` remplace le vis-à-vis et permet d'y revenir.
 - `cs-role` change le rôle et recalcule le build.
 - `cs-runes` choisit une page et l'importe.
-- `cs-build` choisit une variante et importe le set d'items.
+- `cs-build` choisit une page de build et importe le set d'items.
 - `cs-counters` liste les counters du vis-à-vis.
 
 ## How to get to it (user POV)
@@ -53,12 +53,12 @@ Preconditions: baseline, scénario `Veille`.
   $V wait "Runes importées (simulé)"
   $V wait "✓ Runes importées"
   ```
-- **Set d'items.** Choisir la variante et importer.
+- **Set d'items.** Choisir la page de build et importer.
   ```bash
   $V click "Alternative #2"
   $V click "Importer le set d'items (1 clic)"
   $V wait "Set d'items importé (simulé) : Scio • Ahri"
-  $V wait "✓ Set importé"
+  $V wait "importée"
   $V capture cs-imported
   ```
 - **Counters.** Ouvrir l'onglet.
@@ -72,4 +72,4 @@ Preconditions: baseline, scénario `Veille`.
 
 - Les imports sont simulés en Mock : rien n'est écrit dans un client LoL.
 - `Recommandée` (runes) et `Recommandé` (build) sont deux contrôles distincts, et le préfixe `Recommandé` est ambigu.
-- L'état `✓` est lié à la page ou variante active : en choisir une autre le retire.
+- L'état `✓` est lié à la page active : en choisir une autre le retire.

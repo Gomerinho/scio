@@ -2,11 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ChampionPoolConfig;
 use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionProfile, PatchDatabase,
+    AramBalanceModifiers, ChampionArchetype, ChampionProfile, GameMap, PatchDatabase,
     known_champion_primary_role, normalize_lookup,
 };
-use crate::engine::build_insight::{BuildInsight, build_style, describe_build_variants};
-use crate::meta::types::{BuildVariant, ItemSlot, LaneRole, MetaBuildData, weighted_meta_score};
+use crate::engine::build_pages::{BuildPage, build_pages};
+use crate::meta::types::{LaneRole, MetaBuildData, weighted_meta_score};
 use crate::state::{ChampSelectState, GameMode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,21 +15,6 @@ pub struct ResolvedItemRef {
     pub id: u32,
     pub name: String,
     pub total_gold: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolvedBuildVariant {
-    pub label: String,
-    pub starter_items: Vec<ResolvedItemRef>,
-    pub boots_items: Vec<ResolvedItemRef>,
-    pub core_items: Vec<ResolvedItemRef>,
-    pub summoner_spells: Option<[u32; 2]>,
-    pub win_rate: f32,
-    pub pick_rate: f32,
-    pub games: u32,
-    pub score: f32,
-    pub insight: BuildInsight,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,9 +39,7 @@ pub struct ChampSelectBundle {
     pub opponent_name: String,
     pub opponent_overridden: bool,
     pub starter_items: Vec<ResolvedItemRef>,
-    pub core_items: Vec<ResolvedItemRef>,
-    pub boots_items: Vec<ResolvedItemRef>,
-    pub build_variants: Vec<ResolvedBuildVariant>,
+    pub build_pages: Vec<BuildPage>,
     pub counters: Vec<ResolvedCounter>,
     pub aram_modifiers: Option<AramBalanceModifiers>,
 }
@@ -160,82 +143,23 @@ fn resolve_effective_opponent(
     (opponent_id, name, overridden)
 }
 
-fn resolve_items(db: &PatchDatabase, ids: &[u32]) -> Vec<ResolvedItemRef> {
-    ids.iter()
-        .copied()
-        .map(|id| {
-            db.item(id).map_or_else(
-                || ResolvedItemRef {
-                    id,
-                    name: format!("Item #{id}"),
-                    total_gold: 0,
-                },
-                |entry| ResolvedItemRef {
-                    id,
-                    name: entry.name.clone(),
-                    total_gold: entry.gold.total,
-                },
-            )
-        })
-        .collect()
-}
-
-fn resolve_build_variants(
-    meta: &MetaBuildData,
-    fallback_boots: &[u32],
-    db: &PatchDatabase,
-) -> Vec<ResolvedBuildVariant> {
-    if !meta.build_variants.is_empty() {
-        return meta
-            .build_variants
-            .iter()
-            .zip(describe_build_variants(&meta.build_variants, db))
-            .map(|(variant, insight)| resolve_single_variant(variant, insight, fallback_boots, db))
-            .collect();
-    }
-    if meta.core_items.is_empty() {
-        return Vec::new();
-    }
-    vec![ResolvedBuildVariant {
-        label: String::from("Recommandé"),
-        starter_items: resolve_items(db, &meta.starter_items),
-        boots_items: resolve_items(db, fallback_boots),
-        core_items: resolve_items(db, &meta.core_items),
-        summoner_spells: meta.summoner_spells,
-        win_rate: meta.baseline_win_rate,
-        pick_rate: 0.0,
-        games: 0,
-        score: weighted_meta_score(meta.baseline_win_rate, 0.0, 0, meta.baseline_win_rate),
-        insight: BuildInsight {
-            style: build_style(&meta.core_items, db),
-            ..BuildInsight::default()
+pub(crate) fn resolve_item(db: &PatchDatabase, id: u32) -> ResolvedItemRef {
+    db.item(id).map_or_else(
+        || ResolvedItemRef {
+            id,
+            name: format!("Item #{id}"),
+            total_gold: 0,
         },
-    }]
+        |entry| ResolvedItemRef {
+            id,
+            name: entry.name.clone(),
+            total_gold: entry.gold.total,
+        },
+    )
 }
 
-fn resolve_single_variant(
-    variant: &BuildVariant,
-    insight: BuildInsight,
-    fallback_boots: &[u32],
-    db: &PatchDatabase,
-) -> ResolvedBuildVariant {
-    let boots_ids = if variant.boots_items.is_empty() {
-        fallback_boots
-    } else {
-        variant.boots_items.as_slice()
-    };
-    ResolvedBuildVariant {
-        label: variant.label.clone(),
-        starter_items: resolve_items(db, &variant.starter_items),
-        boots_items: resolve_items(db, boots_ids),
-        core_items: resolve_items(db, &variant.core_items),
-        summoner_spells: variant.summoner_spells,
-        win_rate: variant.win_rate,
-        pick_rate: variant.pick_rate,
-        games: variant.games,
-        score: variant.score,
-        insight,
-    }
+pub(crate) fn resolve_items(db: &PatchDatabase, ids: &[u32]) -> Vec<ResolvedItemRef> {
+    ids.iter().map(|&id| resolve_item(db, id)).collect()
 }
 
 #[must_use]
@@ -259,11 +183,7 @@ pub fn build_champ_select_bundle(
     let (opponent_id, opponent_name, opponent_overridden) =
         resolve_effective_opponent(cs, ctx.db, ctx.opponent_override);
 
-    let boot_ids: Vec<u32> = meta
-        .slot_priors
-        .get(&ItemSlot::Boots)
-        .map_or_default(|list| list.iter().take(2).map(|st| st.item_id).collect());
-    let build_variants = resolve_build_variants(&meta, &boot_ids, ctx.db);
+    let build_pages = build_pages(&meta, ctx.db, GameMap::from_game_mode(mode));
     let counters = resolve_counters(resolved_role, &meta, opponent_meta, ctx.db, ctx.pool);
     let aram_modifiers = if matches!(mode, GameMode::Aram | GameMode::AramMayhem) {
         champ_profile.map(|champ| champ.aram_modifiers)
@@ -273,9 +193,7 @@ pub fn build_champ_select_bundle(
 
     ChampSelectBundle {
         starter_items: resolve_items(ctx.db, &meta.starter_items),
-        core_items: resolve_items(ctx.db, &meta.core_items),
-        boots_items: resolve_items(ctx.db, &boot_ids),
-        build_variants,
+        build_pages,
         meta,
         resolved_role,
         role_overridden,

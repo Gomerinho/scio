@@ -8,6 +8,6 @@
 -                reason: String::from("sets d'items illisibles dans le client LoL"),
 -            })?;
 +            .unwrap_or_else(|| serde_json::json!({"itemSets": []}));
-         let merged = merge_item_sets_payload(existing, account_id, item_set, now_epoch_ms())?;
+         let merged = merge_item_sets_payload(existing, account_id, item_sets, now_epoch_ms())?;
          let body = serde_json::to_string(&merged)?;
          let resp = self

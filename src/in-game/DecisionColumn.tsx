@@ -1,8 +1,10 @@
 import { Show, type JSX } from "solid-js";
 
+import { BuildPageBoard, localOwnedIds } from "../shared/BuildPageBoard";
 import type { MatchDecision } from "../shared/types";
 import { AiCoachPanel } from "./AiCoachPanel";
 import { BackPlanPanel } from "./BackPlanPanel";
+import { PanelHeader } from "./Panel";
 import type { InGameViewProps } from "./InGameView";
 import { ItemPlanPanel } from "./ItemPlanPanel";
 import { SkillOrderPanel } from "./SkillOrderPanel";
@@ -10,11 +12,22 @@ import { SkillOrderPanel } from "./SkillOrderPanel";
 export function DecisionColumn(props: { readonly view: InGameViewProps; readonly decision: MatchDecision }): JSX.Element {
   return (
     <div class="space-y-4">
-      <ItemPlanPanel
-        decision={props.decision}
-        activeId={props.view.targetItemId ?? props.decision.componentOrder?.targetItemId ?? null}
-        onSelect={props.view.onSelectTargetItem}
-      />
+      <Show when={props.decision.buildPages.length > 0}>
+        <section class="scio-panel">
+          <PanelHeader title="Ton build" aside={() => <span>Clique un item pour le viser</span>} />
+          <div class="px-3 py-3">
+            <BuildPageBoard
+              pages={props.decision.buildPages}
+              activeId={props.decision.activePageId}
+              owned={localOwnedIds(props.view.game)}
+              targetId={props.decision.targetItemId}
+              onSelectPage={props.view.onSelectBuildPage}
+              onSelectItem={props.view.onSelectTargetItem}
+            />
+          </div>
+        </section>
+      </Show>
+      <ItemPlanPanel decision={props.decision} onSelect={props.view.onSelectTargetItem} />
       <BackPlanPanel
         basket={props.decision.backBasket}
         order={props.decision.componentOrder}

@@ -34,9 +34,9 @@ interface OverlayViewProps {
   readonly config: OverlayConfig;
   readonly mode: OverlayInteractionMode;
   readonly hoveredWidget: OverlayWidget | null;
-  readonly targetItemId: number | null;
   readonly isStandaloneWindow: boolean;
   readonly onSelectTargetItem: (itemId: number | null) => void;
+  readonly onSelectBuildPage: (pageId: string) => void;
   readonly onRerollAugments: () => void;
   readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
@@ -94,9 +94,9 @@ function WidgetContent(props: {
               game={game()}
               decision={props.viewProps.decision}
               ai={props.viewProps.ai}
-              targetItemId={props.viewProps.targetItemId}
               expanded={props.expanded}
               onSelectTarget={props.viewProps.onSelectTargetItem}
+              onSelectPage={props.viewProps.onSelectBuildPage}
               onQuickAction={props.onQuickAction}
             />
           </Match>

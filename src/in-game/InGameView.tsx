@@ -13,8 +13,8 @@ export interface InGameViewProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
   readonly ai: ItemAdvisorAiProps;
-  readonly targetItemId: number | null;
   readonly onSelectTargetItem: (itemId: number) => void;
+  readonly onSelectBuildPage: (pageId: string) => void;
   readonly onRerollAugments: () => void;
 }
 

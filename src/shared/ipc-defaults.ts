@@ -4,6 +4,7 @@ import type {
   AugmentAdviceEnvelope,
   AugmentEntry,
   AugmentSynergy,
+  BuildChoice,
   ChampSelectBundle,
   MatchAdviceEnvelope,
   MatchDecision,
@@ -68,6 +69,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
 };
 
+export const DEFAULT_BUILD_CHOICE: BuildChoice = { championId: 0, pageId: null, targetItemId: null };
+
 export const DEFAULT_SECRET_STATUS: SecretStatus = {
   geminiConfigured: false,
   geminiHint: "",
@@ -106,11 +109,15 @@ export function isAppConfig(value: unknown): value is AppConfig {
 }
 
 export function isMatchDecision(value: unknown): value is MatchDecision {
-  return isObjectRecord(value) && "gold" in value && "threat" in value && "itemization" in value;
+  return isObjectRecord(value) && "gold" in value && "threat" in value && "itemization" in value && Array.isArray(value["buildPages"]);
+}
+
+export function isBuildChoice(value: unknown): value is BuildChoice {
+  return isObjectRecord(value) && typeof value["championId"] === "number" && "pageId" in value && "targetItemId" in value;
 }
 
 export function isChampSelectBundle(value: unknown): value is ChampSelectBundle {
-  return isObjectRecord(value) && "meta" in value && "counters" in value;
+  return isObjectRecord(value) && "meta" in value && "counters" in value && Array.isArray(value["buildPages"]);
 }
 
 export function isSecretStatus(value: unknown): value is SecretStatus {

@@ -8,7 +8,7 @@ import { SettingsView } from "./settings/SettingsView";
 import { DebugBar } from "./shared/DebugBar";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { createScioStore, createUpdater, type ScioStore, type Updater } from "./shared/store";
-import type { BuildVariant, RunePageRecommendation } from "./shared/types";
+import type { RunePageRecommendation } from "./shared/types";
 
 export function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -78,17 +78,17 @@ function importChampSelectRunes(store: ScioStore, page: RunePageRecommendation |
 
 function importChampSelectItemSet(
   store: ScioStore,
-  variant: BuildVariant | null,
-  variantKey: string,
+  pageId: string | null,
+  importKey: string,
 ): Promise<boolean> {
   return store.importItemSet(
     {
-      variant,
+      pageId,
       opponentOverride: store.opponentOverride(),
       roleOverride: store.roleOverride(),
       expectedChampionId: store.champSelectBundle()?.meta.championId ?? null,
     },
-    variantKey,
+    importKey,
   );
 }
 
@@ -110,15 +110,15 @@ function TabContent(props: {
           bundle={props.store.champSelectBundle()}
           opponentOverride={props.store.opponentOverride()}
           roleOverride={props.store.roleOverride()}
-          selectedBuildVariantIdx={props.store.selectedBuildVariantIdx()}
+          choicePageId={props.store.buildChoice().pageId}
           importedItemSetKey={props.store.importedItemSetKey()}
           importingItemSet={props.store.importingItemSet()}
           isLoadingScreen={isLoading()}
           onSelectOpponent={(name) => { props.store.selectOpponentOverride(name); }}
           onSelectRole={(role) => { props.store.selectRoleOverride(role); }}
-          onSelectBuildVariant={(idx) => { props.store.selectBuildVariantIdx(idx); }}
+          onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
           onImportRunes={(page) => { importChampSelectRunes(props.store, page); }}
-          onImportItemSet={(variant, key) => importChampSelectItemSet(props.store, variant, key)}
+          onImportItemSet={(pageId, key) => importChampSelectItemSet(props.store, pageId, key)}
         />
       </Match>
       <Match when={props.tab === "overlay"}>
@@ -225,9 +225,9 @@ export function App(): JSX.Element {
           config={store.config().overlay}
           mode={store.overlayMode()}
           hoveredWidget={store.overlayStatus().hoveredWidget}
-          targetItemId={store.targetItemId()}
           isStandaloneWindow
           onSelectTargetItem={(id) => { store.selectTargetItem(id); }}
+          onSelectBuildPage={(pageId) => { store.selectBuildPage(store.championId(), pageId); }}
           onRerollAugments={() => { void store.rerollAugments(); }}
           onUpdateOverlayConfig={(overlay) => { void store.updateConfig({ ...store.config(), overlay }); }}
           onSetMode={(mode) => { void store.setOverlayMode(mode); }}

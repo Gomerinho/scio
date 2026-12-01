@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use crate::config::EloBracket;
@@ -8,6 +8,10 @@ use crate::data::types::{
     FunctionalTag, GameMap, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase,
     ScalingCurve,
 };
+use crate::engine::build_pages::{
+    ActivePage, BuildPage, PageAlternative, active_page, build_pages, find_page,
+};
+use crate::engine::champ_select::ResolvedItemRef;
 use crate::engine::components::{
     BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind,
     prioritize_components, solve_back_basket,
@@ -19,11 +23,15 @@ use crate::engine::items::{
 };
 use crate::engine::swap::SellAdvice;
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
-use crate::engine::{evaluate_match, evaluate_match_for_target, meta_query_for_match};
+use crate::engine::{
+    BuildSelection, evaluate_match, evaluate_match_for_target, meta_query_for_match,
+};
 use crate::error::CoreError;
+use crate::lcu::item_sets::{ItemSetBuildInput, build_scio_item_sets};
 use crate::meta::types::{CorePath, ItemSlot, LaneRole, MetaBuildData, MetaSource, SlotItemStat};
 use crate::state::{
-    GameMode, InGameState, ItemSnapshot, MayhemAugmentSnapshot, MayhemStateSnapshot, PlayerSnapshot,
+    ChampSelectState, GameMode, InGameState, ItemSnapshot, MayhemAugmentSnapshot,
+    MayhemStateSnapshot, PlayerSnapshot,
 };
 
 struct ItemSpec {
@@ -45,6 +53,33 @@ struct ChampSpec {
 }
 
 const ITEM_FIXTURES: &[ItemSpec] = &[
+    ItemSpec {
+        id: 3078,
+        name: "Force de la trinité",
+        tier: ItemTier::Legendary,
+        gold: (333, 3333),
+        maps: (true, true),
+        from: &[],
+        stats: &[("ad", 45.0), ("ah", 20.0), ("hp", 300.0)],
+    },
+    ItemSpec {
+        id: 3004,
+        name: "Manamune",
+        tier: ItemTier::Legendary,
+        gold: (400, 2900),
+        maps: (true, true),
+        from: &[3070],
+        stats: &[("ad", 35.0), ("ah", 25.0), ("mana", 500.0)],
+    },
+    ItemSpec {
+        id: 3042,
+        name: "Muramana",
+        tier: ItemTier::Legendary,
+        gold: (0, 2900),
+        maps: (true, true),
+        from: &[3004],
+        stats: &[("ad", 35.0), ("ah", 25.0), ("mana", 860.0)],
+    },
     ItemSpec {
         id: 1001,
         name: "Bottes",
@@ -1824,6 +1859,7 @@ fn full_engine_pipeline_completes_under_one_millisecond() -> Result<(), CoreErro
             threat: &threat,
             lane_diff: -650,
             meta: &meta,
+            page: None,
         },
         &db,
     );
@@ -2057,7 +2093,10 @@ fn illegal_target_override_is_rejected_without_dead_components() -> Result<(), C
         GameMode::RankedSolo,
         &db,
         &bruiser_meta(),
-        Some(3156),
+        BuildSelection {
+            target_item_id: Some(3156),
+            ..BuildSelection::default()
+        },
     );
     assert_ne!(
         dec.back_basket.as_ref().map(|b| b.target_item_id),
@@ -2273,14 +2312,8 @@ fn off_meta_counters_are_ignored_and_full_build_stops_advice() -> Result<(), Cor
 fn next_item_follows_paths_matching_owned_items() -> Result<(), CoreError> {
     let mut meta = ahri_meta();
     meta.core_paths = vec![
-        CorePath {
-            items: vec![3118, 4645, 3089],
-            games: 6000,
-        },
-        CorePath {
-            items: vec![6655, 6653, 3157],
-            games: 5000,
-        },
+        core_path(&[3118, 4645, 3089], 6000, 3200),
+        core_path(&[6655, 6653, 3157], 5000, 2600),
     ];
     let after_malignance = ahri_against_ad(&[3118, 3020], &meta)?;
     let after_luden = ahri_against_ad(&[6655, 3020], &meta)?;
@@ -2586,5 +2619,394 @@ fn support_quest_slot_is_skipped_when_reading_first_item_stats() -> Result<(), C
     let candidates = [3157, 3089].into();
     let evidence = weigh_candidates(&meta, &db, &[3118], &candidates, ItemSlot::Slot1);
     assert!(evidence[&3157].popularity > evidence[&3089].popularity);
+    Ok(())
+}
+
+fn core_path(items: &[u32], games: u32, wins: u32) -> CorePath {
+    CorePath {
+        items: items.to_vec(),
+        games,
+        wins,
+    }
+}
+
+fn corki_meta() -> MetaBuildData {
+    let mut meta = build_meta(
+        222,
+        LaneRole::Bottom,
+        vec![3078, 3004, 6676],
+        &[
+            (ItemSlot::Boots, vec![stat(3006, 0.53, 0.70)]),
+            (
+                ItemSlot::Slot1,
+                vec![stat(3031, 0.54, 0.55), stat(3078, 0.52, 0.25)],
+            ),
+            (
+                ItemSlot::Slot2,
+                vec![stat(3004, 0.53, 0.40), stat(6676, 0.54, 0.30)],
+            ),
+            (
+                ItemSlot::Slot3,
+                vec![
+                    stat(6673, 0.54, 0.30),
+                    stat(3036, 0.53, 0.20),
+                    stat(6692, 0.52, 0.20),
+                    stat(3053, 0.52, 0.15),
+                    stat(3156, 0.52, 0.15),
+                ],
+            ),
+        ],
+    );
+    meta.core_paths = vec![
+        core_path(&[3078, 3004, 6676], 3000, 1650),
+        core_path(&[3070, 3031, 6676, 3032], 2500, 1400),
+        core_path(&[3004, 3078, 6676], 1500, 800),
+        core_path(&[3078, 3042, 6676], 900, 480),
+        core_path(&[3031, 6676, 6673], 800, 420),
+    ];
+    meta
+}
+
+fn page_ids(page: &BuildPage) -> Vec<u32> {
+    page.items.iter().map(|slot| slot.item.id).collect()
+}
+
+#[test]
+fn build_pages_collapse_permutations_and_name_distinct_families() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let pages = build_pages(&corki_meta(), &db, GameMap::SummonersRift);
+    assert_eq!(pages.len(), 2);
+    let sorts = pages.iter().find(|p| p.name == "SORTS AD");
+    let crit = pages.iter().find(|p| p.name == "CRITIQUE");
+    assert_eq!(
+        sorts.map(|p| (p.id.as_str(), p.games)),
+        Some(("3078-3004-6676", 5400))
+    );
+    assert_eq!(
+        crit.map(|p| (p.id.as_str(), p.games)),
+        Some(("3031-6676-3032", 3300))
+    );
+
+    for page in &pages {
+        let ids = page_ids(page);
+        assert_eq!(ids.len(), 5);
+        assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), 5);
+        assert!(!ids.contains(&3070) && !ids.contains(&3042));
+        for (idx, id) in ids.iter().enumerate() {
+            assert!(
+                db.can_purchase_item(*id, &ids[..idx], GameMap::SummonersRift)
+                    .is_ok()
+            );
+        }
+        let alternatives: Vec<u32> = page
+            .items
+            .iter()
+            .flat_map(|slot| slot.alternatives.iter().map(|alt| alt.item.id))
+            .collect();
+        assert_eq!(
+            alternatives.iter().collect::<BTreeSet<_>>().len(),
+            alternatives.len()
+        );
+        assert!(alternatives.iter().all(|id| !ids.contains(id)));
+    }
+    let crit_id = crit.map(|p| p.id.as_str());
+    assert_eq!(
+        active_page(&pages, None, &[3031, 3032]).map(|p| p.page.id.as_str()),
+        crit_id
+    );
+    assert_eq!(
+        active_page(&pages, Some("inconnu"), &[3031]).map(|p| p.page.id.as_str()),
+        crit_id
+    );
+    Ok(())
+}
+
+fn jinx_alone(items: &[u32]) -> InGameState {
+    let players = vec![
+        player(("Jinx", "ORDER", "BOTTOM"), 9, (1, 1, 1, 80), items, true),
+        player(("Ahri", "CHAOS", "MID"), 9, (1, 1, 1, 80), &[], false),
+    ];
+    make_in_game("Jinx", 600, 500, 4, players)
+}
+
+#[test]
+fn engine_follows_the_selected_page_even_when_another_item_is_more_popular() -> Result<(), CoreError>
+{
+    let db = fixture_db()?;
+    let meta = trinity_meta();
+    let game = jinx_alone(&[]);
+    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
+    let plain = recommend_items(
+        &ItemizationContext {
+            in_game: &game,
+            map: GameMap::SummonersRift,
+            threat: &threat,
+            lane_diff: 0,
+            meta: &meta,
+            page: None,
+        },
+        &db,
+    );
+    assert_eq!(
+        plain.recommended_items.first().map(|r| r.item_id),
+        Some(3031)
+    );
+    let decision = evaluate_match_for_target(
+        &game,
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+        BuildSelection {
+            page_id: Some("3078-3004-6676"),
+            target_item_id: None,
+        },
+    );
+    let first = decision.itemization.recommended_items.first();
+    assert_eq!(first.map(|r| r.item_id), Some(3078));
+    assert_eq!(
+        first.map(|r| r.short_reason.as_str()),
+        Some("Suite du build SORTS AD")
+    );
+    assert_eq!(
+        decision
+            .itemization
+            .planned_item
+            .as_ref()
+            .map(|p| p.item_id),
+        Some(3078)
+    );
+    assert_eq!(decision.target_item_id, Some(3078));
+    assert_eq!(decision.active_page_id.as_deref(), Some("3078-3004-6676"));
+    Ok(())
+}
+
+fn trinity_meta() -> MetaBuildData {
+    let mut meta = corki_meta();
+    meta.core_paths = vec![
+        core_path(&[3031, 6676, 3032], 6000, 3300),
+        core_path(&[3078, 3004, 6676], 1500, 800),
+    ];
+    meta
+}
+
+#[test]
+fn inferred_page_ranks_by_engine_and_only_nudges_the_list() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = trinity_meta();
+    let game = jinx_alone(&[]);
+    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
+    let plain = recommend_items(
+        &ItemizationContext {
+            in_game: &game,
+            map: GameMap::SummonersRift,
+            threat: &threat,
+            lane_diff: 0,
+            meta: &meta,
+            page: None,
+        },
+        &db,
+    );
+    let plain_first = plain.recommended_items.first().map(|r| r.item_id);
+    assert_eq!(plain_first, Some(3031));
+    let inferred = evaluate_match_for_target(
+        &game,
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+        BuildSelection::default(),
+    );
+    assert_eq!(
+        inferred.build_pages.first().map(|p| p.items[0].item.id),
+        plain_first
+    );
+    let drifting = evaluate_match_for_target(
+        &jinx_alone(&[3078]),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+        BuildSelection::default(),
+    );
+    assert_eq!(drifting.active_page_id.as_deref(), Some("3078-3004-6676"));
+    let owned_game = jinx_alone(&[3078]);
+    let owned_threat = compute_enemy_threat(&owned_game, &db, GameMap::SummonersRift);
+    let plain_owned = recommend_items(
+        &ItemizationContext {
+            in_game: &owned_game,
+            map: GameMap::SummonersRift,
+            threat: &owned_threat,
+            lane_diff: 0,
+            meta: &meta,
+            page: None,
+        },
+        &db,
+    );
+    let first_id = |advice: &crate::engine::items::ItemizationAdvice| {
+        advice.recommended_items.first().map(|r| r.item_id)
+    };
+    assert_eq!(first_id(&drifting.itemization), first_id(&plain_owned));
+
+    Ok(())
+}
+
+#[test]
+fn strong_threat_can_still_beat_the_next_page_item_late() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut meta = jinx_meta();
+    meta.core_paths = vec![core_path(&[3032, 3031, 6673], 5000, 2600)];
+    let decision = evaluate_match_for_target(
+        &jinx_vs_healers_and_suppression(),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+        BuildSelection {
+            page_id: Some("3032-3031-6673"),
+            target_item_id: None,
+        },
+    );
+    assert_eq!(
+        decision
+            .itemization
+            .planned_item
+            .as_ref()
+            .map(|p| p.item_id),
+        Some(6673)
+    );
+    assert!(matches!(
+        decision
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(3033 | 3036)
+    ));
+    Ok(())
+}
+
+#[test]
+fn shared_component_of_an_off_page_item_does_not_hijack_the_list() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut meta = corki_meta();
+    meta.source = MetaSource::LocalPreset;
+    meta.slot_priors.clear();
+    meta.core_paths = vec![core_path(&[6676, 3036, 6673], 4000, 2200)];
+    let pages = build_pages(&meta, &db, GameMap::SummonersRift);
+    let game = jinx_alone(&[1037]);
+    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
+    let advise = |page| {
+        recommend_items(
+            &ItemizationContext {
+                in_game: &game,
+                map: GameMap::SummonersRift,
+                threat: &threat,
+                lane_diff: 0,
+                meta: &meta,
+                page,
+            },
+            &db,
+        )
+        .recommended_items
+        .first()
+        .map(|r| r.item_id)
+    };
+    assert_ne!(advise(None), Some(6676));
+    let explicit = pages.first().map(|page| ActivePage {
+        page,
+        explicit: true,
+    });
+    assert_eq!(advise(explicit), Some(6676));
+    Ok(())
+}
+
+#[test]
+fn page_survives_a_meta_refresh_and_a_bought_alternative_fills_its_slot() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = trinity_meta();
+    let mut pages = build_pages(&meta, &db, GameMap::SummonersRift);
+    assert_eq!(
+        find_page(&pages, "3078-3004-3031").map(|page| page.id.as_str()),
+        Some("3078-3004-6676")
+    );
+    pages.retain(|page| page.id == "3078-3004-6676");
+    let Some(first) = pages.first_mut().and_then(|page| page.items.first_mut()) else {
+        return Err(CoreError::InvalidItemSet {
+            reason: String::from("page absente"),
+        });
+    };
+    first.alternatives = vec![PageAlternative {
+        item: ResolvedItemRef {
+            id: 3031,
+            name: String::new(),
+            total_gold: 0,
+        },
+        reason: String::new(),
+    }];
+    let game = jinx_alone(&[3031]);
+    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
+    let advice = recommend_items(
+        &ItemizationContext {
+            in_game: &game,
+            map: GameMap::SummonersRift,
+            threat: &threat,
+            lane_diff: 0,
+            meta: &meta,
+            page: pages.first().map(|page| ActivePage {
+                page,
+                explicit: true,
+            }),
+        },
+        &db,
+    );
+    assert_eq!(advice.planned_item.map(|p| p.item_id), Some(3004));
+    Ok(())
+}
+
+#[test]
+fn shop_import_writes_one_item_set_per_page_with_the_chosen_page_first() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = corki_meta();
+    let cs = ChampSelectState {
+        local_champion: String::from("Corki"),
+        local_champion_id: 42,
+        assigned_role: String::from("MID"),
+        detected_opponent: String::new(),
+        detected_opponent_id: None,
+        rune_page_name: String::new(),
+        runes_imported: false,
+        item_set_name: String::new(),
+        item_set_imported: false,
+        allies: Vec::new(),
+        enemies: Vec::new(),
+        bans: Vec::new(),
+    };
+    for (page_id, expected) in [
+        ("3078-3004-6676", ["Scio • SORTS AD", "Scio • CRITIQUE"]),
+        ("3031-6676-3032", ["Scio • CRITIQUE", "Scio • SORTS AD"]),
+    ] {
+        let sets = build_scio_item_sets(&ItemSetBuildInput {
+            cs: &cs,
+            mode: GameMode::RankedSolo,
+            meta: &meta,
+            page_id: Some(page_id),
+            db: &db,
+        })?;
+        let titles: Vec<&str> = sets.iter().map(|set| set.title.as_str()).collect();
+        assert_eq!(titles, expected);
+        assert_eq!(
+            sets.iter().map(|set| set.sortrank).collect::<Vec<_>>(),
+            [1, 0]
+        );
+        let uids: BTreeSet<&str> = sets.iter().map(|set| set.uid.as_str()).collect();
+        assert_eq!(uids.len(), 2);
+        let first_block: Vec<&str> = sets
+            .first()
+            .and_then(|set| {
+                set.blocks
+                    .iter()
+                    .find(|b| b.block_type.starts_with("Build complet"))
+            })
+            .map_or_default(|block| block.items.iter().map(|item| item.id.as_str()).collect());
+        let wanted: Vec<&str> = page_id.split('-').collect();
+        assert!(wanted.iter().all(|id| first_block.contains(id)));
+    }
     Ok(())
 }

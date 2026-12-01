@@ -186,12 +186,12 @@ impl LiveConnectorCoordinator {
         Ok(imported_name)
     }
 
-    pub async fn import_item_set(
+    pub async fn import_item_sets(
         &mut self,
-        item_set: &LcuItemSetPayload,
+        item_sets: &[LcuItemSetPayload],
         current_cs: Option<&ChampSelectState>,
     ) -> Result<String, CoreError> {
-        let title = self.lcu.import_item_set(item_set).await?;
+        let title = self.lcu.import_item_sets(item_sets).await?;
         self.imported_item_set_key = current_cs.map(|cs| (cs.local_champion_id, title.clone()));
         Ok(title)
     }
@@ -1108,7 +1108,7 @@ mod tests {
     async fn item_set_import_merges_non_destructively_and_tracks_champ_state()
     -> Result<(), CoreError> {
         use crate::data::builtin::builtin_fallback_db;
-        use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_set};
+        use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_sets};
         use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
         use crate::meta::types::{LaneRole, MetaQuery};
 
@@ -1138,17 +1138,17 @@ mod tests {
             opponent_id: Some(134),
         };
         let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
-        let payload = build_scio_item_set(&ItemSetBuildInput {
+        let payload = build_scio_item_sets(&ItemSetBuildInput {
             cs,
             mode: GameMode::RankedSolo,
             meta: &meta,
-            variant: None,
+            page_id: None,
             db: &db,
         })?;
 
         assert_eq!(
-            coord.import_item_set(&payload, Some(cs)).await?,
-            "Scio • Ahri"
+            coord.import_item_sets(&payload, Some(cs)).await?,
+            "Scio • BURST AP"
         );
         let after = coord.poll_next(&snap, Some(&db)).await;
         assert!(

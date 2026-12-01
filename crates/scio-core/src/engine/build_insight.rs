@@ -28,6 +28,8 @@ struct Profile {
     haste: f32,
     sustain: f32,
     mobility: f32,
+    mana: f32,
+    heal: f32,
 }
 
 impl Profile {
@@ -49,6 +51,8 @@ impl Profile {
         self.haste = s.ability_haste.mul_add(26.67, self.haste);
         self.sustain += s.lifesteal.mul_add(3750.0, s.omnivamp * 4000.0);
         self.mobility += s.move_speed_flat.mul_add(12.0, s.move_speed_pct * 4000.0);
+        self.mana += s.mana;
+        self.heal = s.heal_shield_power.mul_add(6000.0, self.heal);
     }
 
     fn axes(&self) -> [f32; 5] {
@@ -158,6 +162,68 @@ fn style_of(p: &Profile) -> String {
         return format!("Bruiser — {flavor}");
     }
     String::from(flavor)
+}
+
+fn magic_name(p: &Profile, core: &[u32], db: &PatchDatabase, defense_share: f32) -> &'static str {
+    let tagged = |tag: FunctionalTag| items(core, db).any(|entry| entry.tags.contains(&tag));
+    if p.heal >= p.magic * 0.35 {
+        "ENCHANTEUR"
+    } else if tagged(FunctionalTag::OnHit) || p.attack_speed >= p.magic * 0.15 {
+        "ON-HIT AP"
+    } else if tagged(FunctionalTag::Burn) {
+        "AP BRÛLURE"
+    } else if defense_share >= 0.25 {
+        "AP RÉSISTANT"
+    } else {
+        "BURST AP"
+    }
+}
+
+fn physical_name(
+    p: &Profile,
+    core: &[u32],
+    db: &PatchDatabase,
+    (physical, defense_share): (f32, f32),
+) -> &'static str {
+    let crit_items = items(core, db).filter(|e| e.stats.crit_chance >= 0.15);
+    let lethal_items = items(core, db).filter(|e| e.stats.lethality >= 8.0);
+    let on_hit = if p.magic >= 2000.0 {
+        "ON-HIT AP"
+    } else {
+        "ON-HIT"
+    };
+    if defense_share >= 0.3 {
+        "BRUISER"
+    } else if crit_items.count() >= 2 || p.crit >= physical * 0.25 {
+        "CRITIQUE"
+    } else if p.attack_speed >= physical * 0.25 {
+        on_hit
+    } else if lethal_items.count() >= 2 || p.lethality >= physical * 0.2 {
+        "BURST AD"
+    } else if p.haste + p.mana >= physical * 0.15 {
+        "SORTS AD"
+    } else {
+        "DÉGÂTS AD"
+    }
+}
+
+#[must_use]
+pub fn page_name(core: &[u32], db: &PatchDatabase) -> String {
+    let p = profile_of(core, db);
+    let total = p.damage() + p.defense;
+    if total <= 0.0 {
+        return String::from("DÉGÂTS AD");
+    }
+    let defense_share = p.defense / total;
+    let physical = p.physical + p.crit + p.attack_speed + p.lethality;
+    let name = if defense_share >= 0.55 {
+        "TANK"
+    } else if p.magic > physical {
+        magic_name(&p, core, db, defense_share)
+    } else {
+        physical_name(&p, core, db, (physical, defense_share))
+    };
+    String::from(name)
 }
 
 #[must_use]

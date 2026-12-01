@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::data::types::{GameMap, PatchDatabase};
-use crate::engine::build_insight::{build_style, decimal_fr};
+use crate::engine::build_pages::{BuildPage, PageSlot, build_pages, find_page};
 use crate::engine::items::{ItemizationContext, recommend_items};
 use crate::engine::threat::compute_enemy_threat;
 use crate::error::CoreError;
-use crate::meta::types::{BuildVariant, ItemSlot, LaneRole, MetaBuildData};
+use crate::meta::types::{ItemSlot, LaneRole, MetaBuildData};
 use crate::state::{
     ChampSelectState, GameMode, InGameState, ItemSnapshot, MatchEventsSummary, PlayerSnapshot,
 };
@@ -18,7 +18,6 @@ pub const SCIO_ITEM_SET_UID: &str = "scio-active-item-set";
 const SCIO_ITEM_SET_PREFIX: &str = "Scio •";
 const HEALTH_POTION_ID: u32 = 2003;
 const CONTROL_WARD_ID: u32 = 2055;
-const MAX_BOOTS: usize = 3;
 const MAX_SITUATIONALS: usize = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -48,7 +47,7 @@ pub struct LcuItemSetPayload {
     pub associated_champions: Vec<u32>,
     pub associated_maps: Vec<u32>,
     pub blocks: Vec<LcuItemSetBlock>,
-    pub sortrank: u32,
+    pub sortrank: usize,
     pub started_from: String,
     pub is_global_for_champions: bool,
     pub is_global_for_maps: bool,
@@ -57,7 +56,7 @@ pub struct LcuItemSetPayload {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ImportItemSetRequest {
-    pub variant: Option<BuildVariant>,
+    pub page_id: Option<String>,
     pub opponent_override: Option<String>,
     pub role_override: Option<LaneRole>,
     pub expected_champion_id: Option<u32>,
@@ -68,137 +67,148 @@ pub struct ItemSetBuildInput<'a> {
     pub cs: &'a ChampSelectState,
     pub mode: GameMode,
     pub meta: &'a MetaBuildData,
-    pub variant: Option<&'a BuildVariant>,
+    pub page_id: Option<&'a str>,
     pub db: &'a PatchDatabase,
 }
 
-pub fn build_scio_item_set(input: &ItemSetBuildInput<'_>) -> Result<LcuItemSetPayload, CoreError> {
+pub fn build_scio_item_sets(
+    input: &ItemSetBuildInput<'_>,
+) -> Result<Vec<LcuItemSetPayload>, CoreError> {
     if input.cs.local_champion_id == 0 {
         return Err(CoreError::InvalidItemSet {
             reason: String::from("aucun champion sélectionné"),
         });
     }
     let map = GameMap::from_game_mode(input.mode);
-    let map_id = match map {
-        GameMap::SummonersRift => 11,
-        GameMap::HowlingAbyss => 12,
+    let mut pages = build_pages(input.meta, input.db, map);
+    let selected = input
+        .page_id
+        .and_then(|id| find_page(&pages, id))
+        .map(|page| page.id.clone());
+    pages.sort_by_key(|page| selected.as_ref().is_some_and(|id| *id != page.id));
+
+    let choices: Vec<Option<&BuildPage>> = if pages.is_empty() {
+        vec![None]
+    } else {
+        pages.iter().map(Some).collect()
     };
-    let variant = input.variant.or_else(|| input.meta.build_variants.first());
-    let (starters, boots, core, core_label) = extract_variant_items(input, variant, map);
-    let situationals = build_situational_ids(input, map, &core, &boots);
-
-    let mut blocks = Vec::new();
-    push_block(&mut blocks, "Départ", &starters);
-    push_block(&mut blocks, "Bottes", &boots);
-    push_block(&mut blocks, &core_label, &core);
-    push_alternative_blocks(&mut blocks, input, variant, map);
-    push_block(&mut blocks, "Situationnels", &situationals);
-
-    if blocks.is_empty() {
+    let mut sets = Vec::new();
+    for (page, sortrank) in choices.iter().zip((0..choices.len()).rev()) {
+        let blocks = page_blocks(*page, input, map);
+        if !blocks.is_empty() {
+            sets.push(item_set_payload(
+                input,
+                map,
+                (*page, sets.len(), sortrank),
+                blocks,
+            ));
+        }
+    }
+    if sets.is_empty() {
         return Err(CoreError::InvalidItemSet {
             reason: String::from("aucun item valide pour ce champion et cette carte"),
         });
     }
+    Ok(sets)
+}
 
-    if map == GameMap::SummonersRift {
-        let consumables = filter_valid_items(
-            &[HEALTH_POTION_ID, CONTROL_WARD_ID],
-            input.db,
-            map,
-            &BTreeSet::new(),
-        );
-        push_block(&mut blocks, "Consommables", &consumables);
-    }
-
-    let champ_name = input
-        .db
-        .champion_by_id(input.cs.local_champion_id)
-        .map_or_else(|| input.cs.local_champion.clone(), |c| c.name.clone());
-
-    Ok(LcuItemSetPayload {
-        uid: String::from(SCIO_ITEM_SET_UID),
-        title: format!("{SCIO_ITEM_SET_PREFIX} {champ_name}"),
+fn item_set_payload(
+    input: &ItemSetBuildInput<'_>,
+    map: GameMap,
+    position: (Option<&BuildPage>, usize, usize),
+    blocks: Vec<LcuItemSetBlock>,
+) -> LcuItemSetPayload {
+    let (page, rank, sortrank) = position;
+    let name = page.map_or_else(
+        || champion_name(input.cs, input.db),
+        |chosen| chosen.name.clone(),
+    );
+    LcuItemSetPayload {
+        uid: if rank == 0 {
+            String::from(SCIO_ITEM_SET_UID)
+        } else {
+            format!("{SCIO_ITEM_SET_UID}-{}", rank.saturating_add(1))
+        },
+        title: format!("{SCIO_ITEM_SET_PREFIX} {name}"),
         set_type: String::from("custom"),
         map: String::from("any"),
         mode: String::from("any"),
         associated_champions: vec![input.cs.local_champion_id],
-        associated_maps: vec![map_id],
+        associated_maps: vec![match map {
+            GameMap::SummonersRift => 11,
+            GameMap::HowlingAbyss => 12,
+        }],
         blocks,
-        sortrank: 0,
+        sortrank,
         started_from: String::from("blank"),
         is_global_for_champions: false,
         is_global_for_maps: false,
-    })
+    }
 }
 
-fn extract_variant_items(
-    input: &ItemSetBuildInput<'_>,
-    variant: Option<&BuildVariant>,
-    map: GameMap,
-) -> (Vec<u32>, Vec<u32>, Vec<u32>, String) {
-    let empty_exclude = BTreeSet::new();
-    let raw_starters = variant
-        .filter(|v| !v.starter_items.is_empty())
-        .map_or(input.meta.starter_items.as_slice(), |v| {
-            v.starter_items.as_slice()
-        });
-    let starters = filter_valid_items(raw_starters, input.db, map, &empty_exclude);
-
-    let mut raw_boots = variant.map_or_default(|v| v.boots_items.clone());
-    if let Some(slot_boots) = input.meta.slot_priors.get(&ItemSlot::Boots) {
-        for stat in slot_boots {
-            raw_boots.push(stat.item_id);
-        }
-    }
-    let mut boots = filter_valid_items(&raw_boots, input.db, map, &empty_exclude);
-    boots.truncate(MAX_BOOTS);
-
-    let raw_core = variant
-        .filter(|v| !v.core_items.is_empty())
-        .map_or(input.meta.core_items.as_slice(), |v| {
-            v.core_items.as_slice()
-        });
-    let core = filter_valid_items(raw_core, input.db, map, &empty_exclude);
-
-    let style = build_style(&core, input.db);
-    let core_label = variant
-        .filter(|v| !v.label.is_empty() && v.label != "Recommandé")
-        .map_or_else(
-            || format!("Core Build — {style}"),
-            |v| format!("Core Build ({}) — {style}", v.label),
-        );
-    (starters, boots, core, core_label)
+fn champion_name(cs: &ChampSelectState, db: &PatchDatabase) -> String {
+    db.champion_by_id(cs.local_champion_id)
+        .map_or_else(|| cs.local_champion.clone(), |c| c.name.clone())
 }
 
-fn push_alternative_blocks(
-    blocks: &mut Vec<LcuItemSetBlock>,
+fn page_blocks(
+    page: Option<&BuildPage>,
     input: &ItemSetBuildInput<'_>,
-    selected: Option<&BuildVariant>,
     map: GameMap,
-) {
-    let selected_core = selected.map_or(&[][..], |v| v.core_items.as_slice());
-    for other in &input.meta.build_variants {
-        if other.core_items == selected_core {
-            continue;
-        }
-        let core = filter_valid_items(&other.core_items, input.db, map, &BTreeSet::new());
-        let label = format!(
-            "{} — {} · {} % WR",
-            other.label,
-            build_style(&core, input.db),
-            decimal_fr(other.win_rate * 100.0, 1)
+) -> Vec<LcuItemSetBlock> {
+    let none = BTreeSet::new();
+    let valid = |ids: &[u32]| filter_valid_items(ids, input.db, map, &none);
+    let mut blocks = Vec::new();
+    let (mut core, mut boots) = (Vec::new(), Vec::new());
+    let mut alternatives = BTreeSet::new();
+    if let Some(chosen) = page {
+        let starters: Vec<u32> = chosen.starter_items.iter().map(|item| item.id).collect();
+        push_block(&mut blocks, "Départ", &valid(&starters));
+        core = valid(&slot_ids(&chosen.items));
+        boots = valid(
+            &chosen
+                .boots
+                .as_ref()
+                .map_or_default(|slot| vec![slot.item.id]),
         );
-        push_block(blocks, &label, &core);
+        let full: Vec<u32> = boots.iter().chain(&core).copied().collect();
+        push_block(&mut blocks, "Build complet : bottes + 5 items", &full);
+        for slot in chosen.boots.iter().chain(&chosen.items) {
+            let ids: Vec<u32> = slot.alternatives.iter().map(|alt| alt.item.id).collect();
+            push_block(&mut blocks, &alternatives_label(slot), &valid(&ids));
+            alternatives.extend(ids);
+        }
     }
+    let situationals = build_situational_ids(input, map, (&core, &boots), alternatives);
+    push_block(&mut blocks, "Situationnels", &situationals);
+    if map == GameMap::SummonersRift && !blocks.is_empty() {
+        let consumables = valid(&[HEALTH_POTION_ID, CONTROL_WARD_ID]);
+        push_block(&mut blocks, "Consommables", &consumables);
+    }
+    blocks
+}
+
+fn slot_ids(slots: &[PageSlot]) -> Vec<u32> {
+    slots.iter().map(|slot| slot.item.id).collect()
+}
+
+fn alternatives_label(slot: &PageSlot) -> String {
+    let reasons: Vec<&str> = slot
+        .alternatives
+        .iter()
+        .map(|alt| alt.reason.as_str())
+        .collect();
+    format!("Au lieu de {} : {}", slot.item.name, reasons.join(" / "))
 }
 
 fn build_situational_ids(
     input: &ItemSetBuildInput<'_>,
     map: GameMap,
-    core: &[u32],
-    boots: &[u32],
+    planned: (&[u32], &[u32]),
+    mut exclude: BTreeSet<u32>,
 ) -> Vec<u32> {
-    let exclude: BTreeSet<u32> = core.iter().copied().chain(boots.iter().copied()).collect();
+    let (core, boots) = planned;
+    exclude.extend(core.iter().chain(boots));
     let mut candidates = draft_adapted_candidates(input, map, core, boots);
     for slot in [ItemSlot::Slot4, ItemSlot::Slot5, ItemSlot::Slot3] {
         if let Some(stats) = input.meta.slot_priors.get(&slot) {
@@ -228,6 +238,7 @@ fn draft_adapted_candidates(
             threat: &threat,
             lane_diff: 0,
             meta: input.meta,
+            page: None,
         },
         input.db,
     );
@@ -278,9 +289,7 @@ fn build_synthetic_draft_game(
     boots: &[u32],
     db: &PatchDatabase,
 ) -> InGameState {
-    let local_name = db
-        .champion_by_id(cs.local_champion_id)
-        .map_or_else(|| cs.local_champion.clone(), |c| c.name.clone());
+    let local_name = champion_name(cs, db);
     let local_items: Vec<ItemSnapshot> = core
         .iter()
         .chain(boots.first())
@@ -372,7 +381,7 @@ fn push_block(blocks: &mut Vec<LcuItemSetBlock>, label: &str, item_ids: &[u32]) 
 pub fn merge_item_sets_payload(
     existing: Value,
     account_id: u64,
-    scio_set: &LcuItemSetPayload,
+    scio_sets: &[LcuItemSetPayload],
     timestamp_ms: u64,
 ) -> Result<Value, CoreError> {
     let Value::Object(mut root) = existing else {
@@ -391,7 +400,9 @@ pub fn merge_item_sets_payload(
         .into_iter()
         .filter(|entry| !is_scio_item_set(entry))
         .collect();
-    sets.push(serde_json::to_value(scio_set)?);
+    for scio_set in scio_sets {
+        sets.push(serde_json::to_value(scio_set)?);
+    }
 
     let resolved_account = root
         .get("accountId")
@@ -430,14 +441,15 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_set, merge_item_sets_payload,
+        ItemSetBuildInput, LcuItemSetPayload, SCIO_ITEM_SET_UID, build_scio_item_sets,
+        merge_item_sets_payload,
     };
     use crate::config::EloBracket;
     use crate::data::builtin::builtin_fallback_db;
     use crate::error::CoreError;
     use crate::lcu::types::LcuCurrentSummoner;
     use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
-    use crate::meta::types::{BuildVariant, LaneRole, MetaBuildData, MetaQuery};
+    use crate::meta::types::{LaneRole, MetaBuildData, MetaQuery};
     use crate::state::{ChampSelectState, DraftPick, GameMode};
 
     fn sample_cs_with_healers() -> ChampSelectState {
@@ -473,6 +485,13 @@ mod tests {
         }
     }
 
+    fn first_set(input: &ItemSetBuildInput<'_>) -> Result<LcuItemSetPayload, CoreError> {
+        build_scio_item_sets(input)?
+            .into_iter()
+            .next()
+            .ok_or(CoreError::OfflineCacheUnavailable)
+    }
+
     #[test]
     fn item_set_builder_generates_map_specific_blocks_and_filters_invalid_items()
     -> Result<(), CoreError> {
@@ -487,23 +506,11 @@ mod tests {
             opponent_id: Some(8),
         };
         let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
-        let variant = BuildVariant {
-            label: String::from("Alternative #2"),
-            starter_items: vec![1056, 1056, 999_999],
-            boots_items: vec![3020, 3020, 3111],
-            core_items: vec![3118, 4645, 3118, 999_999],
-            summoner_spells: Some([4, 14]),
-            win_rate: 0.53,
-            pick_rate: 0.30,
-            games: 1200,
-            score: 0.59,
-        };
-
-        let rift = build_scio_item_set(&ItemSetBuildInput {
+        let rift = first_set(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
             meta: &meta,
-            variant: Some(&variant),
+            page_id: None,
             db: &db,
         })?;
         assert_eq!(rift.associated_champions, vec![103]);
@@ -513,20 +520,15 @@ mod tests {
         let core_items = rift
             .blocks
             .iter()
-            .find(|b| b.block_type.starts_with("Core Build"))
+            .find(|b| b.block_type.starts_with("Build complet"))
             .map(|b| b.items.len());
-        assert_eq!(core_items, Some(2));
-        assert!(
-            rift.blocks
-                .iter()
-                .any(|b| b.block_type.starts_with("Recommandé — "))
-        );
+        assert!(core_items.is_some_and(|count| (2..=6).contains(&count)));
 
-        let aram = build_scio_item_set(&ItemSetBuildInput {
+        let aram = first_set(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::Aram,
             meta: &meta,
-            variant: Some(&variant),
+            page_id: None,
             db: &db,
         })?;
         assert_eq!(aram.associated_maps, vec![12]);
@@ -541,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_item_sets_replaces_only_scio_set_and_preserves_personal_sets() -> Result<(), CoreError>
+    fn merge_item_sets_replaces_only_scio_sets_and_preserves_personal_sets() -> Result<(), CoreError>
     {
         let db = builtin_fallback_db();
         let cs = sample_cs_with_healers();
@@ -557,11 +559,11 @@ mod tests {
             Some(&db),
             &NoopLcuRuneProvider,
         );
-        let scio_set = build_scio_item_set(&ItemSetBuildInput {
+        let scio_sets = build_scio_item_sets(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
             meta: &meta,
-            variant: None,
+            page_id: None,
             db: &db,
         })?;
         let existing = json!({
@@ -569,10 +571,11 @@ mod tests {
             "timestamp": 1000,
             "itemSets": [
                 {"uid": "user-custom-1", "title": "Mon build perso", "customFlag": true, "blocks": []},
-                {"uid": SCIO_ITEM_SET_UID, "title": "Scio • OldChamp", "blocks": []}
+                {"uid": SCIO_ITEM_SET_UID, "title": "Scio • OldChamp", "blocks": []},
+                {"uid": "scio-active-item-set-2", "title": "Scio • OldPage", "blocks": []}
             ]
         });
-        let merged = merge_item_sets_payload(existing, 9999, &scio_set, 5555)?;
+        let merged = merge_item_sets_payload(existing, 9999, &scio_sets, 5555)?;
         let sets = merged
             .get("itemSets")
             .and_then(serde_json::Value::as_array)
@@ -581,7 +584,7 @@ mod tests {
         assert_eq!(sets[0]["uid"], "user-custom-1");
         assert_eq!(sets[0]["customFlag"], true);
         assert_eq!(sets[1]["uid"], SCIO_ITEM_SET_UID);
-        assert_eq!(sets[1]["title"], "Scio • Ahri");
+        assert_eq!(sets[1]["title"], "Scio • BURST AP");
         assert_eq!(merged["accountId"], 4242);
         assert_eq!(merged["timestamp"], 5555);
         Ok(())
@@ -603,15 +606,15 @@ mod tests {
             Some(&db),
             &NoopLcuRuneProvider,
         );
-        let scio_set = build_scio_item_set(&ItemSetBuildInput {
+        let scio_sets = build_scio_item_sets(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
             meta: &meta,
-            variant: None,
+            page_id: None,
             db: &db,
         })?;
 
-        let fresh = merge_item_sets_payload(json!({"itemSets": []}), 777, &scio_set, 1234)?;
+        let fresh = merge_item_sets_payload(json!({"itemSets": []}), 777, &scio_sets, 1234)?;
         assert_eq!(fresh["accountId"], 777);
         assert_eq!(fresh["itemSets"].as_array().map(Vec::len), Some(1));
 
@@ -621,7 +624,7 @@ mod tests {
             json!({"itemSets": null}),
             json!({"itemSets": "oops"}),
         ] {
-            let merged = merge_item_sets_payload(unreadable, 777, &scio_set, 1234);
+            let merged = merge_item_sets_payload(unreadable, 777, &scio_sets, 1234);
             assert!(matches!(merged, Err(CoreError::InvalidPayload { .. })));
         }
 
@@ -645,22 +648,17 @@ mod tests {
             opponent_id: Some(8),
         };
         let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
-        let rift = build_scio_item_set(&ItemSetBuildInput {
+        let rift = first_set(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
             meta: &meta,
-            variant: None,
+            page_id: None,
             db: &db,
         })?;
-        let sit_block = rift
-            .blocks
-            .iter()
-            .find(|b| b.block_type == "Situationnels")
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
         assert!(
-            sit_block
-                .items
+            rift.blocks
                 .iter()
+                .flat_map(|b| &b.items)
                 .any(|it| it.id == "3165" || it.id == "3916")
         );
 
@@ -680,11 +678,11 @@ mod tests {
             Some(&db),
             &NoopLcuRuneProvider,
         );
-        let sup_set = build_scio_item_set(&ItemSetBuildInput {
+        let sup_set = first_set(&ItemSetBuildInput {
             cs: &flex_support_cs,
             mode: GameMode::NormalDraft,
             meta: &sup_meta,
-            variant: None,
+            page_id: None,
             db: &db,
         })?;
         assert!(
@@ -710,11 +708,11 @@ mod tests {
             opponent_id: None,
         };
         let empty_meta = MetaBuildData::empty_for(&query);
-        let res = build_scio_item_set(&ItemSetBuildInput {
+        let res = build_scio_item_sets(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
             meta: &empty_meta,
-            variant: None,
+            page_id: None,
             db: &db,
         });
         assert!(matches!(res, Err(CoreError::InvalidItemSet { .. })));

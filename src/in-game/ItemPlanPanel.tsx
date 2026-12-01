@@ -111,13 +111,37 @@ function SellCard(props: { readonly sale: SellAdvice }): JSX.Element {
   );
 }
 
+function replacementNote(decision: MatchDecision, first: ScoredItemRecommendation): string | null {
+  const planned = decision.itemization.plannedItem;
+  if (planned === null || planned.itemId === first.itemId) {
+    return null;
+  }
+  const pageName = decision.buildPages.find((page) => page.id === decision.activePageId)?.name ?? "ta page";
+  return `À la place de ${planned.name} prévu dans ${pageName} : ${first.shortReason}`;
+}
+
+function targetNote(decision: MatchDecision, target: TargetInfo): string | null {
+  const { recommendedItems, bootsCandidates } = decision.itemization;
+  const first = recommendedItems[0];
+  if (first === undefined) {
+    return null;
+  }
+  if (bootsCandidates.some((boots) => boots.itemId === target.itemId)) {
+    return `Bottes maintenant, puis ${first.name}`;
+  }
+  return first.itemId === target.itemId ? replacementNote(decision, first) : null;
+}
+
 export function ItemPlanPanel(props: {
   readonly decision: MatchDecision;
-  readonly activeId: number | null;
   readonly onSelect: (itemId: number) => void;
 }): JSX.Element {
   const items = (): readonly ScoredItemRecommendation[] => props.decision.itemization.recommendedItems;
-  const target = (): TargetInfo | null => resolveTarget(props.decision, props.activeId);
+  const target = (): TargetInfo | null => resolveTarget(props.decision, props.decision.targetItemId);
+  const note = (): string | null => {
+    const info = target();
+    return info === null ? null : targetNote(props.decision, info);
+  };
 
   return (
     <section class="scio-panel">
@@ -127,6 +151,7 @@ export function ItemPlanPanel(props: {
           <TargetCard target={info()} reason={items().find((item) => item.itemId === info().itemId)?.detailedReason ?? info().reason} />
         )}
       </Show>
+      <Show when={note()}>{(text) => <p class="px-4 pb-3 text-xs text-primary">{text()}</p>}</Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellCard sale={sale()} />}</Show>
       <div class="space-y-0.5 border-t border-line px-2 py-2">
         <For each={items()}>
