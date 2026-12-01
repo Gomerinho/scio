@@ -34,6 +34,7 @@ export type {
   SummonerSpellCooldown,
   TeamGoldSummary,
 } from "./decision-types";
+export type { AiConfig, AppConfig, ChampionPoolConfig, HotkeyConfig, ModeLayout, OverlayConfig, WidgetLayout } from "./config-types";
 export type {
   AdaptedRunePage,
   BanSuggestion,
@@ -81,6 +82,8 @@ export type MockScenarioId =
   | "inGameMayhem";
 
 export type EloBracket = "emeraldPlus" | "gold" | "allRanks";
+
+export type Language = "fr" | "en";
 
 export type FlashKey = "d" | "f";
 
@@ -211,55 +214,6 @@ export interface AppSnapshot {
   readonly champSelect: ChampSelectState | null;
   readonly inGame: InGameState | null;
   readonly lastEventNote: string | null;
-}
-
-export interface WidgetLayout {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly opacity: number;
-}
-
-export interface ChampionPoolConfig {
-  readonly top: readonly string[];
-  readonly jungle: readonly string[];
-  readonly mid: readonly string[];
-  readonly bottom: readonly string[];
-  readonly support: readonly string[];
-}
-
-export interface HotkeyConfig {
-  readonly toggleOverlay: string;
-  readonly editLayout: string;
-  readonly interactiveUnlock: string;
-}
-
-export interface OverlayConfig {
-  readonly opacity: number;
-  readonly enabledWidgets: readonly OverlayWidget[];
-  readonly soundAlerts: boolean;
-  readonly widgets: Readonly<Record<OverlayWidget, WidgetLayout>>;
-}
-
-export interface AiConfig {
-  readonly provider: AiProvider;
-  readonly maxCallsPerGame: number;
-  readonly model: string;
-  readonly baseUrl: string;
-}
-
-export interface AppConfig {
-  readonly eloBracket: EloBracket;
-  readonly autostart: boolean;
-  readonly autoHideMainOnGameStart: boolean;
-  readonly autoCheckUpdates: boolean;
-  readonly dataSource: DataSourceMode;
-  readonly flashKey: FlashKey;
-  readonly lcuLockfilePath: string;
-  readonly championPool: ChampionPoolConfig;
-  readonly hotkeys: HotkeyConfig;
-  readonly overlay: OverlayConfig;
-  readonly ai: AiConfig;
 }
 
 export interface UpdateInfo {
