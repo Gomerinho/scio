@@ -1,7 +1,9 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { formatCooldown } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { itemIconUrl } from "../shared/icons";
+import { itemIconUrl, objectiveIconUrl } from "../shared/icons";
+import type { BackWindow } from "../shared/decision-types";
 import type { BackBasket, ComponentOrderPlan, SellAdvice, SittingComponentRecommendation } from "../shared/types";
 
 export function compactGold(amount: number): string {
@@ -41,14 +43,33 @@ export function ComponentChain(props: { readonly order: ComponentOrderPlan; read
   );
 }
 
-export function BackBasketRow(props: { readonly basket: BackBasket; readonly highlighted: boolean }): JSX.Element {
+function BackDeadline(props: { readonly window: BackWindow }): JSX.Element {
+  return (
+    <span
+      class="ml-auto flex items-center gap-1 pl-2 text-[11px] font-bold text-gold tabular-nums"
+      title={`Back › ${props.window.itemName} avant ${props.window.objective}`}
+    >
+      avant
+      <img src={objectiveIconUrl(props.window.objective)} alt={props.window.objective} draggable={false} class="h-4 w-4" />
+      {formatCooldown(props.window.seconds)}
+    </span>
+  );
+}
+
+export function BackBasketRow(props: {
+  readonly basket: BackBasket;
+  readonly window: BackWindow | null;
+  readonly highlighted: boolean;
+}): JSX.Element {
+  const highlighted = (): boolean => props.highlighted || props.window !== null;
+
   return (
     <div
       class="-mx-1.5 flex items-center gap-1.5 rounded-sm px-1.5 py-1"
-      classList={{ "bg-gold/10 ring-1 ring-gold/50": props.highlighted }}
+      classList={{ "bg-gold/10 ring-1 ring-gold/50": highlighted() }}
     >
       <div class="flex w-11 shrink-0 flex-col">
-        <span class="scio-label" classList={{ "text-gold": props.highlighted }}>Back</span>
+        <span class="scio-label" classList={{ "text-gold": highlighted() }}>Back</span>
         <span class="text-[10px] font-semibold text-gold tabular-nums">{compactGold(props.basket.startingGold)}</span>
       </div>
       <Show
@@ -58,14 +79,26 @@ export function BackBasketRow(props: { readonly basket: BackBasket; readonly hig
         <For each={props.basket.items}>
           {(buy) => (
             <div class="flex flex-col items-center" title={`${buy.name} — ${buy.reason}`}>
-              <GameIcon src={itemIconUrl(buy.itemId)} label={buy.name} size={24} class="ring-1 ring-frame" />
+              <GameIcon
+                src={itemIconUrl(buy.itemId)}
+                label={buy.name}
+                size={24}
+                class={buy.itemId === props.window?.itemId ? "ring-2 ring-gold" : "ring-1 ring-frame"}
+              />
               <span class="text-[10px] leading-tight text-base-content/80 tabular-nums">{compactGold(buy.cost)}</span>
             </div>
           )}
         </For>
-        <span class="ml-auto pl-2 text-[10px] text-muted tabular-nums" title="Or restant après achat">
-          reste {compactGold(props.basket.remainingGold)}
-        </span>
+        <Show
+          when={props.window}
+          fallback={
+            <span class="ml-auto pl-2 text-[10px] text-muted tabular-nums" title="Or restant après achat">
+              reste {compactGold(props.basket.remainingGold)}
+            </span>
+          }
+        >
+          {(window) => <BackDeadline window={window()} />}
+        </Show>
       </Show>
     </div>
   );

@@ -55,7 +55,7 @@ function isWidgetVisible(
     return true;
   }
   if (widget === "objectives") {
-    return editing || upcomingObjectives(game).length > 0;
+    return editing || upcomingObjectives(game).length > 0 || game.activeTimers.length > 0;
   }
   if (widget === "mayhem") {
     return game.aramModifiers !== null;

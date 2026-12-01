@@ -214,6 +214,13 @@ export interface MayhemPickAdvice {
   readonly rerollReason: string;
 }
 
+export interface BackWindow {
+  readonly itemId: number;
+  readonly itemName: string;
+  readonly objective: string;
+  readonly seconds: number;
+}
+
 export interface MatchDecision {
   readonly gold: TeamGoldSummary;
   readonly threat: EnemyThreatProfile;
@@ -227,4 +234,6 @@ export interface MatchDecision {
   readonly buildPages: readonly BuildPage[];
   readonly activePageId: string | null;
   readonly targetItemId: number | null;
+  readonly backWindow: BackWindow | null;
+  readonly skillUp: SkillKey | null;
 }
