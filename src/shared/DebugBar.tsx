@@ -15,6 +15,7 @@ interface DebugBarProps {
 const SCENARIOS: readonly { readonly id: MockScenarioId; readonly label: string }[] = [
   { id: "idle", label: "Veille" },
   { id: "champSelectRanked", label: "1. Champ Select" },
+  { id: "champSelectAram", label: "1b. Champ Select ARAM" },
   { id: "inGameRift", label: "2. Faille" },
   { id: "inGameAram", label: "3. ARAM" },
   { id: "inGameMayhem", label: "4. Mayhem" },

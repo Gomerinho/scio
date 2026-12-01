@@ -61,7 +61,7 @@ export function isTauriRuntime(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
-function mockSnapPost(path: string, body?: unknown): Promise<AppSnapshot> {
+export function mockSnapPost(path: string, body?: unknown): Promise<AppSnapshot> {
   return devMockRequest({
     path,
     method: "POST",

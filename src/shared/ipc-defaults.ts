@@ -42,6 +42,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   autoHideMainOnGameStart: false,
   autoCheckUpdates: true,
   dataSource: "live",
+  flashKey: "d",
   lcuLockfilePath: "",
   championPool: {
     top: [],

@@ -1,3 +1,4 @@
+import type { AdaptedRunePage } from "./draft-types";
 import type { AramBalanceModifiers, EloBracket, PoolRoleKey, SkillKey } from "./types";
 
 export interface RunePageRecommendation {
@@ -107,6 +108,8 @@ export interface ChampSelectBundle {
   readonly buildPages: readonly BuildPage[];
   readonly counters: readonly ResolvedCounter[];
   readonly aramModifiers: AramBalanceModifiers | null;
+  readonly runePages: readonly AdaptedRunePage[];
+  readonly launchChecks: readonly string[];
 }
 
 export interface AugmentEntry {
