@@ -229,7 +229,7 @@ pub struct OfferedCard {
     pub reroll_available: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MayhemStateSnapshot {
     pub picked_augments: Vec<MayhemAugmentSnapshot>,

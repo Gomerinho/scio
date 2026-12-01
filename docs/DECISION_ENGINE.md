@@ -135,6 +135,21 @@ pub struct EnemyThreatProfile {
 }
 ```
 
+### 4.4 Traits de kit et équipe alliée
+- `rules/champion_traits.toml` : soins, boucliers, CC durs, suppression, poke et AoE de chaque champion (clé = id Data Dragon en minuscules). Un champ omis vaut la valeur par défaut.
+- `engine/allies.rs` évalue les alliés avec le même score que les menaces :
+  - **Anti-soin couvert** : ≥ 2 alliés porteurs, ou un porteur support / AoE (*Morellonomicon*, *Putrificateur*). *Cotte épineuse* ne compte que dans la règle des 2. L'anti-soin ne pèse alors plus que 35 % et le composant 800g devient un simple indice.
+  - **Équipe ≥ 85 % AD ou AP** : valorise *Couperet noir* / *Masque abyssal* et les pivots hybrides des champions à dégâts mixtes (≥ 30 % natifs).
+  - **Carry allié** : l'allié le plus fed (hors support et tank, score ≥ 0,45) oriente *Vœu du chevalier*, *Encensoir* / *Bâton des flots* et *Mikael*, pour les supports et tanks seulement.
+
+### 4.5 Gains réels DPS / EHP
+`engine/combat.rs` part de `activePlayer.championStats` (pénétrations en pourcentage lues comme fraction **restante**) et des stats de base Data Dragon des ennemis (niveau + items) :
+- **DPS** : autos, sorts et dégâts bruts pondérés par le profil de dégâts réel, atténués par les résistances de chaque ennemi après pénétration. Les composants consommés par la recette sont retirés.
+- **EHP** : PV divisés par la part subie selon le mix de dégâts adverse.
+- Les constantes de rythme (cycle de sorts, part d'autos, usage de l'accélération) et les passifs sont des estimations : le gain sert à départager, jamais à exclure un item.
+- Sans `championStats`, ou pour un support, le calcul est ignoré.
+- L'overlay déplié affiche le meilleur item par groupe, ex. `Bâton du vide +19 % DPS vs tanks · Flamme-ombre +11 % vs carrys`.
+
 ---
 
 ## 5. Algorithme d'Itemisation Adaptative (Items Complets + Composants Tampons)
@@ -147,13 +162,15 @@ pub struct EnemyThreatProfile {
 
 ### 5.2 Scoring du prochain item : le champion d'abord, la menace en ajustement
 
-$$\text{Score}(i) = \underbrace{0.55 \cdot \text{Pop}(i) + 0.45 \cdot \text{WR}(i)}_{\text{champion}} + \beta_s \cdot \text{Threat}(i) \cdot \text{Fit}(i) + 0.10 \cdot \text{Augments}(i) + \text{Progress}(i)$$
+$$\text{Score}(i) = \underbrace{0.55 \cdot \text{Pop}(i) + 0.45 \cdot \text{WR}(i)}_{\text{champion}} + \beta_s \cdot \text{Threat}(i) \cdot \text{Fit}(i) + 0.20 \cdot \beta_s \cdot \text{Combat}(i) + 0.20 \cdot \text{Alliés}(i) + 0.10 \cdot \text{Augments}(i) + \text{Progress}(i)$$
 
 - **$\text{Pop}$** : racine de la demande relative. La demande mélange la part de pick (slot exact pour les slots 1–2 ; slots 2 à 5 cumulés ensuite, pour retrouver un item clé sauté) et les **chemins de core qui correspondent aux items déjà possédés** (slots 1–3, poids ≤ 50 % selon le volume). Les supports en quête décalent la lecture d'un slot.
 - **$\text{WR}$** : écart au winrate moyen **du même slot**, lissé sur 600 parties et borné à ± 2,5 points (biais de sélection des items chers ou défensifs).
 - **$\beta_s$** : 0,08 (slot 1), 0,20 (slot 2), 0,48 (slots 3–5 et bottes).
 - **$\text{Threat}$** : besoins adverses couverts par l'item. Un besoin déjà couvert par l'inventaire ne compte plus qu'à 25 % (moins de réduction pour les tanks).
 - **$\text{Fit}$** : similarité entre les stats de l'item (valorisées en or sur 9 axes) et celles que le champion construit réellement.
+- **$\text{Combat}$** : gain DPS / EHP par or (§ 4.5) rapporté au meilleur candidat, pondéré par la durabilité du build.
+- **$\text{Alliés}$** : besoin de l'équipe couvert par l'item (§ 4.4), négatif si un buff ne convient pas au carry.
 - **$\text{Augments}$** *(Mayhem)* : proximité entre les stats de l'item et celles des augments choisies.
 - **Build complet** : 6 emplacements permanents occupés → plus aucune recommandation d'achat (l'ADC en Faille a un emplacement de bottes dédié), sauf un éventuel échange (voir ci-dessous).
 - **Explication courte** : `Joué 67% • WR 51%`, remplacée par la raison de menace seulement si elle pèse réellement dans le score.

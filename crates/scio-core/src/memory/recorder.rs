@@ -494,6 +494,7 @@ mod tests {
                     upgrades_into: None,
                 }],
                 sell_advice: None,
+                combat_summary: None,
             },
             component_order: None,
             back_basket: None,

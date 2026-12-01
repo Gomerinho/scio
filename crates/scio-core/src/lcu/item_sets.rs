@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::data::types::{GameMap, PatchDatabase};
+use crate::engine::allies::AllyProfile;
 use crate::engine::build_pages::{BuildPage, PageSlot, build_pages, find_page};
 use crate::engine::items::{ItemizationContext, recommend_items};
 use crate::engine::threat::compute_enemy_threat;
@@ -236,6 +237,8 @@ fn draft_adapted_candidates(
             in_game: &synthetic,
             map,
             threat: &threat,
+            allies: &AllyProfile::default(),
+            combat: None,
             lane_diff: 0,
             meta: input.meta,
             page: None,

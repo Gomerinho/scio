@@ -152,6 +152,9 @@ export function ItemPlanPanel(props: {
         )}
       </Show>
       <Show when={note()}>{(text) => <p class="px-4 pb-3 text-xs text-primary">{text()}</p>}</Show>
+      <Show when={props.decision.itemization.combatSummary}>
+        {(summary) => <p class="px-4 pb-3 text-xs text-accent" title="Gain réel estimé sur les résistances et PV de cette partie">{summary()}</p>}
+      </Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellCard sale={sale()} />}</Show>
       <div class="space-y-0.5 border-t border-line px-2 py-2">
         <For each={items()}>

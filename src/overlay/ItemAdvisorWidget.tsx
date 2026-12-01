@@ -180,6 +180,9 @@ function DecisionBody(props: {
                   <BootsRow boots={boots()} due={props.decision.itemization.bootsDue} timing={bootsTiming(props.decision.itemization)} />
                 )}
               </Show>
+              <Show when={props.decision.itemization.combatSummary}>
+                {(summary) => <p class="text-[10px] text-accent" title="Gain réel estimé sur les résistances et PV de cette partie">{summary()}</p>}
+              </Show>
               <AlternativesRow
                 items={topThree()}
                 activeId={props.decision.targetItemId}
