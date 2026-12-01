@@ -520,14 +520,7 @@ mod tests {
             200,
             r#"[{"id":10,"name":"Perso","current":false,"isDeletable":true,"isEditable":true},{"id":22,"name":"Scio • Old","current":true,"isDeletable":true,"isEditable":true}]"#,
         );
-        api.set(
-            "GET",
-            &format!("{base}/lol-perks/v1/inventory"),
-            200,
-            r#"{"ownedPageCount":2}"#,
-        );
-        api.set("DELETE", &format!("{base}/lol-perks/v1/pages/22"), 204, "");
-        api.set("POST", &format!("{base}/lol-perks/v1/pages"), 200, "{}");
+        api.set("PUT", &format!("{base}/lol-perks/v1/pages/22"), 200, "{}");
     }
 
     async fn poll_and_apply(
@@ -669,23 +662,23 @@ mod tests {
 
         let calls = api.calls();
         assert!(
-            calls
+            !calls
                 .iter()
-                .any(|c| c.method == "DELETE" && c.url.ends_with("/lol-perks/v1/pages/22"))
+                .any(|c| c.method == "DELETE" || c.method == "POST")
         );
-        let post = calls
+        let put = calls
             .iter()
-            .find(|c| c.method == "POST" && c.url.ends_with("/lol-perks/v1/pages"))
+            .find(|c| c.method == "PUT" && c.url.ends_with("/lol-perks/v1/pages/22"))
             .ok_or(CoreError::OfflineCacheUnavailable)?;
         assert_eq!(
-            post.auth,
+            put.auth,
             Some((String::from("riot"), String::from("secret")))
         );
-        assert!(
-            post.body
-                .as_deref()
-                .is_some_and(|b| b.contains("[8112,8139,8138,8106,8226,8210,5005,5008,5001]"))
-        );
+        assert!(put.body.as_deref().is_some_and(|b| {
+            b.contains("[8112,8139,8138,8106,8226,8210,5005,5008,5001]")
+                && b.contains(r#""id":22"#)
+                && b.contains(r#""isTemporary":false"#)
+        }));
 
         let invalid = RunePageRecommendation {
             selected_perk_ids: vec![8112],
@@ -793,7 +786,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rune_import_respects_free_slots_and_non_scio_fallback() -> Result<(), CoreError> {
+    async fn rune_import_creates_temporary_page_and_leaves_player_pages_alone()
+    -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let lockfile = dir.path().join("lockfile");
         std::fs::write(&lockfile, "LeagueClient:99:52222:sec:https")?;
@@ -803,51 +797,20 @@ mod tests {
             "GET",
             &format!("{base}/lol-perks/v1/pages"),
             200,
-            r#"[{"id":1,"name":"Preset","current":false,"isDeletable":false,"isEditable":false},{"id":10,"name":"Perso","current":true,"isDeletable":true,"isEditable":true}]"#,
-        );
-        api.set(
-            "GET",
-            &format!("{base}/lol-perks/v1/inventory"),
-            200,
-            r#"{"ownedPageCount":3}"#,
+            r#"[{"id":1,"name":"Preset","current":false,"isDeletable":false,"isEditable":false},{"id":10,"name":"Scion perso","current":true,"isDeletable":true,"isEditable":true}]"#,
         );
         api.set("POST", &format!("{base}/lol-perks/v1/pages"), 200, "{}");
 
         let mut coord =
             LiveConnectorCoordinator::new(Arc::<FakeLocalApi>::clone(&api), Some(lockfile), None);
         let _ = coord.import_runes(&sample_rune_page(), None).await?;
-        assert!(!api.calls().iter().any(|c| c.method == "DELETE"));
-
-        api.set(
-            "GET",
-            &format!("{base}/lol-perks/v1/inventory"),
-            200,
-            r#"{"ownedPageCount":1}"#,
-        );
-        api.set("DELETE", &format!("{base}/lol-perks/v1/pages/10"), 204, "");
-        let _ = coord.import_runes(&sample_rune_page(), None).await?;
-        assert!(
-            api.calls()
-                .iter()
-                .any(|c| c.method == "DELETE" && c.url.ends_with("/pages/10"))
-        );
-
-        api.set(
-            "GET",
-            &format!("{base}/lol-perks/v1/pages"),
-            200,
-            r#"[{"id":1,"name":"Preset","current":true,"isDeletable":false,"isEditable":false}]"#,
-        );
-        api.set(
-            "GET",
-            &format!("{base}/lol-perks/v1/inventory"),
-            200,
-            r#"{"ownedPageCount":0}"#,
-        );
-        assert!(matches!(
-            coord.import_runes(&sample_rune_page(), None).await,
-            Err(CoreError::InvalidRunePage { .. })
-        ));
+        let writes: Vec<_> = api
+            .calls()
+            .into_iter()
+            .filter(|c| c.method != "GET")
+            .collect();
+        assert!(matches!(writes.as_slice(), [post] if post.method == "POST"
+                && post.body.as_deref().is_some_and(|b| b.contains(r#""isTemporary":true"#))));
         Ok(())
     }
 

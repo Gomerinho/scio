@@ -15,13 +15,13 @@ use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
 use crate::lcu::types::{
-    LcuAction, LcuChampSelectSession, LcuCreatePerkPage, LcuCurrentSummoner, LcuGameflowSession,
-    LcuPerkInventory, LcuPerkPage, LcuTeamMember,
+    LcuAction, LcuChampSelectSession, LcuCurrentSummoner, LcuGameflowSession, LcuPerkPage,
+    LcuPerkPageWrite, LcuTeamMember,
 };
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{ChampSelectState, DraftPick, GameMode};
 
-const SCIO_PAGE_PREFIX: &str = "Scio";
+const SCIO_PAGE_PREFIX: &str = "Scio •";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LcuPollResult {
@@ -235,45 +235,31 @@ impl LcuClient {
             .get_optional_json(&lockfile, "/lol-perks/v1/pages")
             .await?
             .unwrap_or_default();
-        let inventory: LcuPerkInventory = self
-            .get_optional_json(&lockfile, "/lol-perks/v1/inventory")
-            .await?
-            .unwrap_or_default();
-
-        if let Some(delete_id) = select_page_to_delete(&pages, inventory.owned_page_count)? {
-            let delete_endpoint = format!("/lol-perks/v1/pages/{delete_id}");
-            let del_resp = self
-                .send_lcu(&lockfile, HttpMethod::Delete, &delete_endpoint, None)
-                .await?;
-            if !(200..300).contains(&del_resp.status) && del_resp.status != 404 {
-                return Err(CoreError::Http {
-                    url: delete_endpoint,
-                    message: format!("suppression page de runes échouée ({})", del_resp.status),
-                });
-            }
-        }
-
+        let scio_page = pages
+            .iter()
+            .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX));
         let formatted_name = format_scio_page_name(&page.name);
-        let payload = LcuCreatePerkPage {
+        let payload = LcuPerkPageWrite {
+            id: scio_page.map(|p| p.id),
             name: formatted_name.clone(),
             primary_style_id: page.primary_style_id,
             sub_style_id: page.sub_style_id,
             selected_perk_ids: perks,
             current: true,
+            is_temporary: scio_page.is_none_or(|p| p.is_temporary),
         };
         let body = serde_json::to_string(&payload)?;
+        let (method, endpoint) = scio_page.map_or_else(
+            || (HttpMethod::Post, String::from("/lol-perks/v1/pages")),
+            |p| (HttpMethod::Put, format!("/lol-perks/v1/pages/{}", p.id)),
+        );
         let resp = self
-            .send_lcu(
-                &lockfile,
-                HttpMethod::Post,
-                "/lol-perks/v1/pages",
-                Some(&body),
-            )
+            .send_lcu(&lockfile, method, &endpoint, Some(&body))
             .await?;
         if !(200..300).contains(&resp.status) {
             return Err(CoreError::Http {
-                url: String::from("/lol-perks/v1/pages"),
-                message: format!("création page de runes refusée ({})", resp.status),
+                url: endpoint,
+                message: format!("écriture de la page de runes refusée ({})", resp.status),
             });
         }
         Ok(formatted_name)
@@ -315,8 +301,12 @@ impl LcuClient {
             .unwrap_or(summoner_id);
 
         let endpoint = format!("/lol-item-sets/v1/item-sets/{summoner_id}/sets");
-        let existing: Option<serde_json::Value> =
-            self.get_optional_json(&lockfile, &endpoint).await?;
+        let existing: serde_json::Value = self
+            .get_optional_json(&lockfile, &endpoint)
+            .await?
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("sets d'items illisibles dans le client LoL"),
+            })?;
         let merged = merge_item_sets_payload(existing, account_id, item_set, now_epoch_ms())?;
         let body = serde_json::to_string(&merged)?;
         let resp = self
@@ -607,35 +597,6 @@ pub(crate) fn collect_valid_perks(page: &RunePageRecommendation) -> Result<Vec<u
     Ok(perks)
 }
 
-fn select_page_to_delete(
-    pages: &[LcuPerkPage],
-    owned_page_count: usize,
-) -> Result<Option<u64>, CoreError> {
-    if let Some(scio_page) = pages
-        .iter()
-        .find(|p| p.is_editable && p.is_deletable && p.name.starts_with(SCIO_PAGE_PREFIX))
-    {
-        return Ok(Some(scio_page.id));
-    }
-
-    let editable_pages: Vec<&LcuPerkPage> = pages
-        .iter()
-        .filter(|p| p.is_editable && p.is_deletable)
-        .collect();
-    if owned_page_count > 0 && editable_pages.len() < owned_page_count {
-        return Ok(None);
-    }
-
-    editable_pages
-        .iter()
-        .find(|p| p.current)
-        .or_else(|| editable_pages.last())
-        .map(|p| Some(p.id))
-        .ok_or_else(|| CoreError::InvalidRunePage {
-            reason: String::from("aucune page de runes modifiable disponible dans le client LoL"),
-        })
-}
-
 fn format_scio_page_name(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -644,5 +605,5 @@ fn format_scio_page_name(raw: &str) -> String {
     if trimmed.starts_with(SCIO_PAGE_PREFIX) {
         return trimmed.to_owned();
     }
-    format!("{SCIO_PAGE_PREFIX} • {trimmed}")
+    format!("{SCIO_PAGE_PREFIX} {trimmed}")
 }

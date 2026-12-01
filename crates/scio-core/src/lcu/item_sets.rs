@@ -370,30 +370,22 @@ fn push_block(blocks: &mut Vec<LcuItemSetBlock>, label: &str, item_ids: &[u32]) 
 }
 
 pub fn merge_item_sets_payload(
-    existing: Option<Value>,
+    existing: Value,
     account_id: u64,
     scio_set: &LcuItemSetPayload,
     timestamp_ms: u64,
 ) -> Result<Value, CoreError> {
-    let mut root = match existing {
-        None => serde_json::Map::new(),
-        Some(Value::Object(map)) => map,
-        Some(_) => {
-            return Err(CoreError::InvalidPayload {
-                source_name: "LCU item-sets",
-                reason: String::from("réponse item-sets inattendue (objet JSON requis)"),
-            });
-        }
+    let Value::Object(mut root) = existing else {
+        return Err(CoreError::InvalidPayload {
+            source_name: "LCU item-sets",
+            reason: String::from("réponse item-sets inattendue (objet JSON requis)"),
+        });
     };
-    let existing_sets = match root.remove("itemSets") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(arr)) => arr,
-        Some(_) => {
-            return Err(CoreError::InvalidPayload {
-                source_name: "LCU item-sets",
-                reason: String::from("champ itemSets invalide (tableau JSON requis)"),
-            });
-        }
+    let Some(Value::Array(existing_sets)) = root.remove("itemSets") else {
+        return Err(CoreError::InvalidPayload {
+            source_name: "LCU item-sets",
+            reason: String::from("champ itemSets absent ou invalide (tableau JSON requis)"),
+        });
     };
     let mut sets: Vec<Value> = existing_sets
         .into_iter()
@@ -580,7 +572,7 @@ mod tests {
                 {"uid": SCIO_ITEM_SET_UID, "title": "Scio • OldChamp", "blocks": []}
             ]
         });
-        let merged = merge_item_sets_payload(Some(existing), 9999, &scio_set, 5555)?;
+        let merged = merge_item_sets_payload(existing, 9999, &scio_set, 5555)?;
         let sets = merged
             .get("itemSets")
             .and_then(serde_json::Value::as_array)
@@ -596,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_item_sets_handles_404_and_rejects_malformed_payloads() -> Result<(), CoreError> {
+    fn merge_item_sets_rejects_unreadable_payloads() -> Result<(), CoreError> {
         let db = builtin_fallback_db();
         let cs = sample_cs_with_healers();
         let meta = build_fallback_meta(
@@ -619,16 +611,19 @@ mod tests {
             db: &db,
         })?;
 
-        let fresh = merge_item_sets_payload(None, 777, &scio_set, 1234)?;
+        let fresh = merge_item_sets_payload(json!({"itemSets": []}), 777, &scio_set, 1234)?;
         assert_eq!(fresh["accountId"], 777);
         assert_eq!(fresh["itemSets"].as_array().map(Vec::len), Some(1));
 
-        let non_object = merge_item_sets_payload(Some(json!(["bad"])), 777, &scio_set, 1234);
-        assert!(matches!(non_object, Err(CoreError::InvalidPayload { .. })));
-
-        let bad_sets =
-            merge_item_sets_payload(Some(json!({"itemSets": "oops"})), 777, &scio_set, 1234);
-        assert!(matches!(bad_sets, Err(CoreError::InvalidPayload { .. })));
+        for unreadable in [
+            json!(["bad"]),
+            json!({}),
+            json!({"itemSets": null}),
+            json!({"itemSets": "oops"}),
+        ] {
+            let merged = merge_item_sets_payload(unreadable, 777, &scio_set, 1234);
+            assert!(matches!(merged, Err(CoreError::InvalidPayload { .. })));
+        }
 
         let summoner: LcuCurrentSummoner =
             serde_json::from_str(r#"{"summonerId": 777, "accountId": null}"#)?;
