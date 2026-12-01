@@ -218,6 +218,7 @@ pub fn build_fallback_meta(
         opponent_id: query.opponent_id,
         baseline_win_rate: 0.50,
         starter_items: starters,
+        starter_options: Vec::new(),
         core_items: core,
         slot_priors,
         rune_page,

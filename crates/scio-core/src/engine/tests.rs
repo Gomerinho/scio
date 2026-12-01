@@ -923,6 +923,7 @@ fn build_meta(
         opponent_id: None,
         baseline_win_rate: 0.515,
         starter_items: Vec::new(),
+        starter_options: Vec::new(),
         core_items,
         slot_priors,
         rune_page: None,
@@ -2890,7 +2891,7 @@ fn shared_component_of_an_off_page_item_does_not_hijack_the_list() -> Result<(),
     meta.slot_priors.clear();
     meta.core_paths = vec![core_path(&[6676, 3036, 6673], 4000, 2200)];
     let pages = build_pages(&meta, &db, GameMap::SummonersRift);
-    let game = jinx_alone(&[1037]);
+    let game = jinx_alone(&[3155]);
     let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
     let advise = |page| {
         recommend_items(
@@ -3008,5 +3009,153 @@ fn shop_import_writes_one_item_set_per_page_with_the_chosen_page_first() -> Resu
         let wanted: Vec<&str> = page_id.split('-').collect();
         assert!(wanted.iter().all(|id| first_block.contains(id)));
     }
+    Ok(())
+}
+
+#[test]
+fn page_starters_reject_off_build_components_and_match_each_build_family() -> Result<(), CoreError>
+{
+    let db = fixture_db()?;
+    let mut meta = build_meta(
+        54,
+        LaneRole::Aram,
+        vec![3068, 3075, 3065],
+        &[
+            (
+                ItemSlot::Slot1,
+                vec![stat(3068, 0.56, 0.38), stat(3118, 0.49, 0.52)],
+            ),
+            (
+                ItemSlot::Slot2,
+                vec![stat(3075, 0.56, 0.35), stat(4645, 0.50, 0.45)],
+            ),
+            (
+                ItemSlot::Slot3,
+                vec![stat(3065, 0.57, 0.30), stat(3157, 0.51, 0.35)],
+            ),
+        ],
+    );
+    meta.core_paths = vec![
+        CorePath {
+            items: vec![3068, 3075, 3065],
+            games: 1200,
+            wins: 680,
+        },
+        CorePath {
+            items: vec![3118, 4645, 3157],
+            games: 2000,
+            wins: 980,
+        },
+    ];
+    meta.starter_items = vec![3802, 2003];
+    meta.starter_options = vec![vec![3802, 2003], vec![2051, 2003]];
+    let starter_ids = |pages: &[BuildPage], first: u32| -> Vec<u32> {
+        pages
+            .iter()
+            .find(|p| p.items.first().is_some_and(|s| s.item.id == first))
+            .map_or_default(|p| p.starter_items.iter().map(|i| i.id).collect())
+    };
+
+    let pages = build_pages(&meta, &db, GameMap::HowlingAbyss);
+    assert_eq!(starter_ids(&pages, 3068), vec![2051, 2003]);
+    assert_eq!(starter_ids(&pages, 3118), vec![3802, 2003]);
+
+    meta.starter_options.clear();
+    let fallback_pages = build_pages(&meta, &db, GameMap::HowlingAbyss);
+    assert_eq!(starter_ids(&fallback_pages, 3068), vec![1028]);
+    Ok(())
+}
+
+fn test_mr_item(id: u32, name: &str, tier: ItemTier, total: u32, from: &[u32]) -> ItemEntry {
+    ItemEntry {
+        id,
+        name: String::from(name),
+        tier,
+        gold: ItemGold {
+            base: total,
+            total,
+            sell: total * 7 / 10,
+            purchasable: true,
+        },
+        maps: MapMask {
+            summoners_rift: true,
+            howling_abyss: true,
+        },
+        from: from.to_vec(),
+        into: Vec::new(),
+        stats: NormalizedStats {
+            hp: if tier == ItemTier::Legendary {
+                400.0
+            } else {
+                0.0
+            },
+            mr: 60.0,
+            ..NormalizedStats::default()
+        },
+        exclusivity: Vec::new(),
+        tags: Vec::new(),
+        passive_summary: String::new(),
+        component_spike_score: 0.6,
+    }
+}
+
+#[test]
+fn shared_epic_component_keeps_higher_scored_target_over_cheaper_sibling() -> Result<(), CoreError>
+{
+    let mut db = fixture_db()?;
+    let _ = db.items.insert(
+        1057,
+        test_mr_item(1057, "Négatron", ItemTier::Epic, 850, &[]),
+    );
+    let _ = db.items.insert(
+        2504,
+        test_mr_item(2504, "Rookern", ItemTier::Legendary, 2900, &[1057]),
+    );
+    let _ = db.items.insert(
+        4401,
+        test_mr_item(4401, "Force", ItemTier::Legendary, 2800, &[1057]),
+    );
+    let meta = build_meta(
+        54,
+        LaneRole::Aram,
+        vec![3068, 2504, 3075],
+        &[
+            (ItemSlot::Slot1, vec![stat(3068, 0.55, 0.50)]),
+            (
+                ItemSlot::Slot2,
+                vec![stat(2504, 0.56, 0.30), stat(4401, 0.51, 0.08)],
+            ),
+        ],
+    );
+    let players = vec![
+        player(
+            ("Ahri", "ORDER", "MID"),
+            11,
+            (2, 1, 5, 30),
+            &[3068, 1057],
+            true,
+        ),
+        player(
+            ("Syndra", "CHAOS", "MID"),
+            11,
+            (5, 1, 3, 50),
+            &[6655, 4645],
+            false,
+        ),
+    ];
+    let decision = evaluate_match(
+        &make_in_game("Ahri", 800, 500, 3, players),
+        GameMode::Aram,
+        &db,
+        &meta,
+    );
+    assert_eq!(
+        decision
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(2504)
+    );
     Ok(())
 }

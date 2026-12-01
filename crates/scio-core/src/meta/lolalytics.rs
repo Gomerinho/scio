@@ -85,6 +85,7 @@ impl LolalyticsProvider {
             opponent_id: query.opponent_id,
             baseline_win_rate: baseline_wr,
             starter_items: Vec::new(),
+            starter_options: Vec::new(),
             core_items,
             slot_priors,
             rune_page,
