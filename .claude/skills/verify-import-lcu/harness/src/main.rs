@@ -123,11 +123,13 @@ fn print_counters(scns: &[Scenario], t: &Tally) {
         scns.len()
     );
     println!(
-        "  runes valides {}, runes invalides {}, item sets valides {}, item sets invalides {}",
+        "  runes valides {}, runes invalides {}, item sets valides {}, item sets invalides {}, sorts valides {}, sorts invalides {}",
         count(|r| matches!(r, Request::Runes(..))),
         count(|r| matches!(r, Request::InvalidRunes(_))),
         count(|r| matches!(r, Request::Sets(_))),
-        count(|r| matches!(r, Request::InvalidSets(_)))
+        count(|r| matches!(r, Request::InvalidSets(_))),
+        count(|r| matches!(r, Request::Spells(_))),
+        count(|r| matches!(r, Request::InvalidSpells(_)))
     );
     println!(
         "Compteurs : {} exécutions, {} requêtes HTTP, {} créations et {} réécritures de pages Scio, {} PUT d'item sets, imports Ok {} / Err {} / interrompus {}",

@@ -26,6 +26,8 @@ pub enum Request {
     InvalidRunes(RunePageRecommendation),
     Sets(Vec<LcuItemSetPayload>),
     InvalidSets(Vec<LcuItemSetPayload>),
+    Spells([u32; 2]),
+    InvalidSpells([u32; 2]),
 }
 
 pub struct Scenario {
@@ -282,6 +284,26 @@ pub fn scenarios() -> Vec<Scenario> {
             label: String::from("import sans aucune page d'items"),
         });
     }
+    let world = World {
+        pages: vec![page_of(0, 0)],
+        ..World::default()
+    };
+    for (spells, valid) in [
+        ([4, 14], true),
+        ([4, 4], false),
+        ([0, 14], false),
+        ([4, 0], false),
+    ] {
+        out.push(Scenario {
+            world: world.clone(),
+            request: if valid {
+                Request::Spells(spells)
+            } else {
+                Request::InvalidSpells(spells)
+            },
+            label: format!("import des sorts {spells:?}"),
+        });
+    }
     out
 }
 
@@ -298,15 +320,25 @@ fn poll_once<F: Future<Output = Result<String, CoreError>>>(future: F) -> Res {
 
 fn v0_error(scn: &Scenario, w: &World, res: &Res) -> Option<String> {
     match (&scn.request, res) {
-        (Request::InvalidRunes(_) | Request::InvalidSets(_), res) => (w.requests != 0
-            || !matches!(res, Some(Err(_))))
-        .then(|| String::from("une requête invalide doit échouer sans aucune écriture")),
+        (Request::InvalidRunes(_) | Request::InvalidSets(_) | Request::InvalidSpells(_), res) => {
+            (w.requests != 0 || !matches!(res, Some(Err(_))))
+                .then(|| String::from("une requête invalide doit échouer sans aucune écriture"))
+        }
         (Request::Runes(..), _) if !matches!(res, Some(Ok(_))) => Some(String::from(
             "sans événement, l'import de runes doit réussir, même sans emplacement libre",
         )),
         (Request::Sets(_), _) if scn.world.sets.is_some() && !matches!(res, Some(Ok(_))) => Some(
             String::from("sans événement, l'import du set d'items doit réussir"),
         ),
+        (Request::Spells([first, second]), res) => {
+            let expected = json!({"spell1Id": first, "spell2Id": second});
+            let good = matches!(res, Some(Ok(_)))
+                && w.writes == w.imports
+                && w.selection.as_ref() == Some(&expected);
+            (!good).then(|| {
+                String::from("l'import des sorts doit écrire les deux sorts et rien d'autre")
+            })
+        }
         (Request::Runes(_, expected), Some(Ok(name))) => {
             let scio: Vec<&Page> = w.pages.iter().filter(|p| p.owner == Owner::Scio).collect();
             let before = &scn.world.pages;
@@ -357,6 +389,10 @@ pub fn execute(scn: &Scenario, events: Events, lock: &Path, log: bool) -> Outcom
             Request::Sets(set) | Request::InvalidSets(set) => {
                 poll_once(coord.import_item_sets(set, None))
             }
+            Request::Spells(spells) | Request::InvalidSpells(spells) => poll_once(async {
+                coord.import_summoner_spells(*spells).await?;
+                Ok(String::from("sorts"))
+            }),
         };
         let mut w = api.world();
         w.end_import(&one);
@@ -584,6 +620,7 @@ fn action_kinds(request: &Request) -> &'static [ActionKind] {
             ActionKind::EditSet,
             ActionKind::DeleteSet,
         ],
+        Request::Spells(_) | Request::InvalidSpells(_) => &[],
     }
 }
 

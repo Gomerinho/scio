@@ -1,0 +1,10 @@
+--- a/crates/scio-core/src/lcu/mod.rs
++++ b/crates/scio-core/src/lcu/mod.rs
+@@ -271,7 +271,6 @@
+     }
+ 
+     pub async fn import_summoner_spells(&mut self, spells: [u32; 2]) -> Result<(), CoreError> {
+-        validate_spells(spells)?;
+         let lockfile = self
+             .refresh_lockfile()
+             .ok_or_else(|| CoreError::LcuUnavailable {

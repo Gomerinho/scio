@@ -161,6 +161,7 @@ pub enum Route {
     SummonerGet,
     SetsGet(u64),
     SetsPut(u64),
+    SelectionPatch,
     Unknown,
 }
 
@@ -184,6 +185,9 @@ impl Route {
             (HttpMethod::Put, ["lol-item-sets", "v1", "item-sets", n, "sets"]) => {
                 id(n).map_or(Self::Unknown, Self::SetsPut)
             }
+            (HttpMethod::Patch, ["lol-champ-select", "v1", "session", "my-selection"]) => {
+                Self::SelectionPatch
+            }
             _ => Self::Unknown,
         }
     }
@@ -191,7 +195,11 @@ impl Route {
     pub const fn is_write(self) -> bool {
         matches!(
             self,
-            Self::PagesPost | Self::PageDelete(_) | Self::PagePut(_) | Self::SetsPut(_)
+            Self::PagesPost
+                | Self::PageDelete(_)
+                | Self::PagePut(_)
+                | Self::SetsPut(_)
+                | Self::SelectionPatch
         )
     }
 
@@ -204,6 +212,7 @@ impl Route {
             Self::SummonerGet => "GET /lol-summoner/v1/current-summoner",
             Self::SetsGet(_) => "GET /lol-item-sets/v1/item-sets/{id}/sets",
             Self::SetsPut(_) => "PUT /lol-item-sets/v1/item-sets/{id}/sets",
+            Self::SelectionPatch => "PATCH /lol-champ-select/v1/session/my-selection",
             Self::Unknown => "?",
         }
     }
@@ -220,6 +229,7 @@ pub struct World {
     pub owned: usize,
     pub next_id: u64,
     pub sets: Option<Value>,
+    pub selection: Option<Value>,
     pub events: Events,
     pub log: Option<Vec<String>>,
     pub requests: usize,
@@ -432,6 +442,10 @@ impl World {
                 _ => resp(404, ""),
             },
             Route::SetsPut(id) => self.put_sets(id, body),
+            Route::SelectionPatch => {
+                self.selection = body.and_then(|b| serde_json::from_str(b).ok());
+                resp(204, "")
+            }
             Route::Unknown => resp(404, ""),
         }
     }
