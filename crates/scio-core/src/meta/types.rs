@@ -215,6 +215,22 @@ pub struct CounterMatchup {
     pub score: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WinRateStat {
+    pub win_rate: f32,
+    pub games: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChampionMatchups {
+    pub champion_id: u32,
+    pub win_rate: f32,
+    pub games: u32,
+    pub matchups: Vec<CounterMatchup>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AugmentSynergy {

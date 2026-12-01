@@ -14,6 +14,7 @@ use scio_core::config::{AiProvider, AppConfig};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::icon_manifest;
 use scio_core::data::types::{GameMap, PatchDatabase};
+use scio_core::engine::draft::{DraftInputs, DraftStats, build_draft_coach};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
     BuildChoice, ChampSelectContext, build_champ_select_bundle, evaluate_match_for_target,
@@ -85,6 +86,11 @@ struct BackPayload {
 }
 
 #[derive(Deserialize)]
+struct SpellsPayload {
+    spells: [u32; 2],
+}
+
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChampSelectPayload {
     #[serde(default)]
@@ -297,11 +303,27 @@ fn handle_augment_ranking(rt: &DevRuntime) -> (u16, String) {
     json_ok(&synergies)
 }
 
-fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
-    let payload: ChampSelectPayload = serde_json::from_str(body).unwrap_or(ChampSelectPayload {
-        opponent_override: None,
-        role_override: None,
+fn handle_draft_coach(rt: &DevRuntime, body: &str) -> (u16, String) {
+    let payload: ChampSelectPayload = serde_json::from_str(body).unwrap_or_default();
+    let snap = rt.machine.snapshot();
+    let coach = snap.champ_select.as_ref().map(|cs| {
+        build_draft_coach(
+            cs,
+            snap.game_mode.unwrap_or(GameMode::RankedSolo),
+            DraftInputs {
+                db: &rt.db,
+                pool: &rt.config.champion_pool,
+                stats: &DraftStats::default(),
+                opponent_override: payload.opponent_override.as_deref(),
+                role_override: payload.role_override,
+            },
+        )
     });
+    json_ok(&coach)
+}
+
+fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
+    let payload: ChampSelectPayload = serde_json::from_str(body).unwrap_or_default();
     let snap = rt.machine.snapshot();
     let Some(cs) = snap.champ_select.as_ref() else {
         return json_ok(&Option::<()>::None);
@@ -348,6 +370,7 @@ fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
         pool: &rt.config.champion_pool,
         opponent_override: payload.opponent_override.as_deref(),
         role_override: payload.role_override,
+        flash_key: rt.config.flash_key,
     };
     json_ok(&build_champ_select_bundle(
         cs,
@@ -385,8 +408,7 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
         }),
         "/mock/import-runes" => {
             let parsed: ImportRunesRequest = serde_json::from_str(body).unwrap_or_default();
-            let custom_name = parsed.page.as_ref().map(|p| p.name.as_str());
-            let next = rt.mock.simulate_rune_import_with_name(custom_name);
+            let next = rt.mock.simulate_rune_import(parsed.page.as_ref());
             Some(apply_snapshot(rt, next))
         }
         "/mock/import-item-set" => {
@@ -397,6 +419,14 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
                 .as_ref()
                 .map(|cs| format!("Scio • {}", cs.local_champion));
             let next = rt.mock.simulate_item_set_import(title.as_deref());
+            Some(apply_snapshot(rt, next))
+        }
+        "/mock/import-spells" => {
+            let payload: SpellsPayload = match serde_json::from_str(body) {
+                Ok(payload) => payload,
+                Err(err) => return Some((400, format!(r#"{{"error":"{err}"}}"#))),
+            };
+            let next = rt.mock.simulate_summoner_spells_import(payload.spells);
             Some(apply_snapshot(rt, next))
         }
         "/mock/reroll-augments" => {
@@ -466,6 +496,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         "/ai/match" => handle_ai_match(rt, body),
         "/ai/augments" => handle_ai_augments(rt, body),
         "/champ-select/bundle" => handle_champ_select_bundle(rt, body),
+        "/draft-coach" => handle_draft_coach(rt, body),
         "/augments/search" => match serde_json::from_str::<AugmentSearchPayload>(body) {
             Ok(payload) => {
                 let hits: Vec<_> = rt

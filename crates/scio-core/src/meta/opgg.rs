@@ -5,17 +5,22 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::config::EloBracket;
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::MetaProvider;
 use crate::meta::types::{
-    BuildVariant, CorePath, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot,
-    META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
-    SkillKey, SlotItemStat, bayesian_smooth_win_rate, dedup_ranked_rune_pages, elo_tier_slug,
-    is_valid_rune_setup, pick_rate_from_fraction, ratio_from_counts, weighted_meta_score,
+    BuildVariant, ChampionMatchups, CorePath, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT,
+    ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource,
+    RunePageRecommendation, SkillKey, SlotItemStat, WinRateStat, bayesian_smooth_win_rate,
+    dedup_ranked_rune_pages, elo_tier_slug, is_valid_rune_setup, pick_rate_from_fraction,
+    ratio_from_counts, weighted_meta_score,
 };
 
 const MAX_VARIANTS: usize = 3;
+const MAX_COUNTERS: usize = 12;
+const ARAM_WIN_RATES_URL: &str =
+    "https://lol-api-champion.op.gg/api/global/champions/aram?tier=all";
 const NEXT_FLIGHT_PUSH: &str = "self.__next_f.push([1,";
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -65,6 +70,20 @@ struct OpGgSummary {
 struct OpGgAverageStats {
     #[serde(default)]
     win_rate: Option<f32>,
+    #[serde(default)]
+    play: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpGgAramEnvelope {
+    data: Vec<OpGgAramChampion>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpGgAramChampion {
+    id: u32,
+    #[serde(default)]
+    average_stats: Option<OpGgAverageStats>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -170,6 +189,66 @@ impl OpGgProvider {
             "https://op.gg/lol/modes/aram-mayhem/{}/augments",
             champion_key.to_lowercase()
         )
+    }
+
+    pub async fn fetch_matchups(
+        &self,
+        champion_id: u32,
+        role: LaneRole,
+        elo: EloBracket,
+    ) -> Result<ChampionMatchups, CoreError> {
+        let query = MetaQuery {
+            patch: String::new(),
+            champion_id,
+            champion_key: String::new(),
+            role,
+            elo,
+            opponent_id: None,
+        };
+        let raw = self.http.get_text(&Self::build_url(&query)).await?;
+        Self::parse_matchups(&raw, champion_id)
+    }
+
+    pub fn parse_matchups(raw: &str, champion_id: u32) -> Result<ChampionMatchups, CoreError> {
+        let data = serde_json::from_str::<OpGgEnvelope>(raw)?.data;
+        let average = data
+            .summary
+            .as_ref()
+            .and_then(|summary| summary.average_stats.as_ref());
+        let win_rate = average
+            .and_then(|avg| avg.win_rate)
+            .filter(|wr| *wr > 0.0 && *wr <= 1.0)
+            .unwrap_or(0.5);
+        Ok(ChampionMatchups {
+            champion_id,
+            win_rate,
+            games: average.and_then(|avg| avg.play).unwrap_or(0),
+            matchups: rank_counters(&data.counters, win_rate),
+        })
+    }
+
+    pub async fn fetch_aram_win_rates(&self) -> Result<BTreeMap<u32, WinRateStat>, CoreError> {
+        let raw = self.http.get_text(ARAM_WIN_RATES_URL).await?;
+        Self::parse_aram_win_rates(&raw)
+    }
+
+    pub fn parse_aram_win_rates(raw: &str) -> Result<BTreeMap<u32, WinRateStat>, CoreError> {
+        let envelope: OpGgAramEnvelope = serde_json::from_str(raw)?;
+        Ok(envelope
+            .data
+            .into_iter()
+            .filter_map(|champion| {
+                let stats = champion.average_stats?;
+                let win_rate = stats.win_rate.filter(|wr| *wr > 0.0 && *wr <= 1.0)?;
+                Some((
+                    champion.id,
+                    WinRateStat {
+                        win_rate,
+                        games: stats.play.unwrap_or(0),
+                    },
+                ))
+            })
+            .collect())
     }
 
     pub async fn fetch_mayhem_augments(
@@ -585,6 +664,12 @@ fn extract_skills(
 }
 
 fn extract_counters(counters: &[OpGgCounter], baseline_wr: f32) -> Vec<CounterMatchup> {
+    let mut out = rank_counters(counters, baseline_wr);
+    out.truncate(MAX_COUNTERS);
+    out
+}
+
+fn rank_counters(counters: &[OpGgCounter], baseline_wr: f32) -> Vec<CounterMatchup> {
     let total_games = counters
         .iter()
         .map(|entry| entry.play)
@@ -617,6 +702,5 @@ fn extract_counters(counters: &[OpGgCounter], baseline_wr: f32) -> Vec<CounterMa
             .total_cmp(&a.score)
             .then_with(|| b.games.cmp(&a.games))
     });
-    out.truncate(12);
     out
 }

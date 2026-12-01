@@ -1,12 +1,15 @@
 use serde::{Deserialize, Serialize};
 
-use crate::config::ChampionPoolConfig;
+use crate::config::{ChampionPoolConfig, FlashKey};
 use crate::data::types::{
     AramBalanceModifiers, ChampionArchetype, ChampionProfile, GameMap, PatchDatabase,
     known_champion_primary_role, normalize_lookup,
 };
 use crate::engine::build_pages::{BuildPage, build_pages};
-use crate::meta::types::{LaneRole, MetaBuildData, weighted_meta_score};
+use crate::engine::draft::DraftThreats;
+use crate::engine::rune_adapt::{AdaptedRunePage, adapt_rune_page};
+use crate::lcu::spells::arrange_spells;
+use crate::meta::types::{LaneRole, MetaBuildData, RunePageRecommendation, weighted_meta_score};
 use crate::state::{ChampSelectState, GameMode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +45,8 @@ pub struct ChampSelectBundle {
     pub build_pages: Vec<BuildPage>,
     pub counters: Vec<ResolvedCounter>,
     pub aram_modifiers: Option<AramBalanceModifiers>,
+    pub rune_pages: Vec<AdaptedRunePage>,
+    pub launch_checks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +55,7 @@ pub struct ChampSelectContext<'a> {
     pub pool: &'a ChampionPoolConfig,
     pub opponent_override: Option<&'a str>,
     pub role_override: Option<LaneRole>,
+    pub flash_key: FlashKey,
 }
 
 #[must_use]
@@ -115,7 +121,7 @@ pub fn resolve_lane_role(
     (default_role, false)
 }
 
-fn resolve_effective_opponent(
+pub(crate) fn resolve_effective_opponent(
     cs: &ChampSelectState,
     db: &PatchDatabase,
     opponent_override_name: Option<&str>,
@@ -166,7 +172,7 @@ pub(crate) fn resolve_items(db: &PatchDatabase, ids: &[u32]) -> Vec<ResolvedItem
 pub fn build_champ_select_bundle(
     cs: &ChampSelectState,
     mode: GameMode,
-    meta: MetaBuildData,
+    mut meta: MetaBuildData,
     opponent_meta: Option<&MetaBuildData>,
     ctx: ChampSelectContext<'_>,
 ) -> ChampSelectBundle {
@@ -183,7 +189,15 @@ pub fn build_champ_select_bundle(
     let (opponent_id, opponent_name, opponent_overridden) =
         resolve_effective_opponent(cs, ctx.db, ctx.opponent_override);
 
-    let build_pages = build_pages(&meta, ctx.db, GameMap::from_game_mode(mode));
+    meta.summoner_spells = meta
+        .summoner_spells
+        .map(|spells| arrange_spells(spells, ctx.flash_key));
+    let mut build_pages = build_pages(&meta, ctx.db, GameMap::from_game_mode(mode));
+    for page in &mut build_pages {
+        page.summoner_spells = page
+            .summoner_spells
+            .map(|spells| arrange_spells(spells, ctx.flash_key));
+    }
     let starter_items = build_pages.first().map_or_else(
         || resolve_items(ctx.db, &meta.starter_items),
         |page| page.starter_items.clone(),
@@ -194,6 +208,18 @@ pub fn build_champ_select_bundle(
     } else {
         None
     };
+
+    let threats = DraftThreats::from_draft(cs, ctx.db, opponent_id);
+    let source_pages: Vec<&RunePageRecommendation> = if meta.rune_pages.is_empty() {
+        meta.rune_page.iter().collect()
+    } else {
+        meta.rune_pages.iter().collect()
+    };
+    let rune_pages = source_pages
+        .into_iter()
+        .map(|page| adapt_rune_page(page, &threats))
+        .collect();
+    let launch_checks = launch_checks(cs, resolved_role, meta.summoner_spells);
 
     ChampSelectBundle {
         meta,
@@ -206,7 +232,43 @@ pub fn build_champ_select_bundle(
         build_pages,
         counters,
         aram_modifiers,
+        rune_pages,
+        launch_checks,
     }
+}
+
+const SMITE: u32 = 11;
+const TELEPORT: u32 = 12;
+
+#[must_use]
+pub fn launch_checks(
+    cs: &ChampSelectState,
+    role: LaneRole,
+    recommended_spells: Option<[u32; 2]>,
+) -> Vec<String> {
+    let mut checks = Vec::new();
+    let spells_known = !cs.spells.contains(&0);
+    if !role.is_aram_like() && spells_known {
+        if role == LaneRole::Jungle && !cs.spells.contains(&SMITE) {
+            checks.push(String::from("Châtiment manquant pour la jungle"));
+        }
+        if role != LaneRole::Jungle
+            && recommended_spells.is_some_and(|spells| spells.contains(&TELEPORT))
+            && !cs.spells.contains(&TELEPORT)
+        {
+            checks.push(String::from("Téléportation manquante (recommandée)"));
+        }
+    }
+    if let Some(imported) = &cs.imported_runes
+        && cs.local_champion_id > 0
+        && imported.champion_id != cs.local_champion_id
+    {
+        checks.push(format!(
+            "Runes importées pour « {} », pas pour {}",
+            imported.page_name, cs.local_champion
+        ));
+    }
+    checks
 }
 
 fn resolve_counters(
@@ -270,4 +332,40 @@ fn resolve_counters(
             .then_with(|| b.games.cmp(&a.games))
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_checks;
+    use crate::meta::types::LaneRole;
+    use crate::state::{ChampSelectState, ImportedRunes};
+
+    #[test]
+    fn launch_checks_flag_missing_spells_and_runes_imported_for_another_champion() {
+        let mut cs = ChampSelectState {
+            local_champion_id: 234,
+            local_champion: String::from("Viego"),
+            spells: [4, 14],
+            imported_runes: Some(ImportedRunes {
+                champion_id: 103,
+                opponent_id: None,
+                page_name: String::from("Scio • Ahri"),
+                perk_ids: Vec::new(),
+            }),
+            ..ChampSelectState::default()
+        };
+        assert_eq!(
+            launch_checks(&cs, LaneRole::Jungle, None),
+            [
+                "Châtiment manquant pour la jungle",
+                "Runes importées pour « Scio • Ahri », pas pour Viego"
+            ]
+        );
+        cs.imported_runes = None;
+        assert_eq!(
+            launch_checks(&cs, LaneRole::Top, Some([4, 12])),
+            ["Téléportation manquante (recommandée)"]
+        );
+        assert_eq!(launch_checks(&cs, LaneRole::Aram, Some([4, 12])).len(), 0);
+    }
 }

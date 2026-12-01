@@ -299,6 +299,14 @@ pub enum DataSourceMode {
     Mock,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FlashKey {
+    #[default]
+    D,
+    F,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -314,6 +322,8 @@ pub struct AppConfig {
     pub lcu_lockfile_path: String,
     #[serde(default)]
     pub champion_pool: ChampionPoolConfig,
+    #[serde(default)]
+    pub flash_key: FlashKey,
     pub hotkeys: HotkeyConfig,
     pub overlay: OverlayConfig,
     pub ai: AiConfig,
@@ -329,6 +339,7 @@ impl Default for AppConfig {
             data_source: DataSourceMode::Live,
             lcu_lockfile_path: String::new(),
             champion_pool: ChampionPoolConfig::default(),
+            flash_key: FlashKey::default(),
             hotkeys: HotkeyConfig::default(),
             overlay: OverlayConfig::default(),
             ai: AiConfig::default(),

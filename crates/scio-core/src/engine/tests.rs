@@ -2349,7 +2349,7 @@ fn picked_augments_favor_items_sharing_their_stats() {
 
 #[test]
 fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<(), CoreError> {
-    use crate::config::ChampionPoolConfig;
+    use crate::config::{ChampionPoolConfig, FlashKey};
     use crate::data::builtin::builtin_fallback_db;
     use crate::engine::{ChampSelectContext, build_champ_select_bundle};
     use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
@@ -2386,6 +2386,7 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
         pool: &pool,
         opponent_override: Some("Zed"),
         role_override: None,
+        flash_key: FlashKey::D,
     };
     let bundle =
         build_champ_select_bundle(&cs, GameMode::RankedSolo, local_meta, Some(&opp_meta), ctx);
@@ -2986,6 +2987,7 @@ fn shop_import_writes_one_item_set_per_page_with_the_chosen_page_first() -> Resu
         allies: Vec::new(),
         enemies: Vec::new(),
         bans: Vec::new(),
+        ..ChampSelectState::default()
     };
     for (page_id, expected) in [
         ("3078-3004-6676", ["Scio • SORTS AD", "Scio • CRITIQUE"]),

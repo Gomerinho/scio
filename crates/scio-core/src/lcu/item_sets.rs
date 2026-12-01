@@ -486,6 +486,7 @@ mod tests {
                 },
             ],
             bans: Vec::new(),
+            ..ChampSelectState::default()
         }
     }
 

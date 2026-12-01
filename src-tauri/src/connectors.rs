@@ -10,11 +10,12 @@ use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::types::PatchDatabase;
 use scio_core::data::{DataSyncStatus, patches_same_cycle};
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
+use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetKey};
 use scio_core::lcu::item_sets::ImportItemSetRequest;
 use scio_core::meta::types::{LaneRole, MetaQuery};
 use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState};
 use tauri::{AppHandle, Manager};
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 use tracing::{debug, info, warn};
 
 use crate::{
@@ -23,6 +24,7 @@ use crate::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+const ITEM_SET_RETRY_DELAY: Duration = Duration::from_secs(10);
 const PATCH_REFRESH_INTERVAL: Duration = Duration::from_hours(6);
 const LOCAL_HTTP_TIMEOUT: Duration = Duration::from_millis(900);
 
@@ -152,7 +154,9 @@ async fn poll_once(app: &AppHandle) {
     maybe_auto_import_item_set(app, &controller);
 }
 
-pub(crate) fn claim_auto_item_set_import(controller: &AppController) -> Option<u32> {
+pub(crate) fn claim_auto_item_set_import(
+    controller: &AppController,
+) -> Option<(ItemSetKey, Option<String>)> {
     controller
         .with_runtime(|rt| {
             let snap = rt.machine.snapshot();
@@ -160,49 +164,45 @@ pub(crate) fn claim_auto_item_set_import(controller: &AppController) -> Option<u
                 && !snap.is_mock
                 && snap.phase == AppPhase::ChampSelect;
             if !in_live_champ_select {
-                rt.auto_item_set.attempted_champion_id = None;
+                rt.item_set_sync.leave_champ_select();
+                rt.draft_overrides = (0, DraftOverrides::default());
                 return Ok(None);
             }
-            let target = snap
+            let overrides = match (&rt.draft_overrides, snap.champ_select.as_ref()) {
+                ((champion_id, overrides), Some(cs)) if *champion_id == cs.local_champion_id => {
+                    overrides.clone()
+                }
+                _ => DraftOverrides::default(),
+            };
+            let key = snap
                 .champ_select
                 .as_ref()
-                .filter(|cs| cs.local_champion_id > 0 && !cs.item_set_imported)
-                .map(|cs| cs.local_champion_id);
-            if rt.auto_item_set.in_flight
-                || target.is_none()
-                || rt.auto_item_set.attempted_champion_id == target
-            {
-                return Ok(None);
-            }
-            rt.auto_item_set.attempted_champion_id = target;
-            rt.auto_item_set.in_flight = true;
-            Ok(target)
+                .and_then(|cs| ItemSetKey::from_draft(cs, &overrides));
+            let page_id = key.as_ref().and_then(|key| {
+                rt.build_choice
+                    .selection(key.champion_id)
+                    .page_id
+                    .map(str::to_owned)
+            });
+            Ok(rt.item_set_sync.claim(key).map(|key| (key, page_id)))
         })
         .ok()
         .flatten()
 }
 
 fn maybe_auto_import_item_set(app: &AppHandle, controller: &AppController) {
-    let Some(champion_id) = claim_auto_item_set_import(controller) else {
+    let Some((key, page_id)) = claim_auto_item_set_import(controller) else {
         return;
     };
     let app_clone = app.clone();
     drop(tauri::async_runtime::spawn(async move {
         let ctrl = app_clone.state::<AppController>();
-        let page_id = ctrl
-            .with_runtime(|rt| {
-                Ok(rt
-                    .build_choice
-                    .selection(champion_id)
-                    .page_id
-                    .map(str::to_owned))
-            })
-            .ok()
-            .flatten();
+        let champion_id = key.champion_id;
         let request = ImportItemSetRequest {
             expected_champion_id: Some(champion_id),
             page_id,
-            ..ImportItemSetRequest::default()
+            opponent_override: key.overrides.opponent,
+            role_override: key.overrides.role,
         };
         let result = match read_champ_select_import_state(&ctrl) {
             Ok((_, mode, cs, pool)) => {
@@ -210,11 +210,14 @@ fn maybe_auto_import_item_set(app: &AppHandle, controller: &AppController) {
             }
             Err(err) => Err(err),
         };
+        let imported = result.is_ok();
         if let Err(err) = result {
             warn!(%err, champion_id, "import automatique du set d'items échoué");
+            ctrl.coordinator.lock().await.forget_item_set_import();
+            sleep(ITEM_SET_RETRY_DELAY).await;
         }
         let _ = ctrl.with_runtime(|rt| {
-            rt.auto_item_set.in_flight = false;
+            rt.item_set_sync.finish(imported);
             Ok(())
         });
     }));

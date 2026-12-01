@@ -32,6 +32,22 @@ pub struct LcuChampSelectSession {
     pub my_team: Vec<LcuTeamMember>,
     pub their_team: Vec<LcuTeamMember>,
     pub actions: Vec<Vec<LcuAction>>,
+    pub bench_champions: Vec<LcuBenchChampion>,
+    pub timer: Option<LcuTimer>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LcuBenchChampion {
+    pub champion_id: u32,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LcuTimer {
+    pub phase: String,
+    pub adjusted_time_left_in_phase: f64,
+    pub internal_now_in_epoch_ms: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -41,6 +57,8 @@ pub struct LcuTeamMember {
     pub champion_id: u32,
     pub champion_pick_intent: u32,
     pub assigned_position: String,
+    pub spell1_id: u64,
+    pub spell2_id: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
