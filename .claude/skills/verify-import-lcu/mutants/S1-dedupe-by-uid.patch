@@ -1,0 +1,10 @@
+--- a/crates/scio-core/src/lcu/item_sets.rs
++++ b/crates/scio-core/src/lcu/item_sets.rs
+@@ -391,6 +391,7 @@ pub fn merge_item_sets_payload(
+         .into_iter()
+         .filter(|entry| !is_scio_item_set(entry))
+         .collect();
++    sets.dedup_by_key(|entry| entry.get("uid").cloned());
+     sets.push(serde_json::to_value(scio_set)?);
+ 
+     let resolved_account = root

@@ -59,15 +59,9 @@ pub struct LcuAction {
 pub struct LcuPerkPage {
     pub id: u64,
     pub name: String,
-    pub current: bool,
     pub is_deletable: bool,
     pub is_editable: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct LcuPerkInventory {
-    pub owned_page_count: usize,
+    pub is_temporary: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -88,10 +82,13 @@ pub struct ImportRunesRequest {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LcuCreatePerkPage {
+pub struct LcuPerkPageWrite {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
     pub name: String,
     pub primary_style_id: u32,
     pub sub_style_id: u32,
     pub selected_perk_ids: Vec<u32>,
     pub current: bool,
+    pub is_temporary: bool,
 }
