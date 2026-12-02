@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod connectors;
 pub mod draft;
 pub mod error;
+pub mod explorer;
 pub mod icon_protocol;
 pub mod logging;
 pub mod memory;
@@ -346,6 +347,31 @@ const fn reset_overlay_runtime(rt: &mut AppRuntime) {
     rt.overlay.visibility = OverlayVisibilityState::Hidden;
 }
 
+fn persist_config(
+    app: &AppHandle,
+    controller: &AppController,
+    config: &AppConfig,
+) -> Result<bool, String> {
+    let (prev_autostart, config_path, meta_scope_changed) = controller
+        .with_runtime(|rt| {
+            let scope_changed = rt.config.elo_bracket != config.elo_bracket
+                || rt.config.champion_pool != config.champion_pool;
+            Ok((rt.config.autostart, rt.config_path.clone(), scope_changed))
+        })
+        .map_err(|err| err.to_string())?;
+    let autostart_changed = prev_autostart != config.autostart;
+    if autostart_changed {
+        apply_autostart(app, config.autostart)?;
+    }
+    if let Err(err) = config.save(&config_path) {
+        if autostart_changed {
+            let _ = apply_autostart(app, prev_autostart);
+        }
+        return Err(err.to_string());
+    }
+    Ok(meta_scope_changed)
+}
+
 #[tauri::command]
 async fn save_config(
     app: AppHandle,
@@ -356,20 +382,7 @@ async fn save_config(
     sanitized.sanitize();
     sanitized.validate().map_err(|err| err.to_string())?;
 
-    let (prev_autostart, config_path) = controller
-        .with_runtime(|rt| Ok((rt.config.autostart, rt.config_path.clone())))
-        .map_err(|err| err.to_string())?;
-    let autostart_changed = prev_autostart != sanitized.autostart;
-    if autostart_changed {
-        apply_autostart(&app, sanitized.autostart)?;
-    }
-
-    if let Err(err) = sanitized.save(&config_path) {
-        if autostart_changed {
-            let _ = apply_autostart(&app, prev_autostart);
-        }
-        return Err(err.to_string());
-    }
+    let meta_scope_changed = persist_config(&app, &controller, &sanitized)?;
 
     let (saved, mode_changed, hotkeys_changed, next_lockfile, emitted_snap) = controller
         .with_runtime(|rt| {
@@ -396,6 +409,9 @@ async fn save_config(
         .map_err(|err| err.to_string())?;
 
     apply_config_side_effects(&app, &controller, next_lockfile, mode_changed).await;
+    if meta_scope_changed {
+        explorer::spawn_pool_prefetch(&app);
+    }
     if mode_changed {
         clear_build_choice(&app, &controller);
     }
@@ -1610,6 +1626,7 @@ pub fn run() {
             clear_ai_api_key,
             get_champion_meta,
             meta_health::get_meta_health,
+            explorer::explore_champion,
             get_match_decision,
             get_build_choice,
             set_build_choice,

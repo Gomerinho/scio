@@ -1,7 +1,8 @@
-import { Match, Switch, type JSX } from "solid-js";
+import { Match, Show, Switch, type JSX } from "solid-js";
 
 import type { ActiveTab } from "./AppHeader";
 import { ChampSelectView } from "./champ-select/ChampSelectView";
+import { IdleChampSelect } from "./explorer/ExplorerPanel";
 import { InGameTab } from "./in-game/InGameTab";
 import { DebriefView } from "./post-game/DebriefView";
 import { SettingsView } from "./settings/SettingsView";
@@ -62,7 +63,6 @@ export function TabContent(props: {
           draftCoach={props.store.draftCoach()}
           importingItemSet={props.store.importingItemSet()}
           personalStats={props.memory.stats().rift}
-          isLoadingScreen={isLoading()}
           onSelectOpponent={(name) => { props.store.selectOpponentOverride(name); }}
           onSelectRole={(role) => { props.store.selectRoleOverride(role); }}
           onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
@@ -71,6 +71,9 @@ export function TabContent(props: {
           onSetFlashKey={(key) => { setFlashKey(props.store, key); }}
           onImportSpells={(spells) => { importChampSelectSpells(props.store, spells); }}
         />
+        <Show when={props.store.snapshot().champSelect === null}>
+          <IdleChampSelect loading={isLoading()} championNames={props.store.championNames()} />
+        </Show>
       </Match>
       <Match when={props.tab === "overlay"}>
         <InGameTab store={props.store} />
