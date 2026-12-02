@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::augment_rules::{OffensiveStat, augment_pivots};
 use crate::data::types::{
     ChampionArchetype, ChampionProfile, DamageProfile, ExclusivityGroup, FunctionalTag, GameMap,
     ItemEntry, ItemTier, PatchDatabase,
@@ -18,7 +19,7 @@ use crate::engine::gold::normalize_role;
 use crate::engine::swap::{SellAdvice, swap_advice};
 use crate::engine::threat::EnemyThreatProfile;
 use crate::meta::types::{ItemSlot, MetaBuildData};
-use crate::state::InGameState;
+use crate::state::{InGameState, MayhemAugmentSnapshot};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +106,8 @@ const ASSASSIN_LETHALITY_FLOOR: f32 = 18.0;
 const CRIT_CAP_THRESHOLD: f32 = 0.99;
 const MAX_BUILD_SLOTS: usize = 6;
 const AUGMENT_WEIGHT: f32 = 0.10;
+const PIVOT_BONUS: f32 = 0.25;
+const CONVERSION_PENALTY: f32 = 0.5;
 const HINT_ONLY_PRIORITY: f32 = 0.60;
 pub(super) const SOLID_POPULARITY: f32 = 0.30;
 const NEXT_PAGE_ITEM_BONUS: f32 = 0.15;
@@ -142,6 +145,7 @@ pub(super) struct ChampionIdentity {
     secondary: Option<ChampionArchetype>,
     natural_damage: DamageProfile,
     protects_carry: bool,
+    converted: bool,
 }
 
 impl ChampionIdentity {
@@ -160,6 +164,88 @@ impl ChampionIdentity {
     fn is_fighter_or_tank(self) -> bool {
         self.has_archetype(ChampionArchetype::Fighter)
             || self.has_archetype(ChampionArchetype::Tank)
+    }
+
+    pub(super) fn with_augments(mut self, picked: &[MayhemAugmentSnapshot]) -> Self {
+        let affinity = match picked
+            .iter()
+            .flat_map(|aug| augment_pivots(&aug.id))
+            .find_map(|pivot| pivot.converts_to)
+        {
+            Some(OffensiveStat::Magic) => DamageAffinity::Magic,
+            Some(OffensiveStat::Physical) => DamageAffinity::Physical,
+            None => return self,
+        };
+        if self.affinity != affinity
+            && matches!(
+                self.affinity,
+                DamageAffinity::Magic | DamageAffinity::Physical | DamageAffinity::Hybrid
+            )
+        {
+            self.affinity = affinity;
+            self.converted = true;
+        }
+        self
+    }
+
+    fn opposes_conversion(self, entry: &ItemEntry) -> bool {
+        let s = &entry.stats;
+        self.converted
+            && match self.affinity {
+                DamageAffinity::Magic => s.ap < 30.0 && (s.ad >= 1.0 || s.crit_chance > 0.0),
+                _ => s.ap >= 1.0 && s.ad < 1.0,
+            }
+    }
+}
+
+pub(super) fn picked_augments(in_game: &InGameState) -> &[MayhemAugmentSnapshot] {
+    in_game
+        .mayhem
+        .as_ref()
+        .map_or(&[], |mayhem| mayhem.picked_augments.as_slice())
+}
+
+#[derive(Debug, Default)]
+struct AugmentPivots {
+    items: BTreeMap<u32, (f32, String)>,
+    conversion: Option<(f32, String)>,
+}
+
+impl AugmentPivots {
+    fn new(picked: &[MayhemAugmentSnapshot], identity: ChampionIdentity) -> Self {
+        let mut pivots = Self::default();
+        for aug in picked {
+            let fitting = augment_pivots(&aug.id).filter(|pivot| {
+                pivot.archetypes.is_empty()
+                    || pivot.archetypes.iter().any(|&a| identity.has_archetype(a))
+            });
+            for pivot in fitting {
+                if pivot.converts_to.is_some() && identity.converted {
+                    pivots.conversion = Some((pivot.strength, aug.name.clone()));
+                }
+                for &id in &pivot.items {
+                    if pivots
+                        .items
+                        .get(&id)
+                        .is_none_or(|(s, _)| pivot.strength > *s)
+                    {
+                        let _ = pivots.items.insert(id, (pivot.strength, aug.name.clone()));
+                    }
+                }
+            }
+        }
+        pivots
+    }
+
+    fn get(&self, entry: &ItemEntry, identity: ChampionIdentity) -> Option<(f32, &str)> {
+        self.items
+            .get(&entry.id)
+            .or_else(|| {
+                self.conversion
+                    .as_ref()
+                    .filter(|_| is_situational_fit(entry, identity))
+            })
+            .map(|(strength, name)| (*strength, name.as_str()))
     }
 }
 
@@ -205,6 +291,7 @@ pub(super) struct BuildContext {
     is_assassin_build: bool,
     bonus_resists: f32,
     augments: StatAxes,
+    pivots: AugmentPivots,
     covered: BTreeSet<ThreatNeed>,
     covered_factor: f32,
     page: PagePlan,
@@ -321,7 +408,8 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         local_player.map_or_default(|p| p.items.iter().map(|it| it.id).collect());
     let local_role = local_player.map_or("", |p| p.role.as_str());
     let champ = db.champion_by_name(&ctx.in_game.active_champion);
-    let identity = resolve_identity(champ, &owned_ids, local_role, db);
+    let identity = resolve_identity(champ, &owned_ids, local_role, db)
+        .with_augments(picked_augments(ctx.in_game));
     let pool = champion_item_pool(ctx.meta);
 
     let completed_legendaries = count_completed_legendaries(&owned_ids, db);
@@ -555,11 +643,8 @@ pub(super) fn build_context(
         owned_crit: owned_crit * crit_mult,
         is_assassin_build,
         bonus_resists: owned_bonus_resists(owned_ids, db),
-        augments: ctx
-            .in_game
-            .mayhem
-            .as_ref()
-            .map_or_default(|m| augment_axes(&m.picked_augments)),
+        augments: augment_axes(picked_augments(ctx.in_game)),
+        pivots: AugmentPivots::new(picked_augments(ctx.in_game), identity),
         covered: hits.into_iter().map(|hit| hit.need).collect(),
         covered_factor: durability_share(&axes).mul_add(0.75, 0.25),
         page: PagePlan::new(ctx.page, owned_ids),
@@ -665,6 +750,7 @@ pub(super) fn resolve_identity(
         protects_carry: affinity == DamageAffinity::Tank
             || norm_role == "UTILITY"
             || archetypes.contains(&ChampionArchetype::Support),
+        converted: false,
     }
 }
 
@@ -719,7 +805,8 @@ pub(super) fn score_candidate(
     let mut threat = compute_threat_match(entry, ctx, params, build);
     threat.score *= fit;
     let coherence = build_coherence(id, &axes, build, params);
-    let core_wr = evidence.score() * coherence;
+    let (core_wr, augment_part, pivot) =
+        augment_pivot(entry, (&axes, build), params, evidence.score() * coherence);
     let threat_part = threat_weight(params.slot) * threat.score;
     let page_part = build.page.bonus(id, params.slot, params.is_boots)
         + popularity_gap(params, build, id, core_wr);
@@ -728,7 +815,6 @@ pub(super) fn score_candidate(
         * params.combat_edges.get(&id).copied().unwrap_or(0.0);
     let ally = ally_match(entry, ctx, params.identity);
     let ally_part = ally.as_ref().map_or(0.0, |(score, _)| ALLY_WEIGHT * score);
-    let augment_part = AUGMENT_WEIGHT * augment_synergy(&build.augments, &axes);
     let progress = if params.is_boots {
         0.0
     } else {
@@ -737,16 +823,14 @@ pub(super) fn score_candidate(
     let ally_reason = ally
         .map(|(_, reason)| reason)
         .filter(|_| ally_part >= ALLY_REASON_MIN && ally_part > threat_part);
-    let (mut short_reason, detailed_reason) = format_item_reasons(
+    let (short_reason, detailed_reason) = format_item_reasons(
         entry,
         &threat,
         evidence,
         ctx.threat,
         (threat_part, ally_reason),
     );
-    if !params.is_boots && build.page.is_next(id) && short_reason == popularity_label(evidence) {
-        short_reason = format!("Suite du build {}", build.page.name);
-    }
+    let short_reason = lead_reason(short_reason, (id, evidence), (build, params), pivot);
 
     Some(ScoredItemRecommendation {
         item_id: id,
@@ -770,6 +854,57 @@ pub(super) fn score_candidate(
     })
 }
 
+fn lead_reason(
+    reason: String,
+    candidate: (u32, &ItemEvidence),
+    plan: (&BuildContext, &ScorePoolParams<'_>),
+    pivot: Option<&str>,
+) -> String {
+    let ((id, evidence), (build, params)) = (candidate, plan);
+    if let Some(name) = pivot {
+        return format!("Pivot {name}");
+    }
+    if !params.is_boots && build.page.is_next(id) && reason == popularity_label(evidence) {
+        return format!("Suite du build {}", build.page.name);
+    }
+    reason
+}
+
+fn augment_pivot<'b>(
+    entry: &ItemEntry,
+    item: (&StatAxes, &'b BuildContext),
+    params: &ScorePoolParams<'_>,
+    core_wr: f32,
+) -> (f32, f32, Option<&'b str>) {
+    let (axes, build) = item;
+    let synergy = AUGMENT_WEIGHT * augment_synergy(&build.augments, axes);
+    if params.is_boots {
+        return (core_wr, synergy, None);
+    }
+    let core_wr = if params.identity.opposes_conversion(entry) {
+        core_wr * CONVERSION_PENALTY
+    } else {
+        core_wr
+    };
+    let Some((strength, name)) = build.pivots.get(entry, params.identity) else {
+        return (core_wr, synergy, None);
+    };
+    let gap = evidence_peak(params, core_wr) - core_wr;
+    (
+        core_wr,
+        strength.mul_add(gap + PIVOT_BONUS, synergy),
+        Some(name),
+    )
+}
+
+fn evidence_peak(params: &ScorePoolParams<'_>, floor: f32) -> f32 {
+    params
+        .evidence
+        .values()
+        .map(ItemEvidence::score)
+        .fold(floor, f32::max)
+}
+
 fn popularity_gap(
     params: &ScorePoolParams<'_>,
     build: &BuildContext,
@@ -783,12 +918,7 @@ fn popularity_gap(
     {
         return 0.0;
     }
-    let peak = params
-        .evidence
-        .values()
-        .map(ItemEvidence::score)
-        .fold(core_wr, f32::max);
-    peak - core_wr
+    evidence_peak(params, core_wr) - core_wr
 }
 
 fn pure_defense_capstone_fit(
@@ -877,17 +1007,18 @@ pub(super) fn collect_legendary_candidates(
         .iter()
         .copied()
         .chain(ctx.meta.slot_priors.values().flatten().map(|s| s.item_id));
-    let mut ids: BTreeSet<u32> = pool.map_or_else(
-        || {
-            let situational = db
-                .purchasable_items(ctx.map)
-                .into_iter()
-                .filter(|entry| is_situational_fit(entry, identity))
-                .map(|entry| entry.id);
-            known.chain(situational).collect()
-        },
-        Clone::clone,
-    );
+    let situational = || {
+        db.purchasable_items(ctx.map)
+            .into_iter()
+            .filter(move |entry| is_situational_fit(entry, identity))
+            .map(|entry| entry.id)
+    };
+    let mut ids: BTreeSet<u32> =
+        pool.map_or_else(|| known.chain(situational()).collect(), Clone::clone);
+    if build.pivots.conversion.is_some() {
+        ids.extend(situational());
+    }
+    ids.extend(build.pivots.items.keys());
     ids.extend(late_defensive_candidates(ctx, build, identity));
     ids.extend(
         ctx.page
