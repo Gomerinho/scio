@@ -1,8 +1,10 @@
-import { createEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 
+import { playObjectiveReminderTone } from "../shared/audio";
 import { formatCooldown } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl, itemIconUrl, summonerIconByName } from "../shared/icons";
+import { copyText, subscribeFlashTimer } from "../shared/ipc-overlay";
 import { runeIconUrl } from "../shared/runes";
 import type {
   EnemySummonerCooldowns,
@@ -11,140 +13,46 @@ import type {
   SummonerSpellCooldown,
 } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
+import {
+  copyTimersText,
+  FLASH_REMINDER_SEC,
+  flashTarget,
+  isFlashSpell,
+  type TimerControls,
+  useSummonerTimers,
+} from "./summoner-timers";
 
-const TICK_SLACK_MS = 20;
+const COPIED_FEEDBACK_MS = 1500;
 
 interface SummonersWidgetProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
   readonly expanded: boolean;
+  readonly soundAlerts: boolean;
   readonly onQuickAction: () => void;
-}
-
-interface ActiveSpellTimer {
-  readonly expiresAtMs: number;
-  readonly totalSec: number;
-}
-
-interface TimerControls {
-  readonly remainingFor: (champion: string, index: number) => number;
-  readonly start: (champion: string, index: number, cdSec: number) => void;
-  readonly adjust: (champion: string, index: number, deltaSec: number) => void;
-  readonly reset: (champion: string, index: number) => void;
-}
-
-function spellTimerKey(champion: string, index: number): string {
-  return `${champion}#${String(index)}`;
-}
-
-function pruneExpiredTimers(
-  prev: Readonly<Record<string, ActiveSpellTimer>>,
-  now: number,
-): Readonly<Record<string, ActiveSpellTimer>> {
-  let changed = false;
-  const next: Record<string, ActiveSpellTimer> = {};
-  for (const [key, value] of Object.entries(prev)) {
-    if (value.expiresAtMs > now) {
-      next[key] = value;
-    } else {
-      changed = true;
-    }
-  }
-  return changed ? next : prev;
-}
-
-function useSummonerTimers(
-  getGame: () => InGameState,
-  onQuickAction: () => void,
-): TimerControls {
-  const [timers, setTimers] = createSignal<Readonly<Record<string, ActiveSpellTimer>>>({});
-  const [nowMs, setNowMs] = createSignal(Date.now());
-  let lastMatchKey = "";
-  let lastGameTime = 0;
-
-  createEffect(() => {
-    const game = getGame();
-    const matchKey = `${game.activeChampion}:${String(game.players.length)}`;
-    if (matchKey !== lastMatchKey || game.gameTimeSec < lastGameTime) {
-      lastMatchKey = matchKey;
-      setTimers({});
-    }
-    lastGameTime = game.gameTimeSec;
-  });
-
-  createEffect(() => {
-    void nowMs();
-    const now = Date.now();
-    const untilNextSecond = Object.values(timers())
-      .filter((entry) => entry.expiresAtMs > now)
-      .map((entry) => (entry.expiresAtMs - now) % 1000 || 1000);
-    if (untilNextSecond.length === 0) {
-      return;
-    }
-    const id = window.setTimeout(() => {
-      const tickAt = Date.now();
-      setNowMs(tickAt);
-      setTimers((prev) => pruneExpiredTimers(prev, tickAt));
-    }, Math.min(...untilNextSecond) + TICK_SLACK_MS);
-    onCleanup(() => {
-      window.clearTimeout(id);
-    });
-  });
-
-  return {
-    remainingFor: (champion, index) => {
-      const entry = timers()[spellTimerKey(champion, index)];
-      return entry === undefined ? 0 : Math.max(0, (entry.expiresAtMs - nowMs()) / 1000);
-    },
-    start: (champion, index, cdSec) => {
-      const now = Date.now();
-      setNowMs(now);
-      setTimers((prev) => ({
-        ...prev,
-        [spellTimerKey(champion, index)]: { expiresAtMs: now + cdSec * 1000, totalSec: cdSec },
-      }));
-      onQuickAction();
-    },
-    adjust: (champion, index, deltaSec) => {
-      const key = spellTimerKey(champion, index);
-      const now = Date.now();
-      setNowMs(now);
-      setTimers((prev) => {
-        const entry = prev[key];
-        if (entry === undefined) {
-          return prev;
-        }
-        const nextExpires = entry.expiresAtMs + deltaSec * 1000;
-        if (nextExpires <= now) {
-          const rest = { ...prev };
-          delete rest[key];
-          return rest;
-        }
-        return { ...prev, [key]: { ...entry, expiresAtMs: nextExpires } };
-      });
-    },
-    reset: (champion, index) => {
-      const key = spellTimerKey(champion, index);
-      setTimers((prev) => {
-        if (!(key in prev)) {
-          return prev;
-        }
-        const rest = { ...prev };
-        delete rest[key];
-        return rest;
-      });
-    },
-  };
 }
 
 function SpellButton(props: {
   readonly spell: SummonerSpellCooldown;
   readonly remainingSec: number;
+  readonly reminder: boolean;
+  readonly soundAlerts: boolean;
   readonly onStart: () => void;
   readonly onAdjust: (deltaSec: number) => void;
   readonly onReset: () => void;
 }): JSX.Element {
   const running = (): boolean => props.remainingSec > 0;
+  createEffect(
+    on(
+      () => props.reminder,
+      (due) => {
+        if (due && props.soundAlerts) {
+          playObjectiveReminderTone("t30");
+        }
+      },
+      { defer: true },
+    ),
+  );
   const sweep = (): string =>
     `${String(Math.min(100, (props.remainingSec / Math.max(1, props.spell.realCooldownSec)) * 100))}%`;
 
@@ -152,7 +60,11 @@ function SpellButton(props: {
     <button
       type="button"
       class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1"
-      classList={{ "ring-error/80": running(), "ring-frame hover:ring-accent": !running() }}
+      classList={{
+        "ring-error/80": running() && !props.reminder,
+        "ring-2 ring-warning animate-pulse": props.reminder,
+        "ring-frame hover:ring-accent": !running(),
+      }}
       onClick={() => {
         if (running()) {
           props.onReset();
@@ -202,13 +114,21 @@ function SpellSlot(props: {
   readonly enemy: EnemySummonerCooldowns;
   readonly index: 0 | 1;
   readonly controls: TimerControls;
+  readonly soundAlerts: boolean;
+  readonly onQuickAction: () => void;
 }): JSX.Element {
   const spell = (): SummonerSpellCooldown => props.enemy.spells[props.index];
+  const remaining = (): number => props.controls.remainingFor(props.enemy.champion, props.index);
   return (
     <SpellButton
       spell={spell()}
-      remainingSec={props.controls.remainingFor(props.enemy.champion, props.index)}
-      onStart={() => { props.controls.start(props.enemy.champion, props.index, spell().realCooldownSec); }}
+      remainingSec={remaining()}
+      reminder={isFlashSpell(spell().name) && remaining() > 0 && remaining() <= FLASH_REMINDER_SEC}
+      soundAlerts={props.soundAlerts}
+      onStart={() => {
+        props.controls.start(props.enemy.champion, props.index, spell().realCooldownSec);
+        props.onQuickAction();
+      }}
       onAdjust={(delta) => { props.controls.adjust(props.enemy.champion, props.index, delta); }}
       onReset={() => { props.controls.reset(props.enemy.champion, props.index); }}
     />
@@ -218,12 +138,14 @@ function SpellSlot(props: {
 function EnemySummonerRow(props: {
   readonly enemy: EnemySummonerCooldowns;
   readonly controls: TimerControls;
+  readonly soundAlerts: boolean;
+  readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
     <div class="flex items-center gap-1">
       <GameIcon src={championIconUrl(props.enemy.champion)} label={props.enemy.champion} size={24} round title={props.enemy.champion} />
-      <SpellSlot enemy={props.enemy} index={0} controls={props.controls} />
-      <SpellSlot enemy={props.enemy} index={1} controls={props.controls} />
+      <SpellSlot enemy={props.enemy} index={0} controls={props.controls} soundAlerts={props.soundAlerts} onQuickAction={props.onQuickAction} />
+      <SpellSlot enemy={props.enemy} index={1} controls={props.controls} soundAlerts={props.soundAlerts} onQuickAction={props.onQuickAction} />
       <HasteMarkers enemy={props.enemy} />
     </div>
   );
@@ -254,20 +176,62 @@ function SummonerDetails(props: { readonly enemies: readonly EnemySummonerCooldo
   );
 }
 
-export function SummonersWidget(props: SummonersWidgetProps): JSX.Element {
-  const controls = useSummonerTimers(
-    () => props.game,
-    () => {
-      props.onQuickAction();
-    },
+function CopyTimersButton(props: { readonly text: () => string }): JSX.Element {
+  const [copied, setCopied] = createSignal(false);
+  let resetId: number | undefined;
+  onCleanup(() => {
+    window.clearTimeout(resetId);
+  });
+  return (
+    <button
+      type="button"
+      class="btn btn-ghost btn-xs h-5 min-h-0 w-full px-1 text-[10px]"
+      onClick={() => {
+        void copyText(props.text()).then(() => {
+          setCopied(true);
+          window.clearTimeout(resetId);
+          resetId = window.setTimeout(() => { setCopied(false); }, COPIED_FEEDBACK_MS);
+        });
+      }}
+    >
+      {copied() ? "Copié" : "Copier timers"}
+    </button>
   );
+}
+
+export function SummonersWidget(props: SummonersWidgetProps): JSX.Element {
+  const controls = useSummonerTimers(() => props.game);
   const enemies = (): readonly EnemySummonerCooldowns[] => props.decision?.enemySummoners ?? [];
+  const copyPayload = (): string =>
+    copyTimersText(enemies(), controls.remainingFor, props.game.gameTimeSec);
+
+  onMount(() => {
+    const unlisten = subscribeFlashTimer((roleIndex) => {
+      const target = flashTarget(enemies(), roleIndex);
+      if (target !== null) {
+        controls.start(target.champion, target.index, target.cooldownSec);
+      }
+    });
+    onCleanup(() => {
+      void unlisten.then((stop) => { stop(); });
+    });
+  });
 
   return (
     <section class="scio-surface relative w-max space-y-1 rounded-box px-2 py-1.5">
       <For each={enemies()}>
-        {(enemy) => <EnemySummonerRow enemy={enemy} controls={controls} />}
+        {(enemy) => (
+          <EnemySummonerRow
+            enemy={enemy}
+            controls={controls}
+            soundAlerts={props.soundAlerts}
+            onQuickAction={props.onQuickAction}
+          />
+        )}
       </For>
+      <Show when={copyPayload() !== ""}>
+        <CopyTimersButton text={copyPayload} />
+      </Show>
       <Show when={props.expanded && enemies().length > 0}>
         <SummonerDetails enemies={enemies()} />
       </Show>

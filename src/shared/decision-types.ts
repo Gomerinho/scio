@@ -236,5 +236,6 @@ export interface MatchDecision {
   readonly activePageId: string | null;
   readonly targetItemId: number | null;
   readonly backWindow: BackWindow | null;
+  readonly spikeReady: boolean;
   readonly skillUp: SkillKey | null;
 }

@@ -20,6 +20,7 @@ import {
   syncPatchData,
   toggleOverlayWindow,
 } from "./ipc";
+import { toggleMockCombat } from "./ipc-overlay";
 import { saveBuildChoice } from "./ipc-build";
 import { importSummonerSpells } from "./ipc-draft";
 import { DEFAULT_BUILD_CHOICE } from "./ipc-defaults";
@@ -77,6 +78,7 @@ export interface ScioStore {
   readonly setDataSource: (mode: DataSourceMode) => Promise<void>;
   readonly advanceTime: (deltaSec: number) => Promise<void>;
   readonly simulateBack: (gold: number) => Promise<void>;
+  readonly toggleCombat: () => Promise<void>;
   readonly selectTargetItem: (itemId: number | null) => void;
   readonly requestAiMatchAdvice: () => Promise<void>;
   readonly selectOpponentOverride: (opponentName: string | null) => void;
@@ -182,6 +184,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     },
     advanceTime: (deltaSec) => runSnap(s, () => advanceMockTime(deltaSec)),
     simulateBack: (gold) => runSnap(s, () => simulateMockBack(gold)),
+    toggleCombat: () => runSnap(s, toggleMockCombat),
     selectTargetItem: (id) => {
       const choice = s.buildChoice();
       saveChoice(s, { ...choice, championId: currentChampionId(s), targetItemId: choice.targetItemId === id ? null : id });

@@ -231,7 +231,9 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
               ai={props.ai}
               owned={localOwnedIds(props.game)}
               showDetails={props.expanded}
-              highlightedBack={props.game.atFountain || props.game.isDead}
+              highlightedBack={
+                props.game.atFountain || props.game.isDead || (props.decision?.spikeReady === true && !props.game.inCombat)
+              }
               onSelectTarget={props.onSelectTarget}
               onSelectPage={props.onSelectPage}
               onQuickAction={props.onQuickAction}

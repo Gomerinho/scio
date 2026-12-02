@@ -10,6 +10,7 @@ interface DebugBarProps {
   readonly onSwitchToLive: () => void;
   readonly onAdvanceTime: (deltaSec: number) => void;
   readonly onSimulateBack: (gold: number) => void;
+  readonly onToggleCombat: () => void;
 }
 
 const SCENARIOS: readonly { readonly id: MockScenarioId; readonly label: string }[] = [
@@ -68,6 +69,7 @@ function SimulationControls(props: {
   readonly disabled: boolean;
   readonly onAdvanceTime: (deltaSec: number) => void;
   readonly onSimulateBack: (gold: number) => void;
+  readonly onToggleCombat: () => void;
 }): JSX.Element {
   const [customGold, setCustomGold] = createSignal(1420);
 
@@ -118,6 +120,16 @@ function SimulationControls(props: {
       >
         Back
       </button>
+      <button
+        type="button"
+        class="btn btn-xs btn-outline"
+        disabled={props.disabled}
+        onClick={() => {
+          props.onToggleCombat();
+        }}
+      >
+        Combat
+      </button>
     </div>
   );
 }
@@ -136,6 +148,7 @@ export function DebugBar(props: DebugBarProps): JSX.Element {
           disabled={!props.isMock || props.phase !== "inGame"}
           onAdvanceTime={props.onAdvanceTime}
           onSimulateBack={props.onSimulateBack}
+          onToggleCombat={props.onToggleCombat}
         />
       </div>
     </footer>

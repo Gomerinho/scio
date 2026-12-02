@@ -5,6 +5,7 @@ import type { AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../sha
 import type { Updater } from "../shared/updater";
 import { AiHotkeysCard } from "./AiHotkeysCard";
 import { ChampionPoolCard } from "./ChampionPoolCard";
+import { MetaHealthCard } from "./MetaHealthCard";
 import { OverlaySettingsCard } from "./OverlaySettingsCard";
 import { UpdaterCard } from "./UpdaterCard";
 
@@ -57,6 +58,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           props.onSave({ ...props.config, championPool });
         }}
       />
+      <MetaHealthCard />
       <UpdaterCard
         updater={props.updater}
         autoCheck={props.config.autoCheckUpdates}

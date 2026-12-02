@@ -138,6 +138,7 @@ function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           onSwitchToLive={() => void props.store.setDataSource("live")}
           onAdvanceTime={(delta) => void props.store.advanceTime(delta)}
           onSimulateBack={(gold) => void props.store.simulateBack(gold)}
+          onToggleCombat={() => void props.store.toggleCombat()}
         />
       </Show>
     </div>

@@ -41,7 +41,7 @@ Téléchargez la dernière version depuis la page **GitHub Releases** :
 - **Jamais en partie** : aucune vérification, aucun téléchargement ni redémarrage pendant le Champ Select ou une partie ; l'installation attend le retour au client.
 - La configuration (`config.toml`, Champion Pool, `ai_secrets.json`) vit dans `%APPDATA%` et est conservée.
 
-> **Note SmartScreen & intégrité** : les binaires publiés ne sont pas signés Authenticode ; Windows SmartScreen peut afficher un avertissement au premier lancement (*Informations complémentaires → Exécuter quand même*). Un fichier `SHA256SUMS.txt` est joint à chaque release pour vérifier l'empreinte des archives.
+> **Note SmartScreen & intégrité** : tant que la signature SignPath n'est pas configurée (voir *Signature Windows*), les binaires publiés ne sont pas signés Authenticode ; Windows SmartScreen peut afficher un avertissement au premier lancement (*Informations complémentaires → Exécuter quand même*). Un fichier `SHA256SUMS.txt` est joint à chaque release pour vérifier l'empreinte des archives.
 
 ### Données locales sous Windows
 - Configuration & clés chiffrées : `%APPDATA%\dev.gomerinho.scio\` (`config.toml`, `ai_secrets.json`) et mémoire des parties et notes (`memory.db`).
@@ -141,6 +141,20 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release < ~/.tauri/scio.k
 - Sans secret (PR, branches), l'installeur est construit sans artefacts de mise à jour ; un tag `v*` sans secret échoue volontairement.
 - Build local signé : `TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/scio.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/scio.key.password)" pnpm tauri:build`. Sans clé : `pnpm tauri:build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
 - Perdre la clé privée empêche toute mise à jour des installations existantes : sauvegardez-la hors du dépôt.
+
+#### Signature Windows (SignPath)
+La signature Authenticode passe par [SignPath Foundation](https://signpath.org) (gratuit pour l'open source). Elle s'active seule sur les tags `v*` quand la variable `SIGNPATH_ORGANIZATION_ID` existe :
+
+```bash
+gh variable set SIGNPATH_ORGANIZATION_ID --env release --body "<id>"
+gh variable set SIGNPATH_PROJECT_SLUG --env release --body "scio"
+gh variable set SIGNPATH_SIGNING_POLICY_SLUG --env release --body "release-signing"
+gh secret set SIGNPATH_API_TOKEN --env release
+```
+
+- L'artefact soumis contient `scio.exe` (archive portable) et `bundle/nsis/*-setup.exe` ; la configuration d'artefact SignPath doit signer ces deux PE.
+- Après signature, le job remplace les binaires, vérifie la signature de l'installeur, puis régénère `*-setup.exe.sig` : la signature Ed25519 de mise à jour porte sur l'installeur signé.
+- Limite : `scio.exe` embarqué *dans* l'installeur NSIS reste non signé (SignPath ne signe pas l'intérieur d'un NSIS).
 
 ---
 

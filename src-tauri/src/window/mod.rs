@@ -383,6 +383,7 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
     if prev == next {
         return;
     }
+    hotkeys::resync_flash_hotkeys(app, prev, next);
     let auto_hide = app
         .try_state::<AppController>()
         .and_then(|c| {

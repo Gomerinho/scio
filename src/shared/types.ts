@@ -197,6 +197,7 @@ export interface InGameState extends InGameTempo {
   readonly currentGold: number;
   readonly freeItemSlots: number;
   readonly atFountain: boolean;
+  readonly inCombat: boolean;
   readonly isDead: boolean;
   readonly teamGoldDiff: number;
   readonly players: readonly PlayerSnapshot[];
