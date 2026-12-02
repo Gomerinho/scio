@@ -388,7 +388,10 @@ impl LiveClientConnector {
             events_summary: parsed_events.summary,
             timeline: parsed_events.timeline,
             aram_modifiers: resolve_aram_modifiers(meta.game_mode, &active_champion, db),
-            mayhem: (meta.game_mode == GameMode::AramMayhem).then(MayhemStateSnapshot::default),
+            mayhem: meta
+                .game_mode
+                .augment_pool()
+                .map(|_| MayhemStateSnapshot::default()),
             skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
             active_timers: parsed_events.active_timers,
             champion_stats: champion_stats_snapshot(&raw.active_player.champion_stats),

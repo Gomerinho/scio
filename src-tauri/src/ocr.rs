@@ -79,7 +79,7 @@ mod tests {
     use scio_core::augment_vision::lexicon::AugmentLexicon;
     use scio_core::augment_vision::title::ocr_image;
     use scio_core::data::builtin::builtin_fallback_db;
-    use scio_core::data::types::{AugmentEntry, AugmentRarity};
+    use scio_core::data::types::{AugmentEntry, AugmentPool, AugmentRarity};
 
     use super::TitleReader;
 
@@ -139,7 +139,7 @@ mod tests {
             );
             let _ = english.insert(id, String::from(name));
         }
-        let lexicon = AugmentLexicon::new(&db, &english);
+        let lexicon = AugmentLexicon::new(&db, &english, AugmentPool::Mayhem);
         for (id, (bytes, name)) in (1..).zip(titles) {
             let lines = parse_pgm(bytes)
                 .map(|crop| reader.read(&ocr_image(&crop, CLIENT_HEIGHT)))

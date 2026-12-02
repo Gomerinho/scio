@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::OverlayWidget;
+use crate::data::types::AugmentPool;
 use crate::error::CoreError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +42,16 @@ pub enum GameMode {
     NormalDraft,
     Aram,
     AramMayhem,
+}
+
+impl GameMode {
+    #[must_use]
+    pub const fn augment_pool(self) -> Option<AugmentPool> {
+        match self {
+            Self::AramMayhem => Some(AugmentPool::Mayhem),
+            Self::RankedSolo | Self::RankedFlex | Self::NormalDraft | Self::Aram => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

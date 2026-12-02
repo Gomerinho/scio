@@ -25,7 +25,7 @@ use scio_core::config::{
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::{IconManifest, icon_manifest};
-use scio_core::data::types::{AugmentEntry, GameMap, PatchDatabase};
+use scio_core::data::types::{AugmentEntry, AugmentPool, GameMap, PatchDatabase};
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
 use scio_core::engine::draft::DraftThreats;
 use scio_core::engine::rune_adapt::adapt_rune_page;
@@ -985,15 +985,21 @@ fn search_augments(
     query: String,
 ) -> Result<Vec<AugmentEntry>, String> {
     let (_, _, db, _) = resolve_active_db(&controller)?;
+    let pool = controller
+        .with_runtime(|rt| Ok(rt.machine.snapshot().game_mode))
+        .ok()
+        .flatten()
+        .and_then(GameMode::augment_pool)
+        .unwrap_or(AugmentPool::Mayhem);
     let mut hits: Vec<AugmentEntry> = db
-        .search_augments(&query, true)
+        .search_augments(&query, Some(pool))
         .into_iter()
         .take(12)
         .cloned()
         .collect();
     if hits.is_empty() {
         hits = db
-            .search_augments(&query, false)
+            .search_augments(&query, None)
             .into_iter()
             .take(12)
             .cloned()
@@ -1012,11 +1018,10 @@ async fn get_augment_ranking(
             Ok((snap.in_game.clone(), snap.game_mode))
         })
         .map_err(|err| err.to_string())?;
-    if mode != Some(GameMode::AramMayhem) {
+    let Some(mode) = mode.filter(|mode| mode.augment_pool().is_some()) else {
         return Ok(Vec::new());
-    }
-    let (_, synergies) =
-        resolve_augment_synergies(&controller, in_game.as_ref(), GameMode::AramMayhem).await?;
+    };
+    let (_, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
     Ok(synergies)
 }
 

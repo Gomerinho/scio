@@ -312,6 +312,22 @@ pub struct AugmentEntry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AugmentPool {
+    Mayhem,
+    Arena,
+}
+
+impl AugmentEntry {
+    #[must_use]
+    pub const fn in_pool(&self, pool: AugmentPool) -> bool {
+        match pool {
+            AugmentPool::Mayhem => self.is_aram_mayhem,
+            AugmentPool::Arena => !self.is_aram_mayhem,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PurchaseRejection {
     UnknownItem,
     NotPurchasable,
@@ -467,11 +483,11 @@ impl PatchDatabase {
     }
 
     #[must_use]
-    pub fn search_augments(&self, query: &str, mayhem_only: bool) -> Vec<&AugmentEntry> {
+    pub fn search_augments(&self, query: &str, pool: Option<AugmentPool>) -> Vec<&AugmentEntry> {
         let needle = normalize_lookup(query);
         self.augments
             .values()
-            .filter(|aug| !mayhem_only || aug.is_aram_mayhem)
+            .filter(|aug| pool.is_none_or(|pool| aug.in_pool(pool)))
             .filter(|aug| {
                 needle.is_empty()
                     || normalize_lookup(&aug.name).contains(&needle)
