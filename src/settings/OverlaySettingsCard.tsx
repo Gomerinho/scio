@@ -1,24 +1,15 @@
-import { For, Show, type JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import { playObjectiveReminderTone } from "../shared/audio";
-import { formatWidgetLabel } from "../shared/format";
-import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
+import { withGlobalOpacity } from "../shared/overlay-layout";
 import type {
   AppConfig,
   DataSourceMode,
   DataSyncStatus,
   EloBracket,
-  OverlayWidget,
-  WidgetLayout,
 } from "../shared/types";
-
-const ALL_WIDGETS: readonly OverlayWidget[] = [
-  "goldDiff",
-  "objectives",
-  "items",
-  "summoners",
-  "mayhem",
-];
+import { WidgetLayoutSection } from "./WidgetLayoutSection";
 
 function parseDataSourceMode(value: string): DataSourceMode | null {
   return value === "live" || value === "mock" ? value : null;
@@ -26,19 +17,6 @@ function parseDataSourceMode(value: string): DataSourceMode | null {
 
 function parseEloBracket(value: string): EloBracket | null {
   return value === "emeraldPlus" || value === "gold" || value === "allRanks" ? value : null;
-}
-
-function applyGlobalOpacity(
-  widgets: Readonly<Record<OverlayWidget, WidgetLayout>>,
-  opacity: number,
-): Record<OverlayWidget, WidgetLayout> {
-  return {
-    goldDiff: { ...widgets.goldDiff, opacity },
-    objectives: { ...widgets.objectives, opacity },
-    items: { ...widgets.items, opacity },
-    summoners: { ...widgets.summoners, opacity },
-    mayhem: { ...widgets.mayhem, opacity },
-  };
 }
 
 function DataSourceFields(props: {
@@ -95,56 +73,6 @@ function DataSourceFields(props: {
         />
       </label>
     </>
-  );
-}
-
-function WidgetTogglesSection(props: {
-  readonly config: AppConfig;
-  readonly onSave: (next: AppConfig) => void;
-}): JSX.Element {
-  const toggleWidget = (widget: OverlayWidget): void => {
-    const enabled = props.config.overlay.enabledWidgets.includes(widget);
-    const enabledWidgets = enabled
-      ? props.config.overlay.enabledWidgets.filter((entry) => entry !== widget)
-      : [...props.config.overlay.enabledWidgets, widget];
-    props.onSave({ ...props.config, overlay: { ...props.config.overlay, enabledWidgets } });
-  };
-
-  return (
-    <div class="space-y-1.5">
-      <div class="flex items-center justify-between">
-        <span class="text-xs text-base-content/70">Widgets actifs</span>
-        <button
-          type="button"
-          class="btn btn-xs btn-ghost"
-          onClick={() => {
-            props.onSave({
-              ...props.config,
-              overlay: { ...props.config.overlay, widgets: DEFAULT_WIDGET_LAYOUTS },
-            });
-          }}
-        >
-          Réinitialiser positions
-        </button>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <For each={ALL_WIDGETS}>
-          {(widget) => (
-            <label class="label cursor-pointer gap-1.5 rounded bg-base-100 px-2 py-1 border border-base-300">
-              <input
-                type="checkbox"
-                class="checkbox checkbox-xs checkbox-primary"
-                checked={props.config.overlay.enabledWidgets.includes(widget)}
-                onChange={() => {
-                  toggleWidget(widget);
-                }}
-              />
-              <span class="text-xs">{formatWidgetLabel(widget)}</span>
-            </label>
-          )}
-        </For>
-      </div>
-    </div>
   );
 }
 
@@ -240,9 +168,7 @@ export function OverlaySettingsCard(props: {
   return (
     <div class="scio-panel">
       <div class="flex flex-col gap-3 p-4">
-        <h2 class="scio-label">
-          Overlay &amp; Affichage
-        </h2>
+        <h2 class="scio-label">{t("Overlay & Affichage")}</h2>
         <label class="flex flex-col gap-1.5">
           <span class="text-xs text-base-content/70 tabular-nums">
             Opacité globale overlay ({Math.round(props.config.overlay.opacity * 100)} %)
@@ -255,19 +181,28 @@ export function OverlaySettingsCard(props: {
             value={props.config.overlay.opacity}
             class="range range-xs range-primary"
             onInput={(event) => {
-              const opacity = Number(event.currentTarget.value);
               props.onSave({
                 ...props.config,
-                overlay: {
-                  ...props.config.overlay,
-                  opacity,
-                  widgets: applyGlobalOpacity(props.config.overlay.widgets, opacity),
-                },
+                overlay: withGlobalOpacity(props.config.overlay, Number(event.currentTarget.value)),
               });
             }}
           />
         </label>
-        <WidgetTogglesSection config={props.config} onSave={props.onSave} />
+        <WidgetLayoutSection config={props.config} onSave={props.onSave} />
+        <label class="label cursor-pointer justify-start gap-2.5 p-0">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-xs checkbox-primary"
+            checked={props.config.overlay.adaptiveHud}
+            onChange={(event) => {
+              props.onSave({
+                ...props.config,
+                overlay: { ...props.config.overlay, adaptiveHud: event.currentTarget.checked },
+              });
+            }}
+          />
+          <span class="text-[13px] text-base-content/85">HUD adaptatif (atténue les widgets secondaires en combat)</span>
+        </label>
         <SoundAlertsRow
           enabled={props.config.overlay.soundAlerts}
           onToggle={(soundAlerts) => {

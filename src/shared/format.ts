@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import type { AppPhase, GameMode, OverlayWidget, PoolRoleKey } from "./types";
 
 const PHASE_LABELS: Readonly<Record<AppPhase, string>> = {
@@ -102,18 +103,18 @@ export function isLowSample(games: number): boolean {
 }
 
 export function formatPhaseLabel(phase: AppPhase): string {
-  return PHASE_LABELS[phase];
+  return t(PHASE_LABELS[phase]);
 }
 
 export function formatModeLabel(mode: GameMode | null): string {
   if (mode === null) {
-    return "Aucun mode";
+    return t("Aucun mode");
   }
-  return MODE_LABELS[mode];
+  return t(MODE_LABELS[mode]);
 }
 
 export function formatWidgetLabel(widget: OverlayWidget): string {
-  return WIDGET_LABELS[widget];
+  return t(WIDGET_LABELS[widget]);
 }
 
 export function formatRoleLabel(role: PoolRoleKey): string {

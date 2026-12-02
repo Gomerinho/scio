@@ -1,5 +1,6 @@
 import { createRoot, createSignal } from "solid-js";
 
+import { CDRAGON, DDRAGON } from "./icon-sources";
 import { normalizeKey, summonerSpellKeyById, summonerSpellKeyByName } from "./runes";
 import type { PoolRoleKey } from "./types";
 
@@ -9,9 +10,6 @@ export interface IconManifest {
   readonly augments: Readonly<Record<string, string>>;
 }
 
-// shortcut: icônes servies par Data Dragon / CommunityDragon + cache HTTP du WebView, passer à un protocole Tauri avec cache disque si le hors-ligne strict devient nécessaire
-const DDRAGON = "https://ddragon.leagueoflegends.com/cdn";
-const CDRAGON = "https://raw.communitydragon.org/latest";
 const FALLBACK_PATCH = "16.23.1";
 
 const [manifest, setManifest] = createRoot(() => createSignal<IconManifest | null>(null));

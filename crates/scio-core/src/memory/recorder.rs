@@ -423,6 +423,7 @@ mod tests {
             current_gold: gold,
             free_item_slots: 2,
             at_fountain: false,
+            in_combat: false,
             is_dead: false,
             team_gold_diff: diff,
             players: vec![PlayerSnapshot {
@@ -506,6 +507,7 @@ mod tests {
             active_page_id: None,
             target_item_id: Some(TRIFORCE),
             back_window: None,
+            spike_ready: false,
             skill_up: None,
         }
     }

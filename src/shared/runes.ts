@@ -1,4 +1,6 @@
-const PERK_BASE = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/";
+import { CDRAGON } from "./icon-sources";
+
+const PERK_BASE = `${CDRAGON}/plugins/rcp-be-lol-game-data/global/default/v1/perk-images/`;
 
 const RUNES: Readonly<Record<number, readonly [string, string]>> = {
   8000: ["Précision", "styles/7201_precision.png"],

@@ -84,6 +84,7 @@ pub(crate) fn spawn_patch_sync_loop(app: AppHandle) {
             match res {
                 Ok(status) => {
                     info!(patch = %status.patch, source = ?status.source, "synchronisation auto patch terminée");
+                    crate::explorer::spawn_pool_prefetch(&app);
                 }
                 Err(err) => warn!(%err, "synchronisation auto patch reportée"),
             }

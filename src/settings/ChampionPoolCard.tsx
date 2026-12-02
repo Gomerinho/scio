@@ -1,5 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import { formatRoleLabel, formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl, roleIconUrl } from "../shared/icons";
@@ -25,9 +26,7 @@ function PoolHeaderTabs(props: {
 }): JSX.Element {
   return (
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="scio-label">
-        Ton champion pool
-      </h2>
+      <h2 class="scio-label">{t("Ton champion pool")}</h2>
       <div class="flex gap-1">
         <For each={ROLES}>
           {(entry) => (

@@ -28,7 +28,7 @@ export interface AugmentSynergy {
 }
 
 export interface MetaBuildData {
-  readonly source: "composite" | "opGg" | "lolalytics" | "lcuFallback" | "localPreset";
+  readonly source: "composite" | "opGg" | "lolalytics" | "ugg" | "lcuFallback" | "localPreset";
   readonly patch: string;
   readonly championId: number;
   readonly role: string;

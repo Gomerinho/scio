@@ -1,11 +1,15 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 pub mod augment_watcher;
+pub mod clipboard;
 pub mod connectors;
 pub mod draft;
 pub mod error;
+pub mod explorer;
+pub mod icon_protocol;
 pub mod logging;
 pub mod memory;
+pub mod meta_health;
 pub mod ocr;
 pub mod updater;
 pub mod window;
@@ -167,7 +171,7 @@ pub struct AppController {
     pub(crate) memory: Mutex<Option<MemoryStore>>,
     pub(crate) sync_service: DataSyncService,
     pub(crate) patch_sync_lock: AsyncMutex<()>,
-    meta_service: MetaService,
+    pub(crate) meta_service: MetaService,
     draft_stats: AsyncMutex<DraftStatsCache>,
 }
 
@@ -343,6 +347,31 @@ const fn reset_overlay_runtime(rt: &mut AppRuntime) {
     rt.overlay.visibility = OverlayVisibilityState::Hidden;
 }
 
+fn persist_config(
+    app: &AppHandle,
+    controller: &AppController,
+    config: &AppConfig,
+) -> Result<bool, String> {
+    let (prev_autostart, config_path, meta_scope_changed) = controller
+        .with_runtime(|rt| {
+            let scope_changed = rt.config.elo_bracket != config.elo_bracket
+                || rt.config.champion_pool != config.champion_pool;
+            Ok((rt.config.autostart, rt.config_path.clone(), scope_changed))
+        })
+        .map_err(|err| err.to_string())?;
+    let autostart_changed = prev_autostart != config.autostart;
+    if autostart_changed {
+        apply_autostart(app, config.autostart)?;
+    }
+    if let Err(err) = config.save(&config_path) {
+        if autostart_changed {
+            let _ = apply_autostart(app, prev_autostart);
+        }
+        return Err(err.to_string());
+    }
+    Ok(meta_scope_changed)
+}
+
 #[tauri::command]
 async fn save_config(
     app: AppHandle,
@@ -353,20 +382,7 @@ async fn save_config(
     sanitized.sanitize();
     sanitized.validate().map_err(|err| err.to_string())?;
 
-    let (prev_autostart, config_path) = controller
-        .with_runtime(|rt| Ok((rt.config.autostart, rt.config_path.clone())))
-        .map_err(|err| err.to_string())?;
-    let autostart_changed = prev_autostart != sanitized.autostart;
-    if autostart_changed {
-        apply_autostart(&app, sanitized.autostart)?;
-    }
-
-    if let Err(err) = sanitized.save(&config_path) {
-        if autostart_changed {
-            let _ = apply_autostart(&app, prev_autostart);
-        }
-        return Err(err.to_string());
-    }
+    let meta_scope_changed = persist_config(&app, &controller, &sanitized)?;
 
     let (saved, mode_changed, hotkeys_changed, next_lockfile, emitted_snap) = controller
         .with_runtime(|rt| {
@@ -393,6 +409,9 @@ async fn save_config(
         .map_err(|err| err.to_string())?;
 
     apply_config_side_effects(&app, &controller, next_lockfile, mode_changed).await;
+    if meta_scope_changed {
+        explorer::spawn_pool_prefetch(&app);
+    }
     if mode_changed {
         clear_build_choice(&app, &controller);
     }
@@ -610,7 +629,7 @@ async fn resolve_cached_meta(
                 .iter()
                 .find(|(cached_query, data, stored_at)| {
                     let ttl = match data.source {
-                        MetaSource::LocalPreset | MetaSource::LcuFallback => {
+                        MetaSource::LocalPreset | MetaSource::LcuFallback | MetaSource::Ugg => {
                             FALLBACK_META_MEMORY_TTL
                         }
                         _ if cached_query.role == LaneRole::AramMayhem
@@ -629,7 +648,7 @@ async fn resolve_cached_meta(
         return Ok(meta);
     }
 
-    let resolved = controller.meta_service.resolve_meta(query, db).await;
+    let resolved = meta_health::resolve_logged(&controller.meta_service, query, db).await;
     controller
         .with_runtime(|rt| {
             rt.cached_meta.retain(|(q, _, _)| q != query);
@@ -1359,8 +1378,9 @@ async fn mock_select_scenario(
     controller: State<'_, AppController>,
     scenario: MockScenarioId,
 ) -> Result<AppSnapshot, String> {
-    let (snapshot, switched_from_live) = controller
+    let (snapshot, switched_from_live, prev_phase) = controller
         .with_runtime(|rt| {
+            let prev_phase = rt.machine.snapshot().phase;
             let was_live = rt.active_data_source == DataSourceMode::Live;
             rt.active_data_source = DataSourceMode::Mock;
             if was_live {
@@ -1370,7 +1390,11 @@ async fn mock_select_scenario(
             if !StateMachine::can_transition(rt.machine.snapshot().phase, next.phase) {
                 let _ = rt.machine.reset_to_idle();
             }
-            Ok((rt.machine.transition_to(next)?.clone(), was_live))
+            Ok((
+                rt.machine.transition_to(next)?.clone(),
+                was_live,
+                prev_phase,
+            ))
         })
         .map_err(|err| err.to_string())?;
     controller.ai_coordinator.lock().await.reset();
@@ -1378,6 +1402,7 @@ async fn mock_select_scenario(
     if switched_from_live {
         window::sync_overlay_window(&app);
     }
+    window::hotkeys::resync_flash_hotkeys(&app, prev_phase, snapshot.phase);
     info!(?scenario, phase = %snapshot.phase, "scénario mock chargé");
     emit_snapshot(&app, &snapshot)?;
     Ok(snapshot)
@@ -1408,6 +1433,21 @@ fn mock_simulate_back(
     let snapshot = controller
         .with_runtime(|rt| {
             let next = rt.mock.simulate_back(gold);
+            Ok(rt.machine.transition_to(next)?.clone())
+        })
+        .map_err(|err| err.to_string())?;
+    emit_snapshot(&app, &snapshot)?;
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn mock_toggle_combat(
+    app: AppHandle,
+    controller: State<'_, AppController>,
+) -> Result<AppSnapshot, String> {
+    let snapshot = controller
+        .with_runtime(|rt| {
+            let next = rt.mock.toggle_combat();
             Ok(rt.machine.transition_to(next)?.clone())
         })
         .map_err(|err| err.to_string())?;
@@ -1527,6 +1567,9 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .with_runtime(|rt| Ok((rt.config.autostart, rt.config.hotkeys.clone())))
         .map_err(|err| std::io::Error::other(err.to_string()))?;
     let _ = app.manage(controller);
+    if let Err(err) = icon_protocol::install(app_handle, cache_dir.clone()) {
+        warn!(%err, "protocole d'icônes indisponible");
+    }
     create_configured_windows(app_handle)?;
     if std::env::args().any(|arg| arg == "--minimized")
         && let Some(main_win) = app.get_webview_window("main")
@@ -1560,6 +1603,7 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(handle_global_shortcut)
@@ -1568,7 +1612,7 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
 }
 
 pub fn run() {
-    let result = with_plugins(tauri::Builder::default())
+    let result = with_plugins(icon_protocol::register(tauri::Builder::default()))
         .on_window_event(handle_window_event)
         .setup(|app| setup_app(app))
         .invoke_handler(tauri::generate_handler![
@@ -1586,6 +1630,8 @@ pub fn run() {
             save_ai_api_key,
             clear_ai_api_key,
             get_champion_meta,
+            meta_health::get_meta_health,
+            explorer::explore_champion,
             get_match_decision,
             get_build_choice,
             set_build_choice,
@@ -1604,6 +1650,8 @@ pub fn run() {
             mock_select_scenario,
             mock_advance_time,
             mock_simulate_back,
+            mock_toggle_combat,
+            clipboard::copy_text,
             mock_reroll_augments,
             memory::get_latest_debrief,
             memory::get_matchup_note,

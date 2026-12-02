@@ -37,7 +37,6 @@ interface ChampSelectViewProps {
   readonly flashKey: FlashKey;
   readonly draftCoach: DraftCoach | null;
   readonly importingItemSet: boolean;
-  readonly isLoadingScreen: boolean;
   readonly personalStats: StatGroup;
   readonly onSelectOpponent: (championName: string | null) => void;
   readonly onSelectRole: (role: PoolRoleKey | null) => void;
@@ -247,25 +246,7 @@ export function ChampSelectView(props: ChampSelectViewProps): JSX.Element {
     props.gameMode === "aram" || props.gameMode === "aramMayhem";
 
   return (
-    <Show
-      when={props.state}
-      fallback={
-        <div class="scio-panel px-6 py-14 text-center">
-          <div>
-            <h2 class="text-base font-semibold">
-              {props.isLoadingScreen
-                ? "Chargement de la partie"
-                : "Pas de sélection des champions en cours"}
-            </h2>
-            <p class="mt-1 text-sm text-base-content/60">
-              {props.isLoadingScreen
-                ? "L'overlay s'affichera tout seul dès ton arrivée sur la carte."
-                : "Lance une partie : ton matchup, tes runes et ton build apparaîtront ici dès la sélection."}
-            </p>
-          </div>
-        </div>
-      }
-    >
+    <Show when={props.state}>
       {(cs) => (
         <ActiveChampSelectBody
           cs={cs()}

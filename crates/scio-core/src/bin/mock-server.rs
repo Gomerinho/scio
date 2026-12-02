@@ -406,6 +406,10 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
             }
             Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
         }),
+        "/mock/combat" => {
+            let next = rt.mock.toggle_combat();
+            Some(apply_snapshot(rt, next))
+        }
         "/mock/import-runes" => {
             let parsed: ImportRunesRequest = serde_json::from_str(body).unwrap_or_default();
             let next = rt.mock.simulate_rune_import(parsed.page.as_ref());

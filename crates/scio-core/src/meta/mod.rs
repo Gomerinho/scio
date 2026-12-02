@@ -1,8 +1,10 @@
 pub mod fallback;
+pub mod health;
 pub mod lolalytics;
 pub mod mayhem;
 pub mod opgg;
 pub mod types;
+pub mod ugg;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,6 +18,7 @@ use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::fallback::{LcuRuneProvider, NoopLcuRuneProvider, build_fallback_meta};
+use crate::meta::health::{HealthLog, ProviderHealth};
 use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
 use crate::meta::opgg::OpGgProvider;
@@ -23,6 +26,7 @@ use crate::meta::types::{
     AugmentSynergy, BuildVariant, ChampionMatchups, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION,
     MetaBuildData, MetaQuery, MetaSource, WinRateStat, elo_tier_slug, weighted_meta_score,
 };
+use crate::meta::ugg::UggProvider;
 use crate::{is_file_fresh, sanitize_patch_slug};
 
 pub trait MetaProvider: Send + Sync + fmt::Debug {
@@ -39,6 +43,8 @@ pub struct MetaService {
     cache_dir: PathBuf,
     opgg: OpGgProvider,
     lolalytics: Arc<dyn MetaProvider>,
+    ugg: UggProvider,
+    health: HealthLog,
     lcu_runes: Arc<dyn LcuRuneProvider>,
     cache_ttl: Duration,
 }
@@ -47,12 +53,15 @@ impl MetaService {
     #[must_use]
     pub fn new(cache_dir: PathBuf, http: Arc<dyn HttpClient>) -> Self {
         let opgg = OpGgProvider::new(Arc::clone(&http));
+        let ugg = UggProvider::new(Arc::clone(&http));
         let lolalytics: Arc<dyn MetaProvider> = Arc::new(LolalyticsProvider::new(http));
         let lcu_runes: Arc<dyn LcuRuneProvider> = Arc::new(NoopLcuRuneProvider);
         Self {
             cache_dir,
             opgg,
             lolalytics,
+            ugg,
+            health: HealthLog::default(),
             lcu_runes,
             cache_ttl: DEFAULT_META_CACHE_TTL,
         }
@@ -121,26 +130,15 @@ impl MetaService {
             self.augment_synergies(query, db)
         );
 
+        self.health.record("OP.GG", &opgg_res);
+        self.health.record("Lolalytics", &lola_res);
         let stale_synergies = stale_fallback
             .as_ref()
             .map(|stale| stale.augment_synergies.clone())
             .filter(|synergies| has_augment_stats(synergies));
-        let usable_stale = stale_fallback
-            .as_ref()
-            .is_some_and(|stale| stale.schema_version >= META_CACHE_SCHEMA_VERSION);
-        let mut resolved = match (opgg_res, lola_res) {
-            (Ok(opgg_data), Ok(lola_data)) => merge_opgg_and_lolalytics(opgg_data, lola_data),
-            (Ok(opgg_data), Err(_)) => match stale_fallback.filter(|_| usable_stale) {
-                Some(stale) => merge_partial_with_stale(opgg_data, stale, MetaSource::OpGg),
-                None => opgg_data,
-            },
-            (Err(_), Ok(lola_data)) => match stale_fallback.filter(|_| usable_stale) {
-                Some(stale) => merge_partial_with_stale(stale, lola_data, MetaSource::Lolalytics),
-                None => enrich_with_fallback(lola_data, query, db, self.lcu_runes.as_ref()),
-            },
-            (Err(_), Err(_)) => stale_fallback
-                .unwrap_or_else(|| build_fallback_meta(query, db, self.lcu_runes.as_ref())),
-        };
+        let mut resolved = self
+            .combine_providers((opgg_res, lola_res), stale_fallback, query, db)
+            .await;
 
         let augments_ready = query.role != LaneRole::AramMayhem || augment_synergies.is_some();
         if query.role.is_aram_like() {
@@ -161,6 +159,56 @@ impl MetaService {
         }
 
         resolved
+    }
+
+    #[must_use]
+    pub fn provider_health(&self) -> Vec<ProviderHealth> {
+        self.health.snapshot()
+    }
+
+    async fn fetch_ugg(&self, query: &MetaQuery) -> Option<MetaBuildData> {
+        let result = self.ugg.fetch_meta(query).await;
+        self.health.record("U.GG", &result);
+        result.ok()
+    }
+
+    async fn combine_providers(
+        &self,
+        results: (
+            Result<MetaBuildData, CoreError>,
+            Result<MetaBuildData, CoreError>,
+        ),
+        stale: Option<MetaBuildData>,
+        query: &MetaQuery,
+        db: Option<&PatchDatabase>,
+    ) -> MetaBuildData {
+        let usable_stale = stale
+            .as_ref()
+            .is_some_and(|data| data.schema_version >= META_CACHE_SCHEMA_VERSION);
+        match results {
+            (Ok(opgg_data), Ok(lola_data)) => merge_opgg_and_lolalytics(opgg_data, lola_data),
+            (Ok(opgg_data), Err(_)) => match stale.filter(|_| usable_stale) {
+                Some(stale) => merge_partial_with_stale(opgg_data, stale, MetaSource::OpGg),
+                None => opgg_data,
+            },
+            (Err(_), Ok(lola_data)) => match stale.filter(|_| usable_stale) {
+                Some(stale) => merge_partial_with_stale(stale, lola_data, MetaSource::Lolalytics),
+                None => match self.fetch_ugg(query).await {
+                    Some(ugg_data) => {
+                        merge_partial_with_stale(ugg_data, lola_data, MetaSource::Ugg)
+                    }
+                    None => enrich_with_fallback(lola_data, query, db, self.lcu_runes.as_ref()),
+                },
+            },
+            (Err(_), Err(_)) => match stale {
+                Some(stale) if usable_stale => stale,
+                other => self
+                    .fetch_ugg(query)
+                    .await
+                    .or(other)
+                    .unwrap_or_else(|| build_fallback_meta(query, db, self.lcu_runes.as_ref())),
+            },
+        }
     }
 
     async fn augment_synergies(
@@ -340,6 +388,7 @@ mod tests {
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
     use crate::meta::fallback::LcuRuneProvider;
+    use crate::meta::health::HealthStatus;
     use crate::meta::lolalytics::LolalyticsProvider;
     use crate::meta::mayhem::synergies_for;
     use crate::meta::opgg::OpGgProvider;
@@ -347,6 +396,7 @@ mod tests {
         DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaQuery,
         MetaSource, RunePageRecommendation, SkillKey, bayesian_smooth_win_rate,
     };
+    use crate::meta::ugg::UggProvider;
 
     #[derive(Debug)]
     struct CountingStubHttp {
@@ -989,6 +1039,76 @@ mod tests {
         let refreshed = online.resolve_meta(&query, Some(&db)).await;
         assert_eq!(refreshed.schema_version, META_CACHE_SCHEMA_VERSION);
         assert_eq!(refreshed.source, MetaSource::Composite);
+        Ok(())
+    }
+
+    fn sample_ugg_json() -> String {
+        String::from(
+            r#"{"12":{"17":{"5":[[
+              [100,55,8100,8200,[8112,8139,8140,8106,8210,8226]],
+              [90,50,[4,14]],
+              [80,44,[1056,2003]],
+              [70,40,[3118,3158,3100]],
+              [60,35,["W","Q","E","Q","Q","R"],"QWE"],
+              [[[3157,10,18]],[[3089,4,6]],[]],
+              [40,80],false,[95,50,["5005","5008","5001"]]],"ts"]}}}"#,
+        )
+    }
+
+    #[tokio::test]
+    async fn broken_opgg_is_reported_and_ugg_replaces_it() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert(
+            OpGgProvider::build_url(&query),
+            String::from("{\"oups\": 1}"),
+        );
+        let _ = routes.insert(UggProvider::build_url(&query)?, sample_ugg_json());
+        let service = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(routes.clone())),
+        );
+        let only_ugg = service.resolve_meta(&query, None).await;
+        assert_eq!(only_ugg.source, MetaSource::Ugg);
+        assert_eq!(only_ugg.core_items, vec![3118, 3100, 3157]);
+        let health = service.provider_health();
+        let status_of = |name: &str| health.iter().find(|h| h.provider == name).map(|h| h.status);
+        assert_eq!(status_of("OP.GG"), Some(HealthStatus::Broken));
+        assert_eq!(status_of("Lolalytics"), Some(HealthStatus::Network));
+        assert_eq!(status_of("U.GG"), Some(HealthStatus::Ok));
+
+        let _ = routes.insert(
+            LolalyticsProvider::build_url(&query),
+            sample_lolalytics_html(),
+        );
+        let merged_service = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(routes)),
+        );
+        let merged = merged_service.resolve_meta(&query, None).await;
+        assert_eq!(merged.source, MetaSource::Ugg);
+        assert!(!merged_service.cache_path_for(&query).exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn ugg_is_not_fetched_when_opgg_works() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert(OpGgProvider::build_url(&query), sample_opgg_json());
+        let service = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(routes)),
+        );
+        let _ = service.resolve_meta(&query, None).await;
+        assert!(
+            service
+                .provider_health()
+                .iter()
+                .all(|h| h.provider != "U.GG")
+        );
         Ok(())
     }
 }

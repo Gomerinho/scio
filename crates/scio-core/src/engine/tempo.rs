@@ -49,6 +49,11 @@ pub fn compute_back_window(
     })
 }
 
+#[must_use]
+pub fn has_spike_ready(basket: Option<&BackBasket>, db: &PatchDatabase) -> bool {
+    basket.is_some_and(|basket| back_target(basket, db).is_some())
+}
+
 fn back_target<'a>(basket: &'a BackBasket, db: &PatchDatabase) -> Option<&'a BasketItem> {
     let spike = |item: &BasketItem| {
         db.item(item.item_id)

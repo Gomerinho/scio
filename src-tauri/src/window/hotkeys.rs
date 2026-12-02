@@ -3,8 +3,8 @@
 use std::str::FromStr;
 
 use scio_core::config::HotkeyConfig;
-use scio_core::state::OverlayInteractionMode;
-use tauri::{AppHandle, Manager};
+use scio_core::state::{AppPhase, OverlayInteractionMode};
+use tauri::{AppHandle, Emitter as _, Manager};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{
     GlobalShortcutExt as _, Shortcut, ShortcutEvent, ShortcutState,
@@ -22,7 +22,11 @@ pub enum HotkeyAction {
     ToggleOverlay,
     ToggleEdit,
     ToggleInteractive,
+    EnemyFlash(u8),
 }
+
+const FLASH_TIMER_EVENT: &str = "scio://flash-timer";
+const FLASH_ROLE_COUNT: u8 = 5;
 
 pub fn normalize_shortcut_spec(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -136,20 +140,60 @@ const fn handled_by_keyboard_hook(_raw: &str) -> bool {
     false
 }
 
+fn hotkey_specs(config: &HotkeyConfig, in_game: bool) -> Vec<(HotkeyAction, String)> {
+    let mut specs = vec![
+        (HotkeyAction::ToggleOverlay, config.toggle_overlay.clone()),
+        (HotkeyAction::ToggleEdit, config.edit_layout.clone()),
+        (
+            HotkeyAction::ToggleInteractive,
+            config.interactive_unlock.clone(),
+        ),
+    ];
+    if config.flash_timers && in_game {
+        let taken: Vec<String> = specs
+            .iter()
+            .filter_map(|(_, raw)| normalize_shortcut_spec(raw).ok())
+            .collect();
+        for role in 0..FLASH_ROLE_COUNT {
+            let spec = format!("Alt+{}", role + 1);
+            if !taken.contains(&spec) {
+                specs.push((HotkeyAction::EnemyFlash(role), spec));
+            }
+        }
+    }
+    specs
+}
+
+pub fn resync_flash_hotkeys(app: &AppHandle, prev: AppPhase, next: AppPhase) {
+    if (prev == AppPhase::InGame) == (next == AppPhase::InGame) {
+        return;
+    }
+    let Some(controller) = app.try_state::<AppController>() else {
+        return;
+    };
+    let Ok(hotkeys) = controller.with_runtime(|rt| Ok(rt.config.hotkeys.clone())) else {
+        return;
+    };
+    if !hotkeys.flash_timers {
+        return;
+    }
+    if let Err(err) = sync_global_hotkeys(app, &hotkeys) {
+        warn!(%err, "resynchronisation des raccourcis flash incomplète");
+    }
+}
+
 pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(), String> {
     let manager = app.global_shortcut();
     if let Err(err) = manager.unregister_all() {
         warn!(%err, "échec de libération des raccourcis globaux");
     }
 
-    let specs = [
-        (HotkeyAction::ToggleOverlay, config.toggle_overlay.as_str()),
-        (HotkeyAction::ToggleEdit, config.edit_layout.as_str()),
-        (
-            HotkeyAction::ToggleInteractive,
-            config.interactive_unlock.as_str(),
-        ),
-    ];
+    let in_game = app.try_state::<AppController>().is_some_and(|controller| {
+        controller
+            .with_runtime(|rt| Ok(rt.machine.snapshot().phase == AppPhase::InGame))
+            .unwrap_or(false)
+    });
+    let specs = hotkey_specs(config, in_game);
     #[cfg(windows)]
     crate::window::win32::set_keyboard_hook_bindings(
         specs
@@ -160,7 +204,8 @@ pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(),
     let mut bound = Vec::with_capacity(specs.len());
     let mut bound_labels = Vec::with_capacity(specs.len());
     let mut failures = Vec::new();
-    for (action, raw) in specs {
+    for (action, raw) in &specs {
+        let (action, raw) = (*action, raw.as_str());
         match parse_shortcut_spec(raw) {
             Ok(shortcut) => match manager.register(shortcut) {
                 Ok(()) => {
@@ -228,6 +273,11 @@ pub fn run_hotkey_action(app: &AppHandle, act: HotkeyAction) {
     info!(action = ?act, "raccourci global déclenché");
     let allow_preview = is_scio_window_focused(app);
     match act {
+        HotkeyAction::EnemyFlash(role) => {
+            if let Err(err) = app.emit(FLASH_TIMER_EVENT, role) {
+                warn!(%err, "diffusion du timer flash impossible");
+            }
+        }
         HotkeyAction::ToggleOverlay => {
             if let Err(err) = toggle_overlay_visibility(app, allow_preview) {
                 warn!(%err, "bascule overlay via raccourci impossible");

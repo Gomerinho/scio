@@ -1,214 +1,25 @@
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, type JSX } from "solid-js";
 
-import { formatWidgetLabel } from "../shared/format";
-import type {
-  InGameState,
-  MatchDecision,
-  OverlayConfig,
-  OverlayInteractionMode,
-  OverlayWidget,
-  WidgetLayout,
-} from "../shared/types";
-import { GoldThreatWidget } from "./GoldThreatWidget";
-import { forwardOverlayClicks, publishHitRegions } from "./hit-regions";
-import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
-import { MayhemWidget } from "./MayhemWidget";
-import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
+import { configForMode, isAramGame, mergeModeConfig } from "../shared/overlay-layout";
+import type { OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
+import { OverlayCanvas, type TransformRequest } from "./OverlayCanvas";
+import type { OverlayViewProps } from "./overlay-view-props";
+import type { ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import {
-  ALL_WIDGETS,
-  type CanvasSize,
   OpeningNoteSlot,
   OverlayModeBanners,
-  PositionedWidgetFrame,
-  type PointerOrigin,
   resolveWidgetLayout,
   startPointerTransform,
 } from "./OverlayLayoutChrome";
-import { SummonersWidget } from "./SummonersWidget";
 
 export type { ItemAdvisorAiProps };
 
-interface OverlayViewProps {
-  readonly state: InGameState | null;
-  readonly decision: MatchDecision | null;
-  readonly ai: ItemAdvisorAiProps;
-  readonly config: OverlayConfig;
-  readonly mode: OverlayInteractionMode;
-  readonly hoveredWidget: OverlayWidget | null;
-  readonly isStandaloneWindow: boolean;
-  readonly onSelectTargetItem: (itemId: number | null) => void;
-  readonly onSelectBuildPage: (pageId: string) => void;
-  readonly onRerollAugments: () => void;
-  readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
-  readonly onSetMode: (mode: OverlayInteractionMode) => void;
+interface ModeAwareProps extends OverlayViewProps {
+  readonly aram: boolean;
+  readonly onAramChange: (aram: boolean) => void;
 }
 
-function isWidgetVisible(
-  config: OverlayConfig,
-  game: InGameState | null,
-  widget: OverlayWidget,
-  editing: boolean,
-): boolean {
-  if (!config.enabledWidgets.includes(widget)) {
-    return false;
-  }
-  if (game === null) {
-    return true;
-  }
-  if (widget === "objectives") {
-    return editing || upcomingObjectives(game).length > 0 || game.activeTimers.length > 0;
-  }
-  if (widget === "mayhem") {
-    return game.aramModifiers !== null;
-  }
-  return true;
-}
-
-function WidgetContent(props: {
-  readonly widget: OverlayWidget;
-  readonly game: InGameState | null;
-  readonly viewProps: OverlayViewProps;
-  readonly interactive: boolean;
-  readonly badges: boolean;
-  readonly expanded: boolean;
-  readonly onQuickAction: () => void;
-}): JSX.Element {
-  return (
-    <Show
-      when={props.game}
-      fallback={
-        <section class="scio-surface rounded-box px-3 py-6 text-center">
-          <span class="scio-label">{formatWidgetLabel(props.widget)}</span>
-        </section>
-      }
-    >
-      {(game) => (
-        <Switch>
-          <Match when={props.widget === "goldDiff"}>
-            <GoldThreatWidget game={game()} decision={props.viewProps.decision} expanded={props.expanded} />
-          </Match>
-          <Match when={props.widget === "objectives"}>
-            <ObjectivesWidget game={game()} expanded={props.expanded} soundAlerts={props.viewProps.config.soundAlerts} />
-          </Match>
-          <Match when={props.widget === "items"}>
-            <ItemAdvisorWidget
-              game={game()}
-              decision={props.viewProps.decision}
-              ai={props.viewProps.ai}
-              expanded={props.expanded}
-              onSelectTarget={props.viewProps.onSelectTargetItem}
-              onSelectPage={props.viewProps.onSelectBuildPage}
-              onQuickAction={props.onQuickAction}
-            />
-          </Match>
-          <Match when={props.widget === "summoners"}>
-            <SummonersWidget game={game()} decision={props.viewProps.decision} expanded={props.expanded} onQuickAction={props.onQuickAction} />
-          </Match>
-          <Match when={props.widget === "mayhem"}>
-            <MayhemWidget
-              game={game()}
-              decision={props.viewProps.decision}
-              aiProvider={props.viewProps.ai.provider}
-              aiPrefsKey={props.viewProps.ai.prefsKey}
-              interactive={props.interactive}
-              badges={props.badges}
-              expanded={props.expanded}
-              showTopAugments
-              onRerollAugments={props.viewProps.onRerollAugments}
-            />
-          </Match>
-        </Switch>
-      )}
-    </Show>
-  );
-}
-
-interface TransformRequest {
-  readonly widget: OverlayWidget;
-  readonly kind: "drag" | "resize";
-  readonly origin: PointerOrigin;
-  readonly rect: CanvasSize;
-}
-
-function OverlayCanvas(props: {
-  readonly game: InGameState | null;
-  readonly viewProps: OverlayViewProps;
-  readonly layoutFor: (widget: OverlayWidget) => WidgetLayout;
-  readonly onTransform: (req: TransformRequest) => void;
-  readonly onOpacity: (widget: OverlayWidget, opacity: number) => void;
-}): JSX.Element {
-  let canvasRef: HTMLDivElement | undefined;
-  const editing = (): boolean => props.viewProps.mode === "edit";
-  const interactive = (): boolean =>
-    !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
-  const freePositioned = (): boolean => props.viewProps.isStandaloneWindow || editing();
-  const badgesVisible = (): boolean =>
-    props.viewProps.isStandaloneWindow &&
-    props.viewProps.mode === "locked" &&
-    (props.game?.mayhem?.cards.length ?? 0) > 0;
-
-  onMount(() => {
-    if (props.viewProps.isStandaloneWindow) {
-      onCleanup(publishHitRegions());
-      onCleanup(forwardOverlayClicks(() => props.viewProps.mode === "locked"));
-    }
-  });
-
-  const triggerTransform = (
-    widget: OverlayWidget,
-    kind: "drag" | "resize",
-    origin: PointerOrigin,
-  ): void => {
-    const rect = canvasRef?.getBoundingClientRect();
-    if (rect !== undefined && rect.width > 0 && rect.height > 0) {
-      props.onTransform({ widget, kind, origin, rect: { width: rect.width, height: rect.height } });
-    }
-  };
-
-  return (
-    <div
-      ref={(el) => { canvasRef = el; }}
-      style={{ opacity: String(props.viewProps.config.opacity) }}
-      classList={{
-        "relative min-h-[620px] w-full": freePositioned(),
-        "min-h-screen": props.viewProps.isStandaloneWindow,
-      }}
-    >
-      <For each={ALL_WIDGETS}>
-        {(widget) => (
-          <Show when={isWidgetVisible(props.viewProps.config, props.game, widget, editing())}>
-            <PositionedWidgetFrame
-              widget={widget}
-              layout={props.layoutFor(widget)}
-              editing={editing()}
-              freePositioned={freePositioned()}
-              onStartDrag={(origin) => { triggerTransform(widget, "drag", origin); }}
-              onStartResize={(origin) => { triggerTransform(widget, "resize", origin); }}
-              onOpacityChange={(opacity) => { props.onOpacity(widget, opacity); }}
-              renderBody={() => (
-                <WidgetContent
-                  widget={widget}
-                  game={props.game}
-                  viewProps={props.viewProps}
-                  interactive={interactive()}
-                  badges={badgesVisible()}
-                  expanded={!editing() && (interactive() || props.viewProps.hoveredWidget === widget)}
-                  onQuickAction={() => {
-                    if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "interactive") {
-                      props.viewProps.onSetMode("locked");
-                    }
-                  }}
-                />
-              )}
-            />
-          </Show>
-        )}
-      </For>
-    </div>
-  );
-}
-
-export function OverlayView(props: OverlayViewProps): JSX.Element {
+function OverlayViewBody(props: ModeAwareProps): JSX.Element {
   const [draftLayouts, setDraftLayouts] = createSignal<Partial<Record<OverlayWidget, WidgetLayout>>>({});
   let stopTransform: (() => void) | undefined;
 
@@ -249,6 +60,8 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
       <OverlayModeBanners
         config={props.config}
         mode={props.mode}
+        aram={props.aram}
+        onAramChange={props.onAramChange}
         onUpdateOverlayConfig={props.onUpdateOverlayConfig}
         onSetMode={props.onSetMode}
       />
@@ -272,5 +85,26 @@ export function OverlayView(props: OverlayViewProps): JSX.Element {
         />
       </Show>
     </div>
+  );
+}
+
+export function OverlayView(props: OverlayViewProps): JSX.Element {
+  const [editAram, setEditAram] = createSignal<boolean | null>(null);
+  const aram = (): boolean => (props.mode === "edit" ? editAram() : null) ?? isAramGame(props.state);
+  createEffect(() => {
+    if (props.mode !== "edit") {
+      setEditAram(null);
+    }
+  });
+  return (
+    <OverlayViewBody
+      {...props}
+      config={configForMode(props.config, aram())}
+      aram={aram()}
+      onAramChange={(next) => { setEditAram(next); }}
+      onUpdateOverlayConfig={(next: OverlayConfig) => {
+        props.onUpdateOverlayConfig(mergeModeConfig(props.config, aram(), next));
+      }}
+    />
   );
 }

@@ -4,7 +4,7 @@ import { eventToHotkey } from "../shared/hotkeys";
 import { DEFAULT_CONFIG } from "../shared/ipc";
 import type { HotkeyConfig } from "../shared/types";
 
-type HotkeySlot = keyof HotkeyConfig;
+type HotkeySlot = Exclude<keyof HotkeyConfig, "flashTimers">;
 
 function HotkeyRow(props: {
   readonly label: string;
@@ -68,6 +68,7 @@ function assignHotkeySlot(
     return current[key].toLowerCase() === normalized ? prevValue : current[key];
   };
   return {
+    ...current,
     toggleOverlay: resolveSlot("toggleOverlay"),
     editLayout: resolveSlot("editLayout"),
     interactiveUnlock: resolveSlot("interactiveUnlock"),
@@ -143,6 +144,15 @@ export function HotkeysSection(props: {
           setCapturing(null);
         }}
       />
+      <label class="label cursor-pointer justify-start gap-2.5 p-0">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-xs checkbox-primary"
+          checked={props.hotkeys.flashTimers}
+          onChange={(event) => { props.onChange({ ...props.hotkeys, flashTimers: event.currentTarget.checked }); }}
+        />
+        <span class="text-xs text-base-content/75">Alt+1 à Alt+5 en partie : lancer le timer Flash ennemi (Top à Support)</span>
+      </label>
     </div>
   );
 }

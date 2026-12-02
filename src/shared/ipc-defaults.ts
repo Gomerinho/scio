@@ -9,6 +9,7 @@ import type {
   MatchAdviceEnvelope,
   MatchDecision,
   MayhemPickAdvice,
+  ModeLayout,
   OverlayStatus,
   OverlayWidget,
   SecretStatus,
@@ -26,6 +27,11 @@ export const DEFAULT_WIDGET_LAYOUTS: Readonly<Record<OverlayWidget, WidgetLayout
   mayhem: { x: 32.5, y: 2.0, width: 36.0, opacity: 0.85 },
 };
 
+export const DEFAULT_MODE_LAYOUT: ModeLayout = {
+  enabledWidgets: ["goldDiff", "objectives", "items", "summoners", "mayhem"],
+  widgets: DEFAULT_WIDGET_LAYOUTS,
+};
+
 export const DEFAULT_SNAPSHOT: AppSnapshot = {
   phase: "idle",
   gameMode: null,
@@ -37,6 +43,7 @@ export const DEFAULT_SNAPSHOT: AppSnapshot = {
 };
 
 export const DEFAULT_CONFIG: AppConfig = {
+  language: "fr",
   eloBracket: "emeraldPlus",
   autostart: false,
   autoHideMainOnGameStart: false,
@@ -55,12 +62,14 @@ export const DEFAULT_CONFIG: AppConfig = {
     toggleOverlay: "F8",
     editLayout: "Alt+Shift+E",
     interactiveUnlock: "Alt+Shift+C",
+    flashTimers: false,
   },
   overlay: {
+    ...DEFAULT_MODE_LAYOUT,
     opacity: 0.85,
-    enabledWidgets: ["goldDiff", "objectives", "items", "summoners", "mayhem"],
     soundAlerts: true,
-    widgets: DEFAULT_WIDGET_LAYOUTS,
+    adaptiveHud: true,
+    aram: DEFAULT_MODE_LAYOUT,
   },
   ai: {
     provider: "off",
@@ -104,6 +113,7 @@ export function isAppConfig(value: unknown): value is AppConfig {
   return (
     isObjectRecord(overlay) &&
     isObjectRecord(overlay["widgets"]) &&
+    isObjectRecord(overlay["aram"]) &&
     isObjectRecord(value["championPool"]) &&
     isObjectRecord(value["hotkeys"])
   );

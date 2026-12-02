@@ -1,3 +1,4 @@
+pub mod health;
 pub mod spikes;
 pub mod timers;
 pub mod types;
@@ -13,6 +14,7 @@ use crate::data::types::{
 };
 use crate::engine::gold::normalize_role;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, validate_loopback_url};
+use crate::live_client::health::HealthTracker;
 use crate::live_client::spikes::SpikeTracker;
 use crate::live_client::timers::{
     EventParseContext, find_player_index_by_name, parse_events_and_timers,
@@ -219,6 +221,7 @@ pub struct LiveClientConnector {
     http: Arc<dyn LocalApiClient>,
     endpoint_url: String,
     fountain: FountainTracker,
+    health: HealthTracker,
     spikes: SpikeTracker,
     champions: ChampionSessionLock,
 }
@@ -235,6 +238,7 @@ impl LiveClientConnector {
             http,
             endpoint_url,
             fountain: FountainTracker::default(),
+            health: HealthTracker::default(),
             spikes: SpikeTracker::default(),
             champions: ChampionSessionLock::default(),
         }
@@ -242,6 +246,7 @@ impl LiveClientConnector {
 
     pub fn reset_session(&mut self) {
         self.fountain.reset();
+        self.health.reset();
         self.spikes.reset();
         self.champions.reset();
     }
@@ -329,21 +334,18 @@ impl LiveClientConnector {
         }
     }
 
-    fn build_in_game_state(
+    fn normalize_players(
         &mut self,
         raw: &LiveAllGameData,
         meta: BuildStateMeta<'_>,
-        parsed_events: timers::ParsedMatchEvents,
         db: Option<&PatchDatabase>,
-    ) -> InGameState {
-        self.champions.begin_tick(meta.game_time_sec);
+    ) -> Vec<PlayerSnapshot> {
         let ctx = PlayerNormalizeCtx {
             active: &raw.active_player,
             mode: meta.game_mode,
             db,
         };
-        let players: Vec<PlayerSnapshot> = raw
-            .all_players
+        raw.all_players
             .iter()
             .enumerate()
             .map(|(idx, player)| {
@@ -353,11 +355,22 @@ impl LiveClientConnector {
                     .resolve_player(&raw.all_players, idx, is_local, db);
                 normalize_player(player, champion, is_local, &ctx)
             })
-            .collect();
+            .collect()
+    }
 
+    fn build_in_game_state(
+        &mut self,
+        raw: &LiveAllGameData,
+        meta: BuildStateMeta<'_>,
+        parsed_events: timers::ParsedMatchEvents,
+        db: Option<&PatchDatabase>,
+    ) -> InGameState {
+        self.champions.begin_tick(meta.game_time_sec);
+        let players = self.normalize_players(raw, meta, db);
         let local_snap = meta.local_idx.and_then(|idx| players.get(idx));
         let active_champion = local_snap.map_or_else(String::new, |p| p.champion.clone());
         let is_dead = local_snap.is_some_and(|p| p.is_dead);
+        let stats = &raw.active_player.champion_stats;
         let current_gold = non_negative_f64_to_u32(raw.active_player.current_gold);
         let at_fountain = self.fountain.update(FountainSample {
             game_time_sec: meta.game_time_sec,
@@ -381,6 +394,12 @@ impl LiveClientConnector {
                 .and_then(|idx| raw.all_players.get(idx))
                 .map_or(INVENTORY_SLOT_COUNT, compute_free_item_slots),
             at_fountain,
+            in_combat: self.health.update(
+                meta.game_time_sec,
+                stats.current_health,
+                stats.max_health,
+                is_dead,
+            ),
             is_dead,
             team_gold_diff: compute_equipped_gold_diff(&players, meta.ally_team),
             players,
@@ -394,7 +413,7 @@ impl LiveClientConnector {
                 .map(|_| MayhemStateSnapshot::default()),
             skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
             active_timers: parsed_events.active_timers,
-            champion_stats: champion_stats_snapshot(&raw.active_player.champion_stats),
+            champion_stats: champion_stats_snapshot(stats),
         }
     }
 }

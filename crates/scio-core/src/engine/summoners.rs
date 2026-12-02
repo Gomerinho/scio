@@ -204,6 +204,7 @@ mod tests {
             current_gold: 1000,
             free_item_slots: 3,
             at_fountain: false,
+            in_combat: false,
             is_dead: false,
             team_gold_diff: 0,
             players: vec![

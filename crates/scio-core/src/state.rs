@@ -349,6 +349,8 @@ pub struct InGameState {
     pub free_item_slots: u8,
     pub at_fountain: bool,
     #[serde(default)]
+    pub in_combat: bool,
+    #[serde(default)]
     pub is_dead: bool,
     pub team_gold_diff: i32,
     pub players: Vec<PlayerSnapshot>,

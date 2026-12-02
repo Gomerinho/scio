@@ -328,6 +328,7 @@ fn build_synthetic_draft_game(
         current_gold: 0,
         free_item_slots: 2,
         at_fountain: true,
+        in_combat: false,
         is_dead: false,
         team_gold_diff: 0,
         players,

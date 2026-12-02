@@ -26,14 +26,18 @@ use crate::error::CoreError;
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn write_atomic(path: &Path, content: &str) -> Result<(), CoreError> {
+    write_atomic_inner(path, content.as_bytes(), false)
+}
+
+pub(crate) fn write_atomic_bytes(path: &Path, content: &[u8]) -> Result<(), CoreError> {
     write_atomic_inner(path, content, false)
 }
 
 pub(crate) fn write_atomic_restricted(path: &Path, content: &str) -> Result<(), CoreError> {
-    write_atomic_inner(path, content, true)
+    write_atomic_inner(path, content.as_bytes(), true)
 }
 
-fn write_atomic_inner(path: &Path, content: &str, restricted: bool) -> Result<(), CoreError> {
+fn write_atomic_inner(path: &Path, content: &[u8], restricted: bool) -> Result<(), CoreError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -52,7 +56,7 @@ fn write_atomic_inner(path: &Path, content: &str, restricted: bool) -> Result<()
     Ok(())
 }
 
-fn write_temp_file(path: &Path, content: &str, restricted: bool) -> Result<(), CoreError> {
+fn write_temp_file(path: &Path, content: &[u8], restricted: bool) -> Result<(), CoreError> {
     #[cfg(unix)]
     if restricted {
         use std::io::Write as _;
@@ -62,7 +66,7 @@ fn write_temp_file(path: &Path, content: &str, restricted: bool) -> Result<(), C
             .create_new(true)
             .mode(0o600)
             .open(path)?;
-        file.write_all(content.as_bytes())?;
+        file.write_all(content)?;
         return Ok(());
     }
     let _ = restricted;

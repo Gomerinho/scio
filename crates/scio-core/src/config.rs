@@ -175,6 +175,8 @@ pub struct HotkeyConfig {
     pub toggle_overlay: String,
     pub edit_layout: String,
     pub interactive_unlock: String,
+    #[serde(default)]
+    pub flash_timers: bool,
 }
 
 impl Default for HotkeyConfig {
@@ -183,6 +185,7 @@ impl Default for HotkeyConfig {
             toggle_overlay: String::from("F8"),
             edit_layout: String::from("Alt+Shift+E"),
             interactive_unlock: String::from("Alt+Shift+C"),
+            flash_timers: false,
         }
     }
 }
@@ -224,6 +227,34 @@ const fn default_auto_check_updates() -> bool {
     true
 }
 
+const fn default_adaptive_hud() -> bool {
+    true
+}
+
+fn all_widgets() -> BTreeSet<OverlayWidget> {
+    BTreeSet::from([
+        OverlayWidget::GoldDiff,
+        OverlayWidget::Objectives,
+        OverlayWidget::Items,
+        OverlayWidget::Summoners,
+        OverlayWidget::Mayhem,
+    ])
+}
+
+fn fill_missing_layouts(widgets: &mut BTreeMap<OverlayWidget, WidgetLayout>) {
+    for (widget, fallback) in default_widget_layouts() {
+        let entry = widgets.entry(widget).or_insert(fallback);
+        *entry = entry.sanitized();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModeLayout {
+    pub enabled_widgets: BTreeSet<OverlayWidget>,
+    pub widgets: BTreeMap<OverlayWidget, WidgetLayout>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlayConfig {
@@ -231,23 +262,26 @@ pub struct OverlayConfig {
     pub enabled_widgets: BTreeSet<OverlayWidget>,
     #[serde(default = "default_sound_alerts")]
     pub sound_alerts: bool,
+    #[serde(default = "default_adaptive_hud")]
+    pub adaptive_hud: bool,
     #[serde(default = "default_widget_layouts")]
     pub widgets: BTreeMap<OverlayWidget, WidgetLayout>,
+    #[serde(default)]
+    pub aram: Option<ModeLayout>,
 }
 
 impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
             opacity: 0.85,
-            enabled_widgets: BTreeSet::from([
-                OverlayWidget::GoldDiff,
-                OverlayWidget::Objectives,
-                OverlayWidget::Items,
-                OverlayWidget::Summoners,
-                OverlayWidget::Mayhem,
-            ]),
+            enabled_widgets: all_widgets(),
             sound_alerts: true,
+            adaptive_hud: true,
             widgets: default_widget_layouts(),
+            aram: Some(ModeLayout {
+                enabled_widgets: all_widgets(),
+                widgets: default_widget_layouts(),
+            }),
         }
     }
 }
@@ -255,11 +289,12 @@ impl Default for OverlayConfig {
 impl OverlayConfig {
     fn sanitize(&mut self) {
         self.opacity = self.opacity.clamp(0.35, 1.0);
-        let defaults = default_widget_layouts();
-        for (widget, fallback) in defaults {
-            let entry = self.widgets.entry(widget).or_insert(fallback);
-            *entry = entry.sanitized();
-        }
+        fill_missing_layouts(&mut self.widgets);
+        let aram = self.aram.get_or_insert_with(|| ModeLayout {
+            enabled_widgets: self.enabled_widgets.clone(),
+            widgets: self.widgets.clone(),
+        });
+        fill_missing_layouts(&mut aram.widgets);
     }
 }
 
@@ -307,9 +342,19 @@ pub enum FlashKey {
     F,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Fr,
+    En,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
+    #[serde(default)]
+    pub language: Language,
     pub elo_bracket: EloBracket,
     pub autostart: bool,
     #[serde(default)]
@@ -332,6 +377,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            language: Language::Fr,
             elo_bracket: EloBracket::EmeraldPlus,
             autostart: false,
             auto_hide_main_on_game_start: false,
@@ -415,7 +461,7 @@ impl AppConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
         AiConfig, AiProvider, AppConfig, ChampionPoolConfig, EloBracket, HotkeyConfig,
@@ -439,6 +485,7 @@ mod tests {
                 toggle_overlay: String::from("  "),
                 edit_layout: String::from("Alt+E"),
                 interactive_unlock: String::from("Alt+C"),
+                ..HotkeyConfig::default()
             },
             ai: AiConfig {
                 provider: AiProvider::GeminiFlashLite,
@@ -513,6 +560,7 @@ mod tests {
                 toggle_overlay: String::from("F8"),
                 edit_layout: String::from("f8"),
                 interactive_unlock: String::from("F8"),
+                ..HotkeyConfig::default()
             },
             ai: AiConfig {
                 base_url: String::from("http://api.groq.com/openai/v1"),
@@ -541,6 +589,30 @@ mod tests {
 
         cfg.ai.base_url = String::from("http://127.0.0.1:8080/v1");
         cfg.save(&file)?;
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_overlay_layout_is_copied_to_aram() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("legacy.toml");
+        let legacy = AppConfig {
+            overlay: OverlayConfig {
+                enabled_widgets: BTreeSet::from([OverlayWidget::Items]),
+                aram: None,
+                ..OverlayConfig::default()
+            },
+            ..AppConfig::default()
+        };
+        std::fs::write(&file, toml::to_string_pretty(&legacy)?)?;
+
+        let loaded = AppConfig::load_or_default(&file)?;
+        let aram = loaded
+            .overlay
+            .aram
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(aram.enabled_widgets, BTreeSet::from([OverlayWidget::Items]));
+        assert_eq!(aram.widgets, loaded.overlay.widgets);
         Ok(())
     }
 

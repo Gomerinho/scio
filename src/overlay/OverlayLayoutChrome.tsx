@@ -2,7 +2,9 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatWidgetLabel } from "../shared/format";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
+import { ModeSwitch, PresetButtons } from "../shared/LayoutControls";
 import { OpeningMatchupNote } from "../shared/MatchupNote";
+import { presetLayout, type LayoutPreset } from "../shared/overlay-layout";
 import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
 
 export const ALL_WIDGETS: readonly OverlayWidget[] = [
@@ -71,6 +73,9 @@ export function startPointerTransform(args: TransformArgs): () => void {
 
 function EditToolbar(props: {
   readonly config: OverlayConfig;
+  readonly aram: boolean;
+  readonly onAramChange: (aram: boolean) => void;
+  readonly onPreset: (preset: LayoutPreset) => void;
   readonly onToggleWidget: (widget: OverlayWidget) => void;
   readonly onResetLayouts: () => void;
   readonly onFinish: () => void;
@@ -79,6 +84,8 @@ function EditToolbar(props: {
     <div class="scio-surface pointer-events-auto mb-2 flex flex-wrap items-center justify-between gap-2 rounded-box px-3 py-2 border border-primary/50">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="badge badge-primary badge-xs font-semibold">MODE ÉDITION</span>
+        <ModeSwitch aram={props.aram} onChange={props.onAramChange} />
+        <PresetButtons onPick={props.onPreset} />
         <For each={ALL_WIDGETS}>
           {(widget) => (
             <button
@@ -124,6 +131,8 @@ function EditToolbar(props: {
 export function OverlayModeBanners(props: {
   readonly config: OverlayConfig;
   readonly mode: OverlayInteractionMode;
+  readonly aram: boolean;
+  readonly onAramChange: (aram: boolean) => void;
   readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }): JSX.Element {
@@ -132,6 +141,9 @@ export function OverlayModeBanners(props: {
       <Show when={props.mode === "edit"}>
         <EditToolbar
           config={props.config}
+          aram={props.aram}
+          onAramChange={props.onAramChange}
+          onPreset={(preset) => { props.onUpdateOverlayConfig({ ...props.config, ...presetLayout(preset, props.aram) }); }}
           onToggleWidget={(widget) => {
             const enabled = props.config.enabledWidgets.includes(widget);
             const enabledWidgets = enabled
@@ -199,11 +211,15 @@ function WidgetEditChrome(props: {
   );
 }
 
+const DIMMED_FACTOR = 0.3;
+
 export interface PositionedFrameProps {
   readonly widget: OverlayWidget;
   readonly layout: WidgetLayout;
   readonly editing: boolean;
   readonly freePositioned: boolean;
+  readonly dimmed: boolean;
+  readonly highlighted: boolean;
   readonly onStartDrag: (origin: PointerOrigin) => void;
   readonly onStartResize: (origin: PointerOrigin) => void;
   readonly onOpacityChange: (opacity: number) => void;
@@ -211,16 +227,17 @@ export interface PositionedFrameProps {
 }
 
 export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element {
+  const frameOpacity = (): string => String(props.dimmed ? props.layout.opacity * DIMMED_FACTOR : props.layout.opacity);
   const frameStyle = (): JSX.CSSProperties => {
     if (!props.freePositioned) {
-      return { opacity: String(props.layout.opacity) };
+      return { opacity: frameOpacity() };
     }
     return {
       position: "absolute",
       left: `${String(props.layout.x)}%`,
       top: `${String(props.layout.y)}%`,
       width: `${String(props.layout.width)}%`,
-      opacity: String(props.layout.opacity),
+      opacity: frameOpacity(),
     };
   };
 
@@ -228,9 +245,10 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
     <div
       style={frameStyle()}
       data-widget={props.widget}
-      class="relative"
+      class="relative transition-opacity duration-300"
       classList={{
         "rounded-box ring-1 ring-primary/60 p-1": props.editing,
+        "rounded-box ring-2 ring-warning/80": props.highlighted && !props.editing,
         "sm:col-span-2": !props.freePositioned && props.widget === "mayhem",
       }}
     >
