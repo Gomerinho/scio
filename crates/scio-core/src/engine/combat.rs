@@ -9,7 +9,6 @@ const SPELL_CYCLE_SEC: f32 = 3.0;
 const HASTE_UPTAKE: f32 = 0.5;
 const TRUE_DPS: f32 = 40.0;
 const MAX_ATTACK_SPEED: f32 = 2.5;
-const DOMINIK_BONUS_HP_CAP: f32 = 1500.0;
 const TANK_ITEM_HP: f32 = 800.0;
 const TANK_ITEM_RESISTS: f32 = 90.0;
 const BURN_SHARE_PER_SEC: f32 = 0.015;
@@ -31,7 +30,6 @@ struct Passive {
     ap_total: f32,
     armor_shred: f32,
     mr_shred: f32,
-    bonus_hp_damage: f32,
     crit_damage: f32,
     on_hit_physical: f32,
     on_hit_physical_target_hp: f32,
@@ -50,7 +48,6 @@ impl Default for Passive {
             ap_total: 1.0,
             armor_shred: 1.0,
             mr_shred: 1.0,
-            bonus_hp_damage: 0.0,
             crit_damage: 0.0,
             on_hit_physical: 0.0,
             on_hit_physical_target_hp: 0.0,
@@ -71,7 +68,6 @@ impl Passive {
             ap_total: self.ap_total * other.ap_total,
             armor_shred: self.armor_shred * other.armor_shred,
             mr_shred: self.mr_shred * other.mr_shred,
-            bonus_hp_damage: self.bonus_hp_damage + other.bonus_hp_damage,
             crit_damage: self.crit_damage + other.crit_damage,
             on_hit_physical: self.on_hit_physical + other.on_hit_physical,
             on_hit_physical_target_hp: self.on_hit_physical_target_hp
@@ -85,10 +81,6 @@ impl Passive {
 
 fn passive(id: u32) -> Passive {
     match id {
-        3036 => Passive {
-            bonus_hp_damage: 0.15,
-            ..Passive::default()
-        },
         3089 => Passive {
             ap_total: 1.30,
             ..Passive::default()
@@ -176,7 +168,6 @@ struct Build {
 #[derive(Debug, Clone, Copy)]
 struct Target {
     hp: f32,
-    bonus_hp: f32,
     armor: f32,
     mr: f32,
     is_tank: bool,
@@ -217,6 +208,19 @@ const fn auto_share(archetype: Option<ChampionArchetype>) -> f32 {
     }
 }
 
+fn effective_auto_share(
+    archetype: Option<ChampionArchetype>,
+    snapshot: &ChampionStatsSnapshot,
+    damage: &DamageProfile,
+) -> f32 {
+    let base = auto_share(archetype);
+    if damage.physical >= 0.50 && (snapshot.crit_chance >= 0.50 || snapshot.attack_speed >= 1.45) {
+        base.max(0.75)
+    } else {
+        base
+    }
+}
+
 fn build_target(enemy: &PlayerSnapshot, db: &PatchDatabase) -> Target {
     let profile = db.champion_by_name(&enemy.champion);
     let base: ChampionBaseStats = profile.map_or_else(ChampionBaseStats::default, |p| p.base_stats);
@@ -227,7 +231,6 @@ fn build_target(enemy: &PlayerSnapshot, db: &PatchDatabase) -> Target {
         || items.armor + items.mr >= TANK_ITEM_RESISTS;
     Target {
         hp: stat_at_level(base.hp, base.hp_per_level, level) + items.hp,
-        bonus_hp: items.hp,
         armor: stat_at_level(base.armor, base.armor_per_level, level) + items.armor,
         mr: stat_at_level(base.mr, base.mr_per_level, level) + items.mr,
         is_tank,
@@ -264,7 +267,11 @@ impl CombatModel {
         }
         let profile = db.champion_by_name(&local.champion);
         let damage = player_damage_profile(local, db);
-        let auto = auto_share(profile.and_then(|p| p.archetypes.first().copied()));
+        let auto = effective_auto_share(
+            profile.and_then(|p| p.archetypes.first().copied()),
+            &snapshot,
+            &damage,
+        );
         Some(Self {
             snapshot,
             owned: local.items.iter().map(|item| item.id).collect(),
@@ -406,10 +413,7 @@ impl CombatModel {
         let magic_taken =
             magic * p.magic * mitigation(target.mr, p.mr_shred, s.magic_pen_pct, s.magic_pen_flat);
         let true_taken = self.shares.true_dmg * TRUE_DPS * p.true_dmg;
-        let bonus_hp = p
-            .bonus_hp_damage
-            .mul_add((target.bonus_hp / DOMINIK_BONUS_HP_CAP).min(1.0), 1.0);
-        (physical_taken + magic_taken + true_taken) * p.all * bonus_hp
+        (physical_taken + magic_taken + true_taken) * p.all
     }
 
     fn effective_hp(&self, stats: &ChampionStatsSnapshot) -> f32 {
@@ -915,5 +919,42 @@ mod tests {
             combat_summary(durable.into_iter(), true).as_deref(),
             Some("Cotte épineuse +22 % EHP")
         );
+    }
+
+    #[test]
+    fn crit_assassin_gets_auto_attacker_share_for_on_hit_items() {
+        let mut db = db_with_items();
+        named(
+            &mut db,
+            3091,
+            "Au bout du rouleau",
+            NormalizedStats {
+                attack_speed: 0.50,
+                mr: 45.0,
+                ..NormalizedStats::default()
+            },
+        );
+        let base_stats = ChampionStatsSnapshot {
+            attack_damage: 250.0,
+            ability_power: 0.0,
+            attack_speed: 1.0,
+            crit_chance: 0.0,
+            ..snapshot()
+        };
+        let crit_stats = ChampionStatsSnapshot {
+            crit_chance: 0.5,
+            ..base_stats
+        };
+        let eval = |stats| {
+            model(
+                &db,
+                ("Zed", &[]),
+                stats,
+                &[("Soraka", &[])],
+                &threat(0.5, 0.5),
+            )
+            .map(|c| c.gain(&entry(&db, 3091), &db).dps)
+        };
+        assert!(eval(crit_stats) > eval(base_stats));
     }
 }
