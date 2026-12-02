@@ -20,7 +20,8 @@ use crate::engine::components::{
 use crate::engine::evidence::weigh_candidates;
 use crate::engine::gold::compute_team_gold;
 use crate::engine::items::{
-    ItemizationContext, SittingComponentKind, SittingComponentRecommendation, recommend_items,
+    ItemizationContext, ScoredItemRecommendation, SittingComponentKind,
+    SittingComponentRecommendation, recommend_items,
 };
 use crate::engine::skills::next_skill;
 use crate::engine::swap::SellAdvice;
@@ -2553,6 +2554,55 @@ fn next_item_follows_paths_matching_owned_items() -> Result<(), CoreError> {
     let after_luden = ahri_against_ad(&[6655, 3020], &meta)?;
     assert_eq!(after_malignance.first(), Some(&4645));
     assert_eq!(after_luden.first(), Some(&6653));
+    Ok(())
+}
+
+fn ahri_with_augment(augment_id: &str) -> Result<Vec<ScoredItemRecommendation>, CoreError> {
+    let db = fixture_db()?;
+    let players = vec![
+        player(("Ahri", "ORDER", "MID"), 9, (2, 2, 2, 40), &[3020], true),
+        player(("Zed", "CHAOS", "MID"), 9, (2, 2, 2, 40), &[3158], false),
+    ];
+    let mut game = make_in_game("Ahri", 600, 400, 5, players);
+    game.mayhem = Some(MayhemStateSnapshot {
+        picked_augments: vec![MayhemAugmentSnapshot {
+            id: String::from(augment_id),
+            name: String::from("Augment"),
+            tier: String::from("Prismatique"),
+            summary: String::new(),
+        }],
+        ..MayhemStateSnapshot::default()
+    });
+    Ok(
+        evaluate_match(&game, GameMode::AramMayhem, &db, &ahri_meta())
+            .itemization
+            .recommended_items,
+    )
+}
+
+#[test]
+fn transformative_augments_pivot_the_item_pool() -> Result<(), CoreError> {
+    let baseline = ahri_with_augment("ARAM_Deft")?;
+    assert!(
+        baseline
+            .iter()
+            .all(|r| r.item_id != 3084 && r.item_id != 3031)
+    );
+
+    let heartsteel = ahri_with_augment("ARAM_Quest_SteelYourHeart")?;
+    let first = heartsteel
+        .first()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(first.item_id, 3084);
+    assert_eq!(first.short_reason, "Pivot Augment");
+
+    let gauntlet = ahri_with_augment("ARAM_JeweledGauntlet")?;
+    assert!(gauntlet.iter().take(3).any(|r| r.item_id == 3031));
+
+    let db = fixture_db()?;
+    let physical = ahri_with_augment("ARAM_escAPADe")?;
+    let top = physical.first().and_then(|r| db.item(r.item_id));
+    assert!(top.is_some_and(|e| e.stats.ad > 0.0 && e.stats.ap < 1.0));
     Ok(())
 }
 

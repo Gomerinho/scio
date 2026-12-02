@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::augment_rules::augment_pivots;
 use crate::data::types::{ExclusivityGroup, ItemEntry, ItemTier, PatchDatabase};
 use crate::engine::components::consume_one;
 use crate::engine::evidence::{
@@ -10,7 +11,8 @@ use crate::engine::evidence::{
 use crate::engine::items::{
     ChampionIdentity, ItemizationContext, SOLID_POPULARITY, ScorePoolParams,
     ScoredItemRecommendation, build_context, collect_legendary_candidates,
-    count_completed_legendaries, popularity_label, resolve_identity, score_candidate,
+    count_completed_legendaries, picked_augments, popularity_label, resolve_identity,
+    score_candidate,
 };
 use crate::meta::types::ItemSlot;
 
@@ -71,7 +73,8 @@ pub fn swap_advice(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Option<S
     let local = ctx.in_game.players.iter().find(|p| p.is_local_player)?;
     let owned: Vec<u32> = local.items.iter().map(|it| it.id).collect();
     let champion = db.champion_by_name(&ctx.in_game.active_champion);
-    let identity = resolve_identity(champion, &owned, &local.role, db);
+    let identity = resolve_identity(champion, &owned, &local.role, db)
+        .with_augments(picked_augments(ctx.in_game));
     let pool = champion_item_pool(ctx.meta)?;
 
     owned
@@ -190,6 +193,7 @@ fn is_tied_to_picked_augment(entry: &ItemEntry, ctx: &ItemizationContext<'_>) ->
         mayhem.picked_augments.iter().any(|augment| {
             let text = format!("{} {}", augment.name, augment.summary).to_lowercase();
             text.contains(key)
+                || augment_pivots(&augment.id).any(|pivot| pivot.items.contains(&entry.id))
                 || entry.exclusivity.iter().any(|group| match group {
                     ExclusivityGroup::Immolate => text.contains("immolation"),
                     ExclusivityGroup::Spellblade => text.contains("brillance"),

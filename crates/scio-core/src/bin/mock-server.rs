@@ -13,7 +13,7 @@ use scio_core::ai::types::DecisionAdvisor;
 use scio_core::config::{AiProvider, AppConfig};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::icon_manifest;
-use scio_core::data::types::{GameMap, PatchDatabase};
+use scio_core::data::types::{AugmentPool, GameMap, PatchDatabase};
 use scio_core::engine::draft::{DraftInputs, DraftStats, build_draft_coach};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
@@ -501,7 +501,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
             Ok(payload) => {
                 let hits: Vec<_> = rt
                     .db
-                    .search_augments(&payload.query, true)
+                    .search_augments(&payload.query, Some(AugmentPool::Mayhem))
                     .into_iter()
                     .take(12)
                     .cloned()

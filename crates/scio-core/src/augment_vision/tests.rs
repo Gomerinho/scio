@@ -6,6 +6,7 @@ use super::locator::{Band, CardSpan, band_region, hovered_card, locate_cards, re
 use super::title::{ocr_image, same_title, title_crop};
 use super::watch::{AugmentWatch, Reading};
 use crate::data::builtin::builtin_fallback_db;
+use crate::data::types::AugmentPool;
 use crate::state::OfferedCard;
 
 const CLIENT: (u32, u32) = (1920, 1080);
@@ -143,7 +144,7 @@ fn lexicon() -> (AugmentLexicon, BTreeMap<u32, String>) {
         (1001, String::from("Tap Dancer")),
         (1002, String::from("Scoped Weapons")),
     ]);
-    (AugmentLexicon::new(&db, &en), en)
+    (AugmentLexicon::new(&db, &en, AugmentPool::Mayhem), en)
 }
 
 fn lines(raw: &[&str]) -> Vec<String> {
@@ -162,6 +163,9 @@ fn lexicon_matches_noisy_names_in_both_languages_and_refuses_guesses() {
         Some(1001)
     );
     assert_eq!(lexicon.identify(&lines(&["Tap Dancer"])), Some(1001));
+    let en = BTreeMap::from([(1001, String::from("Tap Dancer"))]);
+    let arena = AugmentLexicon::new(&builtin_fallback_db(), &en, AugmentPool::Arena);
+    assert_eq!(arena.identify(&lines(&["Tap Dancer"])), None);
     assert_eq!(
         lexicon.identify(&lines(&["Armes à", "lunette"])),
         Some(1002)

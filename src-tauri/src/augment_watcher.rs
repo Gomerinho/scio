@@ -15,7 +15,7 @@ use scio_core::augment_vision::watch::{AugmentWatch, DetectedAugments, Reading};
 use scio_core::augment_vision::{Frame, GrayImage};
 use scio_core::config::DataSourceMode;
 use scio_core::connector::apply_live_snapshot;
-use scio_core::data::types::PatchDatabase;
+use scio_core::data::types::{AugmentPool, PatchDatabase};
 use scio_core::error::CoreError;
 use scio_core::http::ReqwestHttpClient;
 use scio_core::state::{AppPhase, GameMode, OfferedCard};
@@ -39,6 +39,7 @@ const OCR_UNAVAILABLE_NOTE: &str = "Reconnaissance de texte Windows indisponible
 
 struct MayhemContext {
     in_game: bool,
+    pool: AugmentPool,
     db: Arc<PatchDatabase>,
 }
 
@@ -70,6 +71,7 @@ struct Reader<'a> {
 
 struct LexiconState {
     patch: String,
+    pool: AugmentPool,
     lexicon: Arc<AugmentLexicon>,
     complete: bool,
 }
@@ -92,13 +94,16 @@ fn read_context(controller: &AppController) -> Option<MayhemContext> {
     controller
         .with_runtime(|rt| {
             let snap = rt.machine.snapshot();
-            if rt.active_data_source != DataSourceMode::Live
-                || snap.game_mode != Some(GameMode::AramMayhem)
-            {
+            let Some(pool) = snap
+                .game_mode
+                .and_then(GameMode::augment_pool)
+                .filter(|_| rt.active_data_source == DataSourceMode::Live)
+            else {
                 return Ok(None);
-            }
+            };
             let game = snap.in_game.as_ref();
             Ok(Some(MayhemContext {
+                pool,
                 in_game: snap.phase == AppPhase::InGame && game.is_some_and(|g| g.mayhem.is_some()),
                 db: Arc::clone(rt.patch_db.as_ref().unwrap_or(&rt.builtin_db)),
             }))
@@ -286,21 +291,22 @@ impl WatcherState {
     async fn ensure_lexicon(
         &mut self,
         db: &PatchDatabase,
+        pool: AugmentPool,
         cache_dir: &Path,
         http: &ReqwestHttpClient,
     ) {
         if self
             .lexicon
             .as_ref()
-            .is_none_or(|state| state.patch != db.patch)
+            .is_none_or(|state| state.patch != db.patch || state.pool != pool)
         {
-            self.set_lexicon(db, None);
+            self.set_lexicon(db, None, pool);
             self.names_task = None;
             self.names_retry_at = None;
         }
         if let Some(task) = self.names_task.take_if(|task| task.inner().is_finished()) {
             match task.await {
-                Ok(Ok(names)) => self.set_lexicon(db, Some(&names)),
+                Ok(Ok(names)) => self.set_lexicon(db, Some(&names), pool),
                 failed => {
                     warn!(
                         ?failed,
@@ -320,11 +326,12 @@ impl WatcherState {
         }
     }
 
-    fn set_lexicon(&mut self, db: &PatchDatabase, names: Option<&EnglishNames>) {
+    fn set_lexicon(&mut self, db: &PatchDatabase, names: Option<&EnglishNames>, pool: AugmentPool) {
         let empty = EnglishNames::new();
         self.lexicon = Some(LexiconState {
             patch: db.patch.clone(),
-            lexicon: Arc::new(AugmentLexicon::new(db, names.unwrap_or(&empty))),
+            pool,
+            lexicon: Arc::new(AugmentLexicon::new(db, names.unwrap_or(&empty), pool)),
             complete: names.is_some(),
         });
         self.slots = [None, None, None];
@@ -436,7 +443,9 @@ pub(crate) fn spawn(app: AppHandle, cache_dir: PathBuf) {
             let controller = app.state::<AppController>();
             let context = read_context(&controller);
             if let Some(ctx) = &context {
-                state.ensure_lexicon(&ctx.db, &cache_dir, &http).await;
+                state
+                    .ensure_lexicon(&ctx.db, ctx.pool, &cache_dir, &http)
+                    .await;
             }
             match context.filter(|ctx| ctx.in_game) {
                 Some(ctx) => state.step(&app, &controller, &ctx.db).await,

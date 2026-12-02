@@ -1,0 +1,184 @@
+# Combos et pivots d'augments (clé = apiName sans préfixe ARAM_, minuscules et sans ponctuation).
+# Une paire forme un combo si les deux augments sont dans la même entrée et qu'au moins une est dans core.
+# L'ordre compte : la première entrée qui contient la paire donne le libellé.
+
+[[combos]]
+label = "crit sur sorts"
+core = ["jeweledgauntlet", "vulnerability"]
+with = ["itscritical", "soulsiphon", "criticalhealing", "criticalmissile", "criticalrhythm", "critncast", "doubletap", "zealot", "twinfire", "tankitorleaveit", "upgradeie", "juiced", "eureka"]
+
+[[combos]]
+label = "chance de crit"
+core = ["doubletap", "criticalmissile", "criticalrhythm", "soulsiphon", "critncast", "tankitorleaveit", "upgradeie", "criticalhealing", "juiced"]
+with = ["itscritical", "zealot", "twinfire"]
+
+[[combos]]
+label = "vitesse d'attaque"
+core = ["tapdancer", "dualwield", "lightningstrikes", "twicethrice", "typhoon", "lightemup", "fanthehammer", "mysticpunch", "gash"]
+with = ["deft", "zealot", "symphonyofwar", "cerberus", "criticalrhythm", "scopedweapons", "scopierweapons", "scopiestweapons", "getexcited", "upgradeswordofblossom", "firebrand", "juiced", "shrinkray", "marksmage", "masterofduality", "doubletap"]
+
+[[combos]]
+label = "effets à l'impact"
+core = ["etherealweapon", "twicethrice", "dualwield", "typhoon", "doubletap"]
+with = ["juiced", "gash", "mysticpunch", "lightemup", "lightningstrikes"]
+
+[[combos]]
+label = "soins et boucliers"
+core = ["allforyou", "firstaidkit", "criticalhealing", "proteinshake", "empyreanpromise", "holyfire", "sonicboom", "overflow"]
+with = ["circleofdeath", "windspeakersblessing", "crackopenthategg", "laserheal", "mightyshield", "mercysstrike", "sonata", "rabblerousing", "doubledefense", "backtobasics", "upgradeinnervatinglocket", "upgrademikaelsblessing"]
+
+[[combos]]
+label = "PV empilés"
+core = ["goliath", "heavyhitter", "tankengine", "queststeelyourheart", "futuresightheartsteel", "souleater"]
+with = ["celestialbody", "mindtomatter", "growthspurt", "madscientist", "upgradeimmolate", "questvoidimmolation", "drawyoursword", "dawnbringersresolve", "finalform", "adamant"]
+
+[[combos]]
+label = "brûlure"
+core = ["infernalconduit", "vulnerability", "bloodmoneyburn"]
+with = ["firebrand", "holyfire", "slowcooker", "tormentor", "feeltheburn", "grandmaschilioil", "buffbuddies"]
+
+[[combos]]
+label = "puissance"
+core = ["eureka", "bigbrain", "adapt"]
+with = ["witchfulthinking", "phenomenalevil", "hatonahat", "questwoogletswitchcap", "masterofduality", "upgradezh"]
+
+[[combos]]
+label = "dégâts d'attaque"
+core = ["escapade", "bluntforce"]
+with = ["thebrutalizer", "masterofduality", "slowandsteady", "witchfulthinking"]
+
+[[combos]]
+label = "hâte de compétence"
+core = ["recursion", "infiniterecursion", "hastemakeswaste", "withhaste", "eureka", "critncast"]
+with = ["phenomenalevil", "archmage", "magicmissile", "etherealweapon", "voidrift", "infernalconduit", "speeddemon", "apexinventor"]
+
+[[combos]]
+label = "ultime en boucle"
+core = ["ultimaterevolution", "ultimateawakening", "skipthebasics"]
+with = ["itskillingtime", "canttouchthis", "ultimateunstoppable", "feymagic", "finalform", "stuckinherewithme"]
+
+[[combos]]
+label = "réinitialisations"
+core = ["executioner", "getexcited", "nightstalking", "infiniterecursion"]
+with = ["spiritualpurification", "tankengine", "shrinkengine", "upgradehubris", "upgradecollector", "killsecured"]
+
+[[combos]]
+label = "ruées"
+core = ["dashing", "earthwake", "outlawsgrit", "swiftandsafe"]
+with = ["shadowrunner", "voiddash"]
+
+[[combos]]
+label = "immobilisations"
+core = ["slaparound", "souleater", "guiltypleasure", "tormentor", "courageofthecolossus", "cruelty", "adamant"]
+with = ["frostwraith", "impassable", "stuckinherewithme", "promqueen"]
+
+[[conflicts]]
+label = "conversions opposées"
+core = ["adapt"]
+with = ["escapade"]
+
+[[conflicts]]
+label = "ultime interdit"
+core = ["backtobasics"]
+with = ["itskillingtime", "ultimaterevolution", "ultimateawakening", "ultimateunstoppable", "canttouchthis", "feymagic", "skipthebasics", "finalform", "stuckinherewithme"]
+
+[[conflicts]]
+label = "hâte réservée à l'ultime"
+core = ["skipthebasics"]
+with = ["breadandbutter", "breadandcheese", "breadandjam", "dashing"]
+
+[[conflicts]]
+label = "vitesse d'attaque figée"
+core = ["slowandsteady", "puristcaster"]
+with = ["tapdancer", "lightningstrikes", "symphonyofwar", "criticalrhythm", "twicethrice"]
+
+[[conflicts]]
+label = "régénération bloquée"
+core = ["vampirism"]
+with = ["perseverance", "oceansoul", "circleofdeath"]
+
+[[conflicts]]
+label = "PV max réduits"
+core = ["glasscannon"]
+with = ["goliath", "tankengine", "celestialbody", "heavyhitter", "mindtomatter", "souleater", "growthspurt", "queststeelyourheart"]
+
+[[conflicts]]
+label = "tailles opposées"
+core = ["giantslayer"]
+with = ["goliath", "tankengine", "growthspurt"]
+
+# strength : 0 = aucun effet, 1 = l'item rejoint le meilleur candidat du moment.
+# archetypes : vide = tous les champions. converts_to : statistique offensive imposée par l'augment.
+
+[[pivots]]
+augments = ["jeweledgauntlet"]
+items = [3031]
+strength = 0.7
+archetypes = ["mage"]
+
+[[pivots]]
+augments = ["jeweledgauntlet"]
+items = [3046, 3087, 3094, 6676]
+strength = 0.35
+archetypes = ["mage"]
+
+[[pivots]]
+augments = ["adapt"]
+converts_to = "magic"
+strength = 0.75
+
+[[pivots]]
+augments = ["escapade"]
+converts_to = "physical"
+strength = 0.75
+
+[[pivots]]
+augments = ["queststeelyourheart"]
+items = [3084]
+strength = 1.0
+
+[[pivots]]
+augments = ["allforyou", "firstaidkit", "criticalhealing", "proteinshake", "empyreanpromise", "holyfire", "sonicboom", "windspeakersblessing", "crackopenthategg"]
+items = [3107, 6620]
+strength = 0.7
+archetypes = ["support"]
+
+[[pivots]]
+augments = ["upgradeie"]
+items = [3031]
+strength = 1.0
+
+[[pivots]]
+augments = ["upgradecollector"]
+items = [6676]
+strength = 1.0
+
+[[pivots]]
+augments = ["upgradezh"]
+items = [3157]
+strength = 1.0
+
+[[pivots]]
+augments = ["questwoogletswitchcap"]
+items = [3089, 3157]
+strength = 1.0
+
+[[pivots]]
+augments = ["questvoidimmolation"]
+items = [3068, 6664]
+strength = 1.0
+
+[[pivots]]
+augments = ["upgradethornmail"]
+items = [3075]
+strength = 1.0
+
+[[pivots]]
+augments = ["upgrademikaelsblessing"]
+items = [3222]
+strength = 1.0
+
+[[pivots]]
+augments = ["upgradeimmolate"]
+items = [3068, 6664]
+strength = 0.7

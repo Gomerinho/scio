@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::data::augment_rules::{AugmentLink, augment_link};
 use crate::data::types::{
     AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile, PatchDatabase,
     normalize_lookup,
@@ -19,6 +20,9 @@ const PICK_RATE_PRIOR: f32 = 0.15;
 const MAX_POPULARITY_BONUS: f32 = 0.5;
 const FULL_POPULARITY_PICK_RATE: f32 = 2.0;
 const UNKNOWN_AUGMENT_MAX_SCORE: f32 = 5.0;
+const COMBO_BONUS: f32 = 1.0;
+const EXTRA_COMBO_BONUS: f32 = 0.4;
+const CONFLICT_PENALTY: f32 = 1.5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -155,11 +159,6 @@ pub fn evaluate_offered_augments(
 ) -> MayhemPickAdvice {
     let (threat, db, synergies) = context;
     let profile = db.and_then(|database| database.champion_by_name(champion_name));
-    let picked_norms: Vec<String> = picked
-        .iter()
-        .map(|aug| normalize_lookup(&format!("{} {}", aug.id, aug.name)))
-        .collect();
-
     let evaluations: Vec<MayhemAugmentEvaluation> = offered
         .iter()
         .map(|aug| {
@@ -179,7 +178,7 @@ pub fn evaluate_offered_augments(
                     (score, reason, None)
                 }
             });
-            score_offered_one((aug, &haystack), base, &picked_norms, threat)
+            score_offered_one((aug, &haystack), base, picked, threat)
         })
         .collect();
 
@@ -310,19 +309,15 @@ fn heuristic_base(
 fn score_offered_one(
     offered: (&MayhemAugmentSnapshot, &str),
     base: (f32, String, Option<u16>),
-    picked_norms: &[String],
+    picked: &[MayhemAugmentSnapshot],
     threat: Option<&EnemyThreatProfile>,
 ) -> MayhemAugmentEvaluation {
     let (aug, haystack) = offered;
     let (mut score, mut reason, rank) = base;
 
-    let own_norm = normalize_lookup(&format!("{} {}", aug.id, aug.name));
-    let has_combo = picked_norms
-        .iter()
-        .any(|p| is_combo_pair(p, &own_norm, haystack));
-    if has_combo {
-        score += 1.0;
-        reason = String::from("Combo fort avec augment acquise");
+    if let Some((delta, why)) = combo_adjustment(aug, picked) {
+        score += delta;
+        reason = why;
     }
     if let Some(th) = threat
         && (th.burst_ad >= 0.55 || th.burst_ap >= 0.55)
@@ -343,16 +338,33 @@ fn score_offered_one(
     }
 }
 
-fn is_combo_pair(picked: &str, offered: &str, offered_text: &str) -> bool {
-    let as_combo = (picked.contains("tapdancer") || picked.contains("claquettes"))
-        && (offered.contains("dualwield")
-            || offered.contains("scoped")
-            || offered.contains("lightning")
-            || offered_text.contains("vitesse d'attaque")
-            || offered_text.contains("portée d'attaque"));
-    let crit_combo = (picked.contains("jeweled") || picked.contains("gantelet"))
-        && (offered.contains("vulnerability") || offered.contains("eureka"));
-    as_combo || crit_combo
+fn combo_adjustment(
+    aug: &MayhemAugmentSnapshot,
+    picked: &[MayhemAugmentSnapshot],
+) -> Option<(f32, String)> {
+    let mut combos = Vec::new();
+    for partner in picked {
+        match augment_link(&partner.id, &aug.id) {
+            Some(AugmentLink::Conflict(label)) => {
+                return Some((
+                    -CONFLICT_PENALTY,
+                    format!("Conflit avec {} : {label}", partner.name),
+                ));
+            }
+            Some(AugmentLink::Combo(label)) => combos.push((label, partner.name.as_str())),
+            None => {}
+        }
+    }
+    let (&(label, name), others) = combos.split_first()?;
+    let bonus = others
+        .iter()
+        .fold(COMBO_BONUS, |total, _| total + EXTRA_COMBO_BONUS);
+    let reason = if others.is_empty() {
+        format!("Combo {label} avec {name}")
+    } else {
+        format!("Combo {label} avec {name} (+{})", others.len())
+    };
+    Some((bonus, reason))
 }
 
 fn rarity_base_from_label(label: &str) -> f32 {
@@ -635,6 +647,41 @@ mod tests {
         assert!((advice.evaluations[0].score - shared.synergy_score).abs() < f32::EPSILON);
         assert!((advice.evaluations[1].score - top.synergy_score).abs() < f32::EPSILON);
         assert!((advice.evaluations[2].score - 5.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn picked_augments_stack_combos_and_flag_conflicts() {
+        let picked = vec![
+            aug(
+                "ARAM_JeweledGauntlet",
+                "Gantelet précieux",
+                "Prismatique",
+                "",
+            ),
+            aug("ARAM_ADAPt", "ADAPt", "Or", ""),
+            aug("ARAM_Eureka", "Eurêka", "Or", ""),
+        ];
+        let offer = vec![
+            aug("ARAM_ItsCritical", "C'est critique", "Argent", ""),
+            aug("ARAM_escAPADe", "Conversion physique", "Or", ""),
+            aug("ARAM_WitchfulThinking", "Pensée magique", "Argent", ""),
+        ];
+        let advice = evaluate_offered_augments("Lux", &offer, &picked, (0, &[]), (None, None, &[]));
+        let reasons: Vec<&str> = advice
+            .evaluations
+            .iter()
+            .map(|e| e.reason.as_str())
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                "Combo crit sur sorts avec Gantelet précieux",
+                "Conflit avec ADAPt : conversions opposées",
+                "Combo puissance avec ADAPt (+1)",
+            ]
+        );
+        assert_eq!(advice.best_index, Some(2));
+        assert!(advice.evaluations[1].score < 5.6);
     }
 
     #[test]

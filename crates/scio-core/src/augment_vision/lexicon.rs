@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::types::{PatchDatabase, normalize_lookup};
+use crate::data::types::{AugmentPool, PatchDatabase, normalize_lookup};
 use crate::error::CoreError;
 use crate::http::HttpClient;
 use crate::write_atomic;
@@ -104,11 +104,11 @@ fn similarity(a: &[char], b: &[char]) -> f64 {
 
 impl AugmentLexicon {
     #[must_use]
-    pub fn new(db: &PatchDatabase, en_names: &BTreeMap<u32, String>) -> Self {
+    pub fn new(db: &PatchDatabase, en_names: &BTreeMap<u32, String>, pool: AugmentPool) -> Self {
         let names = db
             .augments
             .values()
-            .filter(|aug| aug.is_aram_mayhem)
+            .filter(|aug| aug.in_pool(pool))
             .flat_map(|aug| {
                 [
                     Some(aug.name.as_str()),

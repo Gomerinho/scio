@@ -1,3 +1,4 @@
+pub mod augment_rules;
 pub mod builtin;
 pub mod icons;
 pub mod parsers;
@@ -346,8 +347,8 @@ mod tests {
 
     use super::{DataSyncService, SyncSource};
     use crate::data::types::{
-        ChampionBaseStats, ExclusivityGroup, FunctionalTag, GameMap, ItemTier, PatchDatabase,
-        PurchaseRejection,
+        AugmentPool, ChampionBaseStats, ExclusivityGroup, FunctionalTag, GameMap, ItemTier,
+        PatchDatabase, PurchaseRejection,
     };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
@@ -562,7 +563,12 @@ mod tests {
         let (upgraded, upgraded_status) = full_svc.sync(None).await?;
         assert_eq!(upgraded_status.source, SyncSource::RemoteSynced);
         assert!(upgraded_status.complete);
-        assert_eq!(upgraded.search_augments("adapt", true).len(), 1);
+        assert_eq!(
+            upgraded
+                .search_augments("adapt", Some(AugmentPool::Mayhem))
+                .len(),
+            1
+        );
 
         let (_, hit_status) = full_svc.sync(None).await?;
         assert_eq!(hit_status.source, SyncSource::PatchCacheHit);
@@ -657,7 +663,12 @@ mod tests {
         let (kept_db, kept_status) = degraded.sync(None).await?;
         assert_eq!(kept_status.source, SyncSource::OfflineCacheFallback);
         assert!(kept_status.complete && kept_db.complete);
-        assert_eq!(kept_db.search_augments("adapt", true).len(), 1);
+        assert_eq!(
+            kept_db
+                .search_augments("adapt", Some(AugmentPool::Mayhem))
+                .len(),
+            1
+        );
 
         assert!(super::patches_same_cycle("16.23.714.2312", "16.23.1"));
         assert!(!super::patches_same_cycle("16.24.100.1", "16.23.1"));
