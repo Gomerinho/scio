@@ -97,6 +97,17 @@ impl MockEngine {
         self.snapshot.clone()
     }
 
+    pub fn toggle_combat(&mut self) -> AppSnapshot {
+        if let Some(in_game) = self.snapshot.in_game.as_mut() {
+            in_game.in_combat = !in_game.in_combat;
+            self.snapshot.last_event_note = Some(format!(
+                "Combat simulé : {}",
+                if in_game.in_combat { "oui" } else { "non" }
+            ));
+        }
+        self.snapshot.clone()
+    }
+
     pub fn simulate_rune_import(&mut self, page: Option<&RunePageRecommendation>) -> AppSnapshot {
         let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
             return self.snapshot.clone();

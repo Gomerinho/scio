@@ -114,6 +114,7 @@ pub enum MetaSource {
     Composite,
     OpGg,
     Lolalytics,
+    Ugg,
     LcuFallback,
     LocalPreset,
 }

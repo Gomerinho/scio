@@ -42,7 +42,7 @@ use crate::engine::items::{ItemizationAdvice, ItemizationContext, recommend_item
 use crate::engine::skills::next_skill;
 use crate::engine::summoners::{EnemySummonerCooldowns, compute_enemy_summoners};
 use crate::engine::swap::{SellAdvice, sellable_starter};
-use crate::engine::tempo::{BackWindow, compute_back_window};
+use crate::engine::tempo::{BackWindow, compute_back_window, has_spike_ready};
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
 use crate::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments};
 use crate::meta::types::{MetaBuildData, MetaQuery, SkillKey};
@@ -64,6 +64,7 @@ pub struct MatchDecision {
     pub active_page_id: Option<String>,
     pub target_item_id: Option<u32>,
     pub back_window: Option<BackWindow>,
+    pub spike_ready: bool,
     pub skill_up: Option<SkillKey>,
 }
 
@@ -132,7 +133,6 @@ fn evaluate_with_pages(
     );
     itemization.sell_advice = itemization.sell_advice.take().or(starter_sale);
     let back_window = compute_back_window(in_game, map, back_basket.as_ref(), db);
-    let skill_up = pending_skill(in_game, meta);
     let mayhem_advice = in_game.mayhem.as_ref().map(|mayhem| {
         evaluate_offered_augments(
             &in_game.active_champion,
@@ -148,6 +148,7 @@ fn evaluate_with_pages(
         threat,
         itemization,
         component_order,
+        spike_ready: has_spike_ready(back_basket.as_ref(), db),
         back_basket,
         enemy_summoners: compute_enemy_summoners(in_game, map),
         skill_priority: meta.skill_priority.clone(),
@@ -157,7 +158,7 @@ fn evaluate_with_pages(
         active_page_id,
         target_item_id,
         back_window,
-        skill_up,
+        skill_up: pending_skill(in_game, meta),
     }
 }
 
