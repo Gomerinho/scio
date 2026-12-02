@@ -1,5 +1,6 @@
 import { Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import { playObjectiveReminderTone } from "../shared/audio";
 import { withGlobalOpacity } from "../shared/overlay-layout";
 import type {
@@ -167,9 +168,7 @@ export function OverlaySettingsCard(props: {
   return (
     <div class="scio-panel">
       <div class="flex flex-col gap-3 p-4">
-        <h2 class="scio-label">
-          Overlay &amp; Affichage
-        </h2>
+        <h2 class="scio-label">{t("Overlay & Affichage")}</h2>
         <label class="flex flex-col gap-1.5">
           <span class="text-xs text-base-content/70 tabular-nums">
             Opacité globale overlay ({Math.round(props.config.overlay.opacity * 100)} %)

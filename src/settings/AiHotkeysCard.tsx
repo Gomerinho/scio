@@ -1,5 +1,6 @@
 import { createSignal, Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, HotkeyConfig, SecretStatus } from "../shared/types";
 import { HotkeysSection } from "./HotkeysSection";
 
@@ -153,9 +154,7 @@ export function AiHotkeysCard(props: AiHotkeysCardProps): JSX.Element {
   return (
     <div class="scio-panel">
       <div class="flex flex-col gap-3 p-4">
-        <h2 class="scio-label">
-          Couche IA Rapide (Second Avis)
-        </h2>
+        <h2 class="scio-label">{t("Couche IA Rapide (Second Avis)")}</h2>
 
         <label class="flex flex-col gap-1.5">
           <span class="text-xs text-base-content/70">Fournisseur IA</span>

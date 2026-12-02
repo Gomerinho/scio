@@ -1,7 +1,8 @@
 import type { JSX } from "solid-js";
 
 import type { PoolSuggestion, StatGroup } from "../shared/memory-types";
-import type { AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
+import { t } from "../shared/i18n";
+import type { AiProvider, AppConfig, DataSyncStatus, Language, SecretStatus } from "../shared/types";
 import type { Updater } from "../shared/updater";
 import { AiHotkeysCard } from "./AiHotkeysCard";
 import { ChampionPoolCard } from "./ChampionPoolCard";
@@ -24,9 +25,26 @@ interface SettingsViewProps {
   readonly onImportHistory: () => Promise<readonly PoolSuggestion[]>;
 }
 
+function LanguagePicker(props: { readonly value: Language; readonly onChange: (language: Language) => void }): JSX.Element {
+  return (
+    <label class="scio-panel flex items-center gap-3 px-4 py-3">
+      <span class="scio-label">{t("Langue")}</span>
+      <select
+        class="select select-bordered select-sm"
+        value={props.value}
+        onChange={(event) => { props.onChange(event.currentTarget.value === "en" ? "en" : "fr"); }}
+      >
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+  );
+}
+
 export function SettingsView(props: SettingsViewProps): JSX.Element {
   return (
     <div class="space-y-4">
+      <LanguagePicker value={props.config.language} onChange={(language) => { props.onSave({ ...props.config, language }); }} />
       <div class="grid gap-4 md:grid-cols-2">
         <OverlaySettingsCard
           config={props.config}

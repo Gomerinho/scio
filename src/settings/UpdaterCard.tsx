@@ -1,5 +1,6 @@
 import { Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import type { Updater } from "../shared/updater";
 
 export function UpdaterCard(props: {
@@ -10,7 +11,7 @@ export function UpdaterCard(props: {
   return (
     <div class="scio-panel">
       <div class="flex flex-col gap-3 p-4">
-        <h2 class="scio-label">Mises à jour</h2>
+        <h2 class="scio-label">{t("Mises à jour")}</h2>
         <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span class="tabular-nums">Version actuelle : v{props.updater.currentVersion()}</span>
           <button

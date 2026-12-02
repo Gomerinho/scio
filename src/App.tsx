@@ -5,6 +5,7 @@ import { overlayAiProps } from "./in-game/InGameTab";
 import { OverlayView } from "./overlay/OverlayView";
 import { DebugBar } from "./shared/DebugBar";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
+import { setLanguage } from "./shared/i18n";
 import { createMemory } from "./shared/memory";
 import { createScioStore, createUpdater, type ScioStore } from "./shared/store";
 import { TabContent } from "./TabContent";
@@ -149,6 +150,11 @@ export function App(): JSX.Element {
   const store = createScioStore();
   useScioHotkeys(store);
   const overlayOnly = isOverlayWindow();
+  createEffect(() => {
+    const language = store.config().language;
+    setLanguage(language);
+    document.documentElement.lang = language;
+  });
 
   if (overlayOnly) {
     document.documentElement.classList.add("overlay-window");

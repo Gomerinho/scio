@@ -1,5 +1,6 @@
 import { createResource, For, Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import { fetchMetaHealth, type ProviderStatus } from "../shared/ipc-meta-health";
 
 const STATUS_LABEL: Readonly<Record<ProviderStatus, string>> = {
@@ -24,9 +25,9 @@ export function MetaHealthCard(): JSX.Element {
     <div class="scio-panel">
       <div class="flex flex-col gap-3 p-4">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="scio-label">Sources méta</h2>
+          <h2 class="scio-label">{t("Sources méta")}</h2>
           <button type="button" class="btn btn-xs btn-outline" onClick={() => void refetch()}>
-            Actualiser
+            {t("Actualiser")}
           </button>
         </div>
         <Show

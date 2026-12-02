@@ -14,6 +14,7 @@ import type {
 } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
 import {
+  copyButtonLabel,
   copyTimersText,
   FLASH_REMINDER_SEC,
   flashTarget,
@@ -194,7 +195,7 @@ function CopyTimersButton(props: { readonly text: () => string }): JSX.Element {
         });
       }}
     >
-      {copied() ? "Copié" : "Copier timers"}
+      {copyButtonLabel(copied())}
     </button>
   );
 }

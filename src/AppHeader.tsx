@@ -2,6 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 
 import { OverlayControls } from "./overlay/OverlayControls";
 import { formatModeLabel, formatPhaseLabel } from "./shared/format";
+import { t } from "./shared/i18n";
 import type { ScioStore } from "./shared/store";
 import type { AppPhase, GameMode } from "./shared/types";
 import type { Updater } from "./shared/updater";
@@ -62,7 +63,7 @@ export function AppHeader(props: {
                 }}
                 onClick={() => { props.onSelectTab(id); }}
               >
-                {label}
+                {t(label)}
               </button>
             )}
           </For>

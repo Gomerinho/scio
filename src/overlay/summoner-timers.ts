@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup } from "solid-js";
 
+import { t } from "../shared/i18n";
 import { formatGameTime } from "../shared/format";
 import { roleKey } from "../shared/icons";
 import { summonerSpellKeyByName } from "../shared/runes";
@@ -190,4 +191,8 @@ export function useSummonerTimers(getGame: () => InGameState): TimerControls {
       });
     },
   };
+}
+
+export function copyButtonLabel(copied: boolean): string {
+  return t(copied ? "Copié" : "Copier timers");
 }
