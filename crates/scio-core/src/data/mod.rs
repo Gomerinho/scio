@@ -1,3 +1,4 @@
+pub mod augment_rules;
 pub mod builtin;
 pub mod icons;
 pub mod parsers;
