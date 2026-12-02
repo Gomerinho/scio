@@ -629,7 +629,7 @@ async fn resolve_cached_meta(
                 .iter()
                 .find(|(cached_query, data, stored_at)| {
                     let ttl = match data.source {
-                        MetaSource::LocalPreset | MetaSource::LcuFallback => {
+                        MetaSource::LocalPreset | MetaSource::LcuFallback | MetaSource::Ugg => {
                             FALLBACK_META_MEMORY_TTL
                         }
                         _ if cached_query.role == LaneRole::AramMayhem

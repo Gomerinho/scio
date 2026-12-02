@@ -290,7 +290,7 @@ impl UggProvider {
             champion_id: query.champion_id,
             role: query.role,
             elo: query.elo,
-            opponent_id: query.opponent_id,
+            opponent_id: None,
             baseline_win_rate: baseline,
             starter_options: vec![starter_items.clone()],
             starter_items,

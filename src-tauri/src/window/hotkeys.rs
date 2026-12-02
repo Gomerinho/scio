@@ -177,12 +177,9 @@ pub fn resync_flash_hotkeys(app: &AppHandle, prev: AppPhase, next: AppPhase) {
     if !hotkeys.flash_timers {
         return;
     }
-    let handle = app.clone();
-    drop(tauri::async_runtime::spawn(async move {
-        if let Err(err) = sync_global_hotkeys(&handle, &hotkeys) {
-            warn!(%err, "resynchronisation des raccourcis flash incomplète");
-        }
-    }));
+    if let Err(err) = sync_global_hotkeys(app, &hotkeys) {
+        warn!(%err, "resynchronisation des raccourcis flash incomplète");
+    }
 }
 
 pub fn sync_global_hotkeys(app: &AppHandle, config: &HotkeyConfig) -> Result<(), String> {
