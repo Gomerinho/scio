@@ -93,6 +93,7 @@ pub struct ItemizationContext<'a> {
 }
 
 pub(super) const SNOWBALL_ONLY_ITEM: u32 = 3041;
+const GUARDIAN_ANGEL_ITEM: u32 = 3026;
 const RANDUIN_ITEM: u32 = 3143;
 const JAKSHO_ITEM: u32 = 6665;
 const KAENIC_ITEM: u32 = 2504;
@@ -103,6 +104,8 @@ const COHERENCE_DEFENSE_SHARE: f32 = 0.55;
 const BRUISER_DURABILITY_SHARE: f32 = 0.22;
 const MAGE_TANK_DURABILITY_SHARE: f32 = 0.35;
 const ASSASSIN_LETHALITY_FLOOR: f32 = 18.0;
+const CRIT_CARRY_FLOOR: f32 = 0.50;
+const AUTO_ATTACKER_AS_FLOOR: f32 = 0.20;
 const CRIT_CAP_THRESHOLD: f32 = 0.99;
 const MAX_BUILD_SLOTS: usize = 6;
 const AUGMENT_WEIGHT: f32 = 0.10;
@@ -112,6 +115,7 @@ const HINT_ONLY_PRIORITY: f32 = 0.60;
 pub(super) const SOLID_POPULARITY: f32 = 0.30;
 const NEXT_PAGE_ITEM_BONUS: f32 = 0.15;
 const LATE_EXPLICIT_PAGE_BONUS: f32 = 0.06;
+const LATE_INFERRED_PAGE_BONUS: f32 = 0.05;
 const INFERRED_NEXT_ITEM_BONUS: f32 = 0.10;
 const LATER_PAGE_ITEM_BONUS: f32 = 0.12;
 const PAGE_ALTERNATIVE_BONUS: f32 = 0.06;
@@ -120,6 +124,9 @@ const COMBAT_SHARE: f32 = 0.20;
 const REFERENCE_GOLD: f32 = 3000.0;
 const MIN_COMBAT_PEAK: f32 = 0.05;
 const DURABLE_BUILD: f32 = 0.5;
+const SUMMARY_TOP_ITEMS: usize = 3;
+const JAKSHO_MULTIPLIER_COVERED: f32 = 0.65;
+const MISMATCHED_DEFENSE_FACTOR: f32 = 0.85;
 const ALLY_WEIGHT: f32 = 0.20;
 const ALLY_REASON_MIN: f32 = 0.08;
 const TEAM_SKEW: f32 = 0.85;
@@ -270,6 +277,7 @@ enum ThreatNeed {
     AntiHpTank,
     AntiArmor,
     AntiMr,
+    Revive,
     BootsOffense,
 }
 
@@ -287,6 +295,7 @@ pub(super) struct BuildContext {
     owned_legendaries: usize,
     owned_durability_share: f32,
     owned_on_hit: usize,
+    owned_attack_speed: f32,
     owned_crit: f32,
     is_assassin_build: bool,
     bonus_resists: f32,
@@ -348,11 +357,15 @@ impl PagePlan {
 
     fn bonus(&self, id: u32, slot: ItemSlot, is_boots: bool) -> f32 {
         let id = stacked_source(id);
+        let late_slot = matches!(slot, ItemSlot::Slot4 | ItemSlot::Slot5);
         if !self.explicit {
-            return if !is_boots && self.is_next(id) {
-                INFERRED_NEXT_ITEM_BONUS
+            if is_boots || !self.is_next(id) {
+                return 0.0;
+            }
+            return if late_slot {
+                LATE_INFERRED_PAGE_BONUS
             } else {
-                0.0
+                INFERRED_NEXT_ITEM_BONUS
             };
         }
         if is_boots {
@@ -362,7 +375,7 @@ impl PagePlan {
                 0.0
             };
         }
-        if slot == ItemSlot::Slot5 {
+        if late_slot {
             return if self.is_next(id) {
                 LATE_EXPLICIT_PAGE_BONUS
             } else if self.later.contains(&id) || self.alternatives.contains(&id) {
@@ -383,8 +396,11 @@ impl PagePlan {
     }
 
     fn min_commit_gold(&self, id: u32, total_gold: u32) -> u32 {
-        if !self.explicit || self.members.contains(&stacked_source(id)) {
+        let source = stacked_source(id);
+        if !self.explicit || self.members.contains(&source) {
             COMMIT_GOLD
+        } else if self.alternatives.contains(&source) {
+            total_gold.div_ceil(2)
         } else {
             total_gold
                 .saturating_mul(OFF_PAGE_COMMIT_TENTHS)
@@ -496,7 +512,7 @@ fn score_legendaries(
             limit: 5,
         },
     );
-    let summary = combat.summary(&items);
+    let summary = combat.summary(&items, db);
     (items, summary)
 }
 
@@ -554,12 +570,19 @@ impl CombatOutlook {
         }
     }
 
-    fn summary(&self, items: &[ScoredItemRecommendation]) -> Option<String> {
+    fn summary(&self, items: &[ScoredItemRecommendation], db: &PatchDatabase) -> Option<String> {
+        let top_is_defensive = items.first().is_some_and(|top| {
+            top.threat_match_score >= 0.25
+                && db
+                    .item(top.item_id)
+                    .is_some_and(|e| e.stats.armor >= 25.0 || e.stats.mr >= 25.0)
+        });
         combat_summary(
             items
                 .iter()
+                .take(SUMMARY_TOP_ITEMS)
                 .filter_map(|item| Some((item.name.as_str(), self.gains.get(&item.item_id)?))),
-            self.durable,
+            self.durable || top_is_defensive,
         )
     }
 }
@@ -608,19 +631,20 @@ pub(super) fn build_context(
     let (owned, owned_legendaries) = owned_axes(db, owned_ids);
     let axes = champion_axes(ctx.meta, db, (&owned, owned_legendaries));
     let owned_durability_share = durability_share(&owned);
-    let mut hits = Vec::new();
+    let mut covered = BTreeSet::new();
     let mut owned_on_hit = 0_usize;
+    let mut owned_attack_speed = 0.0_f32;
     let mut owned_lethality = 0.0_f32;
     let mut owned_crit = 0.0_f32;
     for entry in owned_ids.iter().filter_map(|&id| db.item(id)) {
+        owned_attack_speed += entry.stats.attack_speed;
         owned_lethality += entry.stats.lethality;
         owned_crit += entry.stats.crit_chance;
         if entry.tier == ItemTier::Legendary {
             if entry.tags.contains(&FunctionalTag::OnHit) {
                 owned_on_hit += 1;
             }
-            collect_defensive_matches(entry, ctx.threat, &mut hits);
-            collect_offensive_matches(entry, ctx.threat, identity, false, &mut hits);
+            collect_covered_matches(entry, ctx.threat, identity, &mut covered);
         }
     }
     let champ_name = ctx.in_game.active_champion.trim();
@@ -630,9 +654,11 @@ pub(super) fn build_context(
         } else {
             1.0
         };
+    let effective_crit = owned_crit * crit_mult;
     let is_assassin_build = owned_lethality >= ASSASSIN_LETHALITY_FLOOR
         || (identity.primary == Some(ChampionArchetype::Assassin)
             && owned_on_hit < 2
+            && effective_crit < CRIT_CARRY_FLOOR
             && owned_durability_share < BRUISER_DURABILITY_SHARE);
     BuildContext {
         axes,
@@ -640,15 +666,34 @@ pub(super) fn build_context(
         owned_legendaries,
         owned_durability_share,
         owned_on_hit,
-        owned_crit: owned_crit * crit_mult,
+        owned_attack_speed,
+        owned_crit: effective_crit,
         is_assassin_build,
         bonus_resists: owned_bonus_resists(owned_ids, db),
         augments: augment_axes(picked_augments(ctx.in_game)),
         pivots: AugmentPivots::new(picked_augments(ctx.in_game), identity),
-        covered: hits.into_iter().map(|hit| hit.need).collect(),
+        covered,
         covered_factor: durability_share(&axes).mul_add(0.75, 0.25),
         page: PagePlan::new(ctx.page, owned_ids),
     }
+}
+
+fn collect_covered_matches(
+    entry: &ItemEntry,
+    threat: &EnemyThreatProfile,
+    identity: ChampionIdentity,
+    covered: &mut BTreeSet<ThreatNeed>,
+) {
+    let mut defensive = Vec::new();
+    collect_defensive_matches(entry, threat, &mut defensive);
+    let has_armor = entry.stats.armor >= 25.0 || entry.tags.contains(&FunctionalTag::Stasis);
+    let has_mr = entry.stats.mr >= 25.0 || entry.tags.contains(&FunctionalTag::SpellShield);
+    covered.extend(defensive.into_iter().map(|hit| hit.need).filter(|&need| {
+        (need != ThreatNeed::AntiAd || has_armor) && (need != ThreatNeed::AntiAp || has_mr)
+    }));
+    let mut offensive = Vec::new();
+    collect_offensive_matches(entry, threat, identity, false, &mut offensive);
+    covered.extend(offensive.into_iter().map(|hit| hit.need));
 }
 
 fn owned_bonus_resists(owned_ids: &[u32], db: &PatchDatabase) -> f32 {
@@ -804,7 +849,8 @@ pub(super) fn score_candidate(
     let fit = threat_fit(&axes, build, params);
     let mut threat = compute_threat_match(entry, ctx, params, build);
     threat.score *= fit;
-    let coherence = build_coherence(id, &axes, build, params);
+    let coherence = build_coherence(id, &axes, build, params)
+        * mismatched_defense_factor(entry, ctx.threat, params.is_boots);
     let (core_wr, augment_part, pivot) =
         augment_pivot(entry, (&axes, build), params, evidence.score() * coherence);
     let threat_part = threat_weight(params.slot) * threat.score;
@@ -912,13 +958,44 @@ fn popularity_gap(
     core_wr: f32,
 ) -> f32 {
     if params.is_boots
-        || params.slot == ItemSlot::Slot5
+        || matches!(params.slot, ItemSlot::Slot4 | ItemSlot::Slot5)
         || !build.page.explicit
         || !build.page.is_next(id)
     {
         return 0.0;
     }
     evidence_peak(params, core_wr) - core_wr
+}
+
+fn is_auto_attacker(build: &BuildContext, identity: ChampionIdentity) -> bool {
+    !build.is_assassin_build
+        && identity.affinity != DamageAffinity::Magic
+        && (build.owned_attack_speed >= AUTO_ATTACKER_AS_FLOOR || identity.is_marksman())
+}
+
+fn fold_attack_speed(mut axes: StatAxes) -> StatAxes {
+    axes[1] += axes[2];
+    axes[2] = 0.0;
+    axes
+}
+
+fn mismatched_defense_factor(
+    entry: &ItemEntry,
+    threat: &EnemyThreatProfile,
+    is_boots: bool,
+) -> f32 {
+    if is_boots || entry.id == GUARDIAN_ANGEL_ITEM || entry.tags.contains(&FunctionalTag::Stasis) {
+        return 1.0;
+    }
+    let armor_only = entry.stats.armor >= 30.0 && entry.stats.mr < 1.0;
+    let mr_only = entry.stats.mr >= 30.0 && entry.stats.armor < 1.0;
+    if (armor_only && threat.magic_share >= 0.65 && threat.burst_ad < 0.35)
+        || (mr_only && threat.physical_share >= 0.65 && threat.burst_ap < 0.35)
+    {
+        MISMATCHED_DEFENSE_FACTOR
+    } else {
+        1.0
+    }
 }
 
 fn pure_defense_capstone_fit(
@@ -953,7 +1030,14 @@ fn threat_fit(item_axes: &StatAxes, build: &BuildContext, params: &ScorePoolPara
     if params.is_boots {
         return 1.0;
     }
-    let base_fit = kit_fit(&build.axes, item_axes);
+    let base_fit = if is_auto_attacker(build, params.identity) {
+        kit_fit(
+            &fold_attack_speed(build.axes),
+            &fold_attack_speed(*item_axes),
+        )
+    } else {
+        kit_fit(&build.axes, item_axes)
+    };
     if durability_share(item_axes) < PURE_DEFENSE_SHARE {
         return base_fit;
     }
@@ -984,7 +1068,12 @@ fn build_coherence(
     if crit_capped {
         ref_axes[3] = 0.0;
     }
-    let base = offense_fit(&ref_axes, item_axes).map_or(1.0, |fit| fit.mul_add(0.45, 0.55));
+    let fit = if is_auto_attacker(build, params.identity) {
+        offense_fit(&fold_attack_speed(ref_axes), &fold_attack_speed(*item_axes))
+    } else {
+        offense_fit(&ref_axes, item_axes)
+    };
+    let base = fit.map_or(1.0, |v| v.mul_add(0.45, 0.55));
     let crit_penalty = if crit_capped {
         crit_share(item_axes).mul_add(-0.65, 1.0)
     } else {
@@ -1020,11 +1109,11 @@ pub(super) fn collect_legendary_candidates(
     }
     ids.extend(build.pivots.items.keys());
     ids.extend(late_defensive_candidates(ctx, build, identity));
-    ids.extend(
-        ctx.page
-            .into_iter()
-            .flat_map(|active| active.page.items.iter().map(|slot| slot.item.id)),
-    );
+    ids.extend(ctx.page.into_iter().flat_map(|active| {
+        active.page.items.iter().flat_map(|slot| {
+            std::iter::once(slot.item.id).chain(slot.alternatives.iter().map(|alt| alt.item.id))
+        })
+    }));
 
     ids.into_iter()
         .filter(|&id| {
@@ -1199,6 +1288,17 @@ fn compute_threat_match(
 ) -> ThreatEval {
     let mut hits: Vec<ThreatHit> = Vec::new();
     collect_defensive_matches(entry, ctx.threat, &mut hits);
+    if entry.id == GUARDIAN_ANGEL_ITEM
+        && params.slot == ItemSlot::Slot5
+        && ctx.threat.burst_ap >= 0.55
+        && !hits.iter().any(|h| h.need == ThreatNeed::AntiAd)
+    {
+        hits.push(ThreatHit {
+            need: ThreatNeed::Revive,
+            score: ctx.threat.burst_ap * 0.52,
+            label: "Anti-burst",
+        });
+    }
     collect_offensive_matches(
         entry,
         ctx.threat,
@@ -1206,12 +1306,20 @@ fn compute_threat_match(
         params.is_boots,
         &mut hits,
     );
+    let covered_factor = if entry.id == JAKSHO_ITEM
+        && build.bonus_resists >= 40.0
+        && build.owned_durability_share < BRUISER_DURABILITY_SHARE
+    {
+        build.covered_factor.max(JAKSHO_MULTIPLIER_COVERED)
+    } else {
+        build.covered_factor
+    };
     for hit in &mut hits {
         if hit.need == ThreatNeed::AntiHeal && ctx.allies.anti_heal_covered {
             hit.score *= COVERED_ANTI_HEAL;
         }
         if build.covered.contains(&hit.need) {
-            hit.score *= build.covered_factor;
+            hit.score *= covered_factor;
         }
     }
 
