@@ -509,6 +509,7 @@ mod tests {
             back_window: None,
             spike_ready: false,
             skill_up: None,
+            focus: None,
         }
     }
 

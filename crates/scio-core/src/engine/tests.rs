@@ -4921,3 +4921,373 @@ fn explicit_page_alternative_commit_triggers_in_progress() -> Result<(), CoreErr
     );
     Ok(())
 }
+
+mod focus_tests {
+    use std::collections::BTreeMap;
+
+    use super::{
+        BackBasket, BasketItem, CoreError, EloBracket, EnemyThreatProfile, GameMode, InGameState,
+        ObjectiveTimerSnapshot, PurchaseKind, SittingComponentKind, SittingComponentRecommendation,
+        SkillKey, evaluate_match, fixture_db, make_in_game, meta_query_for_match,
+    };
+    use crate::config::OverlayWidget;
+    use crate::data::types::DamageProfile;
+    use crate::engine::MatchDecision;
+    use crate::engine::focus::{
+        FOCUS_HOLD_SEC, FocusCue, FocusPriority, pick_focus, stabilize_focus,
+    };
+    use crate::engine::gold::TeamGoldSummary;
+    use crate::engine::items::ItemizationAdvice;
+    use crate::engine::tempo::BackWindow;
+    use crate::engine::threat::EnemyThreatSummary;
+    use crate::meta::types::{ItemSlot, MetaBuildData};
+    use crate::state::{
+        ActiveTimerKind, ActiveTimerSnapshot, EnemySpike, EnemySpikeAlert, EnemySpikeEffect,
+    };
+
+    fn empty_decision() -> MatchDecision {
+        MatchDecision {
+            gold: TeamGoldSummary {
+                allies_equipped_gold: 0,
+                enemies_equipped_gold: 0,
+                team_gold_diff: 0,
+                lane_diff: None,
+                players: Vec::new(),
+            },
+            threat: EnemyThreatProfile::default(),
+            itemization: ItemizationAdvice {
+                target_slot: ItemSlot::Slot1,
+                planned_item: None,
+                recommended_items: Vec::new(),
+                boots_recommendation: None,
+                boots_candidates: Vec::new(),
+                boots_due: false,
+                sitting_components: Vec::new(),
+                sell_advice: None,
+                combat_summary: None,
+            },
+            component_order: None,
+            back_basket: None,
+            enemy_summoners: Vec::new(),
+            skill_priority: Vec::new(),
+            skill_order: Vec::new(),
+            mayhem_advice: None,
+            build_pages: Vec::new(),
+            active_page_id: None,
+            target_item_id: None,
+            back_window: None,
+            spike_ready: false,
+            skill_up: None,
+            focus: None,
+        }
+    }
+
+    fn cue(
+        widget: OverlayWidget,
+        priority: FocusPriority,
+        text_key: &str,
+        expires_at_sec: u32,
+    ) -> FocusCue {
+        FocusCue {
+            widget,
+            priority,
+            text_key: text_key.to_owned(),
+            args: BTreeMap::new(),
+            expires_at_sec,
+        }
+    }
+
+    fn sample_basket() -> BackBasket {
+        BackBasket {
+            target_item_id: 3118,
+            target_name: String::from("Malignité"),
+            starting_gold: 1450,
+            spent_gold: 1200,
+            remaining_gold: 250,
+            free_slots_before: 2,
+            free_slots_after: 1,
+            items: vec![BasketItem {
+                item_id: 3802,
+                name: String::from("Chapitre perdu"),
+                cost: 1200,
+                kind: PurchaseKind::EpicComponent,
+                slot_delta: 1,
+                reason: String::new(),
+            }],
+        }
+    }
+
+    fn anti_heal_sitting() -> SittingComponentRecommendation {
+        SittingComponentRecommendation {
+            kind: SittingComponentKind::AntiHeal,
+            item_id: 3916,
+            name: String::from("Orbe de l'oubli"),
+            remaining_cost: 800,
+            priority: 1.0,
+            short_reason: String::new(),
+            upgrades_into: None,
+        }
+    }
+
+    fn assert_focus(
+        decision: &MatchDecision,
+        game: &InGameState,
+        expected: (OverlayWidget, FocusPriority, &str),
+    ) -> Result<FocusCue, CoreError> {
+        let got = pick_focus(decision, game).ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!((got.widget, got.priority, got.text_key.as_str()), expected);
+        Ok(got)
+    }
+
+    #[test]
+    fn focus_lower_tiers_escalate_to_spike() -> Result<(), CoreError> {
+        let mut game = make_in_game("Ahri", 900, 1450, 2, Vec::new());
+        game.at_fountain = false;
+        let mut decision = empty_decision();
+        assert_eq!(pick_focus(&decision, &game), None);
+
+        decision.skill_up = Some(SkillKey::W);
+        let _ = assert_focus(
+            &decision,
+            &game,
+            (OverlayWidget::Items, FocusPriority::Other, "focus.skillUp"),
+        )?;
+
+        decision
+            .itemization
+            .sitting_components
+            .push(anti_heal_sitting());
+        let _ = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Items,
+                FocusPriority::ItemThreat,
+                "focus.antiHeal",
+            ),
+        )?;
+
+        decision.spike_ready = true;
+        decision.back_basket = Some(sample_basket());
+        let _ = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Items,
+                FocusPriority::SpikeOrBack,
+                "focus.backSpike",
+            ),
+        )?;
+
+        game.at_fountain = true;
+        let _ = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Items,
+                FocusPriority::SpikeOrBack,
+                "focus.buySpike",
+            ),
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn focus_objective_and_danger_preempt_spike() -> Result<(), CoreError> {
+        let mut game = make_in_game("Ahri", 900, 1450, 2, Vec::new());
+        let mut decision = empty_decision();
+        decision.spike_ready = true;
+        decision.back_basket = Some(sample_basket());
+        decision.back_window = Some(BackWindow {
+            item_id: 3802,
+            item_name: String::from("Chapitre perdu"),
+            objective: String::from("Baron Nashor"),
+            seconds: 50,
+        });
+
+        let obj = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Items,
+                FocusPriority::ObjectiveWindow,
+                "focus.backObjective",
+            ),
+        )?;
+        assert_eq!(obj.args.get("objective").map(String::as_str), Some("Baron"));
+        assert_eq!(obj.args.get("seconds").map(String::as_str), Some("50"));
+
+        game.spike_alerts.push(EnemySpikeAlert {
+            champion: String::from("Syndra"),
+            spike: EnemySpike::Item {
+                item_id: 3157,
+                name: String::from("Sablier de Zhonya"),
+                effect: EnemySpikeEffect::Stasis,
+            },
+            expires_at_sec: 912,
+        });
+        let danger = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::GoldDiff,
+                FocusPriority::ImmediateDanger,
+                "focus.enemyItemSpike",
+            ),
+        )?;
+        assert_eq!(danger.expires_at_sec, 900 + FOCUS_HOLD_SEC);
+        Ok(())
+    }
+
+    #[test]
+    fn focus_immediate_danger_covers_enemy_buff_and_combat_threat() -> Result<(), CoreError> {
+        let mut game = make_in_game("Ahri", 1200, 500, 2, Vec::new());
+        game.objectives.push(ObjectiveTimerSnapshot {
+            name: String::from("Dragon infernal"),
+            seconds_until_spawn: 45,
+            status: String::from("Respawn"),
+        });
+        let mut decision = empty_decision();
+
+        let obj = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(obj.priority, FocusPriority::ObjectiveWindow);
+        assert_eq!(obj.widget, OverlayWidget::Objectives);
+        assert_eq!(obj.text_key, "focus.objectiveSoon");
+
+        game.active_timers.push(ActiveTimerSnapshot {
+            kind: ActiveTimerKind::Baron,
+            label: String::from("Baron"),
+            favors_ally: false,
+            seconds_remaining: 95,
+        });
+        let buff = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(buff.priority, FocusPriority::ImmediateDanger);
+        assert_eq!(buff.widget, OverlayWidget::Objectives);
+        assert_eq!(buff.text_key, "focus.enemyBuff");
+
+        game.active_timers.clear();
+        game.in_combat = true;
+        decision.threat.primary_threat = Some(EnemyThreatSummary {
+            champion: String::from("Syndra"),
+            role: String::from("MID"),
+            level: 12,
+            kills: 6,
+            deaths: 1,
+            assists: 3,
+            equipped_gold: 7150,
+            threat_score: 0.78,
+            threat_weight: 0.45,
+            damage_profile: DamageProfile {
+                physical: 0.05,
+                magic: 0.90,
+                true_dmg: 0.05,
+            },
+            tags: vec![String::from("Burst AP")],
+        });
+        let combat = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(combat.priority, FocusPriority::ImmediateDanger);
+        assert_eq!(combat.widget, OverlayWidget::GoldDiff);
+        assert_eq!(combat.text_key, "focus.combatThreat");
+        Ok(())
+    }
+
+    #[test]
+    fn focus_stabilize_prevents_flicker_and_allows_preemption() -> Result<(), CoreError> {
+        let active = cue(
+            OverlayWidget::Items,
+            FocusPriority::SpikeOrBack,
+            "focus.backSpike",
+            105,
+        );
+        let lower = cue(
+            OverlayWidget::Items,
+            FocusPriority::ItemThreat,
+            "focus.antiHeal",
+            107,
+        );
+        let same_prio_other = cue(
+            OverlayWidget::Items,
+            FocusPriority::SpikeOrBack,
+            "focus.buySpike",
+            107,
+        );
+        let higher = cue(
+            OverlayWidget::Objectives,
+            FocusPriority::ObjectiveWindow,
+            "focus.objectiveSoon",
+            107,
+        );
+
+        let held_lower = stabilize_focus(Some(&active), Some(lower.clone()), 102)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(held_lower.text_key, "focus.backSpike");
+        assert_eq!(held_lower.expires_at_sec, 105);
+
+        let held_same = stabilize_focus(Some(&active), Some(same_prio_other), 103)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(held_same.text_key, "focus.backSpike");
+
+        let held_none =
+            stabilize_focus(Some(&active), None, 104).ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(held_none.text_key, "focus.backSpike");
+
+        let preempted = stabilize_focus(Some(&active), Some(higher), 102)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(preempted.priority, FocusPriority::ObjectiveWindow);
+        assert_eq!(preempted.text_key, "focus.objectiveSoon");
+
+        let expired = stabilize_focus(Some(&active), Some(lower), 105)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(expired.text_key, "focus.antiHeal");
+        assert_eq!(expired.expires_at_sec, 107);
+
+        assert_eq!(stabilize_focus(Some(&active), None, 105), None);
+
+        let rewound = stabilize_focus(
+            Some(&active),
+            Some(cue(
+                OverlayWidget::Items,
+                FocusPriority::Other,
+                "focus.skillUp",
+                15,
+            )),
+            10,
+        )
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(rewound.text_key, "focus.skillUp");
+        Ok(())
+    }
+
+    #[test]
+    fn evaluate_match_populates_focus_field() -> Result<(), CoreError> {
+        let db = fixture_db()?;
+        let mut game: InGameState = make_in_game("Ahri", 860, 500, 2, Vec::new());
+        game.objectives.push(ObjectiveTimerSnapshot {
+            name: String::from("Héraut de la Faille"),
+            seconds_until_spawn: 40,
+            status: String::from("Respawn"),
+        });
+        let query = meta_query_for_match(
+            &game,
+            GameMode::RankedSolo,
+            String::from("15.1.1"),
+            EloBracket::EmeraldPlus,
+            &db,
+        );
+        let decision = evaluate_match(
+            &game,
+            GameMode::RankedSolo,
+            &db,
+            &MetaBuildData::empty_for(&query),
+        );
+        let focus = decision.focus.ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(focus.widget, OverlayWidget::Objectives);
+        assert_eq!(focus.priority, FocusPriority::ObjectiveWindow);
+        assert_eq!(focus.text_key, "focus.objectiveSoon");
+        assert_eq!(
+            focus.args.get("objective").map(String::as_str),
+            Some("Héraut")
+        );
+        Ok(())
+    }
+}

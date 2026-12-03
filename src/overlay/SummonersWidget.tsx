@@ -17,8 +17,10 @@ import {
   copyButtonLabel,
   copyTimersText,
   FLASH_REMINDER_SEC,
+  type FocusCue,
   flashTarget,
   isFlashSpell,
+  soonestFlashCue,
   type TimerControls,
   useSummonerTimers,
 } from "./summoner-timers";
@@ -31,6 +33,7 @@ interface SummonersWidgetProps {
   readonly expanded: boolean;
   readonly soundAlerts: boolean;
   readonly onQuickAction: () => void;
+  readonly onFlashCue: (cue: FocusCue | null) => void;
 }
 
 function SpellButton(props: {
@@ -205,6 +208,13 @@ export function SummonersWidget(props: SummonersWidgetProps): JSX.Element {
   const enemies = (): readonly EnemySummonerCooldowns[] => props.decision?.enemySummoners ?? [];
   const copyPayload = (): string =>
     copyTimersText(enemies(), controls.remainingFor, props.game.gameTimeSec);
+
+  createEffect(() => {
+    props.onFlashCue(soonestFlashCue(enemies(), controls.remainingFor, props.game.gameTimeSec));
+  });
+  onCleanup(() => {
+    props.onFlashCue(null);
+  });
 
   onMount(() => {
     const unlisten = subscribeFlashTimer((roleIndex) => {
