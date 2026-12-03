@@ -31,7 +31,7 @@ export function BuildRow(props: {
   readonly children: () => JSX.Element;
 }): JSX.Element {
   return (
-    <div class="grid grid-cols-[124px_minmax(0,1fr)] items-center">
+    <div class="grid grid-cols-[104px_minmax(0,1fr)] items-center">
       <span class="scio-label">{props.label}</span>
       {props.children()}
     </div>
@@ -141,7 +141,7 @@ function CoreItem(props: { readonly slot: PageSlot }): JSX.Element {
         </span>
       </Show>
       <div class="min-w-0">
-        <p class="truncate text-xs leading-tight font-semibold">{props.slot.item.name}</p>
+        <p class="line-clamp-2 text-xs leading-tight font-semibold">{props.slot.item.name}</p>
         <Gold amount={props.slot.item.totalGold} />
       </div>
     </div>
@@ -150,12 +150,12 @@ function CoreItem(props: { readonly slot: PageSlot }): JSX.Element {
 
 export function CoreRow(props: { readonly slots: readonly PageSlot[] }): JSX.Element {
   return (
-    <div class="flex min-w-0 items-center gap-2">
+    <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
       <For each={props.slots}>
         {(slot, idx) => (
           <>
             <Show when={idx() > 0}>
-              <Icon name="chevronRight" size={14} class="shrink-0 text-muted" />
+              <Icon name="chevronRight" size={14} class="text-muted" />
             </Show>
             <CoreItem slot={slot} />
           </>

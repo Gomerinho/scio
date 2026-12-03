@@ -7,6 +7,7 @@ import type { PageAlternative } from "../shared/meta-types";
 import type { BuildPage, ChampSelectBundle, FlashKey, ResolvedItemRef } from "../shared/types";
 import { BuildRow, CoreRow, LaterRow, SituationRow, StarterLine } from "./BuildRows";
 import { SkillRow } from "./BuildSkills";
+import { WhyLine } from "./WhyLine";
 
 const CORE_COUNT = 3;
 const SITUATION_MAX = 4;
@@ -46,6 +47,15 @@ function PagePills(props: {
       )}
     </For>
   );
+}
+
+function insightLine(page: BuildPage): string | null {
+  const { style, pros, cons } = page.insight;
+  const reasons = [...pros.slice(0, 2), ...cons.slice(0, 1).map((con) => `${t("mais")} ${con.charAt(0).toLowerCase()}${con.slice(1)}`)];
+  if (style === "") {
+    return reasons.length === 0 ? null : reasons.join(" · ");
+  }
+  return reasons.length === 0 ? style : `${style} : ${reasons.join(" · ")}`;
 }
 
 function situationalAlternatives(page: BuildPage): readonly PageAlternative[] {
@@ -88,7 +98,7 @@ function PageRows(props: {
         <BuildRow label={t("Situation")}>{() => <SituationRow alternatives={situation()} />}</BuildRow>
       </Show>
       <Show when={meta().skillPriority.length > 0}>
-        <BuildRow label={t("Compétences")}>
+        <BuildRow label={t("Priorité")}>
           {() => <SkillRow priority={meta().skillPriority} order={meta().skillOrder.slice(0, 18)} />}
         </BuildRow>
       </Show>
@@ -110,6 +120,9 @@ export function BuildCard(props: {
         <span class="scio-label mr-0.5 text-base-content/70">{t("Build")}</span>
         <PagePills pages={props.bundle.buildPages} activeId={page()?.id} onSelectPage={props.onSelectPage} />
       </div>
+      <Show when={props.bundle.buildPages.length > 1 ? page() : null}>
+        {(active) => <Show when={insightLine(active())}>{(text) => <WhyLine text={text()} />}</Show>}
+      </Show>
       <Show when={page()}>
         {(active) => (
           <PageRows page={active()} bundle={props.bundle} flashKey={props.flashKey} onSetFlashKey={props.onSetFlashKey} />

@@ -7,6 +7,7 @@ import { championIconUrl, roleIconUrl } from "../shared/icons";
 import { findWinRate } from "../shared/memory";
 import type { PoolSuggestion, StatGroup } from "../shared/memory-types";
 import type { ChampionPoolConfig, PoolRoleKey } from "../shared/types";
+import { SegmentedControl } from "../shared/SegmentedControl";
 import { HistorySync } from "./PoolHistorySync";
 
 const ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
@@ -27,27 +28,12 @@ function PoolHeaderTabs(props: {
   return (
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="scio-label">{t("Ton champion pool")}</h2>
-      <div class="flex gap-1">
-        <For each={ROLES}>
-          {(entry) => (
-            <button
-              type="button"
-              class="flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors"
-              classList={{
-                "bg-base-300 text-base-content ring-1 ring-frame ring-inset": props.role === entry,
-                "text-base-content/70 hover:text-base-content": props.role !== entry,
-              }}
-              onClick={() => {
-                props.onSelectRole(entry);
-              }}
-            >
-              <img src={roleIconUrl(entry)} alt="" class="h-4 w-4" draggable={false} />
-              {formatRoleLabel(entry)}
-              <span class="text-[10px] text-muted tabular-nums">{props.pool[entry].length}</span>
-            </button>
-          )}
-        </For>
-      </div>
+      <SegmentedControl
+        ariaLabel={t("Rôle")}
+        value={props.role}
+        segments={ROLES.map((role) => ({ id: role, label: formatRoleLabel(role), iconUrl: roleIconUrl(role), count: props.pool[role].length }))}
+        onChange={props.onSelectRole}
+      />
     </div>
   );
 }
@@ -64,7 +50,7 @@ function PoolChips(props: {
       fallback={
         <p class="text-xs text-base-content/60">
           Aucun champion configuré pour {formatRoleLabel(props.role)}. Ils seront mis en avant
-          dans l&apos;onglet Counters de Champ Select.
+          dans l&apos;onglet Draft de Champ Select.
         </p>
       }
     >

@@ -199,6 +199,7 @@ mod tests {
             total_gold: 900,
         };
         let game = InGameState {
+            rune_perk_ids: Vec::new(),
             game_time_sec: 720,
             active_champion: String::from("Jinx"),
             current_gold: 1000,

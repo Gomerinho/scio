@@ -437,6 +437,7 @@ fn build_in_game(case: &GoldenCase, db: &PatchDatabase) -> TestResult<InGameStat
     let free_item_slots =
         u8::try_from(6_usize.saturating_sub(case.player.items.len())).unwrap_or(0);
     Ok(InGameState {
+        rune_perk_ids: Vec::new(),
         game_time_sec: case.minute.saturating_mul(60),
         active_champion: case.player.champion.clone(),
         current_gold: case.gold,

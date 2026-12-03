@@ -60,7 +60,7 @@ export function ImportButton(props: {
         <div class="fixed inset-0 z-30" onClick={() => { setOpen(false); }} />
         <div
           role="menu"
-          class="absolute right-0 bottom-full z-40 mb-2 w-64 rounded-xl border border-frame bg-base-300 p-1.5 shadow-lg"
+          class="absolute right-0 bottom-full z-40 mb-2 w-64 rounded-xl border border-frame bg-base-300 p-1.5"
         >
           <For each={props.actions}>
             {(action) => (

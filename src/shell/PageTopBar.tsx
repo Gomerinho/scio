@@ -1,8 +1,9 @@
 import { Show, type JSX } from "solid-js";
 
-import { ChampSelectTabs, isAramMode, type ChampSelectTab } from "../champ-select/ChampSelectView";
+import { champSelectSegments, visibleTab, type ChampSelectTab } from "../champ-select/tabs";
 import { formatModeLabel, formatPhaseLabel } from "../shared/format";
 import { t } from "../shared/i18n";
+import { SegmentedControl } from "../shared/SegmentedControl";
 import type { ScioStore } from "../shared/store";
 import type { ChampSelectBundle } from "../shared/types";
 import type { Page } from "./Rail";
@@ -38,19 +39,29 @@ export function PageTopBar(props: {
   readonly store: ScioStore;
   readonly tab: ChampSelectTab;
   readonly onSelectTab: (tab: ChampSelectTab) => void;
+  readonly onEditLayout: () => void;
 }): JSX.Element {
   const heading = (): { readonly title: string; readonly subtitle: string | null } => pageHeading(props.page, props.store);
   const bundle = (): ChampSelectBundle | null =>
-    props.page === "game" && props.store.snapshot().champSelect !== null && !isAramMode(props.store.snapshot().gameMode)
+    props.page === "game" && props.store.snapshot().champSelect !== null
       ? props.store.champSelectBundle()
       : null;
   return (
-    <TopBar title={heading().title} subtitle={heading().subtitle} store={props.store}>
+    <TopBar title={heading().title} subtitle={heading().subtitle} store={props.store} onEditLayout={props.onEditLayout}>
       {() => (
         <Show when={bundle()}>
-          {(current) => (
-            <ChampSelectTabs tab={props.tab} counterCount={current().counters.length} onSelectTab={props.onSelectTab} />
-          )}
+          {(current) => {
+            const segments = (): ReturnType<typeof champSelectSegments> =>
+              champSelectSegments(props.store.snapshot().gameMode, current(), props.store.draftCoach());
+            return (
+              <SegmentedControl
+                ariaLabel={t("Onglets de la sélection")}
+                segments={segments()}
+                value={visibleTab(segments(), props.tab)}
+                onChange={props.onSelectTab}
+              />
+            );
+          }}
         </Show>
       )}
     </TopBar>

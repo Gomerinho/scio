@@ -1,6 +1,6 @@
 import { Match, Switch, type JSX } from "solid-js";
 
-import type { ChampSelectTab } from "./champ-select/ChampSelectView";
+import type { ChampSelectTab } from "./champ-select/tabs";
 import { ExplorerPanel } from "./explorer/ExplorerPanel";
 import { HistoryView } from "./post-game/HistoryView";
 import type { Memory } from "./shared/memory";
@@ -17,6 +17,7 @@ export function PageContent(props: {
   readonly champSelectTab: ChampSelectTab;
   readonly runePageIdx: number;
   readonly onSelectRunePage: (idx: number) => void;
+  readonly onOpenPage: (page: Page) => void;
 }): JSX.Element {
   return (
     <Switch>
@@ -27,6 +28,7 @@ export function PageContent(props: {
           tab={props.champSelectTab}
           runePageIdx={props.runePageIdx}
           onSelectRunePage={props.onSelectRunePage}
+          onOpenPool={() => { props.onOpenPage("pool"); }}
         />
       </Match>
       <Match when={props.page === "explorer"}>

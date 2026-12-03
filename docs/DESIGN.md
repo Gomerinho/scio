@@ -192,6 +192,10 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
 - Sur un splash art :
   - un masque en dégradé fond l'image vers le centre ;
   - un voile ink-1, de 55 % sur les bords à 20 % au centre, garde le texte lisible.
+- Sur la page En partie :
+  - le splash de mon champion remplit sa colonne, sous un voile ink-0 vertical (35 % en haut, 94 % aux deux tiers, plein en bas) ;
+  - les adversaires sont des arts de chargement (`championLoadingUrl`), sous un voile ink-0 qui part de 30 % de la hauteur ;
+  - hors carries, l'art passe en gris à 85 % et à 50 % d'opacité.
 
 ## 8. Composants
 
@@ -221,15 +225,16 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
 
 - `tileClass(highlighted)` dans `src/champ-select/tile.ts` : rayon 10 px, ink-0 et trait, 12 px de marge horizontale et 8 px de marge verticale.
 - Mise en avant (champion de ton pool, champion actuel) : ink-3 et cadre, doublée d'un libellé `.scio-label` (« Ton pool », « Actuel »).
-- Seul style des listes de champions et des statistiques des onglets Counters et Draft coach, et des cartes « Banc ARAM » et « Équilibrage ARAM ». Portrait rond de 38 px, nom en 14 px semi-gras, métadonnées en 11 px texte 3 séparées par « · », pourcentage à droite.
+- Seul style des listes de champions et des statistiques de l'onglet Draft et de l'onglet « Banc ARAM ». Portrait rond de 38 px, nom en 14 px semi-gras, métadonnées en 11 px texte 3 séparées par « · », pourcentage à droite.
 
 ### Pills et segments
 
 - **Pill** : 28 px, ink-2, trait, texte 2, 12 px semi-gras. Active : ink-3, cadre, texte 1.
-- **Segment** : onglets d'une page, dans la barre du haut.
-  - Les pills sont regroupées dans un conteneur ink-1 tracé, avec 3 px de marge interne.
+- **Segment** : composant unique `src/shared/SegmentedControl.tsx` (`role="tablist"`) pour tout choix exclusif : onglets d'une page dans la barre du haut, rôles du pool, Faille/ARAM des stats perso et du Disposer, pages de build.
+  - Les pills de 28 px (13 px semi-gras) sont regroupées dans un conteneur ink-1 tracé, avec 3 px de marge interne.
   - L'onglet actif passe en ink-3 avec un liseré intérieur cadre.
-  - Les compteurs sont en texte 3, en chiffres tabulaires.
+  - Icône de 16 px facultative à gauche (rôle). Compteur facultatif en texte 3, en chiffres tabulaires. Le `title` porte l'indication (« WR · joué »).
+  - Pages de build : segment « nom · WR », affiché seulement s'il existe plus d'une page.
 
 ### Interrupteur et touches
 
@@ -239,7 +244,7 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
 ### Barre « À importer »
 
 - Composant `src/shell/ImportBar.tsx`, 62 px, ink-1, trait en haut, entre le contenu et la barre de débogage. Elle n'existe que sur la page Partie en Champ Select, quand un build est chargé.
-- Gauche : le libellé `.scio-label`, puis les trois éléments à importer, chacun précédé d'un ✓ (icône `check`, success) quand il est déjà importé :
+- Gauche : le libellé `.scio-label` (masqué sous 1024 px, comme les noms des sorts), puis les trois éléments à importer, chacun précédé d'un ✓ (icône `check`, success) quand il est déjà importé :
   - les runes : keystone rond de 30 px, son nom, « Domination · Sorcellerie » ;
   - le set d'objets : icône et nom de la page ;
   - les sorts : deux icônes et `<kbd>D</kbd>` `<kbd>F</kbd>` avec leur nom.
@@ -247,22 +252,49 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
   - Partie principale : fond signal, icône `download`, enchaîne runes, set d'objets, sorts.
   - Chevron : ouvre au-dessus du bouton un menu « Importer les runes / le set d'objets / les sorts » et la mention « Import uniquement sur ton clic, conforme aux règles Riot ». Échap ou un clic à côté le ferme.
 - Les cartes n'ont plus de bouton d'import.
+- La coche ✓ occupe toujours sa place de 14 px : un import ne décale rien.
 
 ### Héros du Champ Select
 
 - Carte 14 px : splash de mon champion à gauche et du vis-à-vis à droite (masque en dégradé), noms en `font-display` qui rétrécissent selon la longueur, pill de rôle (un vrai `<select>`) et « Vis-à-vis » + pill « Changer ».
 - Centre : « Victoire du matchup » avec le nombre de parties et le rang si le matchup est connu, sinon « Victoire de <champion> ». Aucune jauge inventée.
-- Dessous, la bande des équipes : alliés de 30 px (le joueur cerclé de blanc), bans de 22 px en gris à 40 %, ennemis cliquables (le vis-à-vis cerclé en error, `aria-pressed`). En ARAM : alliés et banc compact, sans vis-à-vis ni rôle. Le détail du banc (dégâts infligés et subis, ce qu'apporte chaque champion, victoire) reste visible dans la carte « Banc ARAM », sous le build et les runes : le survol ne porte jamais seul une information.
+- Dessous, la bande des équipes : alliés de 30 px (le joueur cerclé de blanc), bans de 22 px en gris à 40 %, ennemis cliquables (le vis-à-vis cerclé en error, `aria-pressed`). En ARAM : alliés et banc compact (victoire en pastille de 10 px sous chaque portrait), sans vis-à-vis ni rôle. La colonne droite du héros affiche « Équilibrage ARAM » : six valeurs (Infligés, Subis, Soins, Boucliers, Hâte, Hâte invoc.) en success, error ou neutre. Le détail du banc (dégâts infligés et subis, ce qu'apporte chaque champion) vit dans l'onglet « Banc ARAM » : le survol ne porte jamais seul une information.
+
+### Onglets du Champ Select
+
+- `src/champ-select/tabs.ts` décide des onglets selon le mode. Faille : « Build & runes » et « Draft » (compteur : counters). ARAM : « Build & runes » et « Banc ARAM » (compteur : banc). Mayhem : ajoute « Augments ».
+- **Build & runes** : carte Build et carte Runes côte à côte, même hauteur, sans défilement à 1120×740.
+  - Build : rangées Départ, Cœur, Ensuite, Situation, Priorité (étiquettes de 104 px). Le cœur garde ses noms sur deux lignes. « Priorité » montre l'ordre des sorts puis « Niv. 1–3 » en trois touches de 22 px.
+  - Avec plusieurs pages de build, une ligne « pourquoi » (`WhyLine`) résume la page : style, deux atouts, une limite.
+  - Pills de runes : keystone et icône de 14 px du style secondaire, pour distinguer deux pages au même keystone.
+- **Draft** : une carte « Besoins de ton équipe » (pills, puis bans suggérés sous un trait), puis une carte « Meilleurs picks contre <vis-à-vis> » : ton pool en tête, puis « Counters méta » sans doublon du pool. Pool vide : « Configurer ton pool » ouvre la page Pool.
 
 ### Arbre de runes
 
 - `src/champ-select/RuneTrees.tsx` : l'arbre complet des deux styles de la page. Keystones de 40 px, lignes de 28 px, secondaire de 25 px, fragments de 18 px.
 - Sélection en couleur avec un anneau, le reste en gris à 22 %.
-- Sous l'arbre, une ligne « pourquoi » (marqueur signal) puis « Note sur <vis-à-vis> » qui ouvre l'éditeur de note (280 caractères) et, s'il existe, « Ton bilan xV – yD ».
+- Sous l'arbre, une ligne « pourquoi » (marqueur signal). Le pied de carte, collé en bas, montre l'aperçu de la note (une ligne, texte 1) ou « Note sur <vis-à-vis> », et « Ton bilan xV – yD » s'il existe.
+- Un clic sur le pied ouvre l'éditeur (280 caractères) dans un popover ink-2 cadré au-dessus du pied : les runes restent visibles. L'aperçu suit la saisie.
+
+### Page En partie
+
+- La page occupe toute la zone de contenu (marges négatives de `main`) : colonne champion de 330 px (250 px sous `lg`), puis un volet droit qui défile seul.
+- **Colonne champion** (`ChampionColumn`) : splash, « Niv. N · Rôle » en `scio-label`, nom en `font-display` de 56 px au plus, qui rétrécit selon la longueur. En bas, la page de runes compacte :
+  - keystone de 52 px (40 px sous `lg`), nom en `font-display`, effet en texte 2 ;
+  - trois runes principales, un trait, puis deux secondaires ; chaque case a une icône de 30 px, le nom (12 px, semi-gras) puis l'effet (texte 2), masqué sous `lg` pour garder la page compacte. Un effet inconnu n'est pas affiché (`runeEffect`).
+- **Bande adverse** (`EnemyBand`) : les deux plus grosses menaces d'abord (« Carry 1 », « Carry 2 » en badge blanc), en couleur, avec jusqu'à deux counters de 32 px. Les autres sont plus étroits, en gris, avec un counter de 26 px. Sous le nom (dès `lg`) : le premier tag, suivi de l'or équipé pour les carries seulement. La sous-ligne et la rangée de counters gardent une hauteur fixe, pour que les noms restent alignés d'une tuile à l'autre. Dessous : Armure, Résist. magique, Soins en barres blanches sur ink-3, avec un mot (Faible, Moyenne, Élevée).
+- **Ton build** (`BuildList`) : la page active du haut vers le bas. Les items possédés sont des lignes compactes à 45 %, cochées. Les autres ont une icône de 40 px, l'or cumulé restant en or et « ≈ N min » au rythme actuel. L'item cible porte un anneau signal ; un clic change la cible.
+  - Si la recommandation diffère du prochain item de la page, une ligne l'explique sous l'item : « Au lieu de X : raison » avec l'icône de X barrée d'un signe interdit (error) quand elle le remplace, « Avant X : raison » quand elle remonte un item déjà prévu.
+- **Compétences** (`SkillsBlock`) : Q W E R en `font-display`, cinq traits par sort (trois pour R), pleins en blanc. Dessous, les sept prochaines montées calculées sur les rangs réels : la première en case blanche, R en or.
+- **Face à X** (`LaneOpponent`) : sous les compétences, seulement sur la Faille quand le vis-à-vis est connu. Il ne reprend rien de l'overlay ni du Tab (pas d'écart d'or, pas de sorts d'invocateur) :
+  - sa rune clé (icône de 28 px, nom, effet) et son arbre secondaire (22 px), retrouvés par leur nom ;
+  - deux chiffres en `font-display` de 20 px : le taux de victoire méta du duel, puis ton bilan perso « V – D ». Un chiffre absent n'est pas affiché ;
+  - ta note de matchup, éditable toute la partie : texte 2 sans cadre, fond panel au focus, enregistrée à la sortie du champ. Elle remplace la bannière d'ouverture de la page.
+- **Mayhem** : un segment « Partie » | « Augments ». Augments montre le widget des offres puis le classement, sans défilement imbriqué.
 
 ### Toasts
 
-- **Position** : en bas à droite du contenu, trois au plus, le plus récent en bas.
+- **Position** : en haut à droite du contenu (14 px du haut, 20 px de la droite), trois au plus, le plus récent en bas. Ils ne couvrent jamais la barre « À importer » ni les actions du bas.
 - **Rendu** : carte ink-2 avec cadre et rayon de 10 px. Elle contient une icône de 14 px, un texte de 13 px, une action éventuelle (« Ouvrir ») et un bouton fermer.
 
 | Ton | Icône et couleur | Durée | Rôle ARIA |
@@ -289,8 +321,7 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
 
 ### Écrans longs
 
-- **En partie** : la page remplit la zone (`h-full`). L'en-tête et le tableau des scores (lignes de 36 px) restent fixes, la colonne de droite défile dans sa propre ligne de grille bornée (`grid-rows-[minmax(0,1fr)]`, `min-h-0`, `overflow-y-auto`, plancher `min-h-64`). Un titre de panneau ne passe jamais à la ligne : l'indication s'abrège.
-- **En partie Mayhem** : le widget des offres reste fixe sous l'en-tête. Le classement des augments passe sous le tableau des scores, dans la colonne de gauche qui défile seule.
+- **En partie** : la grille remplit la zone (`grid-rows-[minmax(0,1fr)]`). La colonne champion reste fixe ; le volet droit défile seul (`min-h-0`, `overflow-y-auto`). Aucun tableau des scores : il est déjà dans le jeu (Tab) et l'overlay.
 - **Disposer** : le canevas garde le rapport 16:9 de l'écran de jeu et se met à l'échelle de la largeur disponible (`ScaledStage`, 1280×720). Les coordonnées enregistrées restent des pourcentages ; la fenêtre d'overlay ne change pas.
 - **Réglages** : sections en `.scio-panel`, deux colonnes. Les réglages valables pour toute l'application ne vivent plus sur la page Overlay.
 - **Boutons dans une carte** : secondaires (`btn-neutral`, trait `frame`). Le bouton principal plein est réservé à l'action unique de l'écran.
@@ -328,8 +359,9 @@ Le chiffre reste toujours affiché.
   - le titre de la page en `.scio-label` texte 1 ;
   - le sous-titre en 13 px texte 3 (mode · patch) ;
   - les onglets de la page en segment ;
-  - à droite, les contrôles de l'overlay : interrupteur « Overlay » avec sa touche, puis les boutons-icônes Interactif et Disposer.
+  - à droite, les contrôles de l'overlay : interrupteur « Overlay » avec sa touche, puis les boutons-icônes Interactif et Disposer. Disposer ouvre la page Overlay, sauf en partie sur la page Partie, où l'overlay en jeu se dispose sur place.
 - **Contenu** : il défile à l'intérieur de sa zone, et les bannières s'affichent en tête. La grille de la coque porte `grid-rows-1` : sans cette ligne bornée à la fenêtre, une page longue fait défiler toute la fenêtre et pousse Réglages hors du rail.
+- **Barres de défilement** : 6 px, rail transparent, pouce en trait, cadre au survol de la zone, texte 3 au survol du pouce. Jamais dans la fenêtre d'overlay.
 - **Barre d'action** (62 px, ink-1) : seulement sur un écran qui importe. Elle contient le libellé « À importer », ce qui sera importé, et le bouton principal.
 
 | Page | Icône | Contenu |

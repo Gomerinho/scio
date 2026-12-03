@@ -130,7 +130,7 @@ export function SittingHint(props: {
   );
 }
 
-export function sellTiming(sale: SellAdvice): string {
+function sellTiming(sale: SellAdvice): string {
   if (sale.replacement === null) {
     return `+${compactGold(sale.sellGold)} et un emplacement libre`;
   }

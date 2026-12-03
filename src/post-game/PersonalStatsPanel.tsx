@@ -3,6 +3,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import { PanelHeader } from "../in-game/Panel";
 import { formatGamesCount, formatWinRatio } from "../shared/format";
 import { t } from "../shared/i18n";
+import { SegmentedControl, type Segment } from "../shared/SegmentedControl";
 import type { PersonalStats, PlanStats, StatGroup, WinRate } from "../shared/memory-types";
 
 const MAX_ROWS = 8;
@@ -65,27 +66,7 @@ function StatListView(props: { readonly list: StatList }): JSX.Element {
   );
 }
 
-function ModeToggle(props: { readonly mode: StatMode; readonly onSelect: (mode: StatMode) => void }): JSX.Element {
-  return (
-    <div class="flex gap-1">
-      <For each={[["rift", "Faille"], ["aram", "ARAM"]] as const}>
-        {([id, label]) => (
-          <button
-            type="button"
-            class="h-7 rounded-full px-3 text-xs font-semibold transition-colors"
-            classList={{
-              "bg-base-300 text-base-content ring-1 ring-frame ring-inset": props.mode === id,
-              "text-base-content/70 hover:text-base-content": props.mode !== id,
-            }}
-            onClick={() => { props.onSelect(id); }}
-          >
-            {label}
-          </button>
-        )}
-      </For>
-    </div>
-  );
-}
+const MODES: readonly Segment<StatMode>[] = [{ id: "rift", label: "Faille" }, { id: "aram", label: "ARAM" }];
 
 export function PersonalStatsPanel(props: { readonly stats: PersonalStats; readonly single?: boolean }): JSX.Element {
   const [mode, setMode] = createSignal<StatMode>("rift");
@@ -93,7 +74,7 @@ export function PersonalStatsPanel(props: { readonly stats: PersonalStats; reado
 
   return (
     <div class="scio-panel">
-      <PanelHeader title="Tes stats perso" aside={() => <ModeToggle mode={mode()} onSelect={(next) => { setMode(next); }} />} />
+      <PanelHeader title="Tes stats perso" aside={() => <SegmentedControl ariaLabel={t("Mode")} segments={MODES} value={mode()} onChange={(next) => { setMode(next); }} />} />
       <Show
         when={lists().length > 0}
         fallback={<p class="px-4 py-4 text-sm text-muted">Pas encore de parties enregistrées dans ce mode.</p>}

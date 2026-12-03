@@ -1,10 +1,10 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import type { SkillKey } from "../shared/types";
 
-const SKILL_ROWS: readonly SkillKey[] = ["Q", "W", "E", "R"];
-const LEVELS: readonly number[] = Array.from({ length: 18 }, (_, idx) => idx + 1);
+const OPENING_LEVELS = 3;
 
 function PriorityChips(props: { readonly priority: readonly SkillKey[] }): JSX.Element {
   return (
@@ -31,29 +31,12 @@ function PriorityChips(props: { readonly priority: readonly SkillKey[] }): JSX.E
   );
 }
 
-function LevelGrid(props: { readonly order: readonly SkillKey[] }): JSX.Element {
+function FirstLevels(props: { readonly order: readonly SkillKey[] }): JSX.Element {
   return (
-    <div class="grid gap-0.5" style={{ "grid-template-columns": "14px repeat(18, 15px)" }}>
-      <For each={SKILL_ROWS}>
-        {(row) => (
-          <>
-            <em class="grid h-3 place-items-center text-[10px] text-muted not-italic">{row}</em>
-            <For each={LEVELS}>
-              {(level) => (
-                <i
-                  class="grid h-3 place-items-center rounded-[3px] text-[8.5px] font-bold not-italic"
-                  classList={{
-                    "bg-base-300 text-transparent": props.order[level - 1] !== row,
-                    "bg-base-content/90 text-base-100": props.order[level - 1] === row && row !== "R",
-                    "bg-gold text-base-100": props.order[level - 1] === row && row === "R",
-                  }}
-                >
-                  {level}
-                </i>
-              )}
-            </For>
-          </>
-        )}
+    <div class="flex items-center gap-1.5" title={props.order.join(" ")}>
+      <span class="text-[11px] text-muted">{t("Niv. 1–3")}</span>
+      <For each={props.order.slice(0, OPENING_LEVELS)}>
+        {(key) => <b class="grid size-[22px] place-items-center rounded-[6px] border border-line bg-base-200 text-xs font-bold">{key}</b>}
       </For>
     </div>
   );
@@ -61,9 +44,11 @@ function LevelGrid(props: { readonly order: readonly SkillKey[] }): JSX.Element 
 
 export function SkillRow(props: { readonly priority: readonly SkillKey[]; readonly order: readonly SkillKey[] }): JSX.Element {
   return (
-    <div class="flex items-center gap-4">
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
       <PriorityChips priority={props.priority} />
-      <LevelGrid order={props.order} />
+      <Show when={props.order.length > 0}>
+        <FirstLevels order={props.order} />
+      </Show>
     </div>
   );
 }

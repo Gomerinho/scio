@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::data::types::normalize_lookup;
 use crate::meta::types::SkillKey;
 use crate::state::SkillRanks;
@@ -63,6 +65,46 @@ pub fn next_skill(
             from_priority(priority, paid, level)
         }
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillStep {
+    pub level: u8,
+    pub key: SkillKey,
+}
+
+const UPCOMING_STEPS: usize = 7;
+
+const fn bump(ranks: &mut SkillRanks, key: SkillKey) {
+    match key {
+        SkillKey::Q => ranks.q += 1,
+        SkillKey::W => ranks.w += 1,
+        SkillKey::E => ranks.e += 1,
+        SkillKey::R => ranks.r += 1,
+    }
+}
+
+#[must_use]
+pub fn upcoming_skills(
+    champion: &str,
+    level: u8,
+    ranks: SkillRanks,
+    order: &[SkillKey],
+    priority: &[SkillKey],
+) -> Vec<SkillStep> {
+    let mut ranks = ranks;
+    let mut steps = Vec::with_capacity(UPCOMING_STEPS);
+    for at in level.max(1)..=MAX_LEVEL {
+        while steps.len() < UPCOMING_STEPS {
+            let Some(key) = next_skill(champion, at, ranks, order, priority) else {
+                break;
+            };
+            bump(&mut ranks, key);
+            steps.push(SkillStep { level: at, key });
+        }
+    }
+    steps
 }
 
 fn from_order(order: &[SkillKey], earned: usize, paid: [u8; 4]) -> Option<SkillKey> {

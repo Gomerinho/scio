@@ -81,6 +81,61 @@ const RUNES: Readonly<Record<number, readonly [string, string]>> = {
   9923: ["Déluge de lames", "styles/domination/hailofblades/hailofblades.png"],
 };
 
+const RUNE_EFFECTS: Readonly<Record<number, string>> = {
+  8005: "3 attaques : la cible subit plus de dégâts",
+  8008: "Vitesse d'attaque croissante en combat",
+  8009: "Mana rendu en touchant un champion",
+  8010: "Force adaptative et soins en combat long",
+  8014: "Plus de dégâts sous 40 % PV",
+  8017: "Plus de dégâts contre plus de PV max",
+  8021: "Attaque chargée : soin et vitesse",
+  8105: "Vitesse hors combat par élimination",
+  8106: "Hâte de l'ultime par élimination",
+  8112: "3 coups en 3 s : dégâts bonus",
+  8126: "Dégâts bruts sur cible contrôlée",
+  8128: "Dégâts bonus sur cible à bas PV",
+  8135: "Or bonus par élimination unique",
+  8138: "Force adaptative par élimination",
+  8139: "Soin en touchant un champion",
+  8143: "Pénétration après un saut",
+  8210: "Hâte, puis délais réduits par élimination",
+  8214: "Dégâts ou bouclier à chaque sort",
+  8226: "Mana max et régénération",
+  8229: "Comète sur la cible d'un sort",
+  8230: "3 coups : vitesse de déplacement",
+  8233: "Force adaptative au-dessus de 70 % PV",
+  8234: "Vitesse de déplacement bonus",
+  8236: "Force adaptative croissante avec le temps",
+  8237: "Brûle la cible d'un sort",
+  8275: "Vitesse après un sort d'invocateur",
+  8299: "Plus de dégâts à bas PV",
+  8304: "Bottes gratuites à 12 min",
+  8321: "Rembourse une part des achats",
+  8345: "Biscuits : PV et mana",
+  8347: "Hâte des sorts d'invocateur et objets",
+  8351: "Ralentit après un contrôle",
+  8360: "Change de sort d'invocateur",
+  8369: "Or et dégâts en ouvrant le combat",
+  8401: "Dégâts quand tu reçois un bouclier",
+  8410: "Vitesse vers les ennemis contrôlés",
+  8429: "Résistances bonus après 12 min",
+  8437: "Dégâts et PV max en combat",
+  8439: "Résistances puis onde après un contrôle",
+  8444: "Soin après des dégâts d'un champion",
+  8446: "Dégâts bonus aux tourelles",
+  8451: "PV max croissants",
+  8453: "Soins et boucliers renforcés",
+  8463: "Soigne un allié sur cible ralentie",
+  8465: "Bouclier pour toi et un allié proche",
+  8473: "Réduit les dégâts du prochain combo",
+  9101: "Soin par élimination",
+  9103: "Vol de vie par cumul",
+  9104: "Vitesse d'attaque par cumul",
+  9105: "Hâte par cumul",
+  9111: "Soin et or par élimination",
+  9923: "Attaques rapides à l'engagement",
+};
+
 const SUMMONER_SPELLS: Readonly<Record<number, readonly [string, string]>> = {
   1: ["Purge", "SummonerBoost"],
   3: ["Fatigue", "SummonerExhaust"],
@@ -132,6 +187,16 @@ export function normalizeKey(value: string): string {
 
 export function runeName(id: number): string {
   return RUNES[id]?.[0] ?? `Rune #${String(id)}`;
+}
+
+export function runeEffect(id: number): string | null {
+  return RUNE_EFFECTS[id] ?? null;
+}
+
+export function runeIdByName(name: string): number | null {
+  const key = normalizeKey(name);
+  const match = Object.entries(RUNES).find(([, [label]]) => normalizeKey(label) === key);
+  return match === undefined ? null : Number(match[0]);
 }
 
 export function runeIconUrl(id: number): string | null {

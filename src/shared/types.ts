@@ -16,6 +16,7 @@ export type {
   ComponentOrderPlan,
   ComponentPriorityStep,
   DamageProfile,
+  EnemyCounters,
   EnemySummonerCooldowns,
   EnemyThreatProfile,
   EnemyThreatSummary,
@@ -25,6 +26,7 @@ export type {
   MayhemAugmentEvaluation,
   MayhemPickAdvice,
   OfferedCard,
+  PlannedItem,
   PlayerGoldBreakdown,
   PurchaseKind,
   ScoredItemRecommendation,
@@ -34,6 +36,7 @@ export type {
   SummonerSpellCooldown,
   TeamGoldSummary,
 } from "./decision-types";
+export type { WinRate } from "./memory-types";
 export type { AiConfig, AppConfig, ChampionPoolConfig, HotkeyConfig, ModeLayout, OverlayConfig, WidgetLayout } from "./config-types";
 export type {
   AdaptedRunePage,
@@ -205,6 +208,7 @@ export interface InGameState extends InGameTempo {
   readonly eventsSummary: MatchEventsSummary;
   readonly aramModifiers: AramModifiersSnapshot | null;
   readonly mayhem: MayhemStateSnapshot | null;
+  readonly runePerkIds: readonly number[];
 }
 
 export interface AppSnapshot {

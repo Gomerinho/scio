@@ -4,13 +4,13 @@ import { formatEloLabel, formatGamesExact, formatRoleLabel, formatWinRate } from
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { championSplashUrl, roleIconUrl } from "../shared/icons";
-import type { BenchPick, ChampSelectBundle, ChampSelectState, PoolRoleKey } from "../shared/types";
+import type { AramBalanceModifiers, BenchPick, ChampSelectBundle, ChampSelectState, PoolRoleKey } from "../shared/types";
+import { AramModifiers } from "./AramModifiers";
 import { PillSelect } from "./PillSelect";
 import { TeamStrip } from "./TeamStrip";
 
 const RIFT_ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
 const ROLE_OPTIONS = RIFT_ROLES.map((role) => ({ value: role, label: formatRoleLabel(role) }));
-const NAME_COLUMN_PX = 340;
 const NAME_GLYPH_EM = 0.72;
 const NAME_MAX_PX = 56;
 const WAITING = "En attente";
@@ -36,8 +36,8 @@ function matchupStat(cs: ChampSelectState, bundle: ChampSelectBundle | null): Ma
     : null;
 }
 
-function nameSize(name: string): number {
-  return Math.min(NAME_MAX_PX, Math.floor(NAME_COLUMN_PX / (Math.max(name.length, 1) * NAME_GLYPH_EM)));
+function nameSize(name: string): string {
+  return `min(${String(NAME_MAX_PX)}px, calc(100cqw / ${String(Math.max(name.length, 1) * NAME_GLYPH_EM)}))`;
 }
 
 function Splash(props: { readonly champion: string; readonly side: "me" | "foe" }): JSX.Element {
@@ -61,7 +61,7 @@ function ChampionName(props: { readonly name: string }): JSX.Element {
   return (
     <p
       class="font-display leading-[1.25] font-bold tracking-[-0.05em] whitespace-nowrap [text-shadow:0_2px_24px_rgb(0_0_0/0.55)]"
-      style={{ "font-size": `${String(nameSize(props.name))}px` }}
+      style={{ "font-size": nameSize(props.name) }}
     >
       {props.name}
     </p>
@@ -142,6 +142,7 @@ export function MatchupHero(props: {
   readonly opponent: string;
   readonly isAram: boolean;
   readonly bench: readonly BenchPick[];
+  readonly aramModifiers: AramBalanceModifiers | null;
   readonly onSelectOpponent: (championName: string | null) => void;
   readonly onSelectRole: (role: PoolRoleKey) => void;
 }): JSX.Element {
@@ -154,7 +155,7 @@ export function MatchupHero(props: {
           <Splash champion={props.opponent} side="foe" />
         </Show>
         <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgb(17_19_23/0.55),rgb(17_19_23/0.2)_30%,rgb(17_19_23/0.2)_70%,rgb(17_19_23/0.55))]" />
-        <div class="relative z-10 flex min-w-0 flex-col items-start gap-1.5">
+        <div class="relative z-10 flex min-w-0 flex-col items-start gap-1.5 @container">
           <ChampionName name={props.cs.localChampion} />
           <Show when={!props.isAram}>
             <RolePill role={props.activeRole} onSelectRole={props.onSelectRole} />
@@ -163,8 +164,8 @@ export function MatchupHero(props: {
         <div class="col-start-2">
           <Show when={matchupStat(props.cs, props.bundle)}>{(stat) => <HeroCenter stat={stat()} />}</Show>
         </div>
-        <Show when={!props.isAram}>
-          <div class="relative z-10 col-start-3 flex min-w-0 flex-col items-end gap-1.5">
+        <Show when={!props.isAram} fallback={<AramModifiers modifiers={props.aramModifiers} />}>
+          <div class="relative z-10 col-start-3 flex min-w-0 flex-col items-end gap-1.5 @container">
             <ChampionName name={props.opponent} />
             <div class="flex items-center gap-2.5">
               <span class="scio-label text-error">{t("Vis-à-vis")}</span>

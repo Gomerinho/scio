@@ -317,6 +317,8 @@ fn materialize_players(fixtures: &[PlayerFixture]) -> Vec<PlayerSnapshot> {
             let equipped_gold = items.iter().map(|it| it.total_gold).sum();
             let secondary_rune_tree = matches!(entry.champion, "Syndra" | "Nautilus")
                 .then(|| String::from("Inspiration"));
+            let keystone_rune =
+                (entry.champion == "Syndra").then(|| String::from("Comète arcanique"));
             PlayerSnapshot {
                 champion: String::from(entry.champion),
                 team: String::from(entry.team),
@@ -333,7 +335,7 @@ fn materialize_players(fixtures: &[PlayerFixture]) -> Vec<PlayerSnapshot> {
                 items,
                 equipped_gold,
                 is_local_player: entry.is_local_player,
-                keystone_rune: None,
+                keystone_rune,
                 secondary_rune_tree,
                 is_dead: false,
                 respawn_timer_sec: 0,
@@ -476,6 +478,7 @@ pub(super) fn build_in_game_rift() -> AppSnapshot {
         is_mock: true,
         champ_select: None,
         in_game: Some(InGameState {
+            rune_perk_ids: vec![8112, 8139, 8138, 8106, 8226, 8210],
             game_time_sec: 860,
             active_champion: String::from("Ahri"),
             current_gold: 1420,
@@ -534,6 +537,7 @@ pub(super) fn build_in_game_aram() -> AppSnapshot {
         is_mock: true,
         champ_select: None,
         in_game: Some(InGameState {
+            rune_perk_ids: vec![8229, 8226, 8210, 8237, 8345, 8347],
             game_time_sec: 720,
             active_champion: String::from("Lux"),
             current_gold: 1150,
@@ -635,6 +639,7 @@ pub(super) fn build_in_game_mayhem() -> AppSnapshot {
         is_mock: true,
         champ_select: None,
         in_game: Some(InGameState {
+            rune_perk_ids: vec![8008, 8009, 9104, 8014, 8139, 8135],
             game_time_sec: 690,
             active_champion: String::from("Jinx"),
             current_gold: 1650,

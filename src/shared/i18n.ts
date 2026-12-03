@@ -160,6 +160,18 @@ const EN: Readonly<Record<string, string>> = {
   "Ton pool dans cette draft": "Your pool in this draft",
   "Aucun champion de ton pool n'est disponible pour ce rôle.": "No champion from your pool is available for this role.",
   "Bans suggérés": "Suggested bans",
+  "Build & runes": "Build & runes",
+  "Draft": "Draft",
+  "Augments": "Augments",
+  "Onglets de la sélection": "Champion select tabs",
+  "Counters méta": "Meta counters",
+  "Meilleurs picks": "Best picks",
+  "Meilleurs picks contre": "Best picks against",
+  "Configurer ton pool": "Set up your pool",
+  "Équilibrage ARAM": "ARAM balance",
+  "Priorité": "Priority",
+  "Niv. 1–3": "Lv. 1–3",
+  "mais": "but",
 };
 
 const [language, setLanguage] = createRoot(() => createSignal<Language>("fr"));

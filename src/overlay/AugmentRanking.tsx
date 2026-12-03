@@ -94,7 +94,7 @@ export function AugmentRankingPanel(props: { readonly champion: string; readonly
                 <h3 class="border-b border-line pb-1 text-xs font-semibold">
                   {rarityLabel(rarity)} <span class="text-muted tabular-nums">({column().length})</span>
                 </h3>
-                <div class="max-h-96 overflow-y-auto pr-1">
+                <div>
                   <For each={column()}>{(syn, idx) => <RankingRow synergy={syn} rank={idx() + 1} iconSize={24} />}</For>
                 </div>
               </div>

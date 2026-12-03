@@ -117,6 +117,11 @@ export interface PlannedItem {
   readonly name: string;
 }
 
+export interface EnemyCounters {
+  readonly champion: string;
+  readonly items: readonly PlannedItem[];
+}
+
 export interface ItemizationAdvice {
   readonly targetSlot: ItemSlot;
   readonly plannedItem: PlannedItem | null;
@@ -127,6 +132,7 @@ export interface ItemizationAdvice {
   readonly sittingComponents: readonly SittingComponentRecommendation[];
   readonly sellAdvice: SellAdvice | null;
   readonly combatSummary: string | null;
+  readonly enemyCounters: readonly EnemyCounters[];
 }
 
 export interface ComponentPriorityStep {
@@ -237,6 +243,11 @@ export interface FocusCue {
   readonly expiresAtSec: number;
 }
 
+export interface SkillStep {
+  readonly level: number;
+  readonly key: SkillKey;
+}
+
 export interface MatchDecision {
   readonly gold: TeamGoldSummary;
   readonly threat: EnemyThreatProfile;
@@ -253,5 +264,7 @@ export interface MatchDecision {
   readonly backWindow: BackWindow | null;
   readonly spikeReady: boolean;
   readonly skillUp: SkillKey | null;
+  readonly upcomingSkills: readonly SkillStep[];
+  readonly laneWinRate: number | null;
   readonly focus: FocusCue | null;
 }

@@ -198,6 +198,7 @@ mod tests {
 
     fn state(players: Vec<PlayerSnapshot>) -> InGameState {
         InGameState {
+            rune_perk_ids: Vec::new(),
             game_time_sec: 1200,
             active_champion: String::from("Ahri"),
             current_gold: 0,
