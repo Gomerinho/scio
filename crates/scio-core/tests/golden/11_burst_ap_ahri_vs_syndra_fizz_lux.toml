@@ -1,0 +1,55 @@
+name = "Ahri mid face à burst AP Syndra + Fizz + Lux"
+mode = "rankedSolo"
+minute = 23
+gold = 1600
+
+expect_any = [3102]
+forbid = [3157, 3115]
+
+[player]
+champion = "Ahri"
+role = "MID"
+level = 14
+kda = [4, 4, 5]
+cs = 180
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Ornn"
+role = "TOP"
+level = 14
+kda = [2, 3, 7]
+cs = 170
+items = [3111, 3068, 2504]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 14
+kda = [4, 4, 4]
+cs = 195
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Syndra"
+role = "MID"
+level = 16
+kda = [10, 1, 5]
+cs = 215
+items = [3020, 6655, 4645, 3089]
+
+[[enemies]]
+champion = "Fizz"
+role = "JUNGLE"
+level = 15
+kda = [8, 2, 4]
+cs = 175
+items = [3020, 3118, 4645]
+
+[[enemies]]
+champion = "Lux"
+role = "UTILITY"
+level = 13
+kda = [4, 2, 13]
+cs = 45
+items = [3020, 6655, 4628]

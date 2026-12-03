@@ -1,0 +1,55 @@
+name = "Jinx ADC slot 4 face à burst AP Syndra + Fizz + Lux"
+mode = "rankedSolo"
+minute = 28
+gold = 1800
+
+expect_any = [6673, 3139, 3072, 3091]
+forbid = [3026, 6676]
+
+[player]
+champion = "Jinx"
+role = "BOTTOM"
+level = 16
+kda = [6, 4, 6]
+cs = 245
+items = [3006, 3032, 3031, 3046]
+
+[[allies]]
+champion = "Ornn"
+role = "TOP"
+level = 16
+kda = [2, 3, 10]
+cs = 190
+items = [3111, 3068, 2504, 3065]
+
+[[allies]]
+champion = "Thresh"
+role = "UTILITY"
+level = 14
+kda = [1, 4, 15]
+cs = 35
+items = [3111, 3190, 3109]
+
+[[enemies]]
+champion = "Syndra"
+role = "MID"
+level = 17
+kda = [11, 2, 5]
+cs = 240
+items = [3020, 6655, 4645, 3089]
+
+[[enemies]]
+champion = "Fizz"
+role = "JUNGLE"
+level = 16
+kda = [9, 3, 5]
+cs = 190
+items = [3020, 3118, 4645, 3157]
+
+[[enemies]]
+champion = "Lux"
+role = "UTILITY"
+level = 14
+kda = [5, 3, 14]
+cs = 50
+items = [3020, 6655, 4645]

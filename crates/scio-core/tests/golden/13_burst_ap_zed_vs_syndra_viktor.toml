@@ -1,0 +1,55 @@
+name = "Zed mid face à burst AP Syndra + Viktor + Lux"
+mode = "rankedSolo"
+minute = 23
+gold = 1450
+
+expect_any = [3156, 3814]
+forbid = [3026, 6695]
+
+[player]
+champion = "Zed"
+role = "MID"
+level = 15
+kda = [5, 4, 4]
+cs = 185
+items = [3111, 3142, 6692]
+
+[[allies]]
+champion = "Ornn"
+role = "TOP"
+level = 14
+kda = [2, 3, 7]
+cs = 170
+items = [3111, 3068, 2504]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 14
+kda = [4, 4, 5]
+cs = 195
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Syndra"
+role = "MID"
+level = 16
+kda = [9, 2, 5]
+cs = 210
+items = [3020, 6655, 4645, 3089]
+
+[[enemies]]
+champion = "Viktor"
+role = "BOTTOM"
+level = 15
+kda = [7, 2, 6]
+cs = 205
+items = [3020, 6655, 4645]
+
+[[enemies]]
+champion = "Lux"
+role = "UTILITY"
+level = 13
+kda = [4, 2, 13]
+cs = 40
+items = [3020, 6655, 4628]

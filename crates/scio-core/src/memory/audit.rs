@@ -210,18 +210,26 @@ fn late_buffer_finding(record: &MatchRecord) -> Option<Finding> {
     })
 }
 
-fn plan_finding(record: &MatchRecord) -> Option<(bool, Finding)> {
-    let judged: Vec<bool> = record
-        .timeline
-        .purchases
-        .iter()
-        .filter_map(|purchase| purchase.recommended)
-        .collect();
-    let followed = judged.iter().filter(|&&yes| yes).count();
-    if judged.len() < PLAN_MIN_PURCHASES {
+#[must_use]
+pub(crate) fn plan_adherence(
+    flags: impl IntoIterator<Item = Option<bool>>,
+) -> Option<(usize, usize, bool)> {
+    let mut judged = 0_usize;
+    let mut followed = 0_usize;
+    for yes in flags.into_iter().flatten() {
+        judged += 1;
+        followed += usize::from(yes);
+    }
+    if judged < PLAN_MIN_PURCHASES {
         return None;
     }
-    let on_plan = followed * 100 >= PLAN_MIN_FOLLOWED_PERCENT * judged.len();
+    let on_plan = followed * 100 >= PLAN_MIN_FOLLOWED_PERCENT * judged;
+    Some((followed, judged, on_plan))
+}
+
+fn plan_finding(record: &MatchRecord) -> Option<(bool, Finding)> {
+    let (followed, judged, on_plan) =
+        plan_adherence(record.timeline.purchases.iter().map(|p| p.recommended))?;
     let advice = if on_plan {
         "Plan suivi : travaille plutôt le moment de tes retours en base."
     } else {
@@ -229,10 +237,7 @@ fn plan_finding(record: &MatchRecord) -> Option<(bool, Finding)> {
     };
     let finding = Finding {
         kind: FindingKind::Purchases,
-        text: format!(
-            "{followed} achats sur {} suivaient le plan Scio",
-            judged.len()
-        ),
+        text: format!("{followed} achats sur {judged} suivaient le plan Scio"),
         advice: String::from(advice),
     };
     Some((on_plan, finding))

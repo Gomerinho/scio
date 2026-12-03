@@ -1,0 +1,55 @@
+name = "Ahri mid face à double soin Aatrox + Soraka"
+mode = "rankedSolo"
+minute = 22
+gold = 1400
+
+expect_any = [3165]
+forbid = [3115]
+
+[player]
+champion = "Ahri"
+role = "MID"
+level = 14
+kda = [4, 3, 5]
+cs = 175
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Ornn"
+role = "TOP"
+level = 14
+kda = [2, 3, 7]
+cs = 160
+items = [3047, 3068, 3065]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 13
+kda = [3, 4, 4]
+cs = 180
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Aatrox"
+role = "TOP"
+level = 15
+kda = [8, 2, 4]
+cs = 195
+items = [3047, 6610, 3071]
+
+[[enemies]]
+champion = "Soraka"
+role = "UTILITY"
+level = 13
+kda = [1, 1, 16]
+cs = 25
+items = [3158, 6617, 3083]
+
+[[enemies]]
+champion = "Sylas"
+role = "MID"
+level = 15
+kda = [6, 3, 5]
+cs = 185
+items = [3020, 6655, 3157]

@@ -1,0 +1,55 @@
+name = "Renekton top face à burst AP Syndra + Fizz + Viktor"
+mode = "rankedSolo"
+minute = 24
+gold = 1500
+
+expect_any = [3156, 3065]
+forbid = [6333, 3026]
+
+[player]
+champion = "Renekton"
+role = "TOP"
+level = 15
+kda = [5, 3, 5]
+cs = 195
+items = [3111, 6610, 3071]
+
+[[allies]]
+champion = "Orianna"
+role = "MID"
+level = 14
+kda = [3, 4, 6]
+cs = 185
+items = [3020, 6655, 3102]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 14
+kda = [4, 4, 5]
+cs = 195
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Syndra"
+role = "MID"
+level = 16
+kda = [9, 2, 5]
+cs = 210
+items = [3020, 6655, 4645, 3089]
+
+[[enemies]]
+champion = "Fizz"
+role = "JUNGLE"
+level = 15
+kda = [7, 2, 6]
+cs = 170
+items = [3020, 3118, 4645]
+
+[[enemies]]
+champion = "Viktor"
+role = "BOTTOM"
+level = 15
+kda = [6, 3, 6]
+cs = 205
+items = [3020, 6655, 4645]

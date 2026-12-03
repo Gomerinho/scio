@@ -1,0 +1,55 @@
+name = "Viktor mid face à double tank PV + RM Mundo + Ornn"
+mode = "rankedSolo"
+minute = 27
+gold = 1700
+
+expect_any = [6653, 3135]
+forbid = [3115, 3157]
+
+[player]
+champion = "Viktor"
+role = "MID"
+level = 16
+kda = [6, 2, 6]
+cs = 230
+items = [3020, 6655, 4645]
+
+[[allies]]
+champion = "Vi"
+role = "JUNGLE"
+level = 15
+kda = [4, 4, 8]
+cs = 165
+items = [3047, 6610, 3071]
+
+[[allies]]
+champion = "Kai'Sa"
+role = "BOTTOM"
+level = 15
+kda = [5, 3, 5]
+cs = 215
+items = [3006, 6672, 3046]
+
+[[enemies]]
+champion = "Dr. Mundo"
+role = "TOP"
+level = 16
+kda = [6, 2, 6]
+cs = 210
+items = [3111, 3084, 3083, 3065]
+
+[[enemies]]
+champion = "Ornn"
+role = "JUNGLE"
+level = 16
+kda = [3, 2, 12]
+cs = 175
+items = [3111, 3084, 3068, 3065]
+
+[[enemies]]
+champion = "Tahm Kench"
+role = "UTILITY"
+level = 14
+kda = [2, 3, 13]
+cs = 60
+items = [3111, 3084, 2504]

@@ -1,0 +1,63 @@
+name = "Ornn top face à quadra AP Syndra + Viktor + Lux + Orianna"
+mode = "rankedSolo"
+minute = 25
+gold = 1600
+
+expect_any = [2504, 3065]
+forbid = [3143, 3110]
+
+[player]
+champion = "Ornn"
+role = "TOP"
+level = 15
+kda = [2, 3, 8]
+cs = 180
+items = [3111, 3068, 3083]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 15
+kda = [5, 3, 5]
+cs = 215
+items = [3006, 3032, 3031]
+
+[[allies]]
+champion = "Vi"
+role = "JUNGLE"
+level = 14
+kda = [4, 4, 7]
+cs = 165
+items = [3111, 6610, 3156]
+
+[[enemies]]
+champion = "Syndra"
+role = "MID"
+level = 16
+kda = [9, 2, 5]
+cs = 215
+items = [3020, 6655, 4645, 3089]
+
+[[enemies]]
+champion = "Viktor"
+role = "TOP"
+level = 16
+kda = [7, 2, 5]
+cs = 210
+items = [3020, 6655, 4645]
+
+[[enemies]]
+champion = "Lux"
+role = "UTILITY"
+level = 14
+kda = [4, 2, 14]
+cs = 45
+items = [3020, 6655, 4628]
+
+[[enemies]]
+champion = "Orianna"
+role = "BOTTOM"
+level = 15
+kda = [6, 3, 8]
+cs = 200
+items = [3020, 6655, 4645]

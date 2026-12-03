@@ -320,3 +320,24 @@ Quatre signaux supplémentaires, tous tirés de la Live Client Data API (aucune 
 | **ARAM: Mayhem** | Tier list générique hors contexte | **Notation des 3 augments + décision `Reroll` contextualisée** (tes augments + build + compo) |
 | **Clarté en jeu** | Sur-chargé (KDA, KP, CS charts inutiles) | **Épuré au strict utile** : Gold Diff, Timers + Rappels, Achat exact, Summoners |
 | **Empreinte perf** | Electron / Overwolf lourd (chutes de FPS) | **Tauri v2 + Rust + SolidJS**, 1 fenêtre overlay, zéro blur, zéro LLM local |
+
+---
+
+## 9. Mesurer la qualité des conseils
+
+### 9.1 Banc de référence (`pnpm eval`)
+`engine/invariants.rs` vérifie que chaque conseil est légal ; le banc d'intégration `crates/scio-core/tests/golden.rs` mesure s'il est **pertinent**.
+
+- **Cas TOML** (`crates/scio-core/tests/golden/*.toml`) : chaque fichier décrit une situation complète (champion, mode, minute, or, inventaires alliés et ennemis, augments Mayhem éventuelles) ainsi que les réponses acceptées (`expect_any`) et interdites en tête (`forbid`).
+- **Barème** sur les recommandations d'objets retournées par `evaluate_match` :
+  - `+1` si le top 1 est dans `expect_any` ;
+  - `+0,5` si un objet de `expect_any` figure dans le top 3 ;
+  - `-1` si le top 1 est dans `forbid` ;
+  - `0` sinon.
+- **Seuil anti-régression** (`crates/scio-core/tests/golden/threshold.toml`, champ `min_score`) : le test échoue dès que le score global passe sous le seuil versionné.
+- **Exécution** : `pnpm eval` affiche le score global, la répartition (`top1`, `top3`, `ratés`, `interdits`) et le détail des cas non parfaits.
+
+### 9.2 Suivi du plan Scio en parties réelles (`memory.db`)
+À la lecture des statistiques personnelles (`MemoryStore::personal_stats`), Scio agrège la règle de suivi du débrief (`memory/audit.rs`, `plan_adherence` : au moins 4 achats jugés, ≥ 60 % conformes au plan) par carte (`Faille` / `ARAM`) sans migration SQL :
+- **Taux de suivi** : part des parties jugées où le plan a été suivi.
+- **Winrate « Plan suivi » vs « Plan ignoré »**, chacun avec son effectif de parties, affiché dans `PersonalStatsPanel`.

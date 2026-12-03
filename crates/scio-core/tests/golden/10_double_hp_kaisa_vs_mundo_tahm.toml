@@ -1,0 +1,55 @@
+name = "Kai'Sa ADC face à double tank PV Mundo + Tahm"
+mode = "rankedSolo"
+minute = 25
+gold = 1700
+
+expect_any = [3153, 6672, 3036]
+forbid = [6676, 3026]
+
+[player]
+champion = "Kai'Sa"
+role = "BOTTOM"
+level = 15
+kda = [6, 2, 5]
+cs = 220
+items = [3006, 3032, 3031]
+
+[[allies]]
+champion = "Ahri"
+role = "MID"
+level = 15
+kda = [4, 3, 7]
+cs = 200
+items = [3020, 3118, 6653]
+
+[[allies]]
+champion = "Nautilus"
+role = "UTILITY"
+level = 13
+kda = [1, 3, 14]
+cs = 40
+items = [3047, 3190]
+
+[[enemies]]
+champion = "Dr. Mundo"
+role = "TOP"
+level = 16
+kda = [6, 2, 6]
+cs = 205
+items = [3047, 3084, 3083]
+
+[[enemies]]
+champion = "Tahm Kench"
+role = "UTILITY"
+level = 15
+kda = [3, 2, 13]
+cs = 65
+items = [3047, 3084, 3083]
+
+[[enemies]]
+champion = "Ornn"
+role = "JUNGLE"
+level = 15
+kda = [3, 3, 10]
+cs = 175
+items = [3047, 3084, 3068]

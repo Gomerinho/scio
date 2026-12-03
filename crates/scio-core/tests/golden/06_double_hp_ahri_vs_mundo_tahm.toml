@@ -1,0 +1,55 @@
+name = "Ahri mid face à double tank PV Mundo + Tahm Kench"
+mode = "rankedSolo"
+minute = 25
+gold = 1500
+
+expect_any = [6653]
+forbid = [3115, 3157]
+
+[player]
+champion = "Ahri"
+role = "MID"
+level = 15
+kda = [5, 3, 6]
+cs = 205
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Renekton"
+role = "TOP"
+level = 15
+kda = [3, 4, 5]
+cs = 185
+items = [3047, 6610, 3071]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 14
+kda = [4, 3, 6]
+cs = 210
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Dr. Mundo"
+role = "TOP"
+level = 16
+kda = [6, 2, 7]
+cs = 205
+items = [3047, 3084, 3083]
+
+[[enemies]]
+champion = "Tahm Kench"
+role = "UTILITY"
+level = 14
+kda = [2, 2, 14]
+cs = 65
+items = [3047, 3084, 3083]
+
+[[enemies]]
+champion = "Ornn"
+role = "JUNGLE"
+level = 15
+kda = [3, 3, 9]
+cs = 165
+items = [3111, 3084, 3068]

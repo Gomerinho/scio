@@ -1,0 +1,55 @@
+name = "Renekton top face à double tank PV + armure Mundo + Ornn"
+mode = "rankedSolo"
+minute = 25
+gold = 1600
+
+expect_any = [3071, 3153, 6692]
+forbid = [6697, 3156]
+
+[player]
+champion = "Renekton"
+role = "TOP"
+level = 15
+kda = [5, 3, 5]
+cs = 205
+items = [3047, 6610, 3053]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 15
+kda = [5, 3, 5]
+cs = 215
+items = [3006, 3032, 3031]
+
+[[allies]]
+champion = "Zed"
+role = "MID"
+level = 15
+kda = [6, 3, 4]
+cs = 195
+items = [3158, 3142, 6692]
+
+[[enemies]]
+champion = "Dr. Mundo"
+role = "TOP"
+level = 16
+kda = [6, 2, 6]
+cs = 205
+items = [3047, 3084, 3083, 3068]
+
+[[enemies]]
+champion = "Ornn"
+role = "JUNGLE"
+level = 15
+kda = [3, 2, 11]
+cs = 170
+items = [3047, 3084, 3068, 3075]
+
+[[enemies]]
+champion = "Nautilus"
+role = "UTILITY"
+level = 13
+kda = [1, 3, 15]
+cs = 40
+items = [3047, 3190, 3075]

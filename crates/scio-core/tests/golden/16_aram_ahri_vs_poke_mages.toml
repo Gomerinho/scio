@@ -1,0 +1,56 @@
+name = "Ahri ARAM face à compo poke AP Lux + Syndra + Viktor"
+mode = "aram"
+minute = 14
+gold = 1900
+
+expect_any = [3102, 3135, 3089]
+forbid = [3157, 3115]
+
+[player]
+champion = "Ahri"
+level = 15
+kda = [6, 5, 11]
+cs = 55
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Ornn"
+level = 15
+kda = [3, 6, 16]
+cs = 40
+items = [3111, 3068, 2504]
+
+[[allies]]
+champion = "Jinx"
+level = 15
+kda = [7, 5, 12]
+cs = 65
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Lux"
+level = 15
+kda = [8, 4, 15]
+cs = 50
+items = [3020, 6655, 4645]
+
+[[enemies]]
+champion = "Syndra"
+level = 15
+kda = [9, 4, 12]
+cs = 60
+items = [3020, 6655, 4645]
+
+[[enemies]]
+champion = "Viktor"
+level = 15
+kda = [7, 5, 14]
+cs = 65
+items = [3020, 6655, 4645]
+
+[[enemies]]
+champion = "Orianna"
+level = 15
+kda = [5, 4, 17]
+cs = 55
+items = [3020, 6655, 3089]

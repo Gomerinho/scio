@@ -1,0 +1,55 @@
+name = "Ahri snowball +3000g face à compo fragile"
+mode = "rankedSolo"
+minute = 21
+gold = 2200
+
+expect_any = [3089, 3135, 3157]
+forbid = [3165, 3115]
+
+[player]
+champion = "Ahri"
+role = "MID"
+level = 15
+kda = [9, 0, 5]
+cs = 210
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Ornn"
+role = "TOP"
+level = 14
+kda = [2, 2, 8]
+cs = 175
+items = [3047, 3068, 3083]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 14
+kda = [5, 2, 7]
+cs = 195
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Orianna"
+role = "MID"
+level = 12
+kda = [1, 5, 2]
+cs = 140
+items = [3020, 6655]
+
+[[enemies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 12
+kda = [2, 4, 3]
+cs = 150
+items = [3006, 3032]
+
+[[enemies]]
+champion = "Lux"
+role = "UTILITY"
+level = 11
+kda = [1, 5, 4]
+cs = 25
+items = [3020, 3802]
