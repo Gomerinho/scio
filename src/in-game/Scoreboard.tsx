@@ -13,7 +13,7 @@ import type {
 import { PanelHeader } from "./Panel";
 import { kdaRatio, perMinute, splitTeams } from "./teams";
 
-const ROW_GRID = "grid grid-cols-[minmax(9rem,1fr)_3rem_5rem_4rem_10.5rem_5.5rem] items-center gap-3 px-4";
+const ROW_GRID = "grid grid-cols-[minmax(8rem,1fr)_4rem_4.5rem_4.5rem_9.5rem_4rem] items-center gap-2 px-3";
 
 interface RowContext {
   readonly gameTimeSec: number;
@@ -45,7 +45,7 @@ function ChampionCell(props: { readonly player: PlayerSnapshot; readonly share: 
         <GameIcon
           src={championIconUrl(props.player.champion)}
           label={props.player.champion}
-          size={34}
+          size={30}
           class={props.player.isDead ? "opacity-40 grayscale" : ""}
         />
         <Show when={props.player.isDead}>
@@ -58,8 +58,8 @@ function ChampionCell(props: { readonly player: PlayerSnapshot; readonly share: 
         </span>
       </div>
       <div class="min-w-0">
-        <div class="truncate text-sm font-semibold">{props.player.champion}</div>
-        <div class="flex gap-2 text-[11px] text-muted">
+        <div class="truncate text-[13px] leading-4 font-semibold">{props.player.champion}</div>
+        <div class="flex gap-x-2 text-[11px] leading-[14px] whitespace-nowrap text-muted">
           <span>{roleLabel(props.player.role)}</span>
           <Show when={props.share}>
             {(share) => <span class="font-semibold text-error/90" title="Part de la menace ennemie totale">Menace {formatPercent(share())}</span>}
@@ -128,7 +128,7 @@ function GoldCell(props: { readonly player: PlayerSnapshot; readonly gold: Playe
 function PlayerRow(props: { readonly player: PlayerSnapshot; readonly ctx: RowContext; readonly enemy: boolean }): JSX.Element {
   return (
     <div
-      class={`${ROW_GRID} py-1.5`}
+      class={`${ROW_GRID} h-9`}
       classList={{
         "bg-primary/10": props.player.isLocalPlayer,
         "bg-error/10": props.player.champion === props.ctx.laneOpponent,
@@ -137,12 +137,12 @@ function PlayerRow(props: { readonly player: PlayerSnapshot; readonly ctx: RowCo
       <ChampionCell player={props.player} share={props.enemy ? threatShare(props.ctx, props.player.champion) : null} />
       <SummonerCell player={props.player} cooldowns={props.enemy ? cooldownsOf(props.ctx, props.player.champion) : undefined} />
       <div class="text-xs tabular-nums">
-        <div class="font-semibold">{props.player.kills}/{props.player.deaths}/{props.player.assists}</div>
-        <div class="text-[11px] text-muted">{kdaRatio(props.player)}</div>
+        <div class="leading-4 font-semibold">{props.player.kills}/{props.player.deaths}/{props.player.assists}</div>
+        <div class="text-[11px] leading-[14px] text-muted">{kdaRatio(props.player)}</div>
       </div>
       <div class="text-xs tabular-nums">
-        <div class="font-semibold">{props.player.creepScore}</div>
-        <div class="text-[11px] text-muted">{perMinute(props.player.creepScore, props.ctx.gameTimeSec)}/min</div>
+        <div class="leading-4 font-semibold">{props.player.creepScore}</div>
+        <div class="text-[11px] leading-[14px] text-muted">{perMinute(props.player.creepScore, props.ctx.gameTimeSec)}/min</div>
       </div>
       <ItemsCell player={props.player} />
       <GoldCell player={props.player} gold={goldOf(props.ctx, props.player.champion)} />
@@ -160,8 +160,8 @@ function TeamBlock(props: {
   const equipped = (): number => props.players.reduce((sum, player) => sum + player.equippedGold, 0);
 
   return (
-    <div class="py-1">
-      <div class={`${ROW_GRID} pt-1.5 pb-1 text-[10px] font-semibold tracking-wider text-muted uppercase`}>
+    <div>
+      <div class={`${ROW_GRID} pt-2 pb-1 scio-label text-[10px]`}>
         <span class={props.tone}>{props.title}</span>
         <span>Sorts</span>
         <span>KDA</span>
@@ -185,8 +185,8 @@ export function Scoreboard(props: { readonly game: InGameState; readonly decisio
     <section class="scio-panel">
       <PanelHeader title="Tableau des scores" aside={() => <span>Survole un sort ou un item pour le détail</span>} />
       <div class="overflow-x-auto">
-        <div class="min-w-[40rem] divide-y divide-line">
-          <TeamBlock title="Ton équipe" tone="text-primary" players={splitTeams(props.game.players).allies} ctx={ctx()} enemy={false} />
+        <div class="min-w-[36rem] divide-y divide-line">
+          <TeamBlock title="Ton équipe" tone="text-info" players={splitTeams(props.game.players).allies} ctx={ctx()} enemy={false} />
           <TeamBlock title="Ennemis" tone="text-error" players={splitTeams(props.game.players).enemies} ctx={ctx()} enemy />
         </div>
       </div>

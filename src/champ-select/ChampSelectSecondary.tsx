@@ -7,9 +7,20 @@ import {
   formatWinRate,
   isLowSample,
 } from "../shared/format";
+import { AugmentRankingPanel } from "../overlay/AugmentRanking";
 import { GameIcon } from "../shared/GameIcon";
+import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
-import type { AramBalanceModifiers, ResolvedCounter } from "../shared/types";
+import type {
+  AramBalanceModifiers,
+  AugmentSynergy,
+  BenchPick,
+  ChampSelectBundle,
+  ChampSelectState,
+  ResolvedCounter,
+} from "../shared/types";
+import { BenchDetails } from "./BenchPanel";
+import { tileClass } from "./tile";
 
 export function CountersPanel(props: {
   readonly localChampion: string;
@@ -25,49 +36,44 @@ export function CountersPanel(props: {
           fallback={
             <div class="flex items-center gap-2">
               <GameIcon src={championIconUrl(props.localChampion)} label={props.localChampion} size={20} round />
-              <span class="scio-label">
-                Matchups de {props.localChampion} (sélectionnez un ennemi)
-              </span>
+              <span class="scio-label">{t("Matchups de")} {props.localChampion}</span>
             </div>
           }
         >
           <div class="flex items-center gap-2">
-            <span class="scio-label">Counters contre</span>
+            <span class="scio-label">{t("Counters contre")}</span>
             <GameIcon src={championIconUrl(props.opponentName)} label={props.opponentName} size={20} round />
             <span class="text-sm font-semibold text-error">{props.opponentName}</span>
           </div>
         </Show>
         <span class="text-[11px] text-muted">
           {props.hasOpponent
-            ? "Les champions de ton pool sont encadrés en or."
-            : "Clique un ennemi dans la draft pour voir les counters dédiés."}
+            ? t("Ton pool est mis en avant.")
+            : t("Clique un ennemi dans la draft pour voir les counters dédiés.")}
         </span>
       </div>
       <Show
         when={props.counters.length > 0}
-        fallback={<p class="text-sm text-base-content/60">Aucun counter disponible pour ce mode ou ce rôle.</p>}
+        fallback={<p class="text-sm text-base-content/70">{t("Aucun counter disponible pour ce mode ou ce rôle.")}</p>}
       >
         <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <For each={props.counters}>
             {(counter) => (
-              <div
-                class="flex items-center gap-3 rounded-sm px-3 py-2"
-                classList={{ "bg-accent/10 ring-1 ring-accent/60": counter.inPool, "bg-base-100 ring-1 ring-line": !counter.inPool }}
-              >
+              <div class={`flex items-center gap-3 ${tileClass(counter.inPool)}`}>
                 <GameIcon src={championIconUrl(counter.championName)} label={counter.championName} size={38} round />
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
                     <span class="truncate text-sm font-semibold">{counter.championName}</span>
                     <Show when={isLowSample(counter.games)}>
-                      <span class="shrink-0 rounded-sm bg-warning/15 px-1 text-[10px] font-semibold text-warning">
-                        Échantillon faible
+                      <span class="shrink-0 rounded-full bg-warning/15 px-1.5 text-[11px] font-semibold text-warning">
+                        {t("Échantillon faible")}
                       </span>
                     </Show>
                   </div>
                   <div class="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted tabular-nums">
                     <span>{formatGamesCount(counter.games)}</span>
                     <Show when={counter.pickRate > 0}>
-                      <span>• {formatPickRate(counter.pickRate)} pick</span>
+                      <span>· {formatPickRate(counter.pickRate)} {t("pick")}</span>
                     </Show>
                   </div>
                 </div>
@@ -79,7 +85,7 @@ export function CountersPanel(props: {
                     {formatWinRate(counter.winRate)}
                   </div>
                   <Show when={counter.inPool}>
-                    <div class="text-[10px] font-semibold tracking-wider text-accent">TON POOL</div>
+                    <div class="scio-label">{t("Ton pool")}</div>
                   </Show>
                 </div>
               </div>
@@ -93,8 +99,8 @@ export function CountersPanel(props: {
 
 function ModifierStat(props: { readonly label: string; readonly value: string; readonly tone: "good" | "bad" | "neutral" }): JSX.Element {
   return (
-    <div class="rounded-sm bg-base-100 px-3 py-1.5 ring-1 ring-line">
-      <div class="text-[10px] uppercase tracking-wider text-muted">{props.label}</div>
+    <div class={tileClass(false)}>
+      <div class="scio-label">{t(props.label)}</div>
       <div
         class="text-sm font-bold tabular-nums"
         classList={{ "text-success": props.tone === "good", "text-error": props.tone === "bad" }}
@@ -113,14 +119,14 @@ function tone(multiplier: number, lowerIsBetter = false): "good" | "bad" | "neut
   return (delta > 0) === lowerIsBetter ? "bad" : "good";
 }
 
-export function AramChampSelectSection(props: {
+function AramChampSelectSection(props: {
   readonly modifiers: AramBalanceModifiers | null;
 }): JSX.Element {
   return (
     <Show when={props.modifiers}>
       {(mods) => (
         <div class="scio-panel space-y-2 p-4">
-          <span class="scio-label">Équilibrage ARAM de ton champion</span>
+          <span class="scio-label">{t("Équilibrage ARAM de ton champion")}</span>
           <div class="flex flex-wrap gap-2">
             <ModifierStat label="Dégâts infligés" value={formatModifierPercent(mods().dmgDealt)} tone={tone(mods().dmgDealt)} />
             <ModifierStat label="Dégâts subis" value={formatModifierPercent(mods().dmgTaken)} tone={tone(mods().dmgTaken, true)} />
@@ -132,5 +138,26 @@ export function AramChampSelectSection(props: {
         </div>
       )}
     </Show>
+  );
+}
+
+export function AramSections(props: {
+  readonly isAram: boolean;
+  readonly isMayhem: boolean;
+  readonly cs: ChampSelectState;
+  readonly bundle: ChampSelectBundle | null;
+  readonly bench: readonly BenchPick[];
+}): JSX.Element {
+  const augments = (): readonly AugmentSynergy[] => props.bundle?.meta.augmentSynergies ?? [];
+  return (
+    <>
+      <Show when={props.isAram}>
+        <BenchDetails bench={props.bench} />
+        <AramChampSelectSection modifiers={props.bundle?.aramModifiers ?? null} />
+      </Show>
+      <Show when={props.isMayhem && augments().length > 0}>
+        <AugmentRankingPanel champion={props.cs.localChampion} synergies={augments()} />
+      </Show>
+    </>
   );
 }

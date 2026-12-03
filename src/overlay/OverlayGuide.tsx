@@ -19,7 +19,7 @@ const SECTIONS: readonly (readonly [string, string])[] = [
   ],
   [
     "ARAM & Mayhem",
-    "Bonus et malus d'équilibrage de ton champion, puis la note de chaque augment proposée. La meilleure est marquée, le bouton ↻ indique les rerolls restants et passe en orange quand un reroll est conseillé.",
+    "Bonus et malus d'équilibrage de ton champion, puis la note de chaque augment proposée. La meilleure est marquée, le bouton de relance indique les rerolls restants et passe en orange quand un reroll est conseillé.",
   ],
 ];
 

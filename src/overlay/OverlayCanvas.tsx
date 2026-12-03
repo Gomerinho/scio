@@ -10,6 +10,7 @@ import {
   type PointerOrigin,
 } from "./OverlayLayoutChrome";
 import type { OverlayViewProps } from "./overlay-view-props";
+import { ScaledStage } from "./ScaledStage";
 import { isWidgetVisible, WidgetContent } from "./WidgetContent";
 
 export interface TransformRequest {
@@ -28,15 +29,11 @@ export function OverlayCanvas(props: {
 }): JSX.Element {
   let canvasRef: HTMLDivElement | undefined;
   const editing = (): boolean => props.viewProps.mode === "edit";
-  const interactive = (): boolean =>
-    !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
-  const engaged = (widget: OverlayWidget): boolean =>
-    editing() || interactive() || props.viewProps.hoveredWidget === widget;
+  const interactive = (): boolean => !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
+  const engaged = (widget: OverlayWidget): boolean => editing() || interactive() || props.viewProps.hoveredWidget === widget;
   const freePositioned = (): boolean => props.viewProps.isStandaloneWindow || editing();
   const badgesVisible = (): boolean =>
-    props.viewProps.isStandaloneWindow &&
-    props.viewProps.mode === "locked" &&
-    (props.game?.mayhem?.cards.length ?? 0) > 0;
+    props.viewProps.isStandaloneWindow && props.viewProps.mode === "locked" && (props.game?.mayhem?.cards.length ?? 0) > 0;
 
   onMount(() => {
     if (props.viewProps.isStandaloneWindow) {
@@ -45,23 +42,29 @@ export function OverlayCanvas(props: {
     }
   });
 
-  const triggerTransform = (
-    widget: OverlayWidget,
-    kind: "drag" | "resize",
-    origin: PointerOrigin,
-  ): void => {
+  const triggerTransform = (widget: OverlayWidget, kind: "drag" | "resize", origin: PointerOrigin): void => {
     const rect = canvasRef?.getBoundingClientRect();
     if (rect !== undefined && rect.width > 0 && rect.height > 0) {
       props.onTransform({ widget, kind, origin, rect: { width: rect.width, height: rect.height } });
     }
   };
 
-  return (
+  const relock = (): void => {
+    if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "interactive") {
+      props.viewProps.onSetMode("locked");
+    }
+  };
+
+  const scaled = (): boolean => editing() && !props.viewProps.isStandaloneWindow;
+
+  const canvas = (): JSX.Element => (
     <div
       ref={(el) => { canvasRef = el; }}
       style={{ opacity: String(props.viewProps.config.opacity) }}
       classList={{
-        "relative min-h-[620px] w-full": freePositioned(),
+        "relative w-full": freePositioned(),
+        "h-full": scaled(),
+        "min-h-[620px]": freePositioned() && !scaled(),
         "min-h-screen": props.viewProps.isStandaloneWindow,
       }}
     >
@@ -86,11 +89,7 @@ export function OverlayCanvas(props: {
                   interactive={interactive()}
                   badges={badgesVisible()}
                   expanded={!editing() && (interactive() || props.viewProps.hoveredWidget === widget)}
-                  onQuickAction={() => {
-                    if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "interactive") {
-                      props.viewProps.onSetMode("locked");
-                    }
-                  }}
+                  onQuickAction={relock}
                 />
               )}
             />
@@ -98,6 +97,12 @@ export function OverlayCanvas(props: {
         )}
       </For>
     </div>
+  );
+
+  return (
+    <Show when={scaled()} fallback={canvas()}>
+      <ScaledStage>{canvas}</ScaledStage>
+    </Show>
   );
 }
 

@@ -137,7 +137,7 @@ fn rank_by_rarity(synergies: &mut [AugmentSynergy]) {
             let wr = syn.win_rate.unwrap_or_default() * 100.0;
             syn.rank = Some(rank);
             syn.reason = format!(
-                "N° {rank}/{total} en {} • WR {wr:.1} % • {:.1} % des choix",
+                "N° {rank}/{total} en {} · WR {wr:.1}\u{202f}% · {:.1}\u{202f}% des choix",
                 rarity.label(),
                 syn.pick_rate
             );

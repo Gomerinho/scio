@@ -13,7 +13,7 @@ En ARAM, Scio montre l'équilibrage du champion ; en Mayhem, il note les trois a
 
 ## How to get to it (user POV)
 
-- Entrer en ARAM ou Mayhem : onglet `En jeu` (scénarios `3. ARAM`, `4. Mayhem`).
+- Entrer en ARAM ou Mayhem : page `Partie` (toast `Partie en cours`, `Ouvrir`) (scénarios `3. ARAM`, `4. Mayhem`).
 - Widget `ARAM / Mayhem` de l'overlay en mode interactif.
 
 ## Driving it with scio-verify
@@ -49,19 +49,20 @@ Preconditions: baseline, scénario `Veille`.
   ```
 - **Reroll.** La correction est abandonnée, le compteur passe de 2 à 1.
   ```bash
-  $V click "↻ 2"
-  $V wait "Reroll Mayhem effectué (1 restant)"
-  $V wait "↻ 1"
+  $V click "Relance 2"
+  $V controls | grep "Relance 1"
   $V capture am-rerolled
   ```
 - **Overlay.** Même widget, en mode interactif.
   ```bash
   $V hotkey Alt+Shift+C
-  $V wait "↻ 1" --window overlay
+  $V controls --window overlay | grep "Relance 1"
   $V capture am-overlay --window overlay
   ```
 
 ## Gotchas
+
+- Le bouton de relance porte une icône SVG et le seul chiffre : son nom accessible est `Relance <n>`. En page `Partie`, le classement des augments est sous le tableau des scores, dans la colonne qui défile.
 
 - `Brasier` figure aussi dans le classement : prouver la correction par la capture de l'offre.
 - Chaque fenêtre garde sa propre correction manuelle ; seul le reroll est partagé.

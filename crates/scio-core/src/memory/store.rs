@@ -271,6 +271,16 @@ impl MemoryStore {
         Ok(self.conn.query_row(&sql, [], read_record).optional()?)
     }
 
+    pub fn recent_matches(&self, limit: u32) -> Result<Vec<MatchRecord>, CoreError> {
+        let sql = format!(
+            "SELECT {MATCH_COLUMNS} FROM matches WHERE timeline IS NOT NULL \
+             ORDER BY ended_at_ms DESC, id DESC LIMIT ?1"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map([limit], read_record)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     pub fn match_by_id(&self, id: i64) -> Result<Option<MatchRecord>, CoreError> {
         let sql = format!("SELECT {MATCH_COLUMNS} FROM matches WHERE id = ?1");
         Ok(self.conn.query_row(&sql, [id], read_record).optional()?)
@@ -540,6 +550,23 @@ mod tests {
             MemoryStore::open(&path),
             Err(CoreError::MemorySchemaTooNew { found: 99, .. })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn recent_matches_are_newest_first_and_limited() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let store = open(&dir)?;
+        for (game_id, ended_at_ms) in [(1, 3000), (2, 1000), (3, 2000)] {
+            let _ = store.save_match(&record(Some(game_id), ended_at_ms, MatchOutcome::Win))?;
+        }
+        let ended: Vec<i64> = store
+            .recent_matches(2)?
+            .iter()
+            .map(|m| m.ended_at_ms)
+            .collect();
+        assert_eq!(ended, vec![3000, 2000]);
+        assert_eq!(store.recent_matches(10)?.len(), 3);
         Ok(())
     }
 

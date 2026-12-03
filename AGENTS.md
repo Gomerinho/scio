@@ -5,6 +5,7 @@
 - **Zéro commentaire (`$no-comments`)** : le code doit être auto-explicatif par ses noms et ses types. Tout commentaire dans `src/`, `crates/` et `src-tauri/src/` est interdit par `pnpm lint:policy`, à la seule exception des raccourcis documentés `// shortcut: <limite>, <quand améliorer>`.
 - **Tests pertinents et minimaux** : n'écrire des tests unitaires que sur la logique non triviale (transitions d'état, persistance, scoring, solveurs, parsers). Zéro test de getters, de constantes ou de boilerplate.
 - **Séparation `scio-core` / `src-tauri`** : toute la logique métier pure (BDD items, providers méta, moteur décisionnel, optimiseur composants, IA, mock, état, config) vit dans `crates/scio-core` (zéro dépendance Tauri/GTK) afin que `pnpm lint:core` et `pnpm test:core` tournent en < 1 s.
+- **Design** : toute interface (fenêtre principale, overlay, nouvel écran ou composant) suit `docs/DESIGN.md`, qui se met à jour dans le même commit qu'un jeton ou un composant.
 - **Performance overlay** : une seule fenêtre transparente en jeu, zéro `backdrop-filter` / `backdrop-blur` (interdit par `pnpm lint:policy`), zéro LLM local.
 
 ## Qualité & Gates obligatoires

@@ -1,6 +1,6 @@
-# En jeu
+# Partie en jeu
 
-Pendant une partie, l'onglet `En jeu` montre l'écart d'or, la menace, l'item conseillé et le panier à acheter selon l'or en poche.
+Pendant une partie, la page `Partie` montre l'écart d'or, la menace, l'item conseillé et le panier à acheter selon l'or en poche.
 
 ## Sub-features
 
@@ -13,16 +13,17 @@ Pendant une partie, l'onglet `En jeu` montre l'écart d'or, la menace, l'item co
 
 ## How to get to it (user POV)
 
-- Lancer une partie : l'onglet s'ouvre seul (scénario `2. Faille`).
-- Choisir l'onglet `En jeu`.
+- Lancer une partie (scénario `2. Faille`) : un toast `Partie en cours` propose `Ouvrir`.
+- Page `Partie`.
 
 ## Driving it with scio-verify
 
 Preconditions: baseline, scénario `Veille`.
 
-- **Sans partie.** Ouvrir l'onglet.
+- **Tient dans 1120×740.** Avec la `DebugBar`, l'en-tête et le tableau ne bougent pas ; la colonne de droite défile seule (`$V click` d'une option de `Prochain item` ne déplace pas l'en-tête).
+- **Sans partie.** Ouvrir la page.
   ```bash
-  $V click "En jeu"
+  $V click "Partie"
   $V wait "Aucune partie en cours"
   ```
 - **En partie.** Ahri à 14:20 avec 1 420 d'or.

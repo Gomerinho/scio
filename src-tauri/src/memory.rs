@@ -94,6 +94,22 @@ pub(crate) fn get_latest_debrief(
 }
 
 #[tauri::command]
+pub(crate) fn get_recent_matches(
+    controller: State<'_, AppController>,
+    limit: u32,
+) -> Result<Vec<MatchRecord>, String> {
+    with_store(&controller, |store| store.recent_matches(limit))
+}
+
+#[tauri::command]
+pub(crate) fn get_debrief(
+    controller: State<'_, AppController>,
+    match_id: i64,
+) -> Result<Option<MatchDebrief>, String> {
+    Ok(with_store(&controller, |store| store.match_by_id(match_id))?.map(debrief))
+}
+
+#[tauri::command]
 pub(crate) fn get_matchup_note(
     controller: State<'_, AppController>,
     champion: String,

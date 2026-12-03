@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import type { AppPhase, GameMode, OverlayWidget, PoolRoleKey } from "./types";
+import type { AppPhase, EloBracket, GameMode, OverlayWidget, PoolRoleKey } from "./types";
 
 const PHASE_LABELS: Readonly<Record<AppPhase, string>> = {
   idle: "Veille",
@@ -39,6 +39,12 @@ export function formatGameTime(totalSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+export function formatMatchDate(epochMs: number): string {
+  return new Date(epochMs)
+    .toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    .replace(",", "");
+}
+
 export function formatCooldown(seconds: number): string {
   const safe = Math.max(0, Math.ceil(seconds));
   if (safe >= 60) {
@@ -75,19 +81,35 @@ export function goldDiffTone(diff: number): string {
   return diff < 0 ? "text-error" : "text-base-content";
 }
 
+const PERCENT_SIGN = "\u202F%";
+
 export function formatPercent(ratio: number): string {
-  return `${String(Math.round(ratio * 100))}%`;
+  return `${String(Math.round(ratio * 100))}${PERCENT_SIGN}`;
+}
+
+function formatDecimalPercent(ratio: number): string {
+  return `${(ratio * 100).toFixed(1).replace(".", ",")}${PERCENT_SIGN}`;
 }
 
 export function formatWinRate(ratio: number): string {
-  return `${(ratio * 100).toFixed(1)}%`;
+  return formatDecimalPercent(ratio);
 }
 
 export function formatPickRate(ratio: number): string {
   if (ratio > 0 && ratio < 0.001) {
-    return "< 0,1%";
+    return `< 0,1${PERCENT_SIGN}`;
   }
-  return `${(ratio * 100).toFixed(1)}%`;
+  return formatDecimalPercent(ratio);
+}
+
+const ELO_LABELS: Readonly<Record<EloBracket, string>> = {
+  emeraldPlus: "Émeraude+",
+  gold: "Or",
+  allRanks: "Tous rangs",
+};
+
+export function formatEloLabel(elo: EloBracket): string {
+  return t(ELO_LABELS[elo]);
 }
 
 export function formatGamesCount(games: number): string {
@@ -96,6 +118,11 @@ export function formatGamesCount(games: number): string {
     return `${(safe / 1000).toFixed(1).replace(".", ",")}k parties`;
   }
   return `${String(safe)} ${safe <= 1 ? "partie" : "parties"}`;
+}
+
+export function formatGamesExact(games: number): string {
+  const safe = Math.max(0, Math.floor(games));
+  return `${safe.toLocaleString("fr-FR")} ${safe <= 1 ? "partie" : "parties"}`;
 }
 
 export function isLowSample(games: number): boolean {
@@ -124,11 +151,11 @@ export function formatRoleLabel(role: PoolRoleKey): string {
 export function formatModifierPercent(multiplier: number): string {
   const delta = Math.round((multiplier - 1) * 100);
   if (delta === 0) {
-    return "0%";
+    return `0${PERCENT_SIGN}`;
   }
-  return `${delta > 0 ? "+" : ""}${String(delta)}%`;
+  return `${delta > 0 ? "+" : "−"}${String(Math.abs(delta))}${PERCENT_SIGN}`;
 }
 
 export function formatWinRatio(wins: number, games: number): string {
-  return games > 0 ? `${String(Math.round((wins / games) * 100))} %` : "– %";
+  return games > 0 ? formatPercent(wins / games) : `–${PERCENT_SIGN}`;
 }

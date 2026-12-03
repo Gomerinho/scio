@@ -60,7 +60,11 @@ function ExploreResultView(props: { readonly result: ExploreResult }): JSX.Eleme
     <div class="space-y-4 border-t border-line p-4">
       <BuildPageBoard pages={props.result.buildPages.slice(0, 3)} activeId={pageId()} onSelectPage={(id) => { setPageId(id); }} />
       <Show when={props.result.opponent}>
-        {(opponent) => <MatchupNoteEditor champion={props.result.champion} opponent={opponent()} />}
+        {(opponent) => (
+          <div class="scio-panel pb-3.5">
+            <MatchupNoteEditor champion={props.result.champion} opponent={opponent()} />
+          </div>
+        )}
       </Show>
     </div>
   );
@@ -89,22 +93,17 @@ export function ExplorerPanel(props: { readonly championNames: readonly string[]
   );
 }
 
-export function IdleChampSelect(props: { readonly loading: boolean; readonly championNames: readonly string[] }): JSX.Element {
+export function IdleChampSelect(props: { readonly loading: boolean }): JSX.Element {
   return (
-    <div class="space-y-4">
-      <div class="scio-panel px-6 py-14 text-center">
-        <h2 class="text-base font-semibold">
-          {t(props.loading ? "Chargement de la partie" : "Pas de sélection des champions en cours")}
-        </h2>
-        <p class="mt-1 text-sm text-base-content/60">
-          {t(props.loading
-            ? "L'overlay s'affichera tout seul dès ton arrivée sur la carte."
-            : "Lance une partie : ton matchup, tes runes et ton build apparaîtront ici dès la sélection.")}
-        </p>
-      </div>
-      <Show when={!props.loading}>
-        <ExplorerPanel championNames={props.championNames} />
-      </Show>
+    <div class="scio-panel px-6 py-14 text-center">
+      <h2 class="text-base font-semibold">
+        {t(props.loading ? "Chargement de la partie" : "Pas de sélection des champions en cours")}
+      </h2>
+      <p class="mt-1 text-sm text-base-content/60">
+        {t(props.loading
+          ? "L'overlay s'affichera tout seul dès ton arrivée sur la carte."
+          : "Lance une partie : ton matchup, tes runes et ton build apparaîtront ici dès la sélection.")}
+      </p>
     </div>
   );
 }

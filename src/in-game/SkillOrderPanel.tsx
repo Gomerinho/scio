@@ -16,7 +16,7 @@ export function SkillOrderPanel(props: {
 
   return (
     <section class="scio-panel">
-      <PanelHeader title="Compétences" aside={() => <span class="font-bold tracking-wider text-accent">{props.priority.join(" › ")}</span>} />
+      <PanelHeader title="Compétences" aside={() => <span class="font-bold text-base-content">{props.priority.join(" › ")}</span>} />
       <div class="grid gap-0.5 px-4 py-3 text-[10px] tabular-nums" style={columns()}>
         <span />
         <Index each={props.order}>
@@ -35,7 +35,7 @@ export function SkillOrderPanel(props: {
                   <span
                     class="flex h-5 items-center justify-center rounded-[2px] font-bold"
                     classList={{
-                      "bg-accent/80 text-accent-content": skill() === key && idx + 1 > props.level,
+                      "bg-base-content text-base-100": skill() === key && idx + 1 > props.level,
                       "bg-primary/25 text-primary": skill() === key && idx + 1 <= props.level,
                       "bg-base-content/5": skill() !== key,
                     }}

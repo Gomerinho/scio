@@ -1,32 +1,52 @@
-import { createSignal, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { eventToHotkey } from "../shared/hotkeys";
+import { t } from "../shared/i18n";
 import { DEFAULT_CONFIG } from "../shared/ipc";
 import type { HotkeyConfig } from "../shared/types";
+import { Section } from "./Section";
+import { ToggleRow } from "./ToggleRow";
 
 type HotkeySlot = Exclude<keyof HotkeyConfig, "flashTimers">;
+
+const SLOTS: readonly (readonly [HotkeySlot, string])[] = [
+  ["toggleOverlay", "Afficher / Masquer l'overlay"],
+  ["editLayout", "Mode Édition (positions / opacité)"],
+  ["interactiveUnlock", "Mode Interactif (clics ponctuels)"],
+];
+
+function duplicatedSlots(hotkeys: HotkeyConfig): ReadonlySet<HotkeySlot> {
+  const duplicated = new Set<HotkeySlot>();
+  for (const [slot] of SLOTS) {
+    if (SLOTS.some(([other]) => other !== slot && hotkeys[other].toLowerCase() === hotkeys[slot].toLowerCase())) {
+      duplicated.add(slot);
+    }
+  }
+  return duplicated;
+}
 
 function HotkeyRow(props: {
   readonly label: string;
   readonly value: string;
   readonly capturing: boolean;
+  readonly duplicated: boolean;
   readonly onBeginCapture: () => void;
   readonly onCapture: (combo: string) => void;
   readonly onCancel: () => void;
 }): JSX.Element {
   return (
-    <div class="flex items-center justify-between gap-2 text-xs">
-      <span class="text-base-content/75">{props.label}</span>
+    <div class="flex items-center justify-between gap-2 text-[13px]">
+      <span class="text-base-content/85">{props.label}</span>
       <button
         type="button"
-        class="btn btn-xs min-w-28 tabular-nums"
+        class="btn btn-sm min-w-28 tabular-nums"
         classList={{
           "btn-accent": props.capturing,
-          "btn-outline": !props.capturing,
+          "btn-outline": !props.capturing && !props.duplicated,
+          "btn-outline border-error text-error": !props.capturing && props.duplicated,
         }}
-        onClick={() => {
-          props.onBeginCapture();
-        }}
+        aria-invalid={props.duplicated}
+        onClick={() => { props.onBeginCapture(); }}
         onBlur={() => {
           if (props.capturing) {
             props.onCancel();
@@ -48,31 +68,10 @@ function HotkeyRow(props: {
           }
         }}
       >
-        {props.capturing ? "Appuyez…" : props.value}
+        {props.capturing ? t("Appuyez…") : props.value}
       </button>
     </div>
   );
-}
-
-function assignHotkeySlot(
-  current: HotkeyConfig,
-  slot: HotkeySlot,
-  combo: string,
-): HotkeyConfig {
-  const prevValue = current[slot];
-  const normalized = combo.toLowerCase();
-  const resolveSlot = (key: HotkeySlot): string => {
-    if (key === slot) {
-      return combo;
-    }
-    return current[key].toLowerCase() === normalized ? prevValue : current[key];
-  };
-  return {
-    ...current,
-    toggleOverlay: resolveSlot("toggleOverlay"),
-    editLayout: resolveSlot("editLayout"),
-    interactiveUnlock: resolveSlot("interactiveUnlock"),
-  };
 }
 
 export function HotkeysSection(props: {
@@ -80,79 +79,54 @@ export function HotkeysSection(props: {
   readonly onChange: (next: HotkeyConfig) => void;
 }): JSX.Element {
   const [capturing, setCapturing] = createSignal<HotkeySlot | null>(null);
+  const [draft, setDraft] = createSignal<HotkeyConfig | null>(null);
+  const shown = (): HotkeyConfig => draft() ?? props.hotkeys;
+  const duplicated = (): ReadonlySet<HotkeySlot> => duplicatedSlots(shown());
 
-  const assign = (slot: HotkeySlot, combo: string): void => {
-    setCapturing(null);
-    props.onChange(assignHotkeySlot(props.hotkeys, slot, combo));
+  const commit = (next: HotkeyConfig): void => {
+    const clash = duplicatedSlots(next).size > 0;
+    setDraft(clash ? next : null);
+    if (!clash) {
+      props.onChange(next);
+    }
   };
 
   return (
-    <div class="space-y-2 border-t border-base-300 pt-3">
-      <div class="flex items-center justify-between">
-        <span class="scio-label">
-          Raccourcis globaux
-        </span>
-        <button
-          type="button"
-          class="btn btn-xs btn-ghost"
-          onClick={() => {
-            props.onChange(DEFAULT_CONFIG.hotkeys);
-          }}
-        >
-          Par défaut
+    <Section
+      title={t("Raccourcis globaux")}
+      aside={() => (
+        <button type="button" class="btn btn-xs btn-ghost" onClick={() => { setDraft(null); props.onChange(DEFAULT_CONFIG.hotkeys); }}>
+          {t("Par défaut")}
         </button>
-      </div>
-      <HotkeyRow
-        label="Afficher / Masquer l'overlay"
-        value={props.hotkeys.toggleOverlay}
-        capturing={capturing() === "toggleOverlay"}
-        onBeginCapture={() => {
-          setCapturing("toggleOverlay");
-        }}
-        onCapture={(combo) => {
-          assign("toggleOverlay", combo);
-        }}
-        onCancel={() => {
-          setCapturing(null);
-        }}
-      />
-      <HotkeyRow
-        label="Mode Édition (positions / opacité)"
-        value={props.hotkeys.editLayout}
-        capturing={capturing() === "editLayout"}
-        onBeginCapture={() => {
-          setCapturing("editLayout");
-        }}
-        onCapture={(combo) => {
-          assign("editLayout", combo);
-        }}
-        onCancel={() => {
-          setCapturing(null);
-        }}
-      />
-      <HotkeyRow
-        label="Mode Interactif (clics ponctuels)"
-        value={props.hotkeys.interactiveUnlock}
-        capturing={capturing() === "interactiveUnlock"}
-        onBeginCapture={() => {
-          setCapturing("interactiveUnlock");
-        }}
-        onCapture={(combo) => {
-          assign("interactiveUnlock", combo);
-        }}
-        onCancel={() => {
-          setCapturing(null);
-        }}
-      />
-      <label class="label cursor-pointer justify-start gap-2.5 p-0">
-        <input
-          type="checkbox"
-          class="checkbox checkbox-xs checkbox-primary"
-          checked={props.hotkeys.flashTimers}
-          onChange={(event) => { props.onChange({ ...props.hotkeys, flashTimers: event.currentTarget.checked }); }}
-        />
-        <span class="text-xs text-base-content/75">Alt+1 à Alt+5 en partie : lancer le timer Flash ennemi (Top à Support)</span>
-      </label>
-    </div>
+      )}
+    >
+      {() => (
+        <>
+          <For each={SLOTS}>
+            {([slot, label]) => (
+              <HotkeyRow
+                label={label}
+                value={shown()[slot]}
+                capturing={capturing() === slot}
+                duplicated={duplicated().has(slot)}
+                onBeginCapture={() => { setCapturing(slot); }}
+                onCapture={(combo) => { setCapturing(null); commit({ ...shown(), [slot]: combo }); }}
+                onCancel={() => { setCapturing(null); }}
+              />
+            )}
+          </For>
+          <Show when={duplicated().size > 0}>
+            <p class="flex items-center gap-1.5 text-xs text-error" role="alert">
+              {t("Deux raccourcis sont identiques : choisis une autre combinaison, rien n'est enregistré.")}
+            </p>
+          </Show>
+          <ToggleRow
+            label={t("Alt+1 à Alt+5 en partie : timer Flash ennemi (Top à Support)")}
+            checked={props.hotkeys.flashTimers}
+            onChange={(flashTimers) => { props.onChange({ ...props.hotkeys, flashTimers }); }}
+          />
+        </>
+      )}
+    </Section>
   );
 }

@@ -32,10 +32,10 @@ function PoolHeaderTabs(props: {
           {(entry) => (
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-semibold transition-colors"
+              class="flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors"
               classList={{
-                "bg-accent/15 text-accent ring-1 ring-accent/50": props.role === entry,
-                "text-base-content/60 hover:text-base-content": props.role !== entry,
+                "bg-base-300 text-base-content ring-1 ring-frame ring-inset": props.role === entry,
+                "text-base-content/70 hover:text-base-content": props.role !== entry,
               }}
               onClick={() => {
                 props.onSelectRole(entry);
@@ -126,7 +126,7 @@ function PoolInputRow(props: {
         />
         <button
           type="button"
-          class="btn btn-sm btn-primary"
+          class="btn btn-sm btn-neutral border-frame text-base-content"
           onClick={() => {
             props.onAdd(props.draft);
           }}
@@ -140,7 +140,7 @@ function PoolInputRow(props: {
             {(name) => (
               <button
                 type="button"
-                class="flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5 text-xs ring-1 ring-line hover:ring-accent"
+                class="flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5 text-xs ring-1 ring-line hover:ring-frame"
                 onClick={() => {
                   props.onAdd(name);
                 }}

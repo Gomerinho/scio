@@ -11,10 +11,10 @@ import { SkillOrderPanel } from "./SkillOrderPanel";
 
 export function DecisionColumn(props: { readonly view: InGameViewProps; readonly decision: MatchDecision }): JSX.Element {
   return (
-    <div class="space-y-4">
+    <div class="space-y-3.5">
       <Show when={props.decision.buildPages.length > 0}>
         <section class="scio-panel">
-          <PanelHeader title="Ton build" aside={() => <span>Clique un item pour le viser</span>} />
+          <PanelHeader title="Ton build" aside={() => <span class="truncate">Clique un item pour le viser</span>} />
           <div class="px-3 py-3">
             <BuildPageBoard
               pages={props.decision.buildPages}

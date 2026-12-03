@@ -3,7 +3,7 @@ import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT=int(sys.argv[1]); LOCK=sys.argv[2]
 open(LOCK,'w').write(f"LeagueClient:100:{PORT}:pw:http")
-ST={'phase':'Lobby','t0':None,'speed':15,'ended':False,'eog':True,'ai':0,'hist':0}
+ST={'phase':'Lobby','t0':None,'speed':15,'ended':False,'eog':True,'ai':0,'hist':0,'gid':777}
 def gt(): return 0 if ST['t0'] is None else (time.time()-ST['t0'])*ST['speed']+1
 def pl(ch,team,pos,me,items,k=4,d=3,a=5,cs=150):
     n='Moi' if me else ch
@@ -51,7 +51,7 @@ class H(BaseHTTPRequestHandler):
         if p=='/lol-champ-select/v1/session': return self.out({"localPlayerCellId":2,"myTeam":[{"cellId":2,"championId":103,"assignedPosition":"middle"}],"theirTeam":[{"cellId":7,"championId":134,"assignedPosition":"middle"}],"actions":[]})
         if p.endswith('eog-stats-block'):
             if not ST['eog']: return self.out({},404)
-            return self.out({"gameId":777,"gameLength":int(gt()),"gameMode":"CLASSIC","gameType":"MATCHED_GAME","queueType":"RANKED_SOLO_5x5","gameEndedInEarlySurrender":False,"localPlayer":{"championId":103,"stats":{"CHAMPIONS_KILLED":9,"NUM_DEATHS":3,"ASSISTS":8,"MINIONS_KILLED":200,"NEUTRAL_MINIONS_KILLED":12,"WIN":1}},"teams":[{"isPlayerTeam":True,"isWinningTeam":True},{"isPlayerTeam":False,"isWinningTeam":False}]})
+            return self.out({"gameId":ST['gid'],"gameLength":int(gt()),"gameMode":"CLASSIC","gameType":"MATCHED_GAME","queueType":"RANKED_SOLO_5x5","gameEndedInEarlySurrender":False,"localPlayer":{"championId":103,"stats":{"CHAMPIONS_KILLED":9,"NUM_DEATHS":3,"ASSISTS":8,"MINIONS_KILLED":200,"NEUTRAL_MINIONS_KILLED":12,"WIN":1}},"teams":[{"isPlayerTeam":True,"isWinningTeam":True},{"isPlayerTeam":False,"isWinningTeam":False}]})
         if p.startswith('/lol-match-history'):
             ST['hist']+=1; now=int(time.time()*1000)
             g=[{"gameId":i,"queueId":420,"gameCreation":now-86400000*(i+1),"gameDuration":1700,"gameMode":"CLASSIC","participants":[{"championId":c,"spell1Id":4,"spell2Id":14,"stats":{"win":w},"timeline":{"lane":l,"role":r}}]} for i,(c,w,l,r) in enumerate([(103,True,"MIDDLE","SOLO"),(103,False,"MIDDLE","SOLO"),(103,True,"MID","SOLO"),(222,True,"BOTTOM","DUO_CARRY"),(222,False,"BOTTOM","DUO_CARRY"),(134,True,"MIDDLE","SOLO")])]

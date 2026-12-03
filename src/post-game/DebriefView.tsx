@@ -2,21 +2,21 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatGameTime } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
+import { Icon } from "../shared/Icon";
 import { championIconUrl, itemIconUrl } from "../shared/icons";
 import type { Memory } from "../shared/memory";
 import type { MatchDebrief, MatchOutcome, Purchase } from "../shared/memory-types";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
 import type { AiProvider } from "../shared/types";
 import { GoldCurve } from "./GoldCurve";
-import { PersonalStatsPanel } from "./PersonalStatsPanel";
 
-const OUTCOME_LABELS: Readonly<Record<MatchOutcome, string>> = {
+export const OUTCOME_LABELS: Readonly<Record<MatchOutcome, string>> = {
   win: "Victoire",
   loss: "Défaite",
   unknown: "Résultat inconnu",
 };
 
-const OUTCOME_TONES: Readonly<Record<MatchOutcome, string>> = {
+export const OUTCOME_TONES: Readonly<Record<MatchOutcome, string>> = {
   win: "text-success",
   loss: "text-error",
   unknown: "text-muted",
@@ -81,7 +81,7 @@ function PurchaseChip(props: { readonly purchase: Purchase }): JSX.Element {
               aria-label={label()}
               title={label()}
             >
-              {props.purchase.recommended === true ? "✓" : "✗"}
+              <Icon name={props.purchase.recommended === true ? "check" : "close"} size={9} />
             </span>
           )}
         </Show>
@@ -100,7 +100,7 @@ function LessonBlock(props: {
     <Show
       when={props.debrief.record.lesson}
       fallback={
-        <button type="button" class="btn btn-sm btn-primary" disabled={props.summarizing} onClick={() => { props.onSummarize(); }}>
+        <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" disabled={props.summarizing} onClick={() => { props.onSummarize(); }}>
           {props.summarizing ? "Synthèse en cours…" : "Synthèse IA (1 appel)"}
         </button>
       }
@@ -149,6 +149,30 @@ function DebriefCard(props: {
   );
 }
 
+export function DebriefDetail(props: {
+  readonly debrief: MatchDebrief;
+  readonly memory: Memory;
+  readonly aiProvider: AiProvider;
+}): JSX.Element {
+  return (
+    <>
+      <DebriefCard
+        debrief={props.debrief}
+        aiProvider={props.aiProvider}
+        summarizing={props.memory.summarizingId() === props.debrief.record.id}
+        onSummarize={() => { void props.memory.summarize(props.debrief.record.id); }}
+      />
+      <Show when={props.debrief.record.opponent}>
+        {(opponent) => (
+          <div class="scio-panel pb-3.5">
+            <MatchupNoteEditor champion={props.debrief.record.champion} opponent={opponent()} />
+          </div>
+        )}
+      </Show>
+    </>
+  );
+}
+
 export function DebriefView(props: { readonly memory: Memory; readonly aiProvider: AiProvider }): JSX.Element {
   return (
     <div class="space-y-4">
@@ -160,21 +184,8 @@ export function DebriefView(props: { readonly memory: Memory; readonly aiProvide
           </p>
         }
       >
-        {(debrief) => (
-          <>
-            <DebriefCard
-              debrief={debrief()}
-              aiProvider={props.aiProvider}
-              summarizing={props.memory.summarizing()}
-              onSummarize={() => { void props.memory.summarize(); }}
-            />
-            <Show when={debrief().record.opponent}>
-              {(opponent) => <MatchupNoteEditor champion={debrief().record.champion} opponent={opponent()} />}
-            </Show>
-          </>
-        )}
+        {(debrief) => <DebriefDetail debrief={debrief()} memory={props.memory} aiProvider={props.aiProvider} />}
       </Show>
-      <PersonalStatsPanel stats={props.memory.stats()} />
     </div>
   );
 }

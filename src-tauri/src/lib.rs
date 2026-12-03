@@ -1654,6 +1654,8 @@ pub fn run() {
             clipboard::copy_text,
             mock_reroll_augments,
             memory::get_latest_debrief,
+            memory::get_recent_matches,
+            memory::get_debrief,
             memory::get_matchup_note,
             memory::save_matchup_note,
             memory::get_personal_stats,

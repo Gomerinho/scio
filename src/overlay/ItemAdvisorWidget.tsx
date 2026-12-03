@@ -219,7 +219,7 @@ export function ItemAdvisorWidget(props: ItemAdvisorWidgetProps): JSX.Element {
             <Show when={dec().skillUp}>
               {(key) => (
                 <span
-                  class="absolute -top-2 -right-2 rounded-sm bg-accent px-1 text-[11px] font-bold leading-4 text-accent-content"
+                  class="absolute -top-2 -right-2 rounded-sm bg-signal px-1 text-[11px] font-bold leading-4 text-signal-ink"
                   title="Point de compétence à dépenser"
                 >
                   +{key()}

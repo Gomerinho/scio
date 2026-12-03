@@ -1,4 +1,4 @@
-# Débrief
+# Débrief et historique
 
 Après une partie, l'utilisateur lit une fiche courte, note le matchup et retrouve ses winrates personnels ; tout survit au redémarrage.
 
@@ -12,9 +12,9 @@ Après une partie, l'utilisateur lit une fiche courte, note le matchup et retrou
 
 ## How to get to it (user POV)
 
-- Onglet `Débrief`, ouvert automatiquement au retour client.
-- Champ Select, carte `Ta note de matchup`.
-- Onglet `Paramètres`, bouton `Synchroniser depuis l'historique`.
+- Page `Historique` (liste des parties, stats perso sous la liste, débrief de la partie choisie à droite ; état vide sans partie enregistrée) ; au retour client, un toast `Débrief prêt` propose `Ouvrir`. La page `Partie` garde aussi le dernier débrief.
+- Page `Partie` en Champ Select, carte `Ta note de matchup`.
+- Page `Pool`, bouton `Synchroniser depuis l'historique`.
 
 ## Driving it with scio-verify
 
@@ -40,13 +40,14 @@ Preconditions: source live contre `scripts/fake-lol.py`, un client LoL simulé d
   ```bash
   curl -s localhost:29991/ctl/ended/true
   curl -s localhost:29991/ctl/phase/EndOfGame
+  $V click "Historique"
   $V wait "Victoire"
   $V capture db-report
   $V restart
   ```
-- **Historique.**
+- **Historique.** Cliquer une autre ligne de la liste change le débrief affiché.
   ```bash
-  $V click "Paramètres"
+  $V click "Pool"
   $V click "Synchroniser depuis l'historique"
   $V wait "Tout ajouter"
   ```

@@ -16,7 +16,7 @@ function RowLabel(props: { readonly children: string }): JSX.Element {
 
 export function ComponentChain(props: { readonly order: ComponentOrderPlan; readonly showDetails: boolean }): JSX.Element {
   return (
-    <div class="flex items-center gap-1.5">
+    <div class="flex items-center gap-1">
       <RowLabel>Ordre</RowLabel>
       <For each={props.order.steps}>
         {(step, idx) => (
@@ -24,7 +24,7 @@ export function ComponentChain(props: { readonly order: ComponentOrderPlan; read
             <Show when={idx() > 0}>
               <span class="text-xs text-muted">›</span>
             </Show>
-            <div class="flex items-center gap-1" title={`${step.name} — ${step.reason}`}>
+            <div class="flex items-center gap-0.5" title={`${step.name} — ${step.reason}`}>
               <GameIcon src={itemIconUrl(step.itemId)} label={step.name} size={22} class="ring-1 ring-frame" />
               <Show when={props.showDetails}>
                 <span class="text-[10px] text-gold tabular-nums">{compactGold(step.remainingCost)}</span>
@@ -46,7 +46,7 @@ export function ComponentChain(props: { readonly order: ComponentOrderPlan; read
 function BackDeadline(props: { readonly window: BackWindow }): JSX.Element {
   return (
     <span
-      class="ml-auto flex items-center gap-1 pl-2 text-[11px] font-bold text-gold tabular-nums"
+      class="ml-auto flex items-center gap-0.5 text-[10px] font-bold text-gold tabular-nums"
       title={`Back › ${props.window.itemName} avant ${props.window.objective}`}
     >
       avant
@@ -119,7 +119,7 @@ export function SittingHint(props: {
   return (
     <Show when={top()}>
       {(sitting) => (
-        <div class="flex items-center gap-1.5" title={`Composant tampon : ${sitting().name}`}>
+        <div class="flex items-center gap-1" title={`Composant tampon : ${sitting().name}`}>
           <RowLabel>Tampon</RowLabel>
           <GameIcon src={itemIconUrl(sitting().itemId)} label={sitting().name} size={22} class="ring-1 ring-warning/70" />
           <span class="truncate text-[11px] text-warning">{sitting().shortReason}</span>

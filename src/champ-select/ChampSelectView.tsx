@@ -1,33 +1,25 @@
-import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { For, Match, Show, Switch, type JSX } from "solid-js";
 
-import { AugmentRankingPanel } from "../overlay/AugmentRanking";
 import { roleKey } from "../shared/icons";
 import type { StatGroup } from "../shared/memory-types";
 import type {
-  AugmentSynergy,
   ChampSelectBundle,
   ChampSelectState,
   DraftCoach,
   FlashKey,
   GameMode,
   PoolRoleKey,
-  RunePageRecommendation,
 } from "../shared/types";
-import {
-  AramChampSelectSection,
-  BuildOverviewCard,
-  CountersPanel,
-  DraftTeamColumn,
-  RuneCard,
-} from "./ChampSelectCards";
+import { BuildCard } from "./BuildCard";
 import { MatchupHero } from "./ChampSelectHero";
-import { MatchupMemory } from "./MatchupMemory";
-import { BenchPanel } from "./BenchPanel";
+import { AramSections, CountersPanel } from "./ChampSelectSecondary";
 import { DraftCoachPanel } from "./DraftCoachPanel";
+import { RuneCard } from "./RuneCard";
 
-type ChampSelectTab = "build" | "counters" | "draft";
+export type ChampSelectTab = "build" | "counters" | "draft";
 
 interface ChampSelectViewProps {
+  readonly tab: ChampSelectTab;
   readonly state: ChampSelectState | null;
   readonly gameMode: GameMode | null;
   readonly bundle: ChampSelectBundle | null;
@@ -36,36 +28,45 @@ interface ChampSelectViewProps {
   readonly choicePageId: string | null;
   readonly flashKey: FlashKey;
   readonly draftCoach: DraftCoach | null;
-  readonly importingItemSet: boolean;
+  readonly runePageIdx: number;
   readonly personalStats: StatGroup;
   readonly onSelectOpponent: (championName: string | null) => void;
   readonly onSelectRole: (role: PoolRoleKey | null) => void;
   readonly onSelectBuildPage: (pageId: string) => void;
-  readonly onImportRunes: (page: RunePageRecommendation | null) => void;
-  readonly onImportItemSet: (pageId: string | null) => Promise<boolean>;
+  readonly onSelectRunePage: (idx: number) => void;
   readonly onSetFlashKey: (key: FlashKey) => void;
-  readonly onImportSpells: (spells: readonly [number, number]) => void;
 }
 
-function ViewTabs(props: {
+const TAB_LABELS: readonly (readonly [ChampSelectTab, string])[] = [
+  ["build", "Build & runes"],
+  ["counters", "Counters"],
+  ["draft", "Draft coach"],
+];
+
+export function ChampSelectTabs(props: {
   readonly tab: ChampSelectTab;
   readonly counterCount: number;
   readonly onSelectTab: (tab: ChampSelectTab) => void;
 }): JSX.Element {
   return (
-    <div class="flex gap-5 border-b border-line">
-      <For each={[["build", "Build & runes"], ["counters", `Counters (${String(props.counterCount)})`], ["draft", "Draft Coach"]] as const}>
+    <div role="tablist" class="flex shrink-0 gap-0.5 rounded-full border border-line bg-panel p-[3px]">
+      <For each={TAB_LABELS}>
         {([id, label]) => (
           <button
             type="button"
-            class="-mb-px border-b-2 pb-2 text-sm font-semibold transition-colors"
+            role="tab"
+            aria-selected={props.tab === id}
+            class="inline-flex h-7 items-center gap-1.5 rounded-full px-[13px] text-[13px] font-semibold transition-colors"
             classList={{
-              "border-accent text-base-content": props.tab === id,
-              "border-transparent text-base-content/55 hover:text-base-content": props.tab !== id,
+              "bg-base-300 text-base-content ring-1 ring-frame ring-inset": props.tab === id,
+              "text-base-content/70 hover:text-base-content": props.tab !== id,
             }}
             onClick={() => { props.onSelectTab(id); }}
           >
             {label}
+            <Show when={id === "counters"}>
+              <span class="text-muted tabular-nums">{props.counterCount}</span>
+            </Show>
           </button>
         )}
       </For>
@@ -73,32 +74,40 @@ function ViewTabs(props: {
   );
 }
 
-function AramSections(props: {
-  readonly isAram: boolean;
-  readonly isMayhem: boolean;
-  readonly cs: ChampSelectState;
-  readonly bundle: ChampSelectBundle | null;
-}): JSX.Element {
-  const augments = (): readonly AugmentSynergy[] => props.bundle?.meta.augmentSynergies ?? [];
-  return (
-    <>
-      <Show when={props.isAram}>
-        <AramChampSelectSection modifiers={props.bundle?.aramModifiers ?? null} />
-      </Show>
-      <Show when={props.isMayhem && augments().length > 0}>
-        <AugmentRankingPanel champion={props.cs.localChampion} synergies={augments()} />
-      </Show>
-    </>
-  );
-}
-
 function LaunchAlert(props: { readonly imminent: boolean; readonly checks: readonly string[] }): JSX.Element {
   return (
     <Show when={props.imminent && props.checks.length > 0}>
-      <div role="status" class="rounded-sm border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+      <div role="status" class="rounded-[10px] border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
         <For each={props.checks}>{(check) => <p>{check}</p>}</For>
       </div>
     </Show>
+  );
+}
+
+function BuildTab(props: {
+  readonly cs: ChampSelectState;
+  readonly bundle: ChampSelectBundle;
+  readonly viewProps: ChampSelectViewProps;
+  readonly opponent: string | null;
+}): JSX.Element {
+  return (
+    <div class="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_330px]">
+      <BuildCard
+        bundle={props.bundle}
+        choicePageId={props.viewProps.choicePageId}
+        flashKey={props.viewProps.flashKey}
+        onSelectPage={props.viewProps.onSelectBuildPage}
+        onSetFlashKey={props.viewProps.onSetFlashKey}
+      />
+      <RuneCard
+        state={props.cs}
+        runePages={props.bundle.runePages}
+        selectedIdx={props.viewProps.runePageIdx}
+        opponent={props.opponent}
+        stats={props.viewProps.personalStats}
+        onSelect={props.viewProps.onSelectRunePage}
+      />
+    </div>
   );
 }
 
@@ -109,57 +118,37 @@ function ChampSelectBundleTabs(props: {
   readonly effectiveOpponent: string;
   readonly tab: ChampSelectTab;
   readonly isAram: boolean;
-  readonly onSelectTab: (tab: ChampSelectTab) => void;
 }): JSX.Element {
+  const hasOpponent = (): boolean => !props.isAram && props.bundle.opponentId !== null;
   return (
-    <div class="space-y-3">
-      <Show when={!props.isAram}>
-        <ViewTabs tab={props.tab} counterCount={props.bundle.counters.length} onSelectTab={props.onSelectTab} />
-      </Show>
-      <Switch>
-        <Match when={props.tab === "build" || props.isAram}>
-          <BuildOverviewCard
-            state={props.cs}
-            bundle={props.bundle}
-            choicePageId={props.viewProps.choicePageId}
-            flashKey={props.viewProps.flashKey}
-            importingItemSet={props.viewProps.importingItemSet}
-            onSelectPage={props.viewProps.onSelectBuildPage}
-            onImportItemSet={props.viewProps.onImportItemSet}
-            onSetFlashKey={props.viewProps.onSetFlashKey}
-            onImportSpells={props.viewProps.onImportSpells}
-          />
-        </Match>
-        <Match when={props.tab === "draft" && !props.isAram}>
-          <DraftCoachPanel coach={props.viewProps.draftCoach} />
-        </Match>
-        <Match when={props.tab === "counters" && !props.isAram}>
-          <CountersPanel
-            localChampion={props.cs.localChampion}
-            hasOpponent={props.bundle.opponentId !== null}
-            opponentName={props.effectiveOpponent}
-            counters={props.bundle.counters}
-          />
-        </Match>
-      </Switch>
-    </div>
-  );
-}
-
-function MatchupMemorySection(props: {
-  readonly cs: ChampSelectState;
-  readonly viewProps: ChampSelectViewProps;
-  readonly isAram: boolean;
-  readonly opponent: string;
-}): JSX.Element {
-  return (
-    <Show when={!props.isAram && props.cs.localChampionId > 0 && (props.viewProps.bundle?.opponentId ?? null) !== null}>
-      <MatchupMemory
-        champion={props.cs.localChampion}
-        opponent={props.opponent}
-        stats={props.viewProps.personalStats}
-      />
-    </Show>
+    <Switch>
+      <Match when={props.tab === "build" || props.isAram}>
+        <BuildTab
+          cs={props.cs}
+          bundle={props.bundle}
+          viewProps={props.viewProps}
+          opponent={hasOpponent() ? props.effectiveOpponent : null}
+        />
+        <AramSections
+          isAram={props.isAram}
+          isMayhem={props.viewProps.gameMode === "aramMayhem"}
+          cs={props.cs}
+          bundle={props.bundle}
+          bench={props.viewProps.draftCoach?.bench ?? []}
+        />
+      </Match>
+      <Match when={props.tab === "draft"}>
+        <DraftCoachPanel coach={props.viewProps.draftCoach} />
+      </Match>
+      <Match when={props.tab === "counters"}>
+        <CountersPanel
+          localChampion={props.cs.localChampion}
+          hasOpponent={props.bundle.opponentId !== null}
+          opponentName={props.effectiveOpponent}
+          counters={props.bundle.counters}
+        />
+      </Match>
+    </Switch>
   );
 }
 
@@ -168,7 +157,6 @@ function ActiveChampSelectBody(props: {
   readonly viewProps: ChampSelectViewProps;
   readonly tab: ChampSelectTab;
   readonly isAram: boolean;
-  readonly onSelectTab: (tab: ChampSelectTab) => void;
 }): JSX.Element {
   const effectiveOpponent = (): string =>
     props.viewProps.opponentOverride ?? props.viewProps.bundle?.opponentName ?? props.cs.detectedOpponent;
@@ -176,16 +164,16 @@ function ActiveChampSelectBody(props: {
     props.viewProps.roleOverride ?? roleKey(props.viewProps.bundle?.resolvedRole ?? props.cs.assignedRole);
 
   return (
-    <div class="space-y-4">
+    <div class="space-y-3.5">
       <LaunchAlert imminent={props.cs.launchImminent} checks={props.viewProps.bundle?.launchChecks ?? []} />
       <MatchupHero
         cs={props.cs}
-        gameMode={props.viewProps.gameMode}
+        bundle={props.viewProps.bundle}
         activeRole={activeRole()}
         opponent={effectiveOpponent()}
-        opponentOverride={props.viewProps.opponentOverride}
         isAram={props.isAram}
-        onResetOpponent={() => { props.viewProps.onSelectOpponent(null); }}
+        bench={props.viewProps.draftCoach?.bench ?? []}
+        onSelectOpponent={props.viewProps.onSelectOpponent}
         onSelectRole={(role) => {
           if (role === activeRole()) {
             return;
@@ -193,36 +181,6 @@ function ActiveChampSelectBody(props: {
           props.viewProps.onSelectRole(role === roleKey(props.cs.assignedRole) ? null : role);
         }}
       />
-      <MatchupMemorySection
-        cs={props.cs}
-        viewProps={props.viewProps}
-        isAram={props.isAram}
-        opponent={effectiveOpponent()}
-      />
-      <BenchPanel bench={props.viewProps.draftCoach?.bench ?? []} />
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(300px,0.9fr)]">
-        <div class="scio-panel py-3 lg:col-span-2">
-          <div class="grid gap-x-4 gap-y-3 px-2 sm:grid-cols-2">
-            <DraftTeamColumn side="ally" picks={props.cs.allies} highlightChampion="" selectable={false} />
-            <DraftTeamColumn
-              side="enemy"
-              picks={props.cs.enemies}
-              highlightChampion={effectiveOpponent()}
-              selectable={!props.isAram}
-              onSelectChampion={(champ) => {
-                props.viewProps.onSelectOpponent(champ === props.cs.detectedOpponent ? null : champ);
-              }}
-            />
-          </div>
-        </div>
-        <RuneCard
-          state={props.cs}
-          resolvedRole={props.viewProps.bundle?.resolvedRole ?? props.cs.assignedRole}
-          runePages={props.viewProps.bundle?.runePages ?? []}
-          onImportRunes={props.viewProps.onImportRunes}
-        />
-      </div>
-      <AramSections isAram={props.isAram} isMayhem={props.viewProps.gameMode === "aramMayhem"} cs={props.cs} bundle={props.viewProps.bundle} />
       <Show when={props.viewProps.bundle}>
         {(bundle) => (
           <ChampSelectBundleTabs
@@ -232,7 +190,6 @@ function ActiveChampSelectBody(props: {
             effectiveOpponent={effectiveOpponent()}
             tab={props.tab}
             isAram={props.isAram}
-            onSelectTab={props.onSelectTab}
           />
         )}
       </Show>
@@ -240,20 +197,19 @@ function ActiveChampSelectBody(props: {
   );
 }
 
-export function ChampSelectView(props: ChampSelectViewProps): JSX.Element {
-  const [tab, setTab] = createSignal<ChampSelectTab>("build");
-  const isAramMode = (): boolean =>
-    props.gameMode === "aram" || props.gameMode === "aramMayhem";
+export function isAramMode(gameMode: GameMode | null): boolean {
+  return gameMode === "aram" || gameMode === "aramMayhem";
+}
 
+export function ChampSelectView(props: ChampSelectViewProps): JSX.Element {
   return (
     <Show when={props.state}>
       {(cs) => (
         <ActiveChampSelectBody
           cs={cs()}
           viewProps={props}
-          tab={tab()}
-          isAram={isAramMode()}
-          onSelectTab={(next) => { setTab(next); }}
+          tab={props.tab}
+          isAram={isAramMode(props.gameMode)}
         />
       )}
     </Show>

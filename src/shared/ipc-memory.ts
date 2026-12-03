@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { isTauriRuntime } from "./ipc";
-import type { MatchDebrief, PersonalStats, PoolSuggestion } from "./memory-types";
+import type { MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion } from "./memory-types";
 
 const DEBRIEF_EVENT = "scio://debrief";
 const EMPTY_GROUP = { champions: [], matchups: [], pages: [], augments: [] };
@@ -15,6 +15,14 @@ function unavailable<T>(): Promise<T> {
 
 export function fetchLatestDebrief(): Promise<MatchDebrief | null> {
   return isTauriRuntime() ? invoke<MatchDebrief | null>("get_latest_debrief") : Promise.resolve(null);
+}
+
+export function fetchRecentMatches(limit: number): Promise<readonly MatchRecord[]> {
+  return isTauriRuntime() ? invoke<readonly MatchRecord[]>("get_recent_matches", { limit }) : Promise.resolve([]);
+}
+
+export function fetchDebrief(matchId: number): Promise<MatchDebrief | null> {
+  return isTauriRuntime() ? invoke<MatchDebrief | null>("get_debrief", { matchId }) : Promise.resolve(null);
 }
 
 export function summarizeDebrief(matchId: number): Promise<MatchDebrief> {

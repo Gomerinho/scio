@@ -2,6 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatModifierPercent } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
+import { Icon } from "../shared/Icon";
 import { augmentIconUrl } from "../shared/icons";
 import type {
   AiProvider,
@@ -99,15 +100,18 @@ export function MayhemStatusBanner(props: {
         </Show>
         <button
           type="button"
-          class="rounded-sm border px-1.5 text-[10px] font-bold leading-5 tabular-nums disabled:opacity-40"
+          class="inline-flex items-center gap-[3px] rounded-sm border px-1.5 text-[10px] font-bold leading-5 tabular-nums disabled:opacity-40"
           classList={{
             "border-warning/70 bg-warning/15 text-warning": reroll(),
             "border-line text-base-content/80 hover:border-accent": !reroll(),
           }}
+          aria-label={`Relance ${String(props.rerolls)}`}
+          title={`Relance ${String(props.rerolls)}`}
           disabled={props.rerolls === 0}
           onClick={() => { props.onReroll(); }}
         >
-          ↻ {props.rerolls}
+          <Icon name="reroll" size={10} />
+          {props.rerolls}
         </button>
       </div>
     </div>
@@ -149,7 +153,7 @@ export function scoreClass(score: number): string {
   if (score >= 8) {
     return "bg-success/20 text-success";
   }
-  return score >= 7 ? "bg-primary/15 text-primary" : "bg-base-300 text-base-content/70";
+  return score >= 7 ? "bg-info/15 text-info" : "bg-base-300 text-base-content/70";
 }
 
 export function OfferedAugmentCard(props: {
@@ -180,7 +184,10 @@ export function OfferedAugmentCard(props: {
         <span class="absolute -top-2 left-2 rounded-sm bg-success px-1 text-[9px] font-bold leading-4 text-success-content">MEILLEUR</span>
       </Show>
       <Show when={props.rerollHint}>
-        <span class="absolute -top-2 right-2 rounded-sm bg-warning px-1 text-[9px] font-bold leading-4 text-warning-content">↻ Relance</span>
+        <span class="absolute -top-2 right-2 inline-flex items-center gap-[3px] rounded-sm bg-warning px-1 text-[9px] font-bold leading-4 text-warning-content">
+          <Icon name="reroll" size={9} />
+          Relance
+        </span>
       </Show>
       <button type="button" class="flex items-center gap-2 text-left" onClick={() => { props.onFocusSlot(); }}>
         <AugmentIcon augment={props.augment} size={28} />

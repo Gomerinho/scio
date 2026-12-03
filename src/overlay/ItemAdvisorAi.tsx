@@ -1,5 +1,6 @@
 import { Show, type JSX } from "solid-js";
 
+import { formatPercent } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { itemIconUrl } from "../shared/icons";
 import type {
@@ -27,7 +28,7 @@ export function indicativeAdvice(envelope: MatchAdviceEnvelope | null): MatchAdv
 }
 
 function confidenceLabel(advice: MatchAdvice): string {
-  return `${advice.source === "mock" ? "IA mock" : "IA"} ${String(Math.round(advice.confidence * 100))}%`;
+  return `${advice.source === "mock" ? "IA mock" : "IA"} ${formatPercent(advice.confidence)}`;
 }
 
 function aiButtonLabel(loading: boolean, budget: AiBudgetStatus | null): string {
