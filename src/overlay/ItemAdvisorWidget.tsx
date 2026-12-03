@@ -181,7 +181,11 @@ function DecisionBody(props: {
                 )}
               </Show>
               <Show when={props.decision.itemization.combatSummary}>
-                {(summary) => <p class="text-[10px] text-accent" title="Gain réel estimé sur les résistances et PV de cette partie">{summary()}</p>}
+                {(summary) => (
+                  <p class="text-[10px] text-accent" title="Gain réel estimé sur les résistances et PV de cette partie">
+                    Simu · {summary()}
+                  </p>
+                )}
               </Show>
               <AlternativesRow
                 items={topThree()}

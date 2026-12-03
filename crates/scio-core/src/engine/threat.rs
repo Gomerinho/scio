@@ -474,7 +474,7 @@ fn compute_hp_signal(is_tank: bool, bonus_hp: f32) -> f32 {
 
 fn compute_resist_signal(is_tank: bool, bonus_resist: f32) -> f32 {
     let base = if is_tank { 0.15 } else { 0.0 };
-    let from_resist = (bonus_resist / 90.0).clamp(0.0, 0.95);
+    let from_resist = (bonus_resist / 120.0).clamp(0.0, 0.95);
     (base + from_resist).clamp(0.0, 1.0)
 }
 

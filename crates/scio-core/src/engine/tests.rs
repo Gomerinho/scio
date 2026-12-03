@@ -677,8 +677,26 @@ const ITEM_FIXTURES: &[ItemSpec] = &[
         tier: ItemTier::Legendary,
         gold: (700, 2800),
         maps: (true, true),
-        from: &[1033],
+        from: &[1043, 1057],
         stats: &[("as", 0.50), ("mr", 45.0), ("tenacity", 0.20)],
+    },
+    ItemSpec {
+        id: 3139,
+        name: "Cimeterre mercuriel",
+        tier: ItemTier::Legendary,
+        gold: (700, 3200),
+        maps: (true, true),
+        from: &[3140, 1037],
+        stats: &[("ad", 40.0), ("mr", 40.0), ("ls", 0.10)],
+    },
+    ItemSpec {
+        id: 1043,
+        name: "Arc courbe",
+        tier: ItemTier::Epic,
+        gold: (700, 700),
+        maps: (true, true),
+        from: &[],
+        stats: &[("as", 0.15)],
     },
     ItemSpec {
         id: 3302,
@@ -971,6 +989,13 @@ const CHAMP_FIXTURES: &[ChampSpec] = &[
         archetypes: &[ChampionArchetype::Support, ChampionArchetype::Tank],
         damage: (0.35, 0.63, 0.02),
         scaling: (0.64, 0.72, 0.64),
+    },
+    ChampSpec {
+        id: 777,
+        key: "Yone",
+        archetypes: &[ChampionArchetype::Assassin, ChampionArchetype::Fighter],
+        damage: (0.72, 0.25, 0.03),
+        scaling: (0.50, 0.80, 0.88),
     },
 ];
 
@@ -4623,6 +4648,276 @@ fn defensive_boots_adapt_outside_narrow_pool() -> Result<(), CoreError> {
             .boots_candidates
             .iter()
             .any(|b| b.item_id == 3111)
+    );
+    Ok(())
+}
+
+fn yone_crit_meta() -> MetaBuildData {
+    let mut meta = build_meta(
+        777,
+        LaneRole::Top,
+        vec![3153, 6673, 3031],
+        &[
+            (ItemSlot::Boots, vec![stat(3006, 0.52, 0.88)]),
+            (ItemSlot::Slot1, vec![stat(3153, 0.52, 0.80)]),
+            (ItemSlot::Slot2, vec![stat(6673, 0.55, 0.65)]),
+            (ItemSlot::Slot3, vec![stat(3031, 0.58, 0.68)]),
+            (
+                ItemSlot::Slot4,
+                vec![
+                    stat(6333, 0.60, 0.19),
+                    stat(3026, 0.63, 0.07),
+                    stat(3036, 0.59, 0.05),
+                    stat(3072, 0.61, 0.04),
+                    stat(3091, 0.59, 0.03),
+                    stat(3139, 0.57, 0.02),
+                    stat(6665, 0.61, 0.03),
+                ],
+            ),
+            (
+                ItemSlot::Slot5,
+                vec![
+                    stat(3026, 0.63, 0.15),
+                    stat(6333, 0.61, 0.14),
+                    stat(6665, 0.62, 0.08),
+                    stat(3091, 0.60, 0.04),
+                    stat(3139, 0.58, 0.03),
+                    stat(3036, 0.59, 0.04),
+                ],
+            ),
+        ],
+    );
+    meta.core_paths = vec![core_path(&[3153, 6673, 3031], 15_000, 9_750)];
+    meta
+}
+
+fn ap_cc_enemies_with_zhonya() -> Vec<PlayerSnapshot> {
+    vec![
+        player(
+            ("Syndra", "CHAOS", "JUNGLE"),
+            14,
+            (10, 4, 5, 160),
+            &[6653, 4645, 3157, 3020],
+            false,
+        ),
+        player(
+            ("Ahri", "CHAOS", "MIDDLE"),
+            14,
+            (5, 6, 8, 190),
+            &[6655, 4645, 3020],
+            false,
+        ),
+        player(
+            ("Nautilus", "CHAOS", "UTILITY"),
+            12,
+            (2, 6, 11, 20),
+            &[3068, 3111],
+            false,
+        ),
+        player(
+            ("Jinx", "CHAOS", "BOTTOM"),
+            13,
+            (6, 8, 4, 140),
+            &[6672, 3124, 3006],
+            false,
+        ),
+        player(
+            ("Aatrox", "CHAOS", "TOP"),
+            14,
+            (0, 9, 0, 120),
+            &[3078, 3111],
+            false,
+        ),
+    ]
+}
+
+fn yone_decision(
+    db: &PatchDatabase,
+    meta: &MetaBuildData,
+    owned: &[u32],
+    enemies: Vec<PlayerSnapshot>,
+    page_id: Option<&str>,
+) -> MatchDecision {
+    let mut players = vec![player(
+        ("Yone", "ORDER", "TOP"),
+        18,
+        (10, 2, 4, 250),
+        owned,
+        true,
+    )];
+    players.extend(enemies);
+    let mut game = make_in_game(
+        "Yone",
+        1650,
+        1200,
+        6_u8.saturating_sub(u8::try_from(owned.len()).unwrap_or(6)),
+        players,
+    );
+    game.champion_stats = Some(ChampionStatsSnapshot {
+        attack_damage: 270.0,
+        ability_power: 0.0,
+        attack_speed: 1.75,
+        crit_chance: 1.0,
+        crit_damage: 2.05,
+        ability_haste: 0.0,
+        max_health: 2450.0,
+        armor: 105.0,
+        magic_resist: 66.0,
+        lethality: 0.0,
+        armor_pen_pct: 0.0,
+        magic_pen_flat: 0.0,
+        magic_pen_pct: 0.0,
+    });
+    evaluate_match_for_target(
+        &game,
+        GameMode::RankedSolo,
+        db,
+        meta,
+        BuildSelection {
+            page_id,
+            target_item_id: None,
+        },
+    )
+}
+
+#[test]
+fn yone_adapts_slot4_and_slot5_to_ap_cc() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = yone_crit_meta();
+    let into_magic = yone_decision(
+        &db,
+        &meta,
+        &[3006, 3153, 6673, 3031],
+        ap_cc_enemies_with_zhonya(),
+        Some("3153-6673-3031"),
+    );
+    assert!(into_magic.threat.armor_stacking < 0.42);
+    assert_eq!(
+        into_magic
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(3091)
+    );
+    assert!(recommended_rank(&into_magic, 3139) < recommended_rank(&into_magic, 6333));
+    assert!(
+        into_magic
+            .itemization
+            .combat_summary
+            .as_deref()
+            .is_some_and(|summary| summary.contains("EHP") && !summary.contains("Dominik"))
+    );
+
+    let s5_after_wits = yone_decision(
+        &db,
+        &meta,
+        &[3006, 3153, 6673, 3031, 3091],
+        ap_cc_enemies_with_zhonya(),
+        Some("3153-6673-3031"),
+    );
+    let top_two: Vec<u32> = s5_after_wits
+        .itemization
+        .recommended_items
+        .iter()
+        .take(2)
+        .map(|r| r.item_id)
+        .collect();
+    assert_eq!(top_two, vec![3026, 6665]);
+    Ok(())
+}
+
+#[test]
+fn shieldbow_keeps_anti_ad_score_and_ad_assassin_rejects_wits_end() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let into_physical = yone_decision(
+        &db,
+        &yone_crit_meta(),
+        &[3006, 3153, 6673, 3031],
+        kayle_crit_enemies(),
+        Some("3153-6673-3031"),
+    );
+    let ad_top: Vec<u32> = into_physical
+        .itemization
+        .recommended_items
+        .iter()
+        .take(2)
+        .map(|r| r.item_id)
+        .collect();
+    assert!(ad_top.contains(&6333) && ad_top.contains(&3026));
+    assert!(!ad_top.contains(&3091));
+    assert!(
+        into_physical
+            .itemization
+            .recommended_items
+            .first()
+            .is_some_and(|top| top.threat_match_score >= 0.40)
+    );
+
+    let mut zed_meta_with_wits = zed_meta();
+    zed_meta_with_wits
+        .slot_priors
+        .entry(ItemSlot::Slot4)
+        .or_default()
+        .push(stat(3091, 0.50, 0.02));
+    let mut zed_players = vec![player(
+        ("Zed", "ORDER", "MID"),
+        17,
+        (8, 3, 5, 220),
+        &[3158, 6697, 6692, 6694],
+        true,
+    )];
+    zed_players.extend(ap_cc_enemies_with_zhonya());
+    let zed_vs_ap = evaluate_match(
+        &make_in_game("Zed", 1650, 1200, 2, zed_players),
+        GameMode::RankedSolo,
+        &db,
+        &zed_meta_with_wits,
+    );
+    assert!(
+        zed_vs_ap
+            .itemization
+            .recommended_items
+            .iter()
+            .take(3)
+            .all(|r| r.item_id != 3091)
+    );
+    Ok(())
+}
+
+#[test]
+fn explicit_page_alternative_commit_triggers_in_progress() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = yone_crit_meta();
+    let committed = yone_decision(
+        &db,
+        &meta,
+        &[3006, 3153, 6673, 3031, 1057, 1043],
+        ap_cc_enemies_with_zhonya(),
+        Some("3153-6673-3031"),
+    );
+    let first = committed
+        .itemization
+        .recommended_items
+        .first()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(first.item_id, 3091);
+    assert_eq!(first.short_reason, "Item en cours");
+
+    let early_sitting = yone_decision(
+        &db,
+        &meta,
+        &[1057],
+        ap_cc_enemies_with_zhonya(),
+        Some("3153-6673-3031"),
+    );
+    assert_eq!(
+        early_sitting
+            .itemization
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(3153)
     );
     Ok(())
 }
