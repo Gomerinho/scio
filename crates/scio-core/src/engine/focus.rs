@@ -6,6 +6,7 @@ use crate::config::OverlayWidget;
 use crate::engine::MatchDecision;
 use crate::engine::components::PurchaseKind;
 use crate::engine::items::SittingComponentKind;
+use crate::engine::tempo::BackWindow;
 use crate::meta::types::SkillKey;
 use crate::state::{ActiveTimerKind, EnemySpike, InGameState};
 
@@ -57,14 +58,23 @@ pub fn stabilize_focus(
     }
     match candidate {
         Some(next) if next.priority > prev.priority => Some(next),
-        Some(next) if next.widget == prev.widget && next.text_key == prev.text_key => {
-            Some(FocusCue {
-                expires_at_sec: prev.expires_at_sec,
-                ..next
-            })
-        }
+        Some(next) if same_subject(prev, &next) => Some(FocusCue {
+            expires_at_sec: prev.expires_at_sec,
+            ..next
+        }),
         Some(_) | None => Some(prev.clone()),
     }
+}
+
+fn same_subject(a: &FocusCue, b: &FocusCue) -> bool {
+    if a.widget != b.widget || a.text_key != b.text_key {
+        return false;
+    }
+    let is_subject = |(k, _): &(&String, &String)| !matches!(k.as_str(), "gold" | "seconds");
+    a.args
+        .iter()
+        .filter(is_subject)
+        .eq(b.args.iter().filter(is_subject))
 }
 
 fn build_cue(
@@ -85,6 +95,24 @@ fn build_cue(
         args,
         expires_at_sec: game_time_sec.saturating_add(FOCUS_HOLD_SEC),
     }
+}
+
+fn back_objective_cue(
+    window: &BackWindow,
+    priority: FocusPriority,
+    in_game: &InGameState,
+) -> FocusCue {
+    build_cue(
+        OverlayWidget::Items,
+        priority,
+        "focus.backObjective",
+        &[
+            ("gold", in_game.current_gold.to_string()),
+            ("objective", short_objective(&window.objective)),
+            ("seconds", window.seconds.to_string()),
+        ],
+        in_game.game_time_sec,
+    )
 }
 
 fn pick_immediate_danger(decision: &MatchDecision, in_game: &InGameState) -> Option<FocusCue> {
@@ -148,16 +176,10 @@ fn pick_objective_window(decision: &MatchDecision, in_game: &InGameState) -> Opt
     if let Some(window) = decision.back_window.as_ref()
         && window.seconds < OBJECTIVE_WINDOW_MAX_SEC
     {
-        return Some(build_cue(
-            OverlayWidget::Items,
+        return Some(back_objective_cue(
+            window,
             FocusPriority::ObjectiveWindow,
-            "focus.backObjective",
-            &[
-                ("gold", in_game.current_gold.to_string()),
-                ("objective", short_objective(&window.objective)),
-                ("seconds", window.seconds.to_string()),
-            ],
-            in_game.game_time_sec,
+            in_game,
         ));
     }
 
@@ -183,16 +205,10 @@ fn pick_objective_window(decision: &MatchDecision, in_game: &InGameState) -> Opt
 
 fn pick_spike_or_back(decision: &MatchDecision, in_game: &InGameState) -> Option<FocusCue> {
     if let Some(window) = decision.back_window.as_ref() {
-        return Some(build_cue(
-            OverlayWidget::Items,
+        return Some(back_objective_cue(
+            window,
             FocusPriority::SpikeOrBack,
-            "focus.backObjective",
-            &[
-                ("gold", in_game.current_gold.to_string()),
-                ("objective", short_objective(&window.objective)),
-                ("seconds", window.seconds.to_string()),
-            ],
-            in_game.game_time_sec,
+            in_game,
         ));
     }
 
@@ -205,7 +221,13 @@ fn pick_spike_or_back(decision: &MatchDecision, in_game: &InGameState) -> Option
         .items
         .iter()
         .find(|item| item.kind == PurchaseKind::ItemCompletion)
-        .or_else(|| basket.items.first())
+        .or_else(|| {
+            basket
+                .items
+                .iter()
+                .filter(|item| item.kind != PurchaseKind::ControlWard)
+                .max_by_key(|item| item.cost)
+        })
         .map_or_else(|| basket.target_name.clone(), |item| item.name.clone());
     let key = if in_game.at_fountain {
         "focus.buySpike"
@@ -226,53 +248,26 @@ fn pick_spike_or_back(decision: &MatchDecision, in_game: &InGameState) -> Option
 }
 
 fn pick_item_threat(decision: &MatchDecision, in_game: &InGameState) -> Option<FocusCue> {
-    for sitting in &decision.itemization.sitting_components {
-        let key = match sitting.kind {
+    decision
+        .itemization
+        .sitting_components
+        .iter()
+        .find_map(|sitting| match sitting.kind {
             SittingComponentKind::AntiHeal => Some("focus.antiHeal"),
             SittingComponentKind::QuicksilverSash => Some("focus.qssNow"),
             SittingComponentKind::Hexdrinker => Some("focus.hexdrinkerNow"),
             SittingComponentKind::SeekersArmguard => Some("focus.seekersNow"),
             SittingComponentKind::EarlyMana => None,
-        };
-        if let Some(text_key) = key {
-            return Some(build_cue(
+        })
+        .map(|text_key| {
+            build_cue(
                 OverlayWidget::Items,
                 FocusPriority::ItemThreat,
                 text_key,
                 &[],
                 in_game.game_time_sec,
-            ));
-        }
-    }
-
-    if decision.threat.healing >= 0.50 {
-        return Some(build_cue(
-            OverlayWidget::Items,
-            FocusPriority::ItemThreat,
-            "focus.antiHeal",
-            &[],
-            in_game.game_time_sec,
-        ));
-    }
-    if decision.threat.suppression >= 0.70 {
-        return Some(build_cue(
-            OverlayWidget::Items,
-            FocusPriority::ItemThreat,
-            "focus.qssNow",
-            &[],
-            in_game.game_time_sec,
-        ));
-    }
-
-    decision.threat.alerts.first().map(|alert| {
-        build_cue(
-            OverlayWidget::GoldDiff,
-            FocusPriority::ItemThreat,
-            "focus.threatAlert",
-            &[("alert", alert.clone())],
-            in_game.game_time_sec,
-        )
-    })
+            )
+        })
 }
 
 fn pick_other(decision: &MatchDecision, in_game: &InGameState) -> Option<FocusCue> {

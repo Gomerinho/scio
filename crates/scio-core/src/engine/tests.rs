@@ -5290,4 +5290,170 @@ mod focus_tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn focus_stabilize_distinguishes_same_vs_different_subject() -> Result<(), CoreError> {
+        let syndra = FocusCue {
+            widget: OverlayWidget::GoldDiff,
+            priority: FocusPriority::ImmediateDanger,
+            text_key: String::from("focus.enemyItemSpike"),
+            args: BTreeMap::from([
+                (String::from("champion"), String::from("Syndra")),
+                (String::from("item"), String::from("Sablier de Zhonya")),
+            ]),
+            expires_at_sec: 105,
+        };
+        let aatrox = FocusCue {
+            args: BTreeMap::from([
+                (String::from("champion"), String::from("Aatrox")),
+                (String::from("item"), String::from("Danse de la mort")),
+            ]),
+            expires_at_sec: 107,
+            ..syndra.clone()
+        };
+        let held = stabilize_focus(Some(&syndra), Some(aatrox), 102)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(
+            held.args.get("champion").map(String::as_str),
+            Some("Syndra")
+        );
+        assert_eq!(held.expires_at_sec, 105);
+
+        let dragon_50 = FocusCue {
+            widget: OverlayWidget::Objectives,
+            priority: FocusPriority::ObjectiveWindow,
+            text_key: String::from("focus.objectiveSoon"),
+            args: BTreeMap::from([
+                (String::from("objective"), String::from("Dragon")),
+                (String::from("seconds"), String::from("50")),
+            ]),
+            expires_at_sec: 105,
+        };
+        let dragon_48 = FocusCue {
+            args: BTreeMap::from([
+                (String::from("objective"), String::from("Dragon")),
+                (String::from("seconds"), String::from("48")),
+            ]),
+            expires_at_sec: 107,
+            ..dragon_50.clone()
+        };
+        let updated = stabilize_focus(Some(&dragon_50), Some(dragon_48), 102)
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(updated.args.get("seconds").map(String::as_str), Some("48"));
+        assert_eq!(updated.expires_at_sec, 105);
+        Ok(())
+    }
+
+    #[test]
+    fn focus_skips_owned_anti_heal_and_picks_real_spike_over_ward() -> Result<(), CoreError> {
+        let mut game = make_in_game("Ahri", 900, 1275, 2, Vec::new());
+        game.at_fountain = false;
+        let mut decision = empty_decision();
+        decision.threat.healing = 0.85;
+        decision
+            .threat
+            .alerts
+            .push(String::from("Anti-heal requis"));
+        decision.skill_up = Some(SkillKey::Q);
+
+        let other = assert_focus(
+            &decision,
+            &game,
+            (OverlayWidget::Items, FocusPriority::Other, "focus.skillUp"),
+        )?;
+        assert_eq!(other.args.get("skill").map(String::as_str), Some("Q"));
+
+        decision.spike_ready = true;
+        let mut basket = sample_basket();
+        basket.items.insert(
+            0,
+            BasketItem {
+                item_id: 2055,
+                name: String::from("Balise de contrôle"),
+                cost: 75,
+                kind: PurchaseKind::ControlWard,
+                slot_delta: 1,
+                reason: String::new(),
+            },
+        );
+        decision.back_basket = Some(basket);
+        let spike = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Items,
+                FocusPriority::SpikeOrBack,
+                "focus.backSpike",
+            ),
+        )?;
+        assert_eq!(
+            spike.args.get("item").map(String::as_str),
+            Some("Chapitre perdu")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn focus_picks_mayhem_augment_or_reroll() -> Result<(), CoreError> {
+        use super::{MayhemAugmentSnapshot, MayhemStateSnapshot};
+        use crate::meta::mayhem::{MayhemAugmentEvaluation, MayhemPickAdvice};
+
+        let mut game = make_in_game("Jinx", 690, 400, 2, Vec::new());
+        game.mayhem = Some(MayhemStateSnapshot {
+            picked_augments: Vec::new(),
+            offered_augments: vec![MayhemAugmentSnapshot {
+                id: String::from("dual_wield"),
+                name: String::from("Ambidextrie"),
+                tier: String::from("Prismatique"),
+                summary: String::new(),
+            }],
+            rerolls_remaining: 1,
+            cards: Vec::new(),
+            detection_note: None,
+        });
+        let mut decision = empty_decision();
+        decision.mayhem_advice = Some(MayhemPickAdvice {
+            evaluations: vec![MayhemAugmentEvaluation {
+                id: String::from("dual_wield"),
+                name: String::from("Ambidextrie"),
+                rarity: String::from("Prismatique"),
+                tier: String::from("S"),
+                score: 9.5,
+                rank: Some(1),
+                reason: String::new(),
+            }],
+            best_index: Some(0),
+            should_reroll: false,
+            reroll_indices: Vec::new(),
+            reroll_reason: String::new(),
+        });
+
+        let pick = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Mayhem,
+                FocusPriority::Other,
+                "focus.mayhemPick",
+            ),
+        )?;
+        assert_eq!(
+            pick.args.get("name").map(String::as_str),
+            Some("Ambidextrie")
+        );
+
+        if let Some(advice) = decision.mayhem_advice.as_mut() {
+            advice.should_reroll = true;
+        }
+        let _ = assert_focus(
+            &decision,
+            &game,
+            (
+                OverlayWidget::Mayhem,
+                FocusPriority::Other,
+                "focus.mayhemReroll",
+            ),
+        )?;
+        Ok(())
+    }
 }

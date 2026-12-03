@@ -25,7 +25,6 @@ const FOCUS_TEMPLATES: Readonly<Record<string, string>> = {
   "focus.qssNow": "QSS maintenant",
   "focus.hexdrinkerNow": "Hexdrinker maintenant",
   "focus.seekersNow": "Protège-bras maintenant",
-  "focus.threatAlert": "{alert}",
   "focus.mayhemReroll": "Relancer les augments",
   "focus.mayhemPick": "Augment : {name}",
   "focus.skillUp": "Monter {skill}",
@@ -62,6 +61,19 @@ export function mergeFocusCandidate(primary: FocusCue | null, secondary: FocusCu
   return PRIORITY_RANK[secondary.priority] > PRIORITY_RANK[primary.priority] ? secondary : primary;
 }
 
+function sameSubject(a: FocusCue, b: FocusCue): boolean {
+  if (a.widget !== b.widget || a.textKey !== b.textKey) {
+    return false;
+  }
+  const keys = new Set([...Object.keys(a.args), ...Object.keys(b.args)]);
+  for (const key of keys) {
+    if (key !== "gold" && key !== "seconds" && a.args[key] !== b.args[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function stabilizeFocus(
   previous: FocusCue | null,
   candidate: FocusCue | null,
@@ -77,7 +89,7 @@ export function stabilizeFocus(
   if (candidate !== null && PRIORITY_RANK[candidate.priority] > PRIORITY_RANK[previous.priority]) {
     return candidate;
   }
-  if (candidate !== null && candidate.widget === previous.widget && candidate.textKey === previous.textKey) {
+  if (candidate !== null && sameSubject(previous, candidate)) {
     return { ...candidate, expiresAtSec: previous.expiresAtSec };
   }
   return previous;
@@ -114,19 +126,4 @@ export function isWidgetDimmed(
 
 export function isBasketHighlighted(widget: OverlayWidget, game: InGameState | null, decision: MatchDecision | null): boolean {
   return widget === "items" && game?.inCombat === false && decision?.spikeReady === true;
-}
-
-export function isWidgetHighlighted(
-  widget: OverlayWidget,
-  game: InGameState | null,
-  view: {
-    readonly decision: MatchDecision | null;
-    readonly config: { readonly adaptiveHud: boolean };
-    readonly focus: FocusCue | null;
-  },
-): boolean {
-  if (view.config.adaptiveHud && view.focus !== null) {
-    return view.focus.widget === widget;
-  }
-  return isBasketHighlighted(widget, game, view.decision);
 }

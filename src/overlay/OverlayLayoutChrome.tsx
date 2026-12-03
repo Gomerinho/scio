@@ -7,7 +7,7 @@ import { ModeSwitch, PresetButtons } from "../shared/LayoutControls";
 import { OpeningMatchupNote } from "../shared/MatchupNote";
 import { presetLayout, type LayoutPreset } from "../shared/overlay-layout";
 import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
-import { WidgetFocusHeader } from "./FocusHeader";
+import { focusFrameClass, WidgetFocusHeader } from "./FocusHeader";
 
 export const ALL_WIDGETS: readonly OverlayWidget[] = [
   "goldDiff",
@@ -231,7 +231,6 @@ export interface PositionedFrameProps {
 
 export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element {
   const frameOpacity = (): string => String(props.dimmed ? props.layout.opacity * DIMMED_FACTOR : props.layout.opacity);
-  const focusDanger = (): boolean => props.focus?.priority === "immediateDanger";
   const frameStyle = (): JSX.CSSProperties => {
     if (!props.freePositioned) {
       return { opacity: frameOpacity() };
@@ -252,9 +251,6 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
       class="relative transition-opacity duration-300"
       classList={{
         "rounded-box ring-1 ring-primary/60 p-1": props.editing,
-        "rounded-box ring-2 ring-error/80": !props.editing && props.focus !== null && focusDanger(),
-        "rounded-box ring-2 ring-signal/80": !props.editing && props.focus !== null && !focusDanger(),
-        "rounded-box ring-2 ring-warning/80": !props.editing && props.focus === null && props.highlighted,
         "sm:col-span-2": !props.freePositioned && props.widget === "mayhem",
       }}
     >
@@ -266,10 +262,12 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
           onOpacityChange={props.onOpacityChange}
         />
       </Show>
-      <Show when={props.editing ? null : props.focus}>
-        {(cue) => <WidgetFocusHeader widget={props.widget} cue={cue()} />}
-      </Show>
-      {props.renderBody()}
+      <div class={focusFrameClass(props.widget, props.editing, props.focus, props.highlighted)}>
+        <Show when={props.editing ? null : props.focus}>
+          {(cue) => <WidgetFocusHeader widget={props.widget} cue={cue()} />}
+        </Show>
+        {props.renderBody()}
+      </div>
       <Show when={props.editing && props.freePositioned}>
         <button
           type="button"

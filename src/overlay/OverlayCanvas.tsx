@@ -3,8 +3,8 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } fro
 import type { FocusCue } from "../shared/decision-types";
 import type { InGameState, OverlayWidget, WidgetLayout } from "../shared/types";
 import {
+  isBasketHighlighted,
   isWidgetDimmed,
-  isWidgetHighlighted,
   mergeFocusCandidate,
   stabilizeFocus,
 } from "./adaptive-hud";
@@ -40,17 +40,26 @@ interface HudView {
   readonly focus: FocusCue | null;
 }
 
-function resolveVisibleFocus(
+function isFocusTargetVisible(
   props: OverlayCanvasProps,
   badgesVisible: boolean,
-  flashCue: FocusCue | null,
   game: InGameState,
+  widget: OverlayWidget,
+): boolean {
+  return isWidgetVisible(props.viewProps.config, game, widget, false) && !(widget === "mayhem" && badgesVisible);
+}
+
+function resolveBaseFocus(
+  prev: { readonly matchKey: string; readonly cue: FocusCue | null },
+  matchKey: string,
+  flash: FocusCue | null,
+  visible: (widget: OverlayWidget) => boolean,
 ): FocusCue | null {
-  const merged = mergeFocusCandidate(props.viewProps.decision?.focus ?? null, flashCue);
-  if (merged === null || !isWidgetVisible(props.viewProps.config, game, merged.widget, false)) {
+  const cue = prev.matchKey === matchKey ? prev.cue : null;
+  if (cue === null || !visible(cue.widget)) {
     return null;
   }
-  return merged.widget === "mayhem" && badgesVisible ? null : merged;
+  return cue.textKey === "focus.flashSoon" && flash === null ? null : cue;
 }
 
 function useActiveFocus(
@@ -66,8 +75,11 @@ function useActiveFocus(
         return { matchKey: "", cue: null };
       }
       const matchKey = `${game.activeChampion}:${String(game.players.length)}`;
-      const base = prev.matchKey === matchKey ? prev.cue : null;
-      const next = resolveVisibleFocus(props, badgesVisible(), flashCue(), game);
+      const flash = flashCue();
+      const visible = (widget: OverlayWidget): boolean => isFocusTargetVisible(props, badgesVisible(), game, widget);
+      const base = resolveBaseFocus(prev, matchKey, flash, visible);
+      const merged = mergeFocusCandidate(props.viewProps.decision?.focus ?? null, flash);
+      const next = merged !== null && visible(merged.widget) ? merged : null;
       return { matchKey, cue: stabilizeFocus(base, next, game.gameTimeSec) };
     },
     { matchKey: "", cue: null },
@@ -131,7 +143,7 @@ export function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
               editing={editing()}
               freePositioned={freePositioned()}
               dimmed={isWidgetDimmed(widget, props.game, hudView(), engaged(widget))}
-              highlighted={isWidgetHighlighted(widget, props.game, hudView())}
+              highlighted={activeFocus() === null && isBasketHighlighted(widget, props.game, props.viewProps.decision)}
               focus={activeFocus()?.widget === widget ? activeFocus() : null}
               onStartDrag={(origin) => { triggerTransform(widget, "drag", origin); }}
               onStartResize={(origin) => { triggerTransform(widget, "resize", origin); }}
