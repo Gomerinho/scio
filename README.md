@@ -125,6 +125,22 @@ pnpm check
 pnpm smoke:tauri
 ```
 
+### Enregistrement & Rejeu de parties réelles
+Pendant chaque vraie partie (du Champ Select jusqu'à la fin de partie), Scio enregistre automatiquement en arrière-plan les réponses `GET` brutes du client LoL (LCU et Live Client Data API — sans écritures, sans en-têtes ni mot de passe du lockfile) dans `%LOCALAPPDATA%\dev.gomerinho.scio\replays\` sous forme de fichiers `.jsonl.gz` strictement locaux (les 20 dernières sessions sont conservées).
+
+Sous Linux, copiez un fichier dans `~/.local/share/dev.gomerinho.scio/replays/` (ou pointez `SCIO_REPLAY_DIR`) puis rejouez-le :
+
+```bash
+# Rejouer le dernier enregistrement local (vitesse réglable avec --speed)
+pnpm replay -- --speed 2
+
+# Rejouer un fichier précis (ex. l'enregistrement anonymisé de référence)
+cargo run -q -p scio-core --bin mock-server -- \
+  --replay crates/scio-core/tests/fixtures/replays/sample-rift.jsonl.gz --speed 1
+```
+
+Le serveur répond sur `127.0.0.1:1421` aux routes de l'interface navigateur (`pnpm dev`) ainsi qu'aux endpoints LCU et Live Client Data (utilisables directement par `pnpm tauri:dev` avec `SCIO_MOCK=0 SCIO_LIVE_CLIENT_URL=http://127.0.0.1:1421 SCIO_LCU_LOCKFILE=/tmp/scio-replay.lockfile`).
+
 ### Publication d'une GitHub Release
 Pousser un tag `v*` (ex. `git tag v0.1.0 && git push origin v0.1.0`) exécute la CI complète (Linux + Windows), génère l'installeur NSIS, l'archive portable `.zip` (embarquant ce `README.md`) et `SHA256SUMS.txt`, puis publie automatiquement la GitHub Release.
 

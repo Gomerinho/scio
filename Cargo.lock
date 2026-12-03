@@ -3821,6 +3821,7 @@ dependencies = [
 name = "scio-core"
 version = "0.2.1"
 dependencies = [
+ "flate2",
  "reqwest",
  "rusqlite",
  "serde",

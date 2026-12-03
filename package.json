@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo run -q -p scio-core --bin mock-server",
+    "replay": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo run -q -p scio-core --bin mock-server -- --replay-latest",
     "build": "vite build",
     "tauri": "PATH=\"$HOME/.cargo/bin:$PATH\" tauri",
     "tauri:dev": "PATH=\"$HOME/.cargo/bin:$PATH\" tauri dev",

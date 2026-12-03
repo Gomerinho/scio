@@ -3,14 +3,16 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
 use scio_core::ai::coordinator::AiCoordinator;
 use scio_core::ai::types::DecisionAdvisor;
 use scio_core::config::{AiProvider, AppConfig};
+use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::icon_manifest;
 use scio_core::data::types::{AugmentPool, GameMap, PatchDatabase};
@@ -26,11 +28,49 @@ use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::MockEngine;
+use scio_core::replay::{ReplayLocalClient, ReplayTape, default_replays_dir, latest_replay_file};
 use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
     AppSnapshot, GameMode, MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId, StateMachine,
 };
 use serde::Deserialize;
+
+struct ReplaySession {
+    client: Arc<ReplayLocalClient>,
+    coordinator: LiveConnectorCoordinator,
+    started_at: Instant,
+    speed: f64,
+}
+
+impl ReplaySession {
+    fn new(tape: ReplayTape, speed: f64, lockfile_path: PathBuf) -> io::Result<Self> {
+        std::fs::write(&lockfile_path, "LeagueClient:1:1421:replay:http")?;
+        let client = Arc::new(ReplayLocalClient::new(tape));
+        let coordinator = LiveConnectorCoordinator::new(
+            Arc::<ReplayLocalClient>::clone(&client),
+            Some(lockfile_path),
+            None,
+        );
+        Ok(Self {
+            client,
+            coordinator,
+            started_at: Instant::now(),
+            speed,
+        })
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        let scaled = self.started_at.elapsed().mul_f64(self.speed);
+        u64::try_from(scaled.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn response_at(&self, path: &str, elapsed_ms: u64) -> Option<(u16, String)> {
+        self.client
+            .tape()
+            .response_at(path, elapsed_ms)
+            .map(|ex| (ex.status, ex.body.clone()))
+    }
+}
 
 struct DevRuntime {
     machine: StateMachine,
@@ -42,10 +82,11 @@ struct DevRuntime {
     ai: AiCoordinator,
     ai_http: Arc<dyn JsonHttpClient>,
     tokio_rt: tokio::runtime::Runtime,
+    replay: Option<ReplaySession>,
 }
 
 impl DevRuntime {
-    fn new() -> io::Result<Self> {
+    fn with_replay(replay: Option<ReplaySession>) -> io::Result<Self> {
         let ai_http: Arc<dyn JsonHttpClient> = Arc::new(
             AiHttpClient::new(Duration::from_millis(1_600))
                 .map_err(|err| io::Error::other(err.to_string()))?,
@@ -63,6 +104,7 @@ impl DevRuntime {
             ai: AiCoordinator::default(),
             ai_http,
             tokio_rt,
+            replay,
         })
     }
 }
@@ -538,7 +580,53 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
     }
 }
 
+fn sync_replay_snapshot(rt: &mut DevRuntime, elapsed_ms: u64) {
+    let Some(replay) = rt.replay.as_mut() else {
+        return;
+    };
+    replay.client.set_time_ms(elapsed_ms);
+    let current = rt.machine.snapshot().clone();
+    let next = rt
+        .tokio_rt
+        .block_on(replay.coordinator.poll_next(&current, Some(&rt.db)));
+    let prev_phase = rt.machine.snapshot().phase;
+    if apply_live_snapshot(&mut rt.machine, next).is_ok_and(|changed| changed) {
+        let _ = rt.build_choice.reconcile(prev_phase, rt.machine.snapshot());
+    }
+}
+
 fn route(rt: &mut DevRuntime, method: &str, path: &str, body: &str) -> (u16, String) {
+    route_at(rt, method, path, body, None)
+}
+
+fn route_at(
+    rt: &mut DevRuntime,
+    method: &str,
+    path: &str,
+    body: &str,
+    elapsed_override: Option<u64>,
+) -> (u16, String) {
+    if let Some(replay) = rt.replay.as_ref() {
+        let elapsed_ms = elapsed_override.unwrap_or_else(|| replay.elapsed_ms());
+        if method == "GET"
+            && let Some(resp) = replay.response_at(path, elapsed_ms)
+        {
+            return resp;
+        }
+        if matches!(
+            path,
+            "/snapshot"
+                | "/decision"
+                | "/champ-select/bundle"
+                | "/draft-coach"
+                | "/ai/match"
+                | "/ai/augments"
+                | "/augments/ranking"
+                | "/mayhem/evaluate"
+        ) {
+            sync_replay_snapshot(rt, elapsed_ms);
+        }
+    }
     match (method, path) {
         ("GET", "/snapshot") => json_ok(rt.machine.snapshot()),
         ("GET", "/config") => json_ok(&rt.config),
@@ -617,8 +705,10 @@ fn read_http_request(stream: &mut TcpStream) -> io::Result<(String, String, Stri
 
 fn write_http_response(stream: &mut TcpStream, status: u16, body: &str) -> io::Result<()> {
     let reason = match status {
-        200 => "OK",
+        200..=299 => "OK",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         _ => "Internal Server Error",
     };
@@ -629,9 +719,87 @@ fn write_http_response(stream: &mut TcpStream, status: u16, body: &str) -> io::R
     stream.write_all(response.as_bytes())
 }
 
+struct ServerArgs {
+    replay_path: Option<PathBuf>,
+    replay_latest: bool,
+    speed: f64,
+}
+
+fn parse_args<I: IntoIterator<Item = String>>(args: I) -> io::Result<ServerArgs> {
+    let mut out = ServerArgs {
+        replay_path: None,
+        replay_latest: false,
+        speed: 1.0,
+    };
+    let mut iter = args.into_iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--" => {}
+            "--replay" => {
+                let value = iter.next().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "--replay requiert un chemin")
+                })?;
+                out.replay_path = Some(PathBuf::from(value));
+                out.replay_latest = false;
+            }
+            "--replay-latest" => {
+                out.replay_latest = true;
+            }
+            "--speed" => {
+                let raw = iter.next().ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "--speed requiert un nombre")
+                })?;
+                let speed = raw
+                    .parse::<f64>()
+                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "--speed invalide"))?;
+                if !speed.is_finite() || speed <= 0.0 || speed > 1000.0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "--speed doit être compris entre 0 et 1000",
+                    ));
+                }
+                out.speed = speed;
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("argument inconnu : {arg}"),
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn resolve_replay_path(args: &ServerArgs) -> io::Result<Option<PathBuf>> {
+    if let Some(path) = &args.replay_path {
+        return Ok(Some(path.clone()));
+    }
+    if !args.replay_latest {
+        return Ok(None);
+    }
+    let dir = default_replays_dir()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "dossier replays introuvable"))?;
+    latest_replay_file(&dir)?.map(Some).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("aucun enregistrement trouvé dans {}", dir.display()),
+        )
+    })
+}
+
 fn main() -> io::Result<()> {
+    let args = parse_args(std::env::args().skip(1))?;
+    let replay = match resolve_replay_path(&args)? {
+        Some(path) => {
+            let tape = ReplayTape::load(&path).map_err(|err| io::Error::other(err.to_string()))?;
+            let lockfile = std::env::temp_dir().join("scio-replay.lockfile");
+            Some(ReplaySession::new(tape, args.speed, lockfile)?)
+        }
+        None => None,
+    };
     let listener = TcpListener::bind("127.0.0.1:1421")?;
-    let mut runtime = DevRuntime::new()?;
+    let mut runtime = DevRuntime::with_replay(replay)?;
     for stream in listener.incoming() {
         let Ok(mut conn) = stream else {
             continue;
@@ -647,11 +815,15 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DevRuntime, route};
+    use std::path::PathBuf;
+
+    use scio_core::replay::ReplayTape;
+
+    use super::{DevRuntime, ReplaySession, parse_args, route, route_at};
 
     #[test]
     fn http_routes_drive_mock_scenarios_and_decisions() -> std::io::Result<()> {
-        let mut rt = DevRuntime::new()?;
+        let mut rt = DevRuntime::with_replay(None)?;
         let (cs_status, _) = route(
             &mut rt,
             "POST",
@@ -708,7 +880,7 @@ mod tests {
 
     #[test]
     fn http_routes_store_the_build_choice() -> std::io::Result<()> {
-        let mut rt = DevRuntime::new()?;
+        let mut rt = DevRuntime::with_replay(None)?;
         let (set_status, _) = route(
             &mut rt,
             "POST",
@@ -723,7 +895,7 @@ mod tests {
 
     #[test]
     fn http_routes_support_role_override_and_item_set_import() -> std::io::Result<()> {
-        let mut rt = DevRuntime::new()?;
+        let mut rt = DevRuntime::with_replay(None)?;
         let (cs_status, _) = route(
             &mut rt,
             "POST",
@@ -749,6 +921,69 @@ mod tests {
         );
         assert_eq!(set_status, 200);
         assert!(set_body.contains(r#""itemSetImported":true"#));
+        Ok(())
+    }
+
+    #[test]
+    fn cli_args_parse_replay_and_validate_speed() -> std::io::Result<()> {
+        let args = parse_args([
+            String::from("--replay"),
+            String::from("game.jsonl.gz"),
+            String::from("--speed"),
+            String::from("4"),
+        ])?;
+        assert_eq!(args.replay_path, Some(PathBuf::from("game.jsonl.gz")));
+        assert!((args.speed - 4.0).abs() < f64::EPSILON);
+        assert!(parse_args([String::from("--speed"), String::from("0")]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn replay_mode_serves_timed_endpoints_and_snapshots() -> std::io::Result<()> {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/replays/sample-rift.jsonl.gz");
+        let tape =
+            ReplayTape::load(&fixture).map_err(|err| std::io::Error::other(err.to_string()))?;
+        let lock_dir = tempfile::tempdir()?;
+        let mut rt = DevRuntime::with_replay(Some(ReplaySession::new(
+            tape,
+            1.0,
+            lock_dir.path().join("lockfile"),
+        )?))?;
+
+        let phase = route_at(
+            &mut rt,
+            "GET",
+            "/lol-gameflow/v1/gameflow-phase",
+            "",
+            Some(150),
+        );
+        assert_eq!((phase.0, phase.1.as_str()), (200, r#""ChampSelect""#));
+        assert_eq!(
+            route_at(&mut rt, "GET", "/liveclientdata/allgamedata", "", Some(150)).0,
+            404
+        );
+        let cs_snap = route_at(&mut rt, "GET", "/snapshot", "", Some(150));
+        assert!(cs_snap.0 == 200 && cs_snap.1.contains(r#""phase":"champSelect""#));
+
+        let live = route_at(
+            &mut rt,
+            "GET",
+            "/liveclientdata/allgamedata",
+            "",
+            Some(6000),
+        );
+        assert!(live.0 == 200 && live.1.contains("780.0"));
+
+        let ig = route_at(&mut rt, "GET", "/snapshot", "", Some(6000));
+        assert!(
+            ig.0 == 200
+                && ig.1.contains(r#""phase":"inGame""#)
+                && ig.1.contains(r#""activeChampion":"Ahri""#)
+        );
+
+        let dec = route_at(&mut rt, "POST", "/decision", "{}", Some(6000));
+        assert!(dec.0 == 200 && dec.1.contains(r#""backBasket""#));
         Ok(())
     }
 }
