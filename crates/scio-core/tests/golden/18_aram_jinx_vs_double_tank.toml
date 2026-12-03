@@ -1,0 +1,49 @@
+name = "Jinx ARAM face à triple frontline Mundo + Ornn + Tahm"
+mode = "aram"
+minute = 15
+gold = 2200
+
+expect_any = [3036, 3033, 3153]
+forbid = [6676, 3091]
+
+[player]
+champion = "Jinx"
+level = 15
+kda = [8, 4, 13]
+cs = 75
+items = [3006, 3032, 3031]
+
+[[allies]]
+champion = "Orianna"
+level = 15
+kda = [5, 5, 15]
+cs = 60
+items = [3020, 6655, 6653]
+
+[[allies]]
+champion = "Lulu"
+level = 14
+kda = [1, 4, 21]
+cs = 25
+items = [3158, 3504, 6617]
+
+[[enemies]]
+champion = "Dr. Mundo"
+level = 16
+kda = [8, 4, 14]
+cs = 55
+items = [3047, 3084, 3083, 3075]
+
+[[enemies]]
+champion = "Ornn"
+level = 15
+kda = [4, 4, 18]
+cs = 45
+items = [3047, 3084, 3068, 3075]
+
+[[enemies]]
+champion = "Tahm Kench"
+level = 15
+kda = [5, 4, 16]
+cs = 40
+items = [3047, 3084, 3068, 3143]

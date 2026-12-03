@@ -61,11 +61,19 @@ export interface WinRate {
   readonly wins: number;
 }
 
+export interface PlanStats {
+  readonly followedGames: number;
+  readonly followedWins: number;
+  readonly ignoredGames: number;
+  readonly ignoredWins: number;
+}
+
 export interface StatGroup {
   readonly champions: readonly WinRate[];
   readonly matchups: readonly WinRate[];
   readonly pages: readonly WinRate[];
   readonly augments: readonly WinRate[];
+  readonly plan: PlanStats;
 }
 
 export interface PersonalStats {

@@ -1,0 +1,50 @@
+name = "Ahri Mayhem avec Gantelet précieux"
+mode = "aramMayhem"
+minute = 13
+gold = 2200
+picked_augments = ["jeweled_gauntlet"]
+
+expect_any = [3031, 3089]
+forbid = [3115, 3165]
+
+[player]
+champion = "Ahri"
+level = 15
+kda = [8, 4, 11]
+cs = 55
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Ornn"
+level = 15
+kda = [3, 5, 14]
+cs = 40
+items = [3047, 3068, 3083]
+
+[[allies]]
+champion = "Jinx"
+level = 15
+kda = [7, 5, 11]
+cs = 70
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Orianna"
+level = 15
+kda = [6, 5, 12]
+cs = 55
+items = [3020, 6655, 4645]
+
+[[enemies]]
+champion = "Renekton"
+level = 15
+kda = [6, 5, 9]
+cs = 50
+items = [3047, 6610, 3071]
+
+[[enemies]]
+champion = "Jinx"
+level = 15
+kda = [7, 5, 10]
+cs = 70
+items = [3006, 3032, 3031]

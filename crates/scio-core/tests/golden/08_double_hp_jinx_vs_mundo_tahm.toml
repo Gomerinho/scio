@@ -1,0 +1,55 @@
+name = "Jinx ADC face à double tank PV + armure Mundo + Tahm"
+mode = "rankedSolo"
+minute = 26
+gold = 1800
+
+expect_any = [3036, 3033, 3153]
+forbid = [6676, 3087]
+
+[player]
+champion = "Jinx"
+role = "BOTTOM"
+level = 15
+kda = [6, 2, 6]
+cs = 230
+items = [3006, 3032, 3031]
+
+[[allies]]
+champion = "Orianna"
+role = "MID"
+level = 15
+kda = [4, 3, 8]
+cs = 205
+items = [3020, 6655, 6653]
+
+[[allies]]
+champion = "Lulu"
+role = "UTILITY"
+level = 13
+kda = [1, 2, 15]
+cs = 25
+items = [3158, 3504, 6617]
+
+[[enemies]]
+champion = "Dr. Mundo"
+role = "TOP"
+level = 16
+kda = [7, 2, 6]
+cs = 210
+items = [3047, 3084, 3083, 3075]
+
+[[enemies]]
+champion = "Tahm Kench"
+role = "UTILITY"
+level = 15
+kda = [2, 2, 14]
+cs = 70
+items = [3047, 3084, 3068, 3075]
+
+[[enemies]]
+champion = "Ornn"
+role = "JUNGLE"
+level = 15
+kda = [3, 3, 10]
+cs = 175
+items = [3047, 3068, 3143]

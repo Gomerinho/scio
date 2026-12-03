@@ -5,7 +5,8 @@ import { isTauriRuntime } from "./ipc";
 import type { MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion } from "./memory-types";
 
 const DEBRIEF_EVENT = "scio://debrief";
-const EMPTY_GROUP = { champions: [], matchups: [], pages: [], augments: [] };
+const EMPTY_PLAN = { followedGames: 0, followedWins: 0, ignoredGames: 0, ignoredWins: 0 };
+const EMPTY_GROUP = { champions: [], matchups: [], pages: [], augments: [], plan: EMPTY_PLAN };
 
 export const EMPTY_STATS: PersonalStats = { rift: EMPTY_GROUP, aram: EMPTY_GROUP };
 

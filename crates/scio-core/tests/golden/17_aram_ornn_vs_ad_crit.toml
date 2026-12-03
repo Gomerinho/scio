@@ -1,0 +1,56 @@
+name = "Ornn ARAM face à compo crit/AD Jinx + Yasuo + Yone + Zed"
+mode = "aram"
+minute = 15
+gold = 2100
+
+expect_any = [3143, 3075, 3110]
+forbid = [2504, 3065]
+
+[player]
+champion = "Ornn"
+level = 15
+kda = [3, 5, 17]
+cs = 45
+items = [3047, 3068, 3083]
+
+[[allies]]
+champion = "Ahri"
+level = 15
+kda = [7, 5, 11]
+cs = 55
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Soraka"
+level = 14
+kda = [1, 4, 20]
+cs = 20
+items = [3158, 6617, 3083]
+
+[[enemies]]
+champion = "Jinx"
+level = 16
+kda = [11, 4, 10]
+cs = 80
+items = [3006, 3032, 3031, 3046]
+
+[[enemies]]
+champion = "Yasuo"
+level = 15
+kda = [8, 6, 9]
+cs = 65
+items = [3006, 3153, 3031]
+
+[[enemies]]
+champion = "Yone"
+level = 15
+kda = [7, 5, 10]
+cs = 60
+items = [3006, 3153, 3031]
+
+[[enemies]]
+champion = "Zed"
+level = 15
+kda = [8, 5, 8]
+cs = 55
+items = [3158, 3142, 6692]

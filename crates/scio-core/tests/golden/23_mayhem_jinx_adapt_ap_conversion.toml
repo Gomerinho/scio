@@ -1,0 +1,50 @@
+name = "Jinx Mayhem avec Adaptation conversion AP"
+mode = "aramMayhem"
+minute = 11
+gold = 2100
+picked_augments = ["adapt"]
+
+expect_any = [4645, 3089, 6653, 3118, 6655]
+forbid = [3031, 6676]
+
+[player]
+champion = "Jinx"
+level = 13
+kda = [5, 4, 10]
+cs = 50
+items = [3020, 3115]
+
+[[allies]]
+champion = "Ornn"
+level = 13
+kda = [2, 5, 13]
+cs = 35
+items = [3047, 3068]
+
+[[allies]]
+champion = "Renekton"
+level = 13
+kda = [6, 5, 8]
+cs = 45
+items = [3047, 6610]
+
+[[enemies]]
+champion = "Ahri"
+level = 13
+kda = [6, 4, 8]
+cs = 50
+items = [3020, 3118]
+
+[[enemies]]
+champion = "Aatrox"
+level = 13
+kda = [6, 4, 7]
+cs = 45
+items = [3047, 6610]
+
+[[enemies]]
+champion = "Lux"
+level = 13
+kda = [5, 4, 10]
+cs = 45
+items = [3020, 6655]

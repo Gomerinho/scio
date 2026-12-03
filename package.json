@@ -15,6 +15,7 @@
     "lint:ts": "oxlint --type-aware --deny-warnings src vite.config.ts",
     "lint:core": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo clippy -q -p scio-core --all-targets -- -D warnings",
     "test:core": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test -q -p scio-core",
+    "eval": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test -q -p scio-core --test golden -- --nocapture",
     "lint:rust": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo fmt --all --check && PATH=\"$HOME/.cargo/bin:$PATH\" cargo clippy -q --workspace --all-targets -- -D warnings",
     "test:rust": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test -q --workspace",
     "smoke:tauri": "bash scripts/smoke-tauri.sh",

@@ -1,0 +1,50 @@
+name = "Viktor Mayhem avec upgrade Zhonya face à Zed + Vi"
+mode = "aramMayhem"
+minute = 13
+gold = 2100
+picked_augments = ["upgrade_zh"]
+
+expect_any = [3157]
+forbid = [3102, 3115]
+
+[player]
+champion = "Viktor"
+level = 15
+kda = [7, 5, 10]
+cs = 60
+items = [3020, 6655, 4645]
+
+[[allies]]
+champion = "Nautilus"
+level = 14
+kda = [2, 6, 15]
+cs = 30
+items = [3047, 3068, 3190]
+
+[[allies]]
+champion = "Kai'Sa"
+level = 15
+kda = [7, 5, 11]
+cs = 65
+items = [3006, 6672, 3046]
+
+[[enemies]]
+champion = "Zed"
+level = 16
+kda = [11, 4, 7]
+cs = 60
+items = [3158, 3142, 6692]
+
+[[enemies]]
+champion = "Vi"
+level = 15
+kda = [7, 5, 12]
+cs = 45
+items = [3047, 6610, 3071]
+
+[[enemies]]
+champion = "Jinx"
+level = 15
+kda = [6, 5, 11]
+cs = 70
+items = [3006, 3032, 3031]

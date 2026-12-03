@@ -5,13 +5,15 @@ use std::path::Path;
 
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::data::types::{GameMap, PatchDatabase, normalize_lookup};
 use crate::error::CoreError;
+use crate::memory::audit::plan_adherence;
 use crate::memory::{
-    HistoryGame, MatchOutcome, MatchRecord, PersonalStats, PoolSuggestion, StatGroup, WinRate,
+    HistoryGame, MatchOutcome, MatchRecord, PersonalStats, PlanStats, PoolSuggestion, StatGroup,
+    WinRate,
 };
 use crate::meta::types::LaneRole;
 use crate::state::GameMode;
@@ -108,6 +110,18 @@ fn read_record(row: &Row<'_>) -> rusqlite::Result<MatchRecord> {
     })
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct JudgedPurchase {
+    recommended: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct TimelinePurchases {
+    purchases: Vec<JudgedPurchase>,
+}
+
 struct StatRow {
     mode: GameMode,
     champion: String,
@@ -115,9 +129,14 @@ struct StatRow {
     opponent: Option<String>,
     page: Option<String>,
     augments: Vec<String>,
+    plan_followed: Option<bool>,
 }
 
 fn read_stat_row(row: &Row<'_>) -> rusqlite::Result<StatRow> {
+    let timeline: Option<TimelinePurchases> = json_column(row, 6)?;
+    let plan_followed = timeline
+        .and_then(|tl| plan_adherence(tl.purchases.into_iter().map(|p| p.recommended)))
+        .map(|(_, _, on_plan)| on_plan);
     Ok(StatRow {
         mode: tag_column(row, 0)?,
         champion: row.get(1)?,
@@ -125,6 +144,7 @@ fn read_stat_row(row: &Row<'_>) -> rusqlite::Result<StatRow> {
         opponent: row.get(3)?,
         page: row.get(4)?,
         augments: json_column(row, 5)?.unwrap_or_default(),
+        plan_followed,
     })
 }
 
@@ -165,6 +185,7 @@ struct GroupTally {
     matchups: Tally,
     pages: Tally,
     augments: Tally,
+    plan: PlanStats,
 }
 
 impl GroupTally {
@@ -179,6 +200,15 @@ impl GroupTally {
         for augment in &row.augments {
             bump(&mut self.augments, "", augment, row.win);
         }
+        if let Some(followed) = row.plan_followed {
+            if followed {
+                self.plan.followed_games += 1;
+                self.plan.followed_wins += u32::from(row.win);
+            } else {
+                self.plan.ignored_games += 1;
+                self.plan.ignored_wins += u32::from(row.win);
+            }
+        }
     }
 
     fn into_group(self) -> StatGroup {
@@ -187,6 +217,7 @@ impl GroupTally {
             matchups: win_rates(self.matchups),
             pages: win_rates(self.pages),
             augments: win_rates(self.augments),
+            plan: self.plan,
         }
     }
 }
@@ -331,7 +362,7 @@ impl MemoryStore {
 
     pub fn personal_stats(&self) -> Result<PersonalStats, CoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT mode, champion, outcome, opponent, page, augments FROM matches \
+            "SELECT mode, champion, outcome, opponent, page, augments, timeline FROM matches \
              WHERE outcome IN ('win', 'loss')",
         )?;
         let rows = statement.query_map([], read_stat_row)?;
@@ -466,7 +497,9 @@ mod tests {
         PatchDatabase, ScalingCurve,
     };
     use crate::error::CoreError;
-    use crate::memory::{GoldPoint, HistoryGame, MatchOutcome, MatchRecord, MatchTimeline};
+    use crate::memory::{
+        GoldPoint, HistoryGame, MatchOutcome, MatchRecord, MatchTimeline, PlanStats, Purchase,
+    };
     use crate::meta::types::LaneRole;
     use crate::state::GameMode;
 
@@ -643,6 +676,79 @@ mod tests {
         assert_eq!(stats.rift.pages[0].subject, "Voie standard");
         assert_eq!(stats.rift.augments.len(), 0);
         assert_eq!(stats.aram.augments[0].subject, "Mage de combat");
+        Ok(())
+    }
+
+    fn purchases_with(flags: &[Option<bool>]) -> Vec<Purchase> {
+        flags
+            .iter()
+            .enumerate()
+            .map(|(i, &recommended)| Purchase {
+                sec: u32::try_from(i).unwrap_or(0) * 100,
+                item_id: 3000 + u32::try_from(i).unwrap_or(0),
+                name: String::from("Objet"),
+                recommended,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn personal_stats_aggregate_plan_adherence_and_skip_unjudged_games() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let mut store = open(&dir)?;
+
+        let mut followed_win = record(Some(1), 1000, MatchOutcome::Win);
+        followed_win.timeline.purchases =
+            purchases_with(&[Some(true), Some(true), Some(true), Some(false), None]);
+        let _ = store.save_match(&followed_win)?;
+
+        let mut followed_loss = record(Some(2), 2000, MatchOutcome::Loss);
+        followed_loss.timeline.purchases =
+            purchases_with(&[Some(true), Some(true), Some(true), Some(true)]);
+        let _ = store.save_match(&followed_loss)?;
+
+        let mut ignored_loss = record(Some(3), 3000, MatchOutcome::Loss);
+        ignored_loss.timeline.purchases =
+            purchases_with(&[Some(true), Some(false), Some(false), Some(false)]);
+        let _ = store.save_match(&ignored_loss)?;
+
+        let mut ignored_win = record(Some(4), 4000, MatchOutcome::Win);
+        ignored_win.timeline.purchases =
+            purchases_with(&[Some(false), Some(false), Some(true), Some(false)]);
+        let _ = store.save_match(&ignored_win)?;
+
+        let mut too_few = record(Some(5), 5000, MatchOutcome::Win);
+        too_few.timeline.purchases = purchases_with(&[Some(true), Some(true), Some(true)]);
+        let _ = store.save_match(&too_few)?;
+
+        let _ = store.import_history(&[history(6, 103, 6000, LaneRole::Mid)], &db())?;
+
+        let mut aram_followed = record(Some(7), 7000, MatchOutcome::Win);
+        aram_followed.mode = GameMode::Aram;
+        aram_followed.timeline.purchases =
+            purchases_with(&[Some(true), Some(true), Some(true), Some(false)]);
+        let _ = store.save_match(&aram_followed)?;
+
+        let stats = store.personal_stats()?;
+        assert_eq!(stats.rift.champions[0].games, 6);
+        assert_eq!(
+            stats.rift.plan,
+            PlanStats {
+                followed_games: 2,
+                followed_wins: 1,
+                ignored_games: 2,
+                ignored_wins: 1,
+            }
+        );
+        assert_eq!(
+            stats.aram.plan,
+            PlanStats {
+                followed_games: 1,
+                followed_wins: 1,
+                ignored_games: 0,
+                ignored_wins: 0,
+            }
+        );
         Ok(())
     }
 

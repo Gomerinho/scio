@@ -1,0 +1,55 @@
+name = "Ornn top face à Aatrox + Mundo + Yasuo"
+mode = "rankedSolo"
+minute = 24
+gold = 1400
+
+expect_any = [3075]
+forbid = [2504, 3065]
+
+[player]
+champion = "Ornn"
+role = "TOP"
+level = 15
+kda = [2, 3, 8]
+cs = 180
+items = [3047, 3068, 3083]
+
+[[allies]]
+champion = "Ahri"
+role = "MID"
+level = 14
+kda = [4, 4, 6]
+cs = 185
+items = [3020, 3118, 4645]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 14
+kda = [4, 3, 5]
+cs = 200
+items = [3006, 3032, 3031]
+
+[[enemies]]
+champion = "Aatrox"
+role = "TOP"
+level = 16
+kda = [8, 2, 4]
+cs = 205
+items = [3047, 6610, 3071]
+
+[[enemies]]
+champion = "Dr. Mundo"
+role = "JUNGLE"
+level = 15
+kda = [5, 2, 6]
+cs = 175
+items = [3047, 3084, 3083]
+
+[[enemies]]
+champion = "Yasuo"
+role = "MID"
+level = 15
+kda = [7, 3, 4]
+cs = 205
+items = [3006, 3153, 3031]

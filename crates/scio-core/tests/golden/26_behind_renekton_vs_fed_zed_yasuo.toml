@@ -1,0 +1,55 @@
+name = "Renekton en retard d'or face à Zed + Yasuo + Vi fed"
+mode = "rankedSolo"
+minute = 23
+gold = 1500
+
+expect_any = [6333, 3053, 3026]
+forbid = [6697, 3156]
+
+[player]
+champion = "Renekton"
+role = "TOP"
+level = 13
+kda = [1, 5, 2]
+cs = 150
+items = [3047, 6610, 3071]
+
+[[allies]]
+champion = "Orianna"
+role = "MID"
+level = 13
+kda = [2, 5, 3]
+cs = 155
+items = [3020, 6655]
+
+[[allies]]
+champion = "Jinx"
+role = "BOTTOM"
+level = 12
+kda = [2, 5, 3]
+cs = 160
+items = [3006, 3032]
+
+[[enemies]]
+champion = "Zed"
+role = "MID"
+level = 16
+kda = [10, 1, 5]
+cs = 210
+items = [3158, 3142, 6692, 6694]
+
+[[enemies]]
+champion = "Yasuo"
+role = "TOP"
+level = 16
+kda = [8, 2, 4]
+cs = 215
+items = [3006, 3153, 3031, 6673]
+
+[[enemies]]
+champion = "Vi"
+role = "JUNGLE"
+level = 15
+kda = [7, 2, 9]
+cs = 170
+items = [3047, 6610, 3071]

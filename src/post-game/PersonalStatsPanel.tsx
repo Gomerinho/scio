@@ -2,7 +2,8 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { PanelHeader } from "../in-game/Panel";
 import { formatGamesCount, formatWinRatio } from "../shared/format";
-import type { PersonalStats, StatGroup, WinRate } from "../shared/memory-types";
+import { t } from "../shared/i18n";
+import type { PersonalStats, PlanStats, StatGroup, WinRate } from "../shared/memory-types";
 
 const MAX_ROWS = 8;
 
@@ -18,8 +19,21 @@ function joined(row: WinRate): string {
   return [row.champion, row.subject].filter((part) => part.length > 0).join(" · ");
 }
 
+function planRows(plan: PlanStats): readonly WinRate[] {
+  const total = plan.followedGames + plan.ignoredGames;
+  if (total === 0) {
+    return [];
+  }
+  return [
+    { champion: "", subject: t("Taux de suivi"), wins: plan.followedGames, games: total },
+    { champion: "", subject: t("Plan suivi"), wins: plan.followedWins, games: plan.followedGames },
+    { champion: "", subject: t("Plan ignoré"), wins: plan.ignoredWins, games: plan.ignoredGames },
+  ];
+}
+
 function statLists(group: StatGroup): readonly StatList[] {
   const lists: readonly StatList[] = [
+    { title: t("Suivi du plan Scio"), rows: planRows(group.plan), label: (row) => row.subject },
     { title: "Champions", rows: group.champions, label: (row) => row.champion },
     { title: "Matchups", rows: group.matchups, label: (row) => `${row.champion} vs ${row.subject}` },
     { title: "Pages", rows: group.pages, label: joined },

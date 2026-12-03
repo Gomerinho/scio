@@ -1,0 +1,50 @@
+name = "Ornn Mayhem avec quête Cœuracier"
+mode = "aramMayhem"
+minute = 10
+gold = 2000
+picked_augments = ["quest_steel_your_heart"]
+
+expect_any = [3084]
+forbid = [3110, 8020]
+
+[player]
+champion = "Ornn"
+level = 13
+kda = [3, 4, 12]
+cs = 30
+items = [3047, 3068]
+
+[[allies]]
+champion = "Ahri"
+level = 13
+kda = [6, 4, 8]
+cs = 45
+items = [3020, 3118]
+
+[[allies]]
+champion = "Jinx"
+level = 13
+kda = [5, 4, 9]
+cs = 55
+items = [3006, 3032]
+
+[[enemies]]
+champion = "Syndra"
+level = 13
+kda = [6, 4, 7]
+cs = 50
+items = [3020, 6655]
+
+[[enemies]]
+champion = "Renekton"
+level = 13
+kda = [5, 4, 8]
+cs = 40
+items = [3047, 6610]
+
+[[enemies]]
+champion = "Jinx"
+level = 13
+kda = [6, 4, 8]
+cs = 55
+items = [3006, 3032]

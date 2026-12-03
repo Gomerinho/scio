@@ -124,6 +124,15 @@ pub struct WinRate {
     pub wins: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStats {
+    pub followed_games: u32,
+    pub followed_wins: u32,
+    pub ignored_games: u32,
+    pub ignored_wins: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatGroup {
@@ -131,6 +140,8 @@ pub struct StatGroup {
     pub matchups: Vec<WinRate>,
     pub pages: Vec<WinRate>,
     pub augments: Vec<WinRate>,
+    #[serde(default)]
+    pub plan: PlanStats,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
