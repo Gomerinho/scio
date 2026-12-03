@@ -13,6 +13,7 @@ use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetKey};
 use scio_core::lcu::item_sets::ImportItemSetRequest;
 use scio_core::meta::types::{LaneRole, MetaQuery};
+use scio_core::replay::{RecordingLocalClient, default_replays_dir};
 use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState};
 use tauri::{AppHandle, Manager};
 use tokio::time::{MissedTickBehavior, interval, sleep};
@@ -42,10 +43,17 @@ pub(crate) fn effective_data_source(config: &AppConfig) -> DataSourceMode {
 }
 
 pub(crate) fn build_coordinator(config: &AppConfig) -> Result<LiveConnectorCoordinator, String> {
-    let http: Arc<dyn LocalApiClient> =
+    let loopback: Arc<dyn LocalApiClient> =
         Arc::new(LoopbackHttpClient::new(LOCAL_HTTP_TIMEOUT).map_err(|err| err.to_string())?);
     let override_lockfile = optional_lockfile_path(&config.lcu_lockfile_path);
-    let live_base_url = std::env::var("SCIO_LIVE_CLIENT_URL").ok();
+    let live_base_url = std::env::var("SCIO_LIVE_CLIENT_URL")
+        .ok()
+        .filter(|raw| !raw.trim().is_empty());
+    let http: Arc<dyn LocalApiClient> =
+        match default_replays_dir().filter(|_| live_base_url.is_none()) {
+            Some(dir) => Arc::new(RecordingLocalClient::new(loopback, dir)),
+            None => loopback,
+        };
     Ok(LiveConnectorCoordinator::new(
         http,
         override_lockfile,

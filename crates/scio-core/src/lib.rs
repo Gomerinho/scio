@@ -13,6 +13,7 @@ pub mod live_client;
 pub mod memory;
 pub mod meta;
 pub mod mock;
+pub mod replay;
 pub mod secrets;
 pub mod state;
 
