@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatCooldown, formatGameTime, formatGold, formatGoldShort, goldDiffTone } from "../shared/format";
+import { formatCooldown, formatGameTime, formatGold, formatGoldShort, formatPercent, goldDiffTone } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl, objectiveIconUrl } from "../shared/icons";
 import type {
@@ -17,12 +17,12 @@ function StatusPill(props: { readonly game: InGameState; readonly player: Player
   return (
     <>
       <Show when={props.game.isDead}>
-        <span class="rounded-sm bg-error/15 px-1.5 text-[11px] font-semibold text-error tabular-nums">
+        <span class="rounded-full bg-error/15 px-2 text-[11px] font-semibold text-error tabular-nums">
           Mort · retour dans {formatCooldown(props.player.respawnTimerSec)}
         </span>
       </Show>
       <Show when={!props.game.isDead && props.game.atFountain}>
-        <span class="rounded-sm bg-gold/15 px-1.5 text-[11px] font-semibold text-gold">À la fontaine</span>
+        <span class="rounded-full bg-gold/15 px-2 text-[11px] font-semibold text-gold">À la fontaine</span>
       </Show>
     </>
   );
@@ -35,13 +35,13 @@ function PlayerSummary(props: {
 }): JSX.Element {
   const participation = (): string | null =>
     props.allyKills > 0
-      ? `${String(Math.round(((props.player.kills + props.player.assists) / props.allyKills) * 100))}% participation`
+      ? `${formatPercent((props.player.kills + props.player.assists) / props.allyKills)} participation`
       : null;
 
   return (
     <div class="flex min-w-0 items-center gap-3">
       <div class="relative">
-        <GameIcon src={championIconUrl(props.player.champion)} label={props.player.champion} size={56} class="ring-1 ring-accent/60" />
+        <GameIcon src={championIconUrl(props.player.champion)} label={props.player.champion} size={56} class="ring-1 ring-frame" />
         <span class="absolute -right-1 -bottom-1 rounded-sm bg-base-300 px-1 text-[11px] font-bold tabular-nums ring-1 ring-line">
           {props.player.level}
         </span>
@@ -71,8 +71,8 @@ function Scoreline(props: { readonly game: InGameState }): JSX.Element {
   return (
     <div class="flex flex-col items-center px-2">
       <span class="text-xs font-semibold text-muted tabular-nums">{formatGameTime(props.game.gameTimeSec)}</span>
-      <div class="text-3xl font-bold tabular-nums">
-        <span class="text-primary">{props.game.eventsSummary.allyKills}</span>
+      <div class="font-display text-3xl font-bold tabular-nums">
+        <span class="text-info">{props.game.eventsSummary.allyKills}</span>
         <span class="mx-2 text-muted">–</span>
         <span class="text-error">{props.game.eventsSummary.enemyKills}</span>
       </div>
@@ -103,13 +103,13 @@ function GoldDiffs(props: { readonly teamDiff: number; readonly lane: LaneGoldDi
     <div class="flex gap-5">
       <div class="flex flex-col items-end" title="Écart d'or équipé entre les équipes">
         <span class="scio-label">Or équipe</span>
-        <span class={`text-xl font-bold tabular-nums ${goldDiffTone(props.teamDiff)}`}>{formatGoldShort(props.teamDiff)}</span>
+        <span class={`font-display text-xl font-bold tabular-nums ${goldDiffTone(props.teamDiff)}`}>{formatGoldShort(props.teamDiff)}</span>
       </div>
       <Show when={props.lane}>
         {(lane) => (
           <div class="flex flex-col items-end" title={`${formatGold(lane().localEquippedGold)} contre ${formatGold(lane().opponentEquippedGold)}`}>
             <span class="scio-label">Face à {lane().opponentChampion}</span>
-            <span class={`text-xl font-bold tabular-nums ${goldDiffTone(lane().diff)}`}>{formatGoldShort(lane().diff)}</span>
+            <span class={`font-display text-xl font-bold tabular-nums ${goldDiffTone(lane().diff)}`}>{formatGoldShort(lane().diff)}</span>
           </div>
         )}
       </Show>

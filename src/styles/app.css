@@ -8,44 +8,67 @@
   default: true;
   prefersdark: true;
   color-scheme: dark;
-  --color-base-100: #010a13;
-  --color-base-200: #08121f;
-  --color-base-300: #1a222b;
-  --color-base-content: #e8e0cc;
-  --color-primary: #0ac8b9;
-  --color-primary-content: #011015;
-  --color-secondary: #3b9fd8;
-  --color-secondary-content: #011015;
-  --color-accent: #c8aa6e;
-  --color-accent-content: #120c02;
-  --color-neutral: #1e2328;
-  --color-neutral-content: #cdbe91;
-  --color-info: #3b9fd8;
-  --color-info-content: #011015;
-  --color-success: #3fbf7f;
-  --color-success-content: #02140a;
-  --color-warning: #f0b232;
-  --color-warning-content: #160e00;
-  --color-error: #e84057;
-  --color-error-content: #fff4f5;
-  --radius-selector: 0.25rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.375rem;
+  --color-base-100: #0a0b0d;
+  --color-base-200: #171a1f;
+  --color-base-300: #1f232a;
+  --color-base-content: #ffffff;
+  --color-primary: #ffffff;
+  --color-primary-content: #0a0b0d;
+  --color-secondary: #4d9bff;
+  --color-secondary-content: #0a0b0d;
+  --color-accent: #ffffff;
+  --color-accent-content: #0a0b0d;
+  --color-neutral: #1f232a;
+  --color-neutral-content: #a3a9b4;
+  --color-info: #4d9bff;
+  --color-info-content: #0a0b0d;
+  --color-success: #4fd69c;
+  --color-success-content: #0a0b0d;
+  --color-warning: #ffb547;
+  --color-warning-content: #0a0b0d;
+  --color-error: #ff5867;
+  --color-error-content: #0a0b0d;
+  --radius-selector: 0.375rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.625rem;
   --border: 1px;
   --depth: 0;
   --noise: 0;
 }
 
 @theme {
-  --color-gold: #f0c35a;
-  --color-frame: #5b4a2a;
-  --color-line: #232c36;
-  --color-muted: #8f8a7c;
+  --font-sans: "Host Grotesk", system-ui, sans-serif;
+  --font-display: "Sporting Grotesque", "Host Grotesk", system-ui, sans-serif;
+  --color-gold: #e9b949;
+  --color-panel: #111317;
+  --color-frame: rgb(255 255 255 / 0.12);
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-muted: #838a96;
+  --color-signal: #cbf15b;
+  --color-signal-ink: #0b0d06;
 }
 
-:root {
-  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+@font-face {
+  font-family: "Sporting Grotesque";
+  src: url("../assets/fonts/sporting-grotesque/SportingGrotesque-Regular.otf") format("opentype");
+  font-weight: 400;
+  unicode-range: U+0000-0025, U+0027-FFFF;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Sporting Grotesque";
+  src: url("../assets/fonts/sporting-grotesque/SportingGrotesque-Bold.otf") format("opentype");
+  font-weight: 700;
+  unicode-range: U+0000-0025, U+0027-FFFF;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Host Grotesk";
+  src: url("../assets/fonts/host-grotesk/HostGrotesk-Variable.ttf") format("truetype");
+  font-weight: 300 800;
+  font-display: swap;
 }
 
 * {
@@ -63,39 +86,78 @@ html.overlay-window body {
 
 @layer components {
   .scio-surface {
-    background-color: rgba(1, 10, 19, 0.72);
-    border: 1px solid rgba(200, 170, 110, 0.2);
-    box-shadow: 0 1px 0 rgba(200, 170, 110, 0.08) inset;
+    background-color: rgb(10 11 13 / 0.8);
+    border: 1px solid rgb(255 255 255 / 0.12);
   }
 
   .scio-panel {
-    background-color: #08121f;
+    background-color: var(--color-panel);
     border: 1px solid var(--color-line);
-    border-radius: var(--radius-box);
+    border-radius: 14px;
   }
 
   .scio-label {
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .scio-overlay .scio-label {
+    font-family: var(--font-sans);
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: rgba(200, 170, 110, 0.85);
   }
 
   .scio-kbd {
     display: inline-flex;
     align-items: center;
-    border: 1px solid var(--color-line);
+    border: 1px solid rgb(255 255 255 / 0.12);
     border-bottom-width: 2px;
-    border-radius: 3px;
+    border-radius: 4px;
     padding: 0 0.3rem;
     font-size: 10px;
     line-height: 1.4;
-    color: var(--color-muted);
-    background: #0b1622;
+    color: #a3a9b4;
+    background: #171a1f;
   }
 
   .scio-cooldown {
-    background: conic-gradient(rgba(1, 10, 19, 0.78) var(--cd), transparent 0);
+    background: conic-gradient(rgb(10 11 13 / 0.78) var(--cd), transparent 0);
+  }
+
+  .scio-icon {
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .scio-toast {
+    animation: scio-toast-in 160ms ease-out;
+  }
+}
+
+@keyframes scio-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+:where(button, [href], input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

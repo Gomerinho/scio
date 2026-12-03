@@ -53,7 +53,7 @@ function OverlayViewBody(props: ModeAwareProps): JSX.Element {
   };
 
   return (
-    <div class="relative flex flex-col">
+    <div class="scio-overlay relative flex flex-col">
       <Show when={props.mode !== "edit" && props.state}>
         {(game) => <OpeningNoteSlot game={game()} decision={props.decision} />}
       </Show>

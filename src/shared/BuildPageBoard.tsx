@@ -1,6 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { formatPercent } from "./format";
 import { GameIcon } from "./GameIcon";
+import { Icon } from "./Icon";
 import { itemIconUrl } from "./icons";
 import type { PageAlternative, PageSlot } from "./meta-types";
 import type { BuildPage, InGameState, ResolvedItemRef } from "./types";
@@ -33,10 +35,6 @@ export function localOwnedIds(game: InGameState): ReadonlySet<number> {
   return new Set(items.map((item) => STACKED_SOURCES.get(item.id) ?? item.id));
 }
 
-function percent(ratio: number): string {
-  return `${String(Math.round(ratio * 100))} %`;
-}
-
 interface PageTabsProps {
   readonly pages: readonly BuildPage[];
   readonly active: BuildPage | null;
@@ -54,14 +52,14 @@ function PageTabs(props: PageTabsProps): JSX.Element {
             aria-selected={props.active?.id === page.id}
             class="flex flex-col items-start rounded-sm px-2.5 py-1 text-left transition-colors"
             classList={{
-              "bg-accent/20 text-accent ring-1 ring-accent/60": props.active?.id === page.id,
+              "bg-base-300 text-base-content ring-1 ring-frame": props.active?.id === page.id,
               "bg-base-100 text-base-content/70 ring-1 ring-line hover:text-base-content": props.active?.id !== page.id,
             }}
             onClick={() => { props.onSelectPage(page.id); }}
           >
             <span class="text-xs font-semibold uppercase">{page.name}</span>
             <span class="text-[11px] opacity-80 tabular-nums">
-              {page.games > 0 ? `${percent(page.winRate)} WR · ${percent(page.pickRate)} joué` : "Preset local"}
+              {page.games > 0 ? `${formatPercent(page.winRate)} WR · ${formatPercent(page.pickRate)} joué` : "Preset local"}
             </span>
           </button>
         )}
@@ -124,7 +122,7 @@ function SlotCost(props: { readonly item: ResolvedItemRef; readonly owned: boole
   return (
     <Show
       when={!props.owned}
-      fallback={<span class="text-[11px] font-bold text-success" title="Possédé">✓</span>}
+      fallback={<span class="text-[11px] font-bold text-success" title="Possédé"><Icon name="check" size={12} /></span>}
     >
       <Show when={props.item.totalGold > 0}>
         <span class="text-[11px] font-semibold text-gold tabular-nums">{props.item.totalGold.toLocaleString("fr-FR")}</span>
@@ -150,7 +148,7 @@ function SlotColumn(props: {
   const isTarget = (id: number): boolean => props.props.targetId === id;
   return (
     <div class="flex min-w-0 flex-col items-center gap-1.5">
-      <span class="scio-label">{props.header}</span>
+      <span class="scio-label max-w-full truncate text-[10px] tracking-normal!">{props.header}</span>
       <Show when={props.slot}>
         {(slot) => (
           <>
@@ -195,7 +193,7 @@ export function BuildPageBoard(props: BuildPageBoardProps): JSX.Element {
       <PageTabs pages={props.pages} active={active()} onSelectPage={props.onSelectPage} />
       <Show when={active()}>
         {(page) => (
-          <div class="grid items-start gap-x-1.5" style={{ "grid-template-columns": "repeat(6, minmax(0, 1fr))" }}>
+          <div class="grid items-start gap-x-1.5" style={{ "grid-template-columns": "minmax(0, 1.4fr) repeat(5, minmax(0, 1fr))" }}>
             <For each={pageSlots(page())}>
               {(slot, idx) => <SlotColumn header={COLUMN_HEADERS[idx()] ?? ""} slot={slot} props={props} />}
             </For>

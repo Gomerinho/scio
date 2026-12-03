@@ -1,8 +1,8 @@
 import { createSignal, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
-import type { AiConfig, AiProvider, HotkeyConfig, SecretStatus } from "../shared/types";
-import { HotkeysSection } from "./HotkeysSection";
+import type { AiConfig, AiProvider, SecretStatus } from "../shared/types";
+import { Section } from "./Section";
 
 const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   geminiFlashLite: "gemini-2.5-flash-lite",
@@ -11,12 +11,10 @@ const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   off: "",
 };
 
-interface AiHotkeysCardProps {
+interface AiCardProps {
   readonly ai: AiConfig;
-  readonly hotkeys: HotkeyConfig;
   readonly secretStatus: SecretStatus;
   readonly onChangeAi: (next: AiConfig) => void;
-  readonly onChangeHotkeys: (next: HotkeyConfig) => void;
   readonly onSaveApiKey: (provider: AiProvider, key: string) => void;
   readonly onClearApiKey: (provider: AiProvider) => void;
 }
@@ -69,7 +67,7 @@ function ApiKeyInputRow(props: {
       />
       <button
         type="button"
-        class="btn btn-xs btn-primary"
+        class="btn btn-xs btn-neutral border-frame text-base-content"
         disabled={draft().trim().length === 0}
         onClick={() => {
           props.onSaveApiKey(props.provider, draft());
@@ -104,7 +102,7 @@ function ProviderCredentialsBox(props: {
     secretInfoForProvider(props.ai.provider, props.secretStatus);
 
   return (
-    <div class="space-y-2 rounded-box bg-base-100 p-3 border border-base-300">
+    <div class="space-y-2 rounded-[10px] border border-line bg-base-100 p-3">
       <div class="flex items-center justify-between text-xs">
         <span class="text-base-content/75">Clé API (stockage local protégé)</span>
         <Show
@@ -150,12 +148,11 @@ function ProviderCredentialsBox(props: {
   );
 }
 
-export function AiHotkeysCard(props: AiHotkeysCardProps): JSX.Element {
+export function AiCard(props: AiCardProps): JSX.Element {
   return (
-    <div class="scio-panel">
-      <div class="flex flex-col gap-3 p-4">
-        <h2 class="scio-label">{t("Couche IA Rapide (Second Avis)")}</h2>
-
+    <Section title={t("Couche IA Rapide (Second Avis)")}>
+      {() => (
+        <>
         <label class="flex flex-col gap-1.5">
           <span class="text-xs text-base-content/70">Fournisseur IA</span>
           <select
@@ -206,9 +203,8 @@ export function AiHotkeysCard(props: AiHotkeysCardProps): JSX.Element {
             }}
           />
         </label>
-
-        <HotkeysSection hotkeys={props.hotkeys} onChange={props.onChangeHotkeys} />
-      </div>
-    </div>
+        </>
+      )}
+    </Section>
   );
 }

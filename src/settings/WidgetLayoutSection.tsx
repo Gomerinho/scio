@@ -52,10 +52,10 @@ export function WidgetLayoutSection(props: {
       <div class="flex flex-wrap gap-2">
         <For each={ALL_WIDGETS}>
           {(widget) => (
-            <label class="label cursor-pointer gap-1.5 rounded bg-base-100 px-2 py-1 border border-base-300">
+            <label class="flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-frame bg-base-200 px-2.5">
               <input
                 type="checkbox"
-                class="checkbox checkbox-xs checkbox-primary"
+                class="toggle toggle-xs"
                 checked={layout().enabledWidgets.includes(widget)}
                 onChange={() => { toggleWidget(widget); }}
               />

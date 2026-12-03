@@ -1,5 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { Icon } from "../shared/Icon";
 import type { MayhemAugmentEvaluation, MayhemPickAdvice, OfferedCard } from "../shared/types";
 
 const BADGE_BOTTOM_VH = 16;
@@ -44,10 +45,11 @@ function CardBadge(props: {
 function RerollChip(props: { readonly card: OfferedCard }): JSX.Element {
   return (
     <span
-      class="absolute -translate-x-1/2 rounded-md border border-warning/80 bg-black/80 px-2 py-0.5 text-xs font-bold text-warning"
+      class="absolute inline-flex -translate-x-1/2 items-center gap-1 rounded-md border border-warning/80 bg-black/80 px-2 py-0.5 text-xs font-bold text-warning"
       style={{ ...anchor(props.card), top: `${String(REROLL_CHIP_TOP_VH)}vh` }}
     >
-      ↻ Relance
+      <Icon name="reroll" size={12} />
+      Relance
     </span>
   );
 }

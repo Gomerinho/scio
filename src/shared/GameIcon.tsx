@@ -5,6 +5,7 @@ interface GameIconProps {
   readonly label: string;
   readonly size: number;
   readonly round?: boolean;
+  readonly radius?: number;
   readonly class?: string;
   readonly title?: string;
 }
@@ -24,6 +25,7 @@ export function GameIcon(props: GameIconProps): JSX.Element {
     width: `${String(props.size)}px`,
     height: `${String(props.size)}px`,
     "font-size": `${String(Math.max(9, Math.round(props.size * 0.34)))}px`,
+    ...(props.radius === undefined ? {} : { "border-radius": `${String(props.radius)}px` }),
   });
 
   return (

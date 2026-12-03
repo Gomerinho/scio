@@ -12,7 +12,7 @@ L'overlay affiche des widgets par-dessus le jeu. Il s'affiche, se déplie et se 
 
 ## How to get to it (user POV)
 
-- Boutons `Overlay`, `Interactif`, `Disposer` de l'en-tête.
+- Boutons `Overlay`, `Interactif`, `Disposer` de l'en-tête. En mode Disposer le canevas de la fenêtre principale est 16:9 et mis à l'échelle ; la fenêtre overlay garde ses coordonnées.
 - Raccourcis globaux `F8`, `Alt+Shift+C`, `Alt+Shift+E`.
 - Menu de la zone de notification (non pilotable sous Xvfb).
 
@@ -78,7 +78,7 @@ Preconditions: baseline, puis `2. Faille` chargé.
 - **Persistance.** Redémarrer : la position relue est celle enregistrée.
   ```bash
   $V restart
-  $V click "En jeu"
+  $V click "Partie"
   $V click "Disposer"
   $V wait "Terminer (Échap)"
   $V capture ov-layout-restored
@@ -92,5 +92,5 @@ Preconditions: baseline, puis `2. Faille` chargé.
 - L'overlay masqué garde un DOM : `text --window overlay` ne prouve pas qu'il est visible.
 - Un clic sur un sort reverrouille l'overlay : c'est le comportement attendu.
 - Un sort lancé est nommé par son compte à rebours, plus par `Saut éclair`.
-- `Disposer` n'affiche le canevas d'édition que dans l'onglet `En jeu` ; depuis un autre onglet, seule la fenêtre overlay passe en édition.
-- `MODE ÉDITION` matche aussi un libellé des Paramètres : attendre `Terminer (Échap)`.
+- `Disposer` n'affiche le canevas d'édition que sur `Partie` (en jeu) et sur la page `Overlay` ; ailleurs, seule la fenêtre overlay passe en édition.
+- `MODE ÉDITION` peut matcher ailleurs : attendre `Terminer (Échap)`.

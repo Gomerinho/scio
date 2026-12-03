@@ -58,10 +58,10 @@ function ModeToggle(props: { readonly mode: StatMode; readonly onSelect: (mode: 
         {([id, label]) => (
           <button
             type="button"
-            class="rounded-sm px-2 py-0.5 text-xs font-semibold transition-colors"
+            class="h-7 rounded-full px-3 text-xs font-semibold transition-colors"
             classList={{
-              "bg-accent/15 text-accent ring-1 ring-accent/50": props.mode === id,
-              "text-base-content/60 hover:text-base-content": props.mode !== id,
+              "bg-base-300 text-base-content ring-1 ring-frame ring-inset": props.mode === id,
+              "text-base-content/70 hover:text-base-content": props.mode !== id,
             }}
             onClick={() => { props.onSelect(id); }}
           >
@@ -73,7 +73,7 @@ function ModeToggle(props: { readonly mode: StatMode; readonly onSelect: (mode: 
   );
 }
 
-export function PersonalStatsPanel(props: { readonly stats: PersonalStats }): JSX.Element {
+export function PersonalStatsPanel(props: { readonly stats: PersonalStats; readonly single?: boolean }): JSX.Element {
   const [mode, setMode] = createSignal<StatMode>("rift");
   const lists = (): readonly StatList[] => statLists(props.stats[mode()]);
 
@@ -84,7 +84,7 @@ export function PersonalStatsPanel(props: { readonly stats: PersonalStats }): JS
         when={lists().length > 0}
         fallback={<p class="px-4 py-4 text-sm text-muted">Pas encore de parties enregistrées dans ce mode.</p>}
       >
-        <div class="grid gap-x-6 gap-y-4 p-4 md:grid-cols-2">
+        <div class="grid gap-x-6 gap-y-4 p-4" classList={{ "md:grid-cols-2": props.single !== true }}>
           <For each={lists()}>{(list) => <StatListView list={list} />}</For>
         </div>
       </Show>

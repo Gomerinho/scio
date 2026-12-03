@@ -262,9 +262,9 @@ impl Comparison<'_> {
         let pick = self.variant.pick_rate;
         let pct = decimal_fr(pick * 100.0, 1);
         if pick > 0.0 && self.others.iter().all(|o| o.pick_rate < pick) {
-            pros.push(format!("Le plus joué ({pct} %) : build éprouvé"));
+            pros.push(format!("Le plus joué ({pct}\u{202f}%) : build éprouvé"));
         } else if pick > 0.0 && pick < RARE_PICK_RATE {
-            cons.push(format!("Peu joué ({pct} %) : moins éprouvé"));
+            cons.push(format!("Peu joué ({pct}\u{202f}%) : moins éprouvé"));
         }
         if self.variant.games > 0 && self.variant.games < LOW_SAMPLE_THRESHOLD {
             cons.push(String::from("Échantillon faible : winrate peu fiable"));

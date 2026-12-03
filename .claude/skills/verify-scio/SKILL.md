@@ -49,7 +49,7 @@ Lecture seule, code 1 au moindre `FAIL` : instance, binaire de ce worktree, Rust
 | `$V text [css]` | texte visible (`main`, `body`, …) |
 | `$V click "<nom>" [--right]` | vrai clic souris WebDriver ; après `--right`, `drag` exige un `restart` |
 | `$V fill "<nom>" "<valeur>"` | vide puis saisit ; pour un `select`, choisit l'option par son texte |
-| `$V press <Enter\|Escape\|Tab\|touche>` | touche vers l'élément actif de la page |
+| `$V press <Enter\|Escape\|Tab\|touche\|Control+1>` | touche ou combinaison (`Control`, `Alt`, `Shift`) vers l'élément actif de la page |
 | `$V hotkey "<F8\|Alt+Shift+E>"` | raccourci **global** injecté dans X (XTEST) |
 | `$V drag "<nom>" <dx> <dy>` | glisser-déposer en pixels |
 | `$V wait "<texte>" [--gone] [--timeout ms]` | attend un texte, échoue après 10 s |

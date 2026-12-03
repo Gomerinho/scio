@@ -2,22 +2,37 @@ import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } fro
 
 import {
   EMPTY_STATS,
+  fetchDebrief,
   fetchLatestDebrief,
+  fetchRecentMatches,
   fetchPersonalStats,
   importMatchHistory,
   subscribeDebrief,
   summarizeDebrief,
 } from "./ipc-memory";
-import type { MatchDebrief, PersonalStats, PoolSuggestion, WinRate } from "./memory-types";
+import type { MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion, WinRate } from "./memory-types";
 import { errorMessage } from "./store-effects";
 import type { AppPhase } from "./types";
 
 export interface Memory {
   readonly debrief: Accessor<MatchDebrief | null>;
+  readonly matches: Accessor<readonly MatchRecord[]>;
+  readonly selected: Accessor<MatchDebrief | null>;
+  readonly select: (matchId: number) => Promise<void>;
   readonly stats: Accessor<PersonalStats>;
-  readonly summarizing: Accessor<boolean>;
-  readonly summarize: () => Promise<void>;
+  readonly summarizingId: Accessor<number | null>;
+  readonly summarize: (matchId: number) => Promise<void>;
   readonly importHistory: () => Promise<readonly PoolSuggestion[]>;
+}
+
+const HISTORY_LIMIT = 30;
+
+async function reportErrors(onError: (message: string | null) => void, task: () => Promise<void>): Promise<void> {
+  try {
+    await task();
+  } catch (err: unknown) {
+    onError(errorMessage(err));
+  }
 }
 
 export function createMemory(
@@ -26,26 +41,43 @@ export function createMemory(
   onDebrief?: (debrief: MatchDebrief) => void,
 ): Memory {
   const [debrief, setDebrief] = createSignal<MatchDebrief | null>(null);
+  const [matches, setMatches] = createSignal<readonly MatchRecord[]>([]);
+  const [selected, setSelected] = createSignal<MatchDebrief | null>(null);
   const [stats, setStats] = createSignal<PersonalStats>(EMPTY_STATS);
-  const [summarizing, setSummarizing] = createSignal(false);
+  const [summarizingId, setSummarizingId] = createSignal<number | null>(null);
+  let selectSeq = 0;
 
-  const refreshStats = async (): Promise<void> => {
-    try {
-      setStats(await fetchPersonalStats());
-    } catch (err: unknown) {
-      onError(errorMessage(err));
-    }
-  };
+  const refreshStats = (): Promise<void> => reportErrors(onError, async () => { setStats(await fetchPersonalStats()); });
+  const refreshMatches = (): Promise<void> => reportErrors(onError, async () => { setMatches(await fetchRecentMatches(HISTORY_LIMIT)); });
+  const select = (matchId: number): Promise<void> =>
+    reportErrors(onError, async () => {
+      selectSeq += 1;
+      const seq = selectSeq;
+      const fetched = await fetchDebrief(matchId);
+      if (seq === selectSeq) {
+        setSelected(fetched);
+      }
+    });
 
   onMount(() => {
     let disposed = false;
     let unlisten: (() => void) | null = null;
-    void fetchLatestDebrief().then(setDebrief, (err: unknown) => { onError(errorMessage(err)); });
+    const mountSeq = selectSeq;
+    void fetchLatestDebrief().then((latest) => {
+      setDebrief((current) => current ?? latest);
+      if (mountSeq === selectSeq) {
+        setSelected(latest);
+      }
+    }, (err: unknown) => { onError(errorMessage(err)); });
     void refreshStats();
+    void refreshMatches();
     void subscribeDebrief((next) => {
+      selectSeq += 1;
       setDebrief(next);
+      setSelected(next);
       onDebrief?.(next);
       void refreshStats();
+      void refreshMatches();
     }).then((stop) => {
       if (disposed) {
         stop();
@@ -65,30 +97,29 @@ export function createMemory(
     }
   }, { defer: true }));
 
-  const summarize = async (): Promise<void> => {
-    const current = debrief();
-    if (current === null || summarizing()) {
+  const summarize = async (matchId: number): Promise<void> => {
+    if (summarizingId() !== null) {
       return;
     }
-    setSummarizing(true);
+    setSummarizingId(matchId);
     onError(null);
     try {
-      const summarized = await summarizeDebrief(current.record.id);
-      setDebrief((shown) => (shown?.record.id === summarized.record.id ? summarized : shown));
+      const summarized = await summarizeDebrief(matchId);
+      const replaceIfSame = (shown: MatchDebrief | null): MatchDebrief | null =>
+        shown?.record.id === summarized.record.id ? summarized : shown;
+      setDebrief(replaceIfSame);
+      setSelected(replaceIfSame);
     } catch (err: unknown) {
       onError(errorMessage(err));
     } finally {
-      setSummarizing(false);
+      setSummarizingId(null);
     }
   };
 
-  const importHistory = async (): Promise<readonly PoolSuggestion[]> => {
-    const suggestions = await importMatchHistory();
-    await refreshStats();
-    return suggestions;
-  };
+  const importHistory = (): Promise<readonly PoolSuggestion[]> =>
+    importMatchHistory().then(async (suggestions) => { await refreshStats(); return suggestions; });
 
-  return { debrief, stats, summarizing, summarize, importHistory };
+  return { debrief, matches, selected, select, stats, summarizingId, summarize, importHistory };
 }
 
 export function findWinRate(rows: readonly WinRate[], champion: string, subject = ""): WinRate | null {

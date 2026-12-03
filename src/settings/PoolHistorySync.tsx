@@ -40,7 +40,7 @@ function SuggestionList(props: {
           )}
         </For>
       </ul>
-      <button type="button" class="btn btn-xs btn-primary" onClick={() => { props.onAdd(props.suggestions); }}>
+      <button type="button" class="btn btn-xs btn-neutral border-frame text-base-content" onClick={() => { props.onAdd(props.suggestions); }}>
         Tout ajouter
       </button>
     </div>

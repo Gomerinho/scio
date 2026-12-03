@@ -89,7 +89,7 @@ function EnemyThreatRow(props: { readonly enemy: EnemyThreatSummary; readonly ra
         <div class="flex flex-wrap items-center gap-1">
           <DamageBar magic={props.enemy.damageProfile.magic} physical={props.enemy.damageProfile.physical} class="mr-1 h-1.5 w-12" />
           <For each={props.enemy.tags}>
-            {(tag) => <span class="rounded-sm bg-base-300 px-1.5 text-[10px] text-base-content/80">{tag}</span>}
+            {(tag) => <span class="rounded-full bg-base-300 px-2 text-[11px] text-base-content/80">{tag}</span>}
           </For>
         </div>
       </div>
@@ -101,13 +101,13 @@ export function ThreatPanel(props: { readonly threat: EnemyThreatProfile }): JSX
   return (
     <section class="scio-panel">
       <PanelHeader title="Analyse de la menace" />
-      <div class="grid gap-x-6 gap-y-4 p-4 md:grid-cols-2">
+      <div class="grid gap-x-6 gap-y-4 p-4">
         <div class="space-y-4">
           <DamageProfile threat={props.threat} />
           <Show when={props.threat.alerts.length > 0}>
             <div class="flex flex-wrap gap-1.5">
               <For each={props.threat.alerts}>
-                {(alert) => <span class="rounded-sm bg-error/15 px-2 py-0.5 text-xs font-semibold text-error">{alert}</span>}
+                {(alert) => <span class="rounded-full bg-error/15 px-2 py-0.5 text-xs font-semibold text-error">{alert}</span>}
               </For>
             </div>
           </Show>

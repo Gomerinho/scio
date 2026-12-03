@@ -1594,7 +1594,7 @@ pub(super) fn popularity_label(evidence: &ItemEvidence) -> String {
     };
     let pick = (evidence.pick_rate * 100.0).round();
     let wr = (win_rate * 100.0).round();
-    format!("Joué {pick:.0}% • WR {wr:.0}%")
+    format!("Joué {pick:.0}\u{202f}% · WR {wr:.0}\u{202f}%")
 }
 
 fn build_threat_reason(eval: &ThreatEval, threat: &EnemyThreatProfile) -> Option<String> {
@@ -1610,11 +1610,11 @@ fn build_threat_reason(eval: &ThreatEval, threat: &EnemyThreatProfile) -> Option
             && primary.damage_profile.magic >= 0.50
         {
             return Some(format!(
-                "{pct:.0}% AP • {} {}/{}",
+                "{pct:.0}\u{202f}% AP · {} {}/{}",
                 primary.champion, primary.kills, primary.deaths
             ));
         }
-        return Some(format!("{pct:.0}% dégâts AP"));
+        return Some(format!("{pct:.0}\u{202f}% dégâts AP"));
     }
     if (first == "Anti-AD" || first == "Stase AD")
         && let Some(primary) = &threat.primary_threat

@@ -161,6 +161,7 @@ gh secret set SIGNPATH_API_TOKEN --env release
 ## Documentation technique
 - [Architecture & Spécification Produit](docs/ARCHITECTURE.md)
 - [Moteur Décisionnel & Itemisation](docs/DECISION_ENGINE.md)
+- [Design « Encre & Signal »](docs/DESIGN.md)
 
 ---
 

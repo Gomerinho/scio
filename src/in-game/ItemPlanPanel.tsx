@@ -40,7 +40,7 @@ function OptionRow(props: {
   return (
     <button
       type="button"
-      class="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left hover:bg-base-300/60"
+      class="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-base-300/60"
       classList={{ "bg-primary/10 ring-1 ring-primary/50": props.active }}
       title={props.item.detailedReason}
       onClick={() => { props.onSelect(); }}
@@ -145,7 +145,7 @@ export function ItemPlanPanel(props: {
 
   return (
     <section class="scio-panel">
-      <PanelHeader title="Prochain item" aside={() => <span>Clique une option pour la viser</span>} />
+      <PanelHeader title="Prochain item" aside={() => <span class="truncate">Clique une option</span>} />
       <Show when={target()} fallback={<p class="px-4 py-3 text-sm text-muted">Build complet.</p>}>
         {(info) => (
           <TargetCard target={info()} reason={items().find((item) => item.itemId === info().itemId)?.detailedReason ?? info().reason} />
@@ -154,7 +154,7 @@ export function ItemPlanPanel(props: {
       <Show when={note()}>{(text) => <p class="px-4 pb-3 text-xs text-primary">{text()}</p>}</Show>
       <Show when={props.decision.itemization.combatSummary}>
         {(summary) => (
-          <p class="px-4 pb-3 text-xs text-accent" title="Gain réel estimé sur les résistances et PV de cette partie">
+          <p class="px-4 pb-3 text-xs text-base-content/70" title="Gain réel estimé sur les résistances et PV de cette partie">
             Simu · {summary()}
           </p>
         )}

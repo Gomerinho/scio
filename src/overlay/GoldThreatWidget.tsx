@@ -39,7 +39,7 @@ function DamageEdge(props: { readonly threat: EnemyThreatProfile }): JSX.Element
 
 function DominantDamage(props: { readonly threat: EnemyThreatProfile }): JSX.Element {
   const isAp = (): boolean => props.threat.magicShare >= props.threat.physicalShare;
-  const share = (): number => Math.round((isAp() ? props.threat.magicShare : props.threat.physicalShare) * 100);
+  const share = (): string => formatPercent(isAp() ? props.threat.magicShare : props.threat.physicalShare);
 
   return (
     <span
@@ -47,7 +47,7 @@ function DominantDamage(props: { readonly threat: EnemyThreatProfile }): JSX.Ele
       classList={{ "text-info": isAp(), "text-warning": !isAp() }}
       title={damageTitle(props.threat)}
     >
-      {isAp() ? "AP" : "AD"} {share()}%
+      {isAp() ? "AP" : "AD"} {share()}
     </span>
   );
 }

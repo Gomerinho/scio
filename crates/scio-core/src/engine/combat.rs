@@ -456,19 +456,19 @@ pub fn combat_summary<'a>(
     let items: Vec<(&str, &CombatGain)> = items.collect();
     if durable {
         return best_of(&items, |g| Some(g.ehp))
-            .map(|(name, percent)| format!("{name} +{percent:.0} % EHP"));
+            .map(|(name, percent)| format!("{name} +{percent:.0}\u{202f}% EHP"));
     }
     let tanks = best_of(&items, |g| g.dps_vs_tanks);
     let carries = best_of(&items, |g| g.dps_vs_carries);
     match (tanks, carries) {
         (Some((tank, t)), Some((carry, c))) if tank == carry => Some(format!(
-            "{tank} +{t:.0} % DPS vs tanks, +{c:.0} % vs carrys"
+            "{tank} +{t:.0}\u{202f}% DPS vs tanks, +{c:.0}\u{202f}% vs carrys"
         )),
         (Some((tank, t)), Some((carry, c))) => Some(format!(
-            "{tank} +{t:.0} % DPS vs tanks · {carry} +{c:.0} % vs carrys"
+            "{tank} +{t:.0}\u{202f}% DPS vs tanks · {carry} +{c:.0}\u{202f}% vs carrys"
         )),
-        (Some((tank, t)), None) => Some(format!("{tank} +{t:.0} % DPS vs tanks")),
-        (None, Some((carry, c))) => Some(format!("{carry} +{c:.0} % DPS vs carrys")),
+        (Some((tank, t)), None) => Some(format!("{tank} +{t:.0}\u{202f}% DPS vs tanks")),
+        (None, Some((carry, c))) => Some(format!("{carry} +{c:.0}\u{202f}% DPS vs carrys")),
         (None, None) => None,
     }
 }
@@ -894,7 +894,7 @@ mod tests {
         let both = [("Bâton du vide", &void)];
         assert_eq!(
             combat_summary(both.into_iter(), false).as_deref(),
-            Some("Bâton du vide +19 % DPS vs tanks, +12 % vs carrys")
+            Some("Bâton du vide +19\u{202f}% DPS vs tanks, +12\u{202f}% vs carrys")
         );
         let split = [
             ("Bâton du vide", &void),
@@ -902,7 +902,7 @@ mod tests {
         ];
         assert_eq!(
             combat_summary(split.into_iter(), false).as_deref(),
-            Some("Bâton du vide +19 % DPS vs tanks · Flamme-ombre +20 % vs carrys")
+            Some("Bâton du vide +19\u{202f}% DPS vs tanks · Flamme-ombre +20\u{202f}% vs carrys")
         );
         let only_carry = [
             ("Flamme-ombre", &flame),
@@ -910,14 +910,14 @@ mod tests {
         ];
         assert_eq!(
             combat_summary(only_carry.into_iter(), false).as_deref(),
-            Some("Flamme-ombre +5 % DPS vs tanks, +11 % vs carrys")
+            Some("Flamme-ombre +5\u{202f}% DPS vs tanks, +11\u{202f}% vs carrys")
         );
         let weak = [("Mou", &gain(Some(0.004), Some(0.002), 0.0))];
         assert_eq!(combat_summary(weak.into_iter(), false), None);
         let durable = [("Cotte épineuse", &thorn)];
         assert_eq!(
             combat_summary(durable.into_iter(), true).as_deref(),
-            Some("Cotte épineuse +22 % EHP")
+            Some("Cotte épineuse +22\u{202f}% EHP")
         );
     }
 

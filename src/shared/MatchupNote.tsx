@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 
+import { t } from "./i18n";
 import { fetchMatchupNote, saveMatchupNote } from "./ipc-memory";
 import { errorMessage } from "./store-effects";
 import type { InGameState, MatchDecision } from "./types";
@@ -99,42 +100,47 @@ function createNoteState(pair: Accessor<NotePair>): NoteState {
   return { draft, loading, status, failed, edit, save };
 }
 
-export function MatchupNoteEditor(props: NotePair): JSX.Element {
+export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => void }): JSX.Element {
   const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
   const label = (): string => `Note ${props.champion} vs ${props.opponent}`;
 
   return (
-    <div class="scio-panel">
-      <header class="flex items-center gap-3 border-b border-line px-4 py-2.5">
-        <h2 class="scio-label">Ta note de matchup</h2>
+    <div class="space-y-2 px-4 pt-3.5">
+      <header class="flex items-center gap-3">
+        <h2 class="scio-label">{t("Note sur")} {props.opponent}</h2>
         <span class="ml-auto text-xs tabular-nums text-muted">{note.draft().length}/{MAX_NOTE_LENGTH}</span>
-      </header>
-      <div class="space-y-2 p-4">
-        <textarea
-          class="textarea textarea-bordered w-full text-sm"
-          rows={2}
-          maxLength={MAX_NOTE_LENGTH}
-          aria-label={label()}
-          placeholder="Ex. All-in niveau 3, garde ton flash pour son E."
-          disabled={note.loading()}
-          value={note.draft()}
-          onInput={(event) => { note.edit(event.currentTarget.value); }}
-          onBlur={() => { note.save(); }}
-          onKeyDown={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-              event.preventDefault();
-              note.save();
-            }
-          }}
-        />
-        <Show when={note.status()}>
-          {(text) => (
-            <p class="text-xs" classList={{ "text-error": note.failed(), "text-success": !note.failed() }} role="status">
-              {text()}
-            </p>
+        <Show when={props.onClose}>
+          {(close) => (
+            <button type="button" class="btn btn-ghost btn-xs" onClick={() => { close()(); }}>
+              {t("Fermer")}
+            </button>
           )}
         </Show>
-      </div>
+      </header>
+      <textarea
+        class="textarea textarea-bordered w-full text-sm"
+        rows={3}
+        maxLength={MAX_NOTE_LENGTH}
+        aria-label={label()}
+        placeholder="Ex. All-in niveau 3, garde ton flash pour son E."
+        disabled={note.loading()}
+        value={note.draft()}
+        onInput={(event) => { note.edit(event.currentTarget.value); }}
+        onBlur={() => { note.save(); }}
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+            event.preventDefault();
+            note.save();
+          }
+        }}
+      />
+      <Show when={note.status()}>
+        {(text) => (
+          <p class="text-xs" classList={{ "text-error": note.failed(), "text-success": !note.failed() }} role="status">
+            {text()}
+          </p>
+        )}
+      </Show>
     </div>
   );
 }

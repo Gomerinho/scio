@@ -13,6 +13,7 @@ Source maintenue pour vérifier le comportement visible de Scio. Lire cet index,
 
 - Chaque recette part de la baseline : `$V cleanup` puis `$V launch` entre deux fichiers.
 - Les commandes sont littérales et s'exécutent dans l'ordre.
+- `$V press Control+<1-6>` ouvre la page du rail de même rang (raccourci local à la fenêtre `main`) ; `$V hotkey` reste réservé aux raccourcis globaux.
 - Les nombres affichés viennent du catalogue du patch synchronisé en ligne ; hors ligne, du catalogue intégré. N'affirmer que les valeurs issues des scénarios Mock (or, temps, champions) et les relations (avant/après).
 
 ## Proof and skip reporting
@@ -29,8 +30,8 @@ H1 + un paragraphe, puis exactement quatre H2 : `Sub-features`, `How to get to i
 ## Features
 
 - [Champ Select](./champ-select.md) : matchup, rôle, vis-à-vis, runes, set d'items, counters.
-- [En jeu](./in-game.md) : tableau décisionnel, item visé, panier au back, temps.
+- [Partie en jeu](./in-game.md) : tableau décisionnel, item visé, panier au back, temps.
 - [Overlay](./overlay.md) : affichage, modes, raccourcis globaux, sorts ennemis, disposition.
 - [ARAM et Mayhem](./aram-mayhem.md) : modificateurs, augments, reroll, correction manuelle.
-- [Débrief](./debrief.md) : fiche post-game, notes de matchup, stats perso, historique.
-- [Paramètres](./settings.md) : widgets, élo, champion pool, clés IA, raccourcis, persistance.
+- [Débrief et historique](./debrief.md) : page `Historique`, fiche post-game, notes de matchup, stats perso.
+- [Réglages](./settings.md) : pages `Overlay`, `Pool` et `Réglages` : widgets, élo, champion pool, clés IA, raccourcis, persistance.

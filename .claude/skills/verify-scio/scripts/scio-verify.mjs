@@ -22,7 +22,7 @@ const EVIDENCE_ROOT = join(ROOT, "target/verify-scio");
 const BINARY = join(ROOT, "target/debug/scio");
 const MARKER = `SCIO_VERIFY_RUN=${RUN}`;
 const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
-const KEYS = { Enter: "\uE007", Escape: "\uE00C", Tab: "\uE004", Backspace: "\uE003", ArrowLeft: "\uE012", ArrowRight: "\uE014" };
+const KEYS = { Control: "\uE009", Alt: "\uE00A", Shift: "\uE008", Enter: "\uE007", Escape: "\uE00C", Tab: "\uE004", Backspace: "\uE003", ArrowLeft: "\uE012", ArrowRight: "\uE014" };
 const F_KEY = /^F([1-9]|1[0-2])$/;
 const CARGO_ENV = {
   ...process.env,
@@ -188,7 +188,7 @@ async function openApp(state) {
   await until("log « Scio démarré »", 20_000, () => starts() > before);
   await until("fenêtre principale", 20_000, async () => {
     await useWindow(state, "main");
-    return (await bodyText(state)).includes("Paramètres");
+    return (await bodyText(state)).includes("Réglages");
   });
 }
 
@@ -378,9 +378,10 @@ const DRIVE = {
   fill,
   drag,
   capture,
-  press: (state, key) => {
-    const value = F_KEY.test(key) ? String.fromCodePoint(0xE030 + Number(key.slice(1))) : KEYS[key] ?? key;
-    return call(state, "POST", "/actions", { actions: [{ type: "key", id: "kbd", actions: [{ type: "keyDown", value }, { type: "keyUp", value }] }] });
+  press: (state, combo) => {
+    const values = (combo.length > 1 ? combo.split("+") : [combo]).map((key) => (F_KEY.test(key) ? String.fromCodePoint(0xE030 + Number(key.slice(1))) : KEYS[key] ?? key));
+    const actions = [...values.map((value) => ({ type: "keyDown", value })), ...values.toReversed().map((value) => ({ type: "keyUp", value }))];
+    return call(state, "POST", "/actions", { actions: [{ type: "key", id: "kbd", actions }] });
   },
   wait: async (state, text) => {
     await until(`texte « ${text} » ${opts.gone ? "absent" : "présent"}`, Number(opts.timeout), async () => fold(await bodyText(state)).includes(fold(text)) !== opts.gone);

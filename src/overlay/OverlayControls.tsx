@@ -1,5 +1,6 @@
 import type { JSX } from "solid-js";
 
+import { Icon, type IconName } from "../shared/Icon";
 import type {
   HotkeyConfig,
   OverlayInteractionMode,
@@ -14,9 +15,9 @@ const VISIBILITY_LABELS: Readonly<Record<OverlayVisibilityState, string>> = {
   hidden: "Overlay masqué",
 };
 
-function ControlButton(props: {
+function IconToggle(props: {
   readonly label: string;
-  readonly hotkey: string;
+  readonly icon: IconName;
   readonly active: boolean;
   readonly title: string;
   readonly onClick: () => void;
@@ -24,16 +25,17 @@ function ControlButton(props: {
   return (
     <button
       type="button"
+      aria-label={props.label}
+      aria-pressed={props.active}
       title={props.title}
-      class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-semibold transition-colors"
+      class="grid h-[34px] w-[34px] place-items-center rounded-[10px] border transition-colors"
       classList={{
-        "bg-primary/15 text-primary ring-1 ring-primary/50": props.active,
-        "text-base-content/75 hover:bg-base-content/5 hover:text-base-content": !props.active,
+        "border-frame bg-base-300 text-base-content": props.active,
+        "border-line bg-panel text-base-content/70 hover:text-base-content": !props.active,
       }}
       onClick={() => { props.onClick(); }}
     >
-      {props.label}
-      <kbd class="scio-kbd">{props.hotkey}</kbd>
+      <Icon name={props.icon} size={14} />
     </button>
   );
 }
@@ -45,39 +47,44 @@ export function OverlayControls(props: {
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }): JSX.Element {
   const mode = (): OverlayInteractionMode => props.status.mode;
-  const shown = (): boolean => props.status.visibility === "visible" || props.status.visibility === "preview";
+  const on = (): boolean => props.status.visibility !== "hidden";
 
   return (
-    <div class="flex items-center gap-1">
-      <span
-        class="mr-1 h-2 w-2 rounded-full"
-        classList={{
-          "bg-success": props.status.visibility === "visible",
-          "bg-info": props.status.visibility === "preview",
-          "bg-warning": props.status.visibility === "waitingForGameFocus",
-          "bg-base-content/30": props.status.visibility === "hidden",
-        }}
-        title={VISIBILITY_LABELS[props.status.visibility]}
-      />
-      <ControlButton
-        label="Overlay"
-        hotkey={props.hotkeys.toggleOverlay}
-        active={shown()}
+    <div class="flex items-center gap-2">
+      <button
+        type="button"
+        aria-label="Overlay en jeu"
+        aria-pressed={on()}
         title={`${VISIBILITY_LABELS[props.status.visibility]} — afficher ou masquer`}
-        onClick={props.onToggleOverlay}
-      />
-      <ControlButton
+        class="inline-flex h-[34px] items-center gap-[9px] rounded-[10px] border border-line bg-panel pr-2 pl-2.5 text-[13px] font-semibold"
+        onClick={() => { props.onToggleOverlay(); }}
+      >
+        <span class="relative h-[18px] w-[30px] shrink-0 rounded-full border border-frame bg-base-300">
+          <span
+            class="absolute top-[2px] h-3 w-3 rounded-full transition-[left]"
+            classList={{
+              "left-[13px]": on(),
+              "left-[2px] bg-muted": !on(),
+              "bg-base-content": on() && props.status.visibility !== "waitingForGameFocus",
+              "bg-warning": props.status.visibility === "waitingForGameFocus",
+            }}
+          />
+        </span>
+        Overlay
+        <kbd class="scio-kbd">{props.hotkeys.toggleOverlay}</kbd>
+      </button>
+      <IconToggle
         label="Interactif"
-        hotkey={props.hotkeys.interactiveUnlock}
+        icon="pointer"
         active={mode() === "interactive"}
-        title="Déplie tous les widgets et active la saisie clavier. Échap pour reverrouiller."
+        title={`Interactif (${props.hotkeys.interactiveUnlock}) — déplie tous les widgets et active la saisie clavier. Échap pour reverrouiller.`}
         onClick={() => { props.onSetMode(mode() === "interactive" ? "locked" : "interactive"); }}
       />
-      <ControlButton
+      <IconToggle
         label="Disposer"
-        hotkey={props.hotkeys.editLayout}
+        icon="move"
         active={mode() === "edit"}
-        title="Déplacer, redimensionner et masquer les widgets de l'overlay."
+        title={`Disposer (${props.hotkeys.editLayout}) — déplacer, redimensionner et masquer les widgets de l'overlay.`}
         onClick={() => { props.onSetMode(mode() === "edit" ? "locked" : "edit"); }}
       />
     </div>

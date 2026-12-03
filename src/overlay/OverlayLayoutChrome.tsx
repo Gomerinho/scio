@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatWidgetLabel } from "../shared/format";
+import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
 import { ModeSwitch, PresetButtons } from "../shared/LayoutControls";
 import { OpeningMatchupNote } from "../shared/MatchupNote";
@@ -183,7 +183,7 @@ function WidgetEditChrome(props: {
   readonly onOpacityChange: (opacity: number) => void;
 }): JSX.Element {
   return (
-    <div class="mb-1 flex items-center justify-between gap-2 rounded bg-primary/20 px-2 py-1 text-[11px] border border-primary/40">
+    <div class="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded bg-primary/20 px-2 py-1 text-[11px] border border-primary/40">
       <span
         class="cursor-move select-none font-semibold text-primary"
         onPointerDown={(event) => {
@@ -194,14 +194,14 @@ function WidgetEditChrome(props: {
         ✥ {formatWidgetLabel(props.widget)}
       </span>
       <label class="flex items-center gap-1.5 tabular-nums">
-        <span>{Math.round(props.layout.opacity * 100)}%</span>
+        <span>{formatPercent(props.layout.opacity)}</span>
         <input
           type="range"
           min="0.35"
           max="1"
           step="0.01"
           value={props.layout.opacity}
-          class="range range-xs range-primary w-20"
+          class="range range-xs range-primary w-16"
           onInput={(event) => {
             props.onOpacityChange(Number(event.currentTarget.value));
           }}

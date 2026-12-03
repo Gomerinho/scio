@@ -211,6 +211,7 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
     const choice = s.buildChoice();
     const elo = eloBracket();
     if (snap.phase !== "inGame" || snap.inGame === null) {
+      decisionSeq += 1;
       s.setDecision(null);
       return;
     }

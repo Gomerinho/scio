@@ -19,7 +19,7 @@ function AdviceBody(props: { readonly advice: MatchAdvice; readonly onSelect: (i
       <p class="text-[13px] leading-relaxed text-base-content/75">{props.advice.microReason}</p>
       <button
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left ring-1 ring-secondary/40 hover:bg-secondary/10"
+        class="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left ring-1 ring-secondary/40 hover:bg-secondary/10"
         title="Viser cet item"
         onClick={() => { props.onSelect(props.advice.bestNextItemId); }}
       >

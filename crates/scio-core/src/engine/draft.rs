@@ -173,7 +173,7 @@ fn count_f32(count: usize) -> f32 {
 }
 
 fn percent(rate: f32) -> String {
-    format!("{:.0} %", rate * 100.0)
+    format!("{:.0}\u{202f}%", rate * 100.0)
 }
 
 #[must_use]
