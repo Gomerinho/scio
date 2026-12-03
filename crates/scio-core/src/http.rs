@@ -9,6 +9,10 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub trait HttpClient: Send + Sync + fmt::Debug {
     fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>>;
+
+    fn get_bytes<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
+        Box::pin(async move { self.get_text(url).await.map(String::into_bytes) })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +117,10 @@ impl HttpClient for ReqwestHttpClient {
                 message: err.to_string(),
             })
         })
+    }
+
+    fn get_bytes<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
+        Box::pin(async move { Self::get_bytes(self, url).await })
     }
 }
 

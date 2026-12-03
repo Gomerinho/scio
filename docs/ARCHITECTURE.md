@@ -108,11 +108,12 @@ Contrairement aux overlays génériques qui surchargent l'écran avec des stats 
 
 ### Providers modulaires avec cache disque par patch
 1. **Data Dragon / CommunityDragon (`fr_FR`)** : base complète de tous les items (recettes, prix, stats, passifs, règles de carte), champions, sorts et augments Mayhem.
-2. **OP.GG & Lolalytics (`lolalytics.com`)** *(providers méta complémentaires)* :
-   - **OP.GG** : runes par matchup, counters, core build de référence et ordre des sorts (sélecteur **Emerald+** / **Gold** / **All Ranks**).
+2. **Snapshot méta quotidien publié par la CI (`meta-snapshot.json.gz`)** : généré et validé une fois par jour par `.github/workflows/meta-snapshot.yml` (`crates/scio-core/src/bin/meta-snapshot.rs`) puis publié sur la release dédiée `meta-snapshot`. En cas d'échec de validation (couverture insuffisante ou provider vide), le snapshot précédent reste en ligne. Ordre de résolution client (`meta/mod.rs`) : **cache disque frais → snapshot (`meta/snapshot.rs`, ignoré si schéma/patch incompatibles ou périmé) → scraping direct → fallback LCU**.
+3. **OP.GG, Lolalytics & U.GG** *(alimentent le snapshot CI et servent de secours direct côté client)* :
+   - **OP.GG** : runes par matchup, counters, core build de référence, ordre des sorts et augments Mayhem (sélecteur **Emerald+** / **Gold** / **All Ranks**).
    - **Lolalytics** : **Winrate & Pickrate par item et par slot** (Bottes, Slot 1, Slot 2, Slot 3, Slot 4, Slot 5) pour ancrer le scoring adaptatif sur la performance réelle du patch et éviter toute recommandation théorique faible.
-3. **Source communautaire ARAM: Mayhem** : synergies d'augments et données spécifiques au mode.
-4. **Fallback automatique LCU + presets locaux** : garantit un fonctionnement dégradé propre même si un provider externe change de structure.
+   - **U.GG** : secours si OP.GG est indisponible.
+4. **Fallback automatique LCU + presets locaux** : garantit un fonctionnement dégradé propre même si le snapshot et les providers externes sont indisponibles.
 5. **Couche IA Rapide Multi-Provider** *(optionnelle, ultra-économe)* :
    - **Gemini Flash-Lite** *(par défaut — Free Tier Google AI Studio, `response_schema` JSON strict + micro-raison FR)*.
    - **OpenAI-compatible** *(Groq / Cerebras / OpenRouter — URL, modèle et clé configurables)*.
