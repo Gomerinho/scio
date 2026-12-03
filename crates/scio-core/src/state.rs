@@ -362,6 +362,8 @@ pub struct InGameState {
     #[serde(default)]
     pub skill_ranks: Option<SkillRanks>,
     #[serde(default)]
+    pub rune_perk_ids: Vec<u32>,
+    #[serde(default)]
     pub active_timers: Vec<ActiveTimerSnapshot>,
     #[serde(default)]
     pub spike_alerts: Vec<EnemySpikeAlert>,

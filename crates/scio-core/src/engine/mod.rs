@@ -45,7 +45,7 @@ pub use crate::engine::focus::{
 };
 use crate::engine::gold::{TeamGoldSummary, compute_team_gold, normalize_role, resolve_ally_team};
 use crate::engine::items::{ItemizationAdvice, ItemizationContext, recommend_items};
-use crate::engine::skills::next_skill;
+use crate::engine::skills::{SkillStep, next_skill, upcoming_skills};
 use crate::engine::summoners::{EnemySummonerCooldowns, compute_enemy_summoners};
 use crate::engine::swap::{SellAdvice, sellable_starter};
 use crate::engine::tempo::{BackWindow, compute_back_window, has_spike_ready};
@@ -72,6 +72,8 @@ pub struct MatchDecision {
     pub back_window: Option<BackWindow>,
     pub spike_ready: bool,
     pub skill_up: Option<SkillKey>,
+    pub upcoming_skills: Vec<SkillStep>,
+    pub lane_win_rate: Option<f32>,
     pub focus: Option<FocusCue>,
 }
 
@@ -142,6 +144,7 @@ fn evaluate_with_pages(
     let back_window = compute_back_window(in_game, map, back_basket.as_ref(), db);
     let mayhem_advice = evaluate_mayhem(in_game, &threat, db, meta);
 
+    let lane_win_rate = lane_win_rate(&gold, db, meta);
     let mut decision = MatchDecision {
         gold,
         threat,
@@ -158,6 +161,8 @@ fn evaluate_with_pages(
         target_item_id,
         back_window,
         skill_up: pending_skill(in_game, meta),
+        upcoming_skills: skill_plan(in_game, meta),
+        lane_win_rate,
         focus: None,
     };
     decision.focus = pick_focus(&decision, in_game);
@@ -190,6 +195,31 @@ fn pending_skill(in_game: &InGameState, meta: &MetaBuildData) -> Option<SkillKey
         &meta.skill_order,
         &meta.skill_priority,
     )
+}
+
+fn skill_plan(in_game: &InGameState, meta: &MetaBuildData) -> Vec<SkillStep> {
+    let level = in_game
+        .players
+        .iter()
+        .find(|p| p.is_local_player)
+        .map_or(1, |p| p.level);
+    in_game.skill_ranks.map_or_default(|ranks| {
+        upcoming_skills(
+            &in_game.active_champion,
+            level,
+            ranks,
+            &meta.skill_order,
+            &meta.skill_priority,
+        )
+    })
+}
+
+fn lane_win_rate(gold: &TeamGoldSummary, db: &PatchDatabase, meta: &MetaBuildData) -> Option<f32> {
+    let opponent = db.champion_by_name(&gold.lane_diff.as_ref()?.opponent_champion)?;
+    meta.counters
+        .iter()
+        .find(|entry| entry.champion_id == opponent.id)
+        .map(|entry| entry.win_rate)
 }
 
 fn local_owned_ids(in_game: &InGameState) -> Vec<u32> {

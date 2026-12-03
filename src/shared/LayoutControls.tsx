@@ -1,30 +1,21 @@
 import { For, type JSX } from "solid-js";
 
+import { SegmentedControl, type Segment } from "./SegmentedControl";
 import { LAYOUT_PRESETS, type LayoutPreset } from "./overlay-layout";
+
+const MODES: readonly Segment<"rift" | "aram">[] = [{ id: "rift", label: "Faille" }, { id: "aram", label: "ARAM" }];
 
 export function ModeSwitch(props: {
   readonly aram: boolean;
   readonly onChange: (aram: boolean) => void;
 }): JSX.Element {
   return (
-    <div class="join">
-      <button
-        type="button"
-        class="btn btn-xs join-item"
-        classList={{ "btn-primary": !props.aram, "btn-ghost": props.aram }}
-        onClick={() => { props.onChange(false); }}
-      >
-        Faille
-      </button>
-      <button
-        type="button"
-        class="btn btn-xs join-item"
-        classList={{ "btn-primary": props.aram, "btn-ghost": !props.aram }}
-        onClick={() => { props.onChange(true); }}
-      >
-        ARAM
-      </button>
-    </div>
+    <SegmentedControl
+      ariaLabel="Mode"
+      segments={MODES}
+      value={props.aram ? "aram" : "rift"}
+      onChange={(mode) => { props.onChange(mode === "aram"); }}
+    />
   );
 }
 

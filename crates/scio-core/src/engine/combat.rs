@@ -571,6 +571,7 @@ mod tests {
                 .map(|&(champion, items)| player(champion, "CHAOS", false, items)),
         );
         InGameState {
+            rune_perk_ids: Vec::new(),
             game_time_sec: 900,
             active_champion: String::from(local.0),
             current_gold: 0,

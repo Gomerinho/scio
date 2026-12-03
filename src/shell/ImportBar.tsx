@@ -30,9 +30,9 @@ export function ImportBar(props: {
     void task.finally(() => { setImporting(false); });
   };
   return (
-    <div class="flex h-[62px] shrink-0 items-center gap-6 border-t border-line bg-base-200 pr-5 pl-7">
-      <span class="scio-label shrink-0">{t("À importer")}</span>
-      <div class="flex min-w-0 flex-1 items-center gap-7">
+    <div class="flex h-[62px] shrink-0 items-center gap-4 border-t border-line bg-panel pr-5 pl-7 lg:gap-6">
+      <span class="scio-label hidden shrink-0 lg:inline">{t("À importer")}</span>
+      <div class="flex min-w-0 flex-1 items-center gap-4 lg:gap-7">
         <RunesItem cs={props.cs} rune={rune()} />
         <ItemSetItem cs={props.cs} bundle={props.bundle} pageId={props.store.buildChoice().pageId} />
         <Show when={spells()}>{(pair) => <SpellsItem cs={props.cs} spells={pair()} />}</Show>

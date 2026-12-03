@@ -7,6 +7,7 @@ export function TopBar(props: {
   readonly title: string;
   readonly subtitle: string | null;
   readonly store: ScioStore;
+  readonly onEditLayout: () => void;
   readonly children?: () => JSX.Element;
 }): JSX.Element {
   return (
@@ -23,7 +24,12 @@ export function TopBar(props: {
           status={props.store.overlayStatus()}
           hotkeys={props.store.config().hotkeys}
           onToggleOverlay={() => void props.store.toggleOverlay()}
-          onSetMode={(mode) => void props.store.setOverlayMode(mode)}
+          onSetMode={(mode) => {
+            void props.store.setOverlayMode(mode);
+            if (mode === "edit") {
+              props.onEditLayout();
+            }
+          }}
         />
       </div>
     </header>

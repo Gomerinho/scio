@@ -418,6 +418,7 @@ mod tests {
 
     fn game(time: u32, gold: u32, diff: i32, items: Vec<ItemSnapshot>) -> InGameState {
         InGameState {
+            rune_perk_ids: Vec::new(),
             game_time_sec: time,
             active_champion: String::from("Ahri"),
             current_gold: gold,
@@ -479,6 +480,7 @@ mod tests {
             },
             threat: EnemyThreatProfile::default(),
             itemization: ItemizationAdvice {
+                enemy_counters: Vec::new(),
                 target_slot: ItemSlot::Slot1,
                 planned_item: None,
                 recommended_items: Vec::new(),
@@ -509,6 +511,8 @@ mod tests {
             back_window: None,
             spike_ready: false,
             skill_up: None,
+            upcoming_skills: Vec::new(),
+            lane_win_rate: None,
             focus: None,
         }
     }

@@ -71,11 +71,30 @@
   font-display: swap;
 }
 
-* {
-  scrollbar-width: none;
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-::-webkit-scrollbar {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--color-line);
+}
+
+:hover::-webkit-scrollbar-thumb {
+  background: var(--color-frame);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-muted);
+}
+
+html.overlay-window ::-webkit-scrollbar {
   display: none;
 }
 

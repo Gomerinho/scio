@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
 
-import type { ChampSelectTab } from "../champ-select/ChampSelectView";
+import type { ChampSelectTab } from "../champ-select/tabs";
 import { t } from "../shared/i18n";
 import { createMemory, type Memory } from "../shared/memory";
 import { createUpdater, type ScioStore, type Updater } from "../shared/store";

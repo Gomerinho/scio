@@ -20,7 +20,7 @@ function benchTitle(pick: BenchPick): string {
 
 function BenchEntry(props: { readonly pick: BenchPick }): JSX.Element {
   return (
-    <div class="flex min-w-9 flex-col items-center gap-1" title={benchTitle(props.pick)}>
+    <span class="relative" title={benchTitle(props.pick)}>
       <GameIcon
         src={championIconUrl(props.pick.championName)}
         label={props.pick.championName}
@@ -28,19 +28,21 @@ function BenchEntry(props: { readonly pick: BenchPick }): JSX.Element {
         radius={9}
         class={props.pick.isCurrent ? RING : ""}
       />
-      <Show when={props.pick.winRate} fallback={<span class="h-3.5" />}>
+      <Show when={props.pick.winRate}>
         {(rate) => (
-          <span class="text-[11px] leading-none text-base-content/70 tabular-nums">{formatWinRate(rate())}</span>
+          <span class="absolute -bottom-[5px] left-1/2 -translate-x-1/2 rounded-[4px] border border-line bg-panel px-[3px] text-[10px] leading-[13px] text-base-content/80 tabular-nums">
+            {formatWinRate(rate()).replace(/\s%$/u, "")}
+          </span>
         )}
       </Show>
-    </div>
+    </span>
   );
 }
 
 export function BenchStrip(props: { readonly bench: readonly BenchPick[] }): JSX.Element {
   return (
     <Show when={props.bench.length > 0}>
-      <div class="ml-auto flex items-center gap-2.5" title={t(ADVICE)}>
+      <div class="ml-auto flex items-center gap-[7px]" title={t(ADVICE)}>
         <span class="scio-label mr-1.5">{t("Banc")}</span>
         <For each={props.bench}>{(pick) => <BenchEntry pick={pick} />}</For>
       </div>

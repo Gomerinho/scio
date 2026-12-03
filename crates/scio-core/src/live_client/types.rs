@@ -90,6 +90,13 @@ impl Default for LiveChampionStats {
 pub struct LiveFullRunes {
     pub keystone: Option<LiveNamedEntry>,
     pub secondary_rune_tree: Option<LiveNamedEntry>,
+    pub general_runes: Vec<LiveRuneRef>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct LiveRuneRef {
+    pub id: u32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

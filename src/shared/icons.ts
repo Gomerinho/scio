@@ -54,6 +54,11 @@ export function championSplashUrl(name: string): string | null {
   return key === null ? null : `${DDRAGON}/img/champion/centered/${key}_0.jpg`;
 }
 
+export function championLoadingUrl(name: string): string | null {
+  const key = championKey(name);
+  return key === null ? null : `${DDRAGON}/img/champion/loading/${key}_0.jpg`;
+}
+
 export function itemIconUrl(itemId: number): string | null {
   return itemId > 0 ? `${DDRAGON}/${patch()}/img/item/${String(itemId)}.png` : null;
 }

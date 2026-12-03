@@ -7,7 +7,7 @@ import type { RunePageRecommendation } from "../shared/types";
 
 type Rows = readonly (readonly number[])[];
 
-const ROW_FIT_PX = 132;
+const ROW_FIT_PX = 120;
 
 function RuneNode(props: { readonly id: number; readonly size: number; readonly selected: boolean }): JSX.Element {
   return (
@@ -92,7 +92,7 @@ function SecondaryTree(props: { readonly page: RunePageRecommendation }): JSX.El
 
 export function RuneTrees(props: { readonly page: RunePageRecommendation }): JSX.Element {
   return (
-    <div class="grid grid-cols-2 gap-[18px] px-4 pt-3">
+    <div class="grid grid-cols-2 gap-3 px-4 pt-3 lg:gap-[18px]">
       <PrimaryTree page={props.page} />
       <SecondaryTree page={props.page} />
     </div>

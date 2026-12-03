@@ -1,6 +1,7 @@
 import { Match, Show, Switch, type JSX } from "solid-js";
 
-import { ChampSelectView, type ChampSelectTab } from "../champ-select/ChampSelectView";
+import { ChampSelectView } from "../champ-select/ChampSelectView";
+import type { ChampSelectTab } from "../champ-select/tabs";
 import { IdleChampSelect } from "../explorer/ExplorerPanel";
 import { InGameTab } from "../in-game/InGameTab";
 import { DebriefView } from "../post-game/DebriefView";
@@ -19,6 +20,7 @@ export function GamePage(props: {
   readonly tab: ChampSelectTab;
   readonly runePageIdx: number;
   readonly onSelectRunePage: (idx: number) => void;
+  readonly onOpenPool: () => void;
 }): JSX.Element {
   const isLoading = (): boolean =>
     props.store.snapshot().phase === "client" &&
@@ -44,10 +46,11 @@ export function GamePage(props: {
           onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
           onSelectRunePage={props.onSelectRunePage}
           onSetFlashKey={(key) => { setFlashKey(props.store, key); }}
+          onOpenPool={props.onOpenPool}
         />
       </Match>
       <Match when={props.store.snapshot().phase === "inGame"}>
-        <InGameTab store={props.store} />
+        <InGameTab store={props.store} matchups={props.memory.stats().rift.matchups} />
       </Match>
       <Match when={true}>
         <div class="space-y-3.5">

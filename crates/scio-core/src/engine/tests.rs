@@ -23,7 +23,7 @@ use crate::engine::items::{
     ItemizationContext, ScoredItemRecommendation, SittingComponentKind,
     SittingComponentRecommendation, recommend_items,
 };
-use crate::engine::skills::next_skill;
+use crate::engine::skills::{next_skill, upcoming_skills};
 use crate::engine::swap::SellAdvice;
 use crate::engine::tempo::compute_back_window;
 use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
@@ -1278,6 +1278,7 @@ pub(super) fn make_in_game(
     players: Vec<PlayerSnapshot>,
 ) -> InGameState {
     InGameState {
+        rune_perk_ids: Vec::new(),
         game_time_sec: time,
         active_champion: String::from(active),
         current_gold: gold,
@@ -1839,6 +1840,48 @@ fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError>
             .sitting_components
             .iter()
             .any(|s| s.kind == SittingComponentKind::AntiHeal && s.item_id == 3123)
+    );
+    Ok(())
+}
+
+#[test]
+fn enemy_counters_follow_each_enemy_threat() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut meta = jinx_meta();
+    let _ = meta
+        .slot_priors
+        .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
+    let dec = evaluate_match(
+        &jinx_vs_healers_and_suppression(),
+        GameMode::RankedSolo,
+        &db,
+        &meta,
+    );
+    let counters = |champion: &str| -> Vec<u32> {
+        dec.itemization
+            .enemy_counters
+            .iter()
+            .find(|c| c.champion == champion)
+            .map_or_default(|c| c.items.iter().map(|i| i.item_id).collect())
+    };
+    let healers: Vec<&str> = dec
+        .threat
+        .enemies
+        .iter()
+        .filter(|e| e.tags.iter().any(|t| t == "Soin élevé"))
+        .map(|e| e.champion.as_str())
+        .collect();
+    assert_ne!(healers, Vec::<&str>::new());
+    assert!(healers.iter().all(|h| counters(h).contains(&3033)));
+    assert_eq!(
+        dec.itemization.enemy_counters.len(),
+        dec.threat.enemies.len()
+    );
+    assert!(
+        dec.itemization
+            .enemy_counters
+            .iter()
+            .all(|c| c.items.len() <= 2)
     );
     Ok(())
 }
@@ -3589,6 +3632,21 @@ fn skill_badge_follows_order_deviation_and_free_ultimates() {
 }
 
 #[test]
+fn upcoming_skills_follow_actual_ranks_then_priority() {
+    let steps = upcoming_skills(
+        "Ahri",
+        11,
+        ranks(5, 1, 2, 2),
+        &skill_keys("QWEQQRQEQER"),
+        &skill_keys("QEW"),
+    );
+    let keys: Vec<SkillKey> = steps.iter().map(|s| s.key).collect();
+    assert_eq!(keys, skill_keys("EEEWWRW"));
+    assert_eq!(steps.first().map(|s| s.level), Some(11));
+    assert_eq!(steps.last().map(|s| s.level), Some(17));
+}
+
+#[test]
 fn skill_badge_falls_back_to_priority_once_the_order_is_exhausted() {
     let priority = skill_keys("QEW");
     assert_eq!(
@@ -4956,6 +5014,7 @@ mod focus_tests {
             },
             threat: EnemyThreatProfile::default(),
             itemization: ItemizationAdvice {
+                enemy_counters: Vec::new(),
                 target_slot: ItemSlot::Slot1,
                 planned_item: None,
                 recommended_items: Vec::new(),
@@ -4978,6 +5037,8 @@ mod focus_tests {
             back_window: None,
             spike_ready: false,
             skill_up: None,
+            upcoming_skills: Vec::new(),
+            lane_win_rate: None,
             focus: None,
         }
     }

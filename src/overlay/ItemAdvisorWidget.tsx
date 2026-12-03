@@ -22,7 +22,7 @@ interface ItemAdvisorWidgetProps {
   readonly onQuickAction: () => void;
 }
 
-export interface TargetInfo {
+interface TargetInfo {
   readonly itemId: number;
   readonly name: string;
   readonly remaining: number;
@@ -34,14 +34,14 @@ const BOOTS_NOW = "Bottes : à finir maintenant, avant ton 2e item";
 const BOOTS_AFTER_FIRST = "Bottes : à finir juste après ton 1er item";
 const BOOTS_AFTER_CURRENT = "Bottes : à finir dès que l'item en cours est fini";
 
-export function bootsTiming(itemization: MatchDecision["itemization"]): string {
+function bootsTiming(itemization: MatchDecision["itemization"]): string {
   if (itemization.bootsDue) {
     return BOOTS_NOW;
   }
   return itemization.targetSlot === "slot1" ? BOOTS_AFTER_FIRST : BOOTS_AFTER_CURRENT;
 }
 
-export function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
+function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
   const { recommendedItems, bootsCandidates } = decision.itemization;
   const boots = bootsCandidates.find((item) => item.itemId === activeId);
   const scored =

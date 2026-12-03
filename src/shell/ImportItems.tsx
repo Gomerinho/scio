@@ -9,9 +9,11 @@ import type { AdaptedRunePage, ChampSelectBundle, ChampSelectState } from "../sh
 
 function Done(props: { readonly shown: boolean }): JSX.Element {
   return (
-    <Show when={props.shown}>
-      <Icon name="check" size={14} class="text-success" />
-    </Show>
+    <span class="w-3.5 shrink-0">
+      <Show when={props.shown}>
+        <Icon name="check" size={14} class="text-success" />
+      </Show>
+    </span>
   );
 }
 
@@ -58,7 +60,7 @@ export function SpellsItem(props: {
       <Done shown={done()} />
       <GameIcon src={summonerIconById(props.spells[0])} label={summonerSpellName(props.spells[0])} size={26} radius={7} />
       <GameIcon src={summonerIconById(props.spells[1])} label={summonerSpellName(props.spells[1])} size={26} radius={7} />
-      <span class="truncate text-[13px] text-base-content/80">
+      <span class="hidden truncate text-[13px] text-base-content/80 lg:inline">
         <kbd class="scio-kbd">D</kbd> {summonerSpellName(props.spells[0])} <kbd class="scio-kbd">F</kbd>{" "}
         {summonerSpellName(props.spells[1])}
       </span>

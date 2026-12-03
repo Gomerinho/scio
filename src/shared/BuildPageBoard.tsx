@@ -4,6 +4,7 @@ import { formatPercent } from "./format";
 import { GameIcon } from "./GameIcon";
 import { Icon } from "./Icon";
 import { itemIconUrl } from "./icons";
+import { SegmentedControl, type Segment } from "./SegmentedControl";
 import type { PageAlternative, PageSlot } from "./meta-types";
 import type { BuildPage, InGameState, ResolvedItemRef } from "./types";
 
@@ -35,37 +36,12 @@ export function localOwnedIds(game: InGameState): ReadonlySet<number> {
   return new Set(items.map((item) => STACKED_SOURCES.get(item.id) ?? item.id));
 }
 
-interface PageTabsProps {
-  readonly pages: readonly BuildPage[];
-  readonly active: BuildPage | null;
-  readonly onSelectPage: (pageId: string) => void;
-}
-
-function PageTabs(props: PageTabsProps): JSX.Element {
-  return (
-    <div class="flex flex-wrap gap-1.5" role="tablist">
-      <For each={props.pages}>
-        {(page) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={props.active?.id === page.id}
-            class="flex flex-col items-start rounded-sm px-2.5 py-1 text-left transition-colors"
-            classList={{
-              "bg-base-300 text-base-content ring-1 ring-frame": props.active?.id === page.id,
-              "bg-base-100 text-base-content/70 ring-1 ring-line hover:text-base-content": props.active?.id !== page.id,
-            }}
-            onClick={() => { props.onSelectPage(page.id); }}
-          >
-            <span class="text-xs font-semibold uppercase">{page.name}</span>
-            <span class="text-[11px] opacity-80 tabular-nums">
-              {page.games > 0 ? `${formatPercent(page.winRate)} WR · ${formatPercent(page.pickRate)} joué` : "Preset local"}
-            </span>
-          </button>
-        )}
-      </For>
-    </div>
-  );
+export function pageSegment(page: BuildPage): Segment<string> {
+  return {
+    id: page.id,
+    label: page.games > 0 ? `${page.name} · ${formatPercent(page.winRate)}` : page.name,
+    hint: page.games > 0 ? `${formatPercent(page.winRate)} WR · ${formatPercent(page.pickRate)} joué` : "Preset local",
+  };
 }
 
 function Pickable(props: {
@@ -190,7 +166,14 @@ export function BuildPageBoard(props: BuildPageBoardProps): JSX.Element {
 
   return (
     <div class="space-y-3">
-      <PageTabs pages={props.pages} active={active()} onSelectPage={props.onSelectPage} />
+      <Show when={props.pages.length > 1}>
+        <SegmentedControl
+          ariaLabel="Page de build"
+          segments={props.pages.map(pageSegment)}
+          value={active()?.id ?? ""}
+          onChange={props.onSelectPage}
+        />
+      </Show>
       <Show when={active()}>
         {(page) => (
           <div class="grid items-start gap-x-1.5" style={{ "grid-template-columns": "minmax(0, 1.4fr) repeat(5, minmax(0, 1fr))" }}>

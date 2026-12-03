@@ -6,14 +6,14 @@ import { errorMessage } from "./store-effects";
 import type { InGameState, MatchDecision } from "./types";
 
 const OPENING_WINDOW_SEC = 120;
-const MAX_NOTE_LENGTH = 280;
+export const MAX_NOTE_LENGTH = 280;
 
-interface NotePair {
+export interface NotePair {
   readonly champion: string;
   readonly opponent: string;
 }
 
-interface NoteState {
+export interface NoteState {
   readonly draft: Accessor<string>;
   readonly loading: Accessor<boolean>;
   readonly status: Accessor<string | null>;
@@ -22,7 +22,7 @@ interface NoteState {
   readonly save: () => void;
 }
 
-function createNoteState(pair: Accessor<NotePair>): NoteState {
+export function createNoteState(pair: Accessor<NotePair>): NoteState {
   const [draft, setDraft] = createSignal("");
   const [loading, setLoading] = createSignal(true);
   const [status, setStatus] = createSignal<string | null>(null);
@@ -100,8 +100,15 @@ function createNoteState(pair: Accessor<NotePair>): NoteState {
   return { draft, loading, status, failed, edit, save };
 }
 
-export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => void }): JSX.Element {
+export function MatchupNoteEditor(
+  props: NotePair & { readonly onClose?: () => void; readonly onDraft?: (draft: string) => void },
+): JSX.Element {
   const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
+  createEffect(() => {
+    if (!note.loading()) {
+      props.onDraft?.(note.draft());
+    }
+  });
   const label = (): string => `Note ${props.champion} vs ${props.opponent}`;
 
   return (

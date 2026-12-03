@@ -17,7 +17,7 @@ use crate::engine::evidence::{
 };
 use crate::engine::gold::normalize_role;
 use crate::engine::swap::{SellAdvice, swap_advice};
-use crate::engine::threat::EnemyThreatProfile;
+use crate::engine::threat::{EnemyThreatProfile, EnemyThreatSummary};
 use crate::meta::types::{ItemSlot, MetaBuildData};
 use crate::state::{InGameState, MayhemAugmentSnapshot};
 
@@ -66,6 +66,13 @@ pub struct PlannedItem {
     pub name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemyCounters {
+    pub champion: String,
+    pub items: Vec<PlannedItem>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemizationAdvice {
@@ -78,6 +85,8 @@ pub struct ItemizationAdvice {
     pub sitting_components: Vec<SittingComponentRecommendation>,
     pub sell_advice: Option<SellAdvice>,
     pub combat_summary: Option<String>,
+    #[serde(default)]
+    pub enemy_counters: Vec<EnemyCounters>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -108,6 +117,9 @@ const CRIT_CARRY_FLOOR: f32 = 0.50;
 const AUTO_ATTACKER_AS_FLOOR: f32 = 0.20;
 const CRIT_CAP_THRESHOLD: f32 = 0.99;
 const MAX_BUILD_SLOTS: usize = 6;
+const RECOMMENDED_LIMIT: usize = 5;
+const COUNTERS_PER_ENEMY: usize = 2;
+const ANSWER_FLOOR: f32 = 0.20;
 const AUGMENT_WEIGHT: f32 = 0.10;
 const PIVOT_BONUS: f32 = 0.25;
 const CONVERSION_PENALTY: f32 = 0.5;
@@ -409,12 +421,13 @@ impl PagePlan {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct ThreatEval {
     score: f32,
     matched_count: u8,
     top_reason: Option<&'static str>,
     second_reason: Option<&'static str>,
+    needs: Vec<ThreatNeed>,
 }
 
 #[must_use]
@@ -438,7 +451,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         collect_legendary_candidates(ctx, db, &owned_ids, &build, (identity, pool.as_ref()))
     };
     let evidence = weigh_candidates(ctx.meta, db, &owned_ids, &candidates, target_slot);
-    let (recommended_items, combat_summary) = score_legendaries(
+    let (recommended_items, combat_summary, enemy_counters) = score_legendaries(
         ctx,
         db,
         (&owned_ids, &build),
@@ -456,20 +469,14 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         && boots_recommendation.is_some()
         && !is_in_progress(recommended_items.first(), &build.page);
 
+    let level = local_player.map_or(1, |p| p.level);
+    let first_id = recommended_items.first().map(|r| r.item_id);
     let sitting_components = detect_sitting_components(
         ctx,
         db,
         &owned_ids,
-        (
-            identity,
-            local_player.map_or(1, |p| p.level),
-            completed_legendaries,
-        ),
-        (
-            recommended_items.first().map(|r| r.item_id),
-            pool.as_ref(),
-            &evidence,
-        ),
+        (identity, level, completed_legendaries),
+        (first_id, pool.as_ref(), &evidence),
     );
 
     ItemizationAdvice {
@@ -482,6 +489,7 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
         boots_due,
         sitting_components,
         sell_advice: build_complete.then(|| swap_advice(ctx, db)).flatten(),
+        enemy_counters,
     }
 }
 
@@ -495,25 +503,81 @@ fn score_legendaries(
     state: (&[u32], &BuildContext),
     target: (ChampionIdentity, ItemSlot),
     pool: (&BTreeSet<u32>, &BTreeMap<u32, ItemEvidence>),
-) -> (Vec<ScoredItemRecommendation>, Option<String>) {
+) -> (
+    Vec<ScoredItemRecommendation>,
+    Option<String>,
+    Vec<EnemyCounters>,
+) {
     let (identity, slot) = target;
     let (candidates, evidence) = pool;
     let combat = CombatOutlook::new(ctx, db, (candidates, identity), &state.1.axes);
-    let items = score_candidate_pool(
-        ctx,
-        db,
-        state,
-        &ScorePoolParams {
-            identity,
-            slot,
-            evidence,
-            combat_edges: &combat.edges,
-            is_boots: false,
-            limit: 5,
-        },
-    );
+    let params = ScorePoolParams {
+        identity,
+        slot,
+        evidence,
+        combat_edges: &combat.edges,
+        is_boots: false,
+        limit: usize::MAX,
+    };
+    let mut items = score_candidate_pool(ctx, db, state, &params);
+    let counters = enemy_counters(ctx, db, (state.1, &params), &items);
+    items.truncate(RECOMMENDED_LIMIT);
     let summary = combat.summary(&items, db);
-    (items, summary)
+    (items, summary, counters)
+}
+
+fn enemy_needs(enemy: &EnemyThreatSummary) -> Vec<ThreatNeed> {
+    let mut needs = Vec::new();
+    if enemy.damage_profile.magic >= 0.5 {
+        needs.extend([ThreatNeed::AntiAp, ThreatNeed::Revive]);
+    }
+    if enemy.damage_profile.physical >= 0.5 {
+        needs.extend([ThreatNeed::AntiAd, ThreatNeed::AntiCrit]);
+    }
+    for tag in &enemy.tags {
+        match tag.as_str() {
+            "Soin élevé" => needs.push(ThreatNeed::AntiHeal),
+            "Tank PV" => needs.push(ThreatNeed::AntiHpTank),
+            "Suppression" => needs.push(ThreatNeed::AntiCc),
+            _ => {}
+        }
+    }
+    needs
+}
+
+fn enemy_counters(
+    ctx: &ItemizationContext<'_>,
+    db: &PatchDatabase,
+    scoring: (&BuildContext, &ScorePoolParams<'_>),
+    pool: &[ScoredItemRecommendation],
+) -> Vec<EnemyCounters> {
+    let (build, params) = scoring;
+    let answers: Vec<(&ScoredItemRecommendation, Vec<ThreatNeed>)> = pool
+        .iter()
+        .filter_map(|item| {
+            let entry = db.item(item.item_id)?;
+            Some((item, compute_threat_match(entry, ctx, params, build).needs))
+        })
+        .collect();
+    ctx.threat
+        .enemies
+        .iter()
+        .map(|enemy| {
+            let needs = enemy_needs(enemy);
+            EnemyCounters {
+                champion: enemy.champion.clone(),
+                items: answers
+                    .iter()
+                    .filter(|(_, met)| met.iter().any(|need| needs.contains(need)))
+                    .take(COUNTERS_PER_ENEMY)
+                    .map(|(item, _)| PlannedItem {
+                        item_id: item.item_id,
+                        name: item.name.clone(),
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 const fn committed_gold(item: &ScoredItemRecommendation, min_gold: u32) -> u32 {
@@ -1343,7 +1407,15 @@ fn compute_threat_match(
         matched_count: strong_hits,
         top_reason: hits.first().map(|h| h.label),
         second_reason: hits.get(1).map(|h| h.label),
+        needs: strong_needs(&hits),
     }
+}
+
+fn strong_needs(hits: &[ThreatHit]) -> Vec<ThreatNeed> {
+    hits.iter()
+        .filter(|h| h.score >= ANSWER_FLOOR)
+        .map(|h| h.need)
+        .collect()
 }
 
 fn ally_match(

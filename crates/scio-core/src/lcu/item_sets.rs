@@ -323,6 +323,7 @@ fn build_synthetic_draft_game(
         }
     }
     InGameState {
+        rune_perk_ids: Vec::new(),
         game_time_sec: 900,
         active_champion: local_name,
         current_gold: 0,

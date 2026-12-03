@@ -101,7 +101,7 @@ function ToastCard(props: { readonly toast: Toast }): JSX.Element {
 
 export function Toasts(): JSX.Element {
   return (
-    <div class="pointer-events-none absolute right-5 bottom-4 z-20 flex w-80 flex-col gap-2">
+    <div class="pointer-events-none absolute top-3.5 right-5 z-20 flex w-80 flex-col gap-2">
       <For each={toasts()}>{(toast) => <ToastCard toast={toast} />}</For>
     </div>
   );

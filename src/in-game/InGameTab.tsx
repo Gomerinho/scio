@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { OverlayView, type ItemAdvisorAiProps } from "../overlay/OverlayView";
+import type { WinRate } from "../shared/memory-types";
 import type { ScioStore } from "../shared/store";
 import { InGameView } from "./InGameView";
 
@@ -33,7 +34,7 @@ export function OverlayPreview(props: { readonly store: ScioStore }): JSX.Elemen
   );
 }
 
-export function InGameTab(props: { readonly store: ScioStore }): JSX.Element {
+export function InGameTab(props: { readonly store: ScioStore; readonly matchups: readonly WinRate[] }): JSX.Element {
   const editing = (): boolean => props.store.overlayMode() === "edit";
 
   return (
@@ -43,6 +44,7 @@ export function InGameTab(props: { readonly store: ScioStore }): JSX.Element {
           <InGameView
             game={game()}
             decision={props.store.decision()}
+            matchups={props.matchups}
             ai={overlayAiProps(props.store)}
             onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
             onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}

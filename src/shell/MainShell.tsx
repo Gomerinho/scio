@@ -28,9 +28,14 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           store={props.store}
           tab={shell.champSelectTab()}
           onSelectTab={(next) => { shell.setChampSelectTab(next); }}
+          onEditLayout={() => {
+            if (shell.page() !== "overlay" && !(shell.page() === "game" && shell.phase() === "inGame")) {
+              shell.setPage("overlay");
+            }
+          }}
         />
         <div class="relative min-h-0 flex-1">
-          <main class="h-full space-y-3.5 overflow-y-auto pt-3 pr-5 pb-3 pl-7">
+          <main class="h-full space-y-3.5 overflow-y-auto pt-3.5 pr-5 pb-3.5 pl-7">
             <ShellBanners store={props.store} updater={shell.updater} memoryError={shell.memoryError()} />
             <PageContent
               page={shell.page()}
@@ -40,6 +45,7 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
               champSelectTab={shell.champSelectTab()}
               runePageIdx={shell.runePageIdx()}
               onSelectRunePage={(idx) => { shell.setRunePageIdx(idx); }}
+              onOpenPage={(next) => { shell.setPage(next); }}
             />
           </main>
           <Toasts />

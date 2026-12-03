@@ -412,6 +412,11 @@ impl LiveClientConnector {
                 .augment_pool()
                 .map(|_| MayhemStateSnapshot::default()),
             skill_ranks: raw.active_player.abilities.as_ref().and_then(skill_ranks),
+            rune_perk_ids: raw
+                .active_player
+                .full_runes
+                .as_ref()
+                .map_or_default(|runes| runes.general_runes.iter().map(|rune| rune.id).collect()),
             active_timers: parsed_events.active_timers,
             champion_stats: champion_stats_snapshot(stats),
         }
