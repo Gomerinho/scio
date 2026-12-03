@@ -1,6 +1,6 @@
 use scio_core::data::types::PatchDatabase;
 use scio_core::meta::MetaService;
-use scio_core::meta::health::{HealthStatus, ProviderHealth};
+use scio_core::meta::health::{HealthStatus, MetaHealthReport};
 use scio_core::meta::types::{MetaBuildData, MetaQuery};
 use tauri::State;
 use tracing::warn;
@@ -27,6 +27,6 @@ pub async fn resolve_logged(
 
 #[tauri::command]
 #[must_use]
-pub fn get_meta_health(controller: State<'_, AppController>) -> Vec<ProviderHealth> {
-    controller.meta_service.provider_health()
+pub fn get_meta_health(controller: State<'_, AppController>) -> MetaHealthReport {
+    controller.meta_service.health_report()
 }

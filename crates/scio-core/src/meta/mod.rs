@@ -3,6 +3,7 @@ pub mod health;
 pub mod lolalytics;
 pub mod mayhem;
 pub mod opgg;
+pub mod snapshot;
 pub mod types;
 pub mod ugg;
 
@@ -18,10 +19,11 @@ use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::fallback::{LcuRuneProvider, NoopLcuRuneProvider, build_fallback_meta};
-use crate::meta::health::{HealthLog, ProviderHealth};
+use crate::meta::health::{HealthLog, MetaHealthReport, ProviderHealth, ResolutionSource};
 use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
 use crate::meta::opgg::OpGgProvider;
+use crate::meta::snapshot::SnapshotStore;
 use crate::meta::types::{
     AugmentSynergy, BuildVariant, ChampionMatchups, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION,
     MetaBuildData, MetaQuery, MetaSource, WinRateStat, elo_tier_slug, weighted_meta_score,
@@ -41,6 +43,7 @@ pub const DEFAULT_META_CACHE_TTL: Duration = Duration::from_hours(6);
 #[derive(Debug, Clone)]
 pub struct MetaService {
     cache_dir: PathBuf,
+    snapshot: SnapshotStore,
     opgg: OpGgProvider,
     lolalytics: Arc<dyn MetaProvider>,
     ugg: UggProvider,
@@ -52,12 +55,14 @@ pub struct MetaService {
 impl MetaService {
     #[must_use]
     pub fn new(cache_dir: PathBuf, http: Arc<dyn HttpClient>) -> Self {
+        let snapshot = SnapshotStore::new(&cache_dir, Arc::clone(&http));
         let opgg = OpGgProvider::new(Arc::clone(&http));
         let ugg = UggProvider::new(Arc::clone(&http));
         let lolalytics: Arc<dyn MetaProvider> = Arc::new(LolalyticsProvider::new(http));
         let lcu_runes: Arc<dyn LcuRuneProvider> = Arc::new(NoopLcuRuneProvider);
         Self {
             cache_dir,
+            snapshot,
             opgg,
             lolalytics,
             ugg,
@@ -85,10 +90,20 @@ impl MetaService {
         role: LaneRole,
         elo: EloBracket,
     ) -> Result<ChampionMatchups, CoreError> {
+        if let Some(snap) = self.snapshot.loaded()
+            && let Some(matchups) = snap.lookup_matchups(champion_id, role, elo)
+        {
+            return Ok(matchups);
+        }
         self.opgg.fetch_matchups(champion_id, role, elo).await
     }
 
     pub async fn fetch_aram_win_rates(&self) -> Result<BTreeMap<u32, WinRateStat>, CoreError> {
+        if let Some(snap) = self.snapshot.loaded()
+            && !snap.aram_win_rates.is_empty()
+        {
+            return Ok(snap.aram_win_rates.clone());
+        }
         self.opgg.fetch_aram_win_rates().await
     }
 
@@ -124,6 +139,10 @@ impl MetaService {
             None
         };
 
+        if let Some(from_snapshot) = self.resolve_from_snapshot(query, db).await {
+            return from_snapshot;
+        }
+
         let (opgg_res, lola_res, augment_synergies) = tokio::join!(
             self.opgg.fetch_meta(query),
             self.lolalytics.fetch_meta(query),
@@ -139,6 +158,11 @@ impl MetaService {
         let mut resolved = self
             .combine_providers((opgg_res, lola_res), stale_fallback, query, db)
             .await;
+        let effective = match resolved.source {
+            MetaSource::LcuFallback | MetaSource::LocalPreset => ResolutionSource::Fallback,
+            _ => ResolutionSource::Scraping,
+        };
+        self.health.record_source(effective);
 
         let augments_ready = query.role != LaneRole::AramMayhem || augment_synergies.is_some();
         if query.role.is_aram_like() {
@@ -164,6 +188,31 @@ impl MetaService {
     #[must_use]
     pub fn provider_health(&self) -> Vec<ProviderHealth> {
         self.health.snapshot()
+    }
+
+    #[must_use]
+    pub fn health_report(&self) -> MetaHealthReport {
+        self.health.report()
+    }
+
+    async fn resolve_from_snapshot(
+        &self,
+        query: &MetaQuery,
+        db: Option<&PatchDatabase>,
+    ) -> Option<MetaBuildData> {
+        let snap = self
+            .snapshot
+            .get_for_patch(&query.patch, self.cache_ttl, &self.health)
+            .await?;
+        let mut data = snap.lookup(query)?;
+        if data.source == MetaSource::Lolalytics {
+            data = enrich_with_fallback(data, query, db, self.lcu_runes.as_ref());
+        }
+        if query.role.is_aram_like() && data.augment_synergies.is_empty() {
+            data.augment_synergies = synergies_for(&query.champion_key, db);
+        }
+        self.health.record_source(ResolutionSource::Snapshot);
+        Some(data)
     }
 
     async fn fetch_ugg(&self, query: &MetaQuery) -> Option<MetaBuildData> {
@@ -232,7 +281,8 @@ fn can_disk_cache_query(query: &MetaQuery, db: Option<&PatchDatabase>) -> bool {
     concrete_patch && (!query.role.is_aram_like() || db.is_some())
 }
 
-fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -> MetaBuildData {
+#[must_use]
+pub fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -> MetaBuildData {
     opgg.schema_version = META_CACHE_SCHEMA_VERSION;
     opgg.source = MetaSource::Composite;
     opgg.baseline_win_rate = lola.baseline_win_rate;
@@ -388,19 +438,26 @@ mod tests {
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
     use crate::meta::fallback::LcuRuneProvider;
-    use crate::meta::health::HealthStatus;
+    use crate::meta::health::{HealthStatus, ResolutionSource};
     use crate::meta::lolalytics::LolalyticsProvider;
     use crate::meta::mayhem::synergies_for;
     use crate::meta::opgg::OpGgProvider;
+    use crate::meta::snapshot::{
+        MetaSnapshot, SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_URL, encode_gzip, snapshot_key,
+        unix_now_secs,
+    };
     use crate::meta::types::{
-        DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaQuery,
-        MetaSource, RunePageRecommendation, SkillKey, bayesian_smooth_win_rate,
+        ChampionMatchups, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole,
+        META_CACHE_SCHEMA_VERSION, MetaQuery, MetaSource, RunePageRecommendation, SkillKey,
+        WinRateStat, bayesian_smooth_win_rate,
     };
     use crate::meta::ugg::UggProvider;
 
     #[derive(Debug)]
     struct CountingStubHttp {
         routes: BTreeMap<String, String>,
+        bytes_routes: BTreeMap<String, Vec<u8>>,
+        delay: std::time::Duration,
         calls: AtomicUsize,
     }
 
@@ -408,14 +465,27 @@ mod tests {
         fn new(routes: BTreeMap<String, String>) -> Self {
             Self {
                 routes,
+                bytes_routes: BTreeMap::new(),
+                delay: std::time::Duration::ZERO,
                 calls: AtomicUsize::new(0),
             }
+        }
+
+        fn with_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self {
+            let _ = self.bytes_routes.insert(url.to_owned(), bytes);
+            self
+        }
+
+        const fn with_delay(mut self, delay: std::time::Duration) -> Self {
+            self.delay = delay;
+            self
         }
     }
 
     impl HttpClient for CountingStubHttp {
         fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
             let _ = self.calls.fetch_add(1, Ordering::Relaxed);
+            let delay = self.delay;
             let reply = self
                 .routes
                 .get(url)
@@ -424,7 +494,32 @@ mod tests {
                     url: url.to_owned(),
                     message: String::from("erreur réseau simulée"),
                 });
-            Box::pin(async move { reply })
+            Box::pin(async move {
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                reply
+            })
+        }
+
+        fn get_bytes<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
+            let _ = self.calls.fetch_add(1, Ordering::Relaxed);
+            let delay = self.delay;
+            let reply = self
+                .bytes_routes
+                .get(url)
+                .cloned()
+                .or_else(|| self.routes.get(url).map(|text| text.as_bytes().to_vec()))
+                .ok_or_else(|| CoreError::Http {
+                    url: url.to_owned(),
+                    message: String::from("erreur réseau simulée"),
+                });
+            Box::pin(async move {
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                reply
+            })
         }
     }
 
@@ -1109,6 +1204,243 @@ mod tests {
                 .iter()
                 .all(|h| h.provider != "U.GG")
         );
+        Ok(())
+    }
+
+    fn sample_snapshot_fixture(patch: &str, age_secs: u64) -> Result<MetaSnapshot, CoreError> {
+        let base_query = sample_query(LaneRole::Mid, None);
+        let mut entry = OpGgProvider::parse_response(&sample_opgg_json(), &base_query)?;
+        entry.source = MetaSource::Composite;
+        let key = snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus);
+        let matchup = ChampionMatchups {
+            champion_id: 103,
+            win_rate: 0.512,
+            games: 9000,
+            matchups: vec![CounterMatchup {
+                champion_id: 517,
+                win_rate: 0.46,
+                pick_rate: 0.08,
+                games: 1500,
+                score: 0.45,
+            }],
+        };
+        Ok(MetaSnapshot {
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
+            patch: patch.to_owned(),
+            generated_at: unix_now_secs().saturating_sub(age_secs),
+            entries: BTreeMap::from([(key.clone(), entry)]),
+            matchups: BTreeMap::from([(key, matchup)]),
+            aram_win_rates: BTreeMap::from([(
+                103,
+                WinRateStat {
+                    win_rate: 0.52,
+                    games: 4000,
+                },
+            )]),
+        })
+    }
+
+    #[tokio::test]
+    async fn snapshot_serves_champ_select_without_scraping_any_provider() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let snap = sample_snapshot_fixture("16.23.1", 120)?;
+        let http = Arc::new(
+            CountingStubHttp::new(BTreeMap::new()).with_bytes(SNAPSHOT_URL, encode_gzip(&snap)?),
+        );
+        let service = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::<CountingStubHttp>::clone(&http),
+        );
+
+        let resolved = service
+            .resolve_meta(&sample_query(LaneRole::Mid, Some(517)), None)
+            .await;
+        assert_eq!(resolved.source, MetaSource::Composite);
+        assert_eq!(resolved.core_items, vec![3118, 4645, 3157]);
+        assert_eq!(resolved.opponent_id, Some(517));
+
+        let report = service.health_report();
+        assert_eq!(report.active_source, Some(ResolutionSource::Snapshot));
+        assert!(report.snapshot_age_secs.is_some_and(|age| age >= 120));
+        assert_eq!(report.snapshot_patch.as_deref(), Some("16.23.1"));
+        assert!(report.providers.iter().all(|p| p.provider == "Snapshot"));
+
+        let matchups = service
+            .fetch_matchups(103, LaneRole::Mid, EloBracket::EmeraldPlus)
+            .await?;
+        assert_eq!(
+            (matchups.games, matchups.matchups[0].champion_id),
+            (9000, 517)
+        );
+        let aram_wr = service.fetch_aram_win_rates().await?;
+        assert_eq!(aram_wr.get(&103).map(|stat| stat.games), Some(4000));
+        assert_eq!(http.calls.load(Ordering::Relaxed), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn mismatched_or_expired_snapshot_falls_back_to_scraping() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let entry = OpGgProvider::parse_response(&sample_opgg_json(), &query)?;
+        let stale_snap = MetaSnapshot {
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
+            patch: String::from("16.22.1"),
+            generated_at: unix_now_secs(),
+            entries: BTreeMap::from([(
+                snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus),
+                entry,
+            )]),
+            matchups: BTreeMap::new(),
+            aram_win_rates: BTreeMap::new(),
+        };
+        let routes = BTreeMap::from([
+            (OpGgProvider::build_url(&query), sample_opgg_json()),
+            (
+                LolalyticsProvider::build_url(&query),
+                sample_lolalytics_html(),
+            ),
+        ]);
+        let http = Arc::new(
+            CountingStubHttp::new(routes).with_bytes(SNAPSHOT_URL, encode_gzip(&stale_snap)?),
+        );
+        let service = MetaService::new(dir.path().to_path_buf(), http);
+
+        let resolved = service.resolve_meta(&query, None).await;
+        assert_eq!(resolved.source, MetaSource::Composite);
+        let report = service.health_report();
+        assert_eq!(report.active_source, Some(ResolutionSource::Scraping));
+        assert!(report.snapshot_age_secs.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn concurrent_cold_start_downloads_snapshot_once_and_enriches_lolalytics_only()
+    -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let q1 = sample_query(LaneRole::Mid, Some(134));
+        let q2 = MetaQuery {
+            champion_id: 134,
+            champion_key: String::from("Syndra"),
+            opponent_id: None,
+            ..q1.clone()
+        };
+        let ahri = OpGgProvider::parse_response(&sample_opgg_json(), &q1)?;
+        let syndra = LolalyticsProvider::parse_html(&sample_lolalytics_html(), &q2)?;
+        let snap = MetaSnapshot {
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
+            patch: String::from("16.23.1"),
+            generated_at: unix_now_secs().saturating_sub(30),
+            entries: BTreeMap::from([
+                (
+                    snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus),
+                    ahri,
+                ),
+                (
+                    snapshot_key(134, LaneRole::Mid, EloBracket::EmeraldPlus),
+                    syndra,
+                ),
+            ]),
+            matchups: BTreeMap::new(),
+            aram_win_rates: BTreeMap::new(),
+        };
+        let http = Arc::new(
+            CountingStubHttp::new(BTreeMap::new())
+                .with_bytes(SNAPSHOT_URL, encode_gzip(&snap)?)
+                .with_delay(std::time::Duration::from_millis(40)),
+        );
+        let service = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::<CountingStubHttp>::clone(&http),
+        );
+
+        let (m1, m2) = tokio::join!(
+            service.resolve_meta(&q1, None),
+            service.resolve_meta(&q2, None)
+        );
+        assert_eq!(http.calls.load(Ordering::Relaxed), 1);
+        assert_eq!(m1.core_items, vec![3118, 4645, 3157]);
+        assert_ne!(m2.starter_items.len(), 0);
+        assert!(m2.summoner_spells.is_some());
+        assert_eq!(
+            service.health_report().active_source,
+            Some(ResolutionSource::Snapshot)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn offline_disk_snapshot_reports_age_and_patch_change_clears_it() -> Result<(), CoreError>
+    {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let entry = OpGgProvider::parse_response(&sample_opgg_json(), &query)?;
+        let snap = MetaSnapshot {
+            schema_version: SNAPSHOT_SCHEMA_VERSION,
+            patch: String::from("16.23.1"),
+            generated_at: unix_now_secs().saturating_sub(300),
+            entries: BTreeMap::from([(
+                snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus),
+                entry,
+            )]),
+            matchups: BTreeMap::new(),
+            aram_win_rates: BTreeMap::from([(
+                103,
+                WinRateStat {
+                    win_rate: 0.53,
+                    games: 2000,
+                },
+            )]),
+        };
+        std::fs::write(
+            dir.path().join("meta-snapshot.json.gz"),
+            encode_gzip(&snap)?,
+        )?;
+
+        let offline = MetaService::new(
+            dir.path().to_path_buf(),
+            Arc::new(CountingStubHttp::new(BTreeMap::new())),
+        )
+        .with_cache_ttl(std::time::Duration::ZERO);
+        let from_disk = offline.resolve_meta(&query, None).await;
+        assert_eq!(from_disk.core_items, vec![3118, 4645, 3157]);
+        let report = offline.health_report();
+        assert_eq!(report.active_source, Some(ResolutionSource::Snapshot));
+        assert!(report.snapshot_age_secs.is_some_and(|age| age >= 300));
+        assert_eq!(report.snapshot_patch.as_deref(), Some("16.23.1"));
+
+        let mut next_patch = query;
+        next_patch.patch = String::from("16.24.1");
+        let _ = offline.resolve_meta(&next_patch, None).await;
+        assert!(offline.health_report().snapshot_age_secs.is_none());
+        assert!(offline.fetch_aram_win_rates().await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn corrupt_gzip_snapshot_reports_broken_and_falls_back_to_scraping()
+    -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let query = sample_query(LaneRole::Mid, None);
+        let http = Arc::new(
+            CountingStubHttp::new(BTreeMap::from([
+                (OpGgProvider::build_url(&query), sample_opgg_json()),
+                (
+                    LolalyticsProvider::build_url(&query),
+                    sample_lolalytics_html(),
+                ),
+            ]))
+            .with_bytes(SNAPSHOT_URL, vec![0x1f, 0x8b, 0x08, 0x00, 0xff]),
+        );
+        let svc = MetaService::new(dir.path().to_path_buf(), http);
+        let fallback = svc.resolve_meta(&query, None).await;
+        assert_eq!(fallback.source, MetaSource::Composite);
+        let snap_status = svc
+            .provider_health()
+            .into_iter()
+            .find(|h| h.provider == "Snapshot")
+            .map(|h| h.status);
+        assert_eq!(snap_status, Some(HealthStatus::Broken));
         Ok(())
     }
 }

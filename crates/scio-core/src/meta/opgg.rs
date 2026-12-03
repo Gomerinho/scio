@@ -191,6 +191,20 @@ impl OpGgProvider {
         )
     }
 
+    pub async fn fetch_meta_with_matchups(
+        &self,
+        query: &MetaQuery,
+    ) -> Result<(MetaBuildData, Option<ChampionMatchups>), CoreError> {
+        let url = Self::build_url(query);
+        let raw = self.http.get_text(&url).await?;
+        let meta = Self::parse_response(&raw, query)?;
+        let matchups = (!query.role.is_aram_like())
+            .then(|| Self::parse_matchups(&raw, query.champion_id).ok())
+            .flatten()
+            .filter(|found| !found.matchups.is_empty());
+        Ok((meta, matchups))
+    }
+
     pub async fn fetch_matchups(
         &self,
         champion_id: u32,
