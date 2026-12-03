@@ -1,7 +1,13 @@
-import { For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 
+import type { FocusCue } from "../shared/decision-types";
 import type { InGameState, OverlayWidget, WidgetLayout } from "../shared/types";
-import { isBasketHighlighted, isWidgetDimmed } from "./adaptive-hud";
+import {
+  isBasketHighlighted,
+  isWidgetDimmed,
+  mergeFocusCandidate,
+  stabilizeFocus,
+} from "./adaptive-hud";
 import { forwardOverlayClicks, publishHitRegions } from "./hit-regions";
 import {
   ALL_WIDGETS,
@@ -20,13 +26,71 @@ export interface TransformRequest {
   readonly rect: CanvasSize;
 }
 
-export function OverlayCanvas(props: {
+interface OverlayCanvasProps {
   readonly game: InGameState | null;
   readonly viewProps: OverlayViewProps;
   readonly layoutFor: (widget: OverlayWidget) => WidgetLayout;
   readonly onTransform: (req: TransformRequest) => void;
   readonly onOpacity: (widget: OverlayWidget, opacity: number) => void;
-}): JSX.Element {
+}
+
+interface HudView {
+  readonly decision: OverlayViewProps["decision"];
+  readonly config: OverlayViewProps["config"];
+  readonly focus: FocusCue | null;
+}
+
+function isFocusTargetVisible(
+  props: OverlayCanvasProps,
+  badgesVisible: boolean,
+  game: InGameState,
+  widget: OverlayWidget,
+): boolean {
+  return isWidgetVisible(props.viewProps.config, game, widget, false) && !(widget === "mayhem" && badgesVisible);
+}
+
+function resolveBaseFocus(
+  prev: { readonly matchKey: string; readonly cue: FocusCue | null },
+  matchKey: string,
+  flash: FocusCue | null,
+  visible: (widget: OverlayWidget) => boolean,
+): FocusCue | null {
+  const cue = prev.matchKey === matchKey ? prev.cue : null;
+  if (cue === null || !visible(cue.widget)) {
+    return null;
+  }
+  return cue.textKey === "focus.flashSoon" && flash === null ? null : cue;
+}
+
+function useActiveFocus(
+  props: OverlayCanvasProps,
+  editing: () => boolean,
+  badgesVisible: () => boolean,
+  flashCue: () => FocusCue | null,
+): { readonly focus: () => FocusCue | null; readonly hudView: () => HudView } {
+  const state = createMemo<{ readonly matchKey: string; readonly cue: FocusCue | null }>(
+    (prev) => {
+      const game = props.game;
+      if (!props.viewProps.config.adaptiveHud || editing() || game === null) {
+        return { matchKey: "", cue: null };
+      }
+      const matchKey = `${game.activeChampion}:${String(game.players.length)}`;
+      const flash = flashCue();
+      const visible = (widget: OverlayWidget): boolean => isFocusTargetVisible(props, badgesVisible(), game, widget);
+      const base = resolveBaseFocus(prev, matchKey, flash, visible);
+      const merged = mergeFocusCandidate(props.viewProps.decision?.focus ?? null, flash);
+      const next = merged !== null && visible(merged.widget) ? merged : null;
+      return { matchKey, cue: stabilizeFocus(base, next, game.gameTimeSec) };
+    },
+    { matchKey: "", cue: null },
+  );
+  return {
+    focus: () => state().cue,
+    hudView: () => ({ decision: props.viewProps.decision, config: props.viewProps.config, focus: state().cue }),
+  };
+}
+
+export function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
   let canvasRef: HTMLDivElement | undefined;
   const editing = (): boolean => props.viewProps.mode === "edit";
   const interactive = (): boolean => !props.viewProps.isStandaloneWindow || props.viewProps.mode !== "locked";
@@ -34,6 +98,8 @@ export function OverlayCanvas(props: {
   const freePositioned = (): boolean => props.viewProps.isStandaloneWindow || editing();
   const badgesVisible = (): boolean =>
     props.viewProps.isStandaloneWindow && props.viewProps.mode === "locked" && (props.game?.mayhem?.cards.length ?? 0) > 0;
+  const [flashCue, setFlashCue] = createSignal<FocusCue | null>(null);
+  const { focus: activeFocus, hudView } = useActiveFocus(props, editing, badgesVisible, flashCue);
 
   onMount(() => {
     if (props.viewProps.isStandaloneWindow) {
@@ -76,8 +142,9 @@ export function OverlayCanvas(props: {
               layout={props.layoutFor(widget)}
               editing={editing()}
               freePositioned={freePositioned()}
-              dimmed={isWidgetDimmed(widget, props.game, props.viewProps, engaged(widget))}
-              highlighted={isBasketHighlighted(widget, props.game, props.viewProps.decision)}
+              dimmed={isWidgetDimmed(widget, props.game, hudView(), engaged(widget))}
+              highlighted={activeFocus() === null && isBasketHighlighted(widget, props.game, props.viewProps.decision)}
+              focus={activeFocus()?.widget === widget ? activeFocus() : null}
               onStartDrag={(origin) => { triggerTransform(widget, "drag", origin); }}
               onStartResize={(origin) => { triggerTransform(widget, "resize", origin); }}
               onOpacityChange={(opacity) => { props.onOpacity(widget, opacity); }}
@@ -90,6 +157,7 @@ export function OverlayCanvas(props: {
                   badges={badgesVisible()}
                   expanded={!editing() && (interactive() || props.viewProps.hoveredWidget === widget)}
                   onQuickAction={relock}
+                  onFlashCue={(cue) => { setFlashCue(cue); }}
                 />
               )}
             />

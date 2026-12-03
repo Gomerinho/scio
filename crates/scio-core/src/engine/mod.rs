@@ -8,6 +8,7 @@ pub mod components;
 pub mod draft;
 pub mod draft_kits;
 pub mod evidence;
+pub mod focus;
 pub mod gold;
 pub mod items;
 pub mod rune_adapt;
@@ -39,6 +40,9 @@ use crate::engine::components::{
     BackBasket, BackBasketContext, ComponentContext, ComponentOrderPlan, PurchaseKind, consume_one,
     prioritize_components, solve_back_basket,
 };
+pub use crate::engine::focus::{
+    FOCUS_HOLD_SEC, FocusCue, FocusPriority, pick_focus, stabilize_focus,
+};
 use crate::engine::gold::{TeamGoldSummary, compute_team_gold, normalize_role, resolve_ally_team};
 use crate::engine::items::{ItemizationAdvice, ItemizationContext, recommend_items};
 use crate::engine::skills::next_skill;
@@ -68,6 +72,7 @@ pub struct MatchDecision {
     pub back_window: Option<BackWindow>,
     pub spike_ready: bool,
     pub skill_up: Option<SkillKey>,
+    pub focus: Option<FocusCue>,
 }
 
 #[must_use]
@@ -135,17 +140,9 @@ fn evaluate_with_pages(
     );
     itemization.sell_advice = itemization.sell_advice.take().or(starter_sale);
     let back_window = compute_back_window(in_game, map, back_basket.as_ref(), db);
-    let mayhem_advice = in_game.mayhem.as_ref().map(|mayhem| {
-        evaluate_offered_augments(
-            &in_game.active_champion,
-            &mayhem.offered_augments,
-            &mayhem.picked_augments,
-            (mayhem.rerolls_remaining, &mayhem.available_rerolls()),
-            (Some(&threat), Some(db), &meta.augment_synergies),
-        )
-    });
+    let mayhem_advice = evaluate_mayhem(in_game, &threat, db, meta);
 
-    MatchDecision {
+    let mut decision = MatchDecision {
         gold,
         threat,
         itemization,
@@ -161,7 +158,27 @@ fn evaluate_with_pages(
         target_item_id,
         back_window,
         skill_up: pending_skill(in_game, meta),
-    }
+        focus: None,
+    };
+    decision.focus = pick_focus(&decision, in_game);
+    decision
+}
+
+fn evaluate_mayhem(
+    in_game: &InGameState,
+    threat: &EnemyThreatProfile,
+    db: &PatchDatabase,
+    meta: &MetaBuildData,
+) -> Option<MayhemPickAdvice> {
+    in_game.mayhem.as_ref().map(|mayhem| {
+        evaluate_offered_augments(
+            &in_game.active_champion,
+            &mayhem.offered_augments,
+            &mayhem.picked_augments,
+            (mayhem.rerolls_remaining, &mayhem.available_rerolls()),
+            (Some(threat), Some(db), &meta.augment_synergies),
+        )
+    })
 }
 
 fn pending_skill(in_game: &InGameState, meta: &MetaBuildData) -> Option<SkillKey> {

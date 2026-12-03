@@ -1,5 +1,6 @@
 import { Match, Show, Switch, type JSX } from "solid-js";
 
+import type { FocusCue } from "../shared/decision-types";
 import { formatWidgetLabel } from "../shared/format";
 import type { InGameState, OverlayConfig, OverlayWidget } from "../shared/types";
 import { GoldThreatWidget } from "./GoldThreatWidget";
@@ -38,6 +39,7 @@ export function WidgetContent(props: {
   readonly badges: boolean;
   readonly expanded: boolean;
   readonly onQuickAction: () => void;
+  readonly onFlashCue: (cue: FocusCue | null) => void;
 }): JSX.Element {
   return (
     <Show
@@ -74,6 +76,7 @@ export function WidgetContent(props: {
               expanded={props.expanded}
               soundAlerts={props.viewProps.config.soundAlerts}
               onQuickAction={props.onQuickAction}
+              onFlashCue={props.onFlashCue}
             />
           </Match>
           <Match when={props.widget === "mayhem"}>

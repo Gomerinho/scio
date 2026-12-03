@@ -1,10 +1,13 @@
 import { createEffect, createSignal, onCleanup } from "solid-js";
 
+import type { FocusCue } from "../shared/decision-types";
+export type { FocusCue };
 import { t } from "../shared/i18n";
 import { formatGameTime } from "../shared/format";
 import { roleKey } from "../shared/icons";
 import { summonerSpellKeyByName } from "../shared/runes";
 import type { EnemySummonerCooldowns, InGameState, PoolRoleKey } from "../shared/types";
+import { FOCUS_HOLD_SEC } from "./adaptive-hud";
 
 const TICK_SLACK_MS = 20;
 const ROLE_ORDER: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
@@ -195,4 +198,42 @@ export function useSummonerTimers(getGame: () => InGameState): TimerControls {
 
 export function copyButtonLabel(copied: boolean): string {
   return t(copied ? "Copié" : "Copier timers");
+}
+
+const FLASH_ROLE_TITLE: Readonly<Record<PoolRoleKey, string>> = {
+  top: "Top",
+  jungle: "Jungle",
+  mid: "Mid",
+  bottom: "ADC",
+  support: "Sup",
+};
+
+export function soonestFlashCue(
+  enemies: readonly EnemySummonerCooldowns[],
+  remainingFor: (champion: string, index: number) => number,
+  gameTimeSec: number,
+): FocusCue | null {
+  let best: { readonly role: string; readonly remaining: number } | null = null;
+  for (const enemy of enemies) {
+    for (const index of [0, 1] as const) {
+      if (!isFlashSpell(enemy.spells[index].name)) {
+        continue;
+      }
+      const remaining = remainingFor(enemy.champion, index);
+      if (remaining > 0 && remaining <= FLASH_REMINDER_SEC && (best === null || remaining < best.remaining)) {
+        const key = roleKey(enemy.role);
+        best = { role: key === null ? enemy.champion : FLASH_ROLE_TITLE[key], remaining };
+      }
+    }
+  }
+  if (best === null) {
+    return null;
+  }
+  return {
+    widget: "summoners",
+    priority: "other",
+    textKey: "focus.flashSoon",
+    args: { role: best.role, seconds: String(Math.ceil(best.remaining)) },
+    expiresAtSec: gameTimeSec + FOCUS_HOLD_SEC,
+  };
 }

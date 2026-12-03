@@ -1,4 +1,4 @@
-import type { BuildPage, ItemSlot, SkillKey } from "./types";
+import type { BuildPage, ItemSlot, OverlayWidget, SkillKey } from "./types";
 
 export interface PlayerGoldBreakdown {
   readonly champion: string;
@@ -222,6 +222,21 @@ export interface BackWindow {
   readonly seconds: number;
 }
 
+export type FocusPriority =
+  | "other"
+  | "itemThreat"
+  | "spikeOrBack"
+  | "objectiveWindow"
+  | "immediateDanger";
+
+export interface FocusCue {
+  readonly widget: OverlayWidget;
+  readonly priority: FocusPriority;
+  readonly textKey: string;
+  readonly args: Readonly<Record<string, string>>;
+  readonly expiresAtSec: number;
+}
+
 export interface MatchDecision {
   readonly gold: TeamGoldSummary;
   readonly threat: EnemyThreatProfile;
@@ -238,4 +253,5 @@ export interface MatchDecision {
   readonly backWindow: BackWindow | null;
   readonly spikeReady: boolean;
   readonly skillUp: SkillKey | null;
+  readonly focus: FocusCue | null;
 }

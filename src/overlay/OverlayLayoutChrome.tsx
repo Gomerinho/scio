@@ -1,11 +1,13 @@
 import { For, Show, type JSX } from "solid-js";
 
+import type { FocusCue } from "../shared/decision-types";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
 import { ModeSwitch, PresetButtons } from "../shared/LayoutControls";
 import { OpeningMatchupNote } from "../shared/MatchupNote";
 import { presetLayout, type LayoutPreset } from "../shared/overlay-layout";
 import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
+import { focusFrameClass, WidgetFocusHeader } from "./FocusHeader";
 
 export const ALL_WIDGETS: readonly OverlayWidget[] = [
   "goldDiff",
@@ -220,6 +222,7 @@ export interface PositionedFrameProps {
   readonly freePositioned: boolean;
   readonly dimmed: boolean;
   readonly highlighted: boolean;
+  readonly focus: FocusCue | null;
   readonly onStartDrag: (origin: PointerOrigin) => void;
   readonly onStartResize: (origin: PointerOrigin) => void;
   readonly onOpacityChange: (opacity: number) => void;
@@ -248,7 +251,6 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
       class="relative transition-opacity duration-300"
       classList={{
         "rounded-box ring-1 ring-primary/60 p-1": props.editing,
-        "rounded-box ring-2 ring-warning/80": props.highlighted && !props.editing,
         "sm:col-span-2": !props.freePositioned && props.widget === "mayhem",
       }}
     >
@@ -260,7 +262,12 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
           onOpacityChange={props.onOpacityChange}
         />
       </Show>
-      {props.renderBody()}
+      <div class={focusFrameClass(props.widget, props.editing, props.focus, props.highlighted)}>
+        <Show when={props.editing ? null : props.focus}>
+          {(cue) => <WidgetFocusHeader widget={props.widget} cue={cue()} />}
+        </Show>
+        {props.renderBody()}
+      </div>
       <Show when={props.editing && props.freePositioned}>
         <button
           type="button"
