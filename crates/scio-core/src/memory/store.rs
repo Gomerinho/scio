@@ -337,6 +337,15 @@ impl MemoryStore {
         Ok(found.unwrap_or_default())
     }
 
+    pub fn noted_opponents(&self, champion: &str) -> Result<Vec<String>, CoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT opponent FROM matchup_notes WHERE champion = ?1 AND note <> '' \
+             ORDER BY opponent",
+        )?;
+        let rows = statement.query_map([normalize_lookup(champion)], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn set_note(
         &self,
         champion: &str,
@@ -653,6 +662,10 @@ mod tests {
         assert_eq!(store.note("leesin", "ELISE")?.chars().count(), 280);
         assert_eq!(store.set_note("Lee Sin", "Elise", "  ")?, "");
         assert_eq!(store.note("Lee Sin", "Elise")?, "");
+        let _ = store.set_note("Lee Sin", "Zed", "x")?;
+        let _ = store.set_note("Lee Sin", "Elise", "y")?;
+        let _ = store.set_note("Ahri", "Yasuo", "z")?;
+        assert_eq!(store.noted_opponents("leesin")?, ["elise", "zed"]);
         Ok(())
     }
 

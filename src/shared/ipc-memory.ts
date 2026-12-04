@@ -30,6 +30,10 @@ export function summarizeDebrief(matchId: number): Promise<MatchDebrief> {
   return isTauriRuntime() ? invoke<MatchDebrief>("summarize_debrief", { matchId }) : unavailable();
 }
 
+export function listNotedOpponents(champion: string): Promise<readonly string[]> {
+  return isTauriRuntime() ? invoke<string[]>("list_noted_opponents", { champion }) : Promise.resolve([]);
+}
+
 export function fetchMatchupNote(champion: string, opponent: string): Promise<string> {
   return isTauriRuntime() ? invoke<string>("get_matchup_note", { champion, opponent }) : Promise.resolve("");
 }

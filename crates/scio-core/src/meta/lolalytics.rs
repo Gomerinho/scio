@@ -97,6 +97,7 @@ impl LolalyticsProvider {
             summoner_spells: None,
             counters: Vec::new(),
             augment_synergies: Vec::new(),
+            ranking: None,
         })
     }
 }

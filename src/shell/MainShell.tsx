@@ -45,6 +45,7 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
               champSelectTab={shell.champSelectTab()}
               runePageIdx={shell.runePageIdx()}
               onSelectRunePage={(idx) => { shell.setRunePageIdx(idx); }}
+              champions={shell.champions}
               onOpenPage={(next) => { shell.setPage(next); }}
             />
           </main>

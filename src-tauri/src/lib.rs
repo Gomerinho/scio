@@ -1657,6 +1657,7 @@ pub fn run() {
             memory::get_recent_matches,
             memory::get_debrief,
             memory::get_matchup_note,
+            memory::list_noted_opponents,
             memory::save_matchup_note,
             memory::get_personal_stats,
             memory::import_match_history,

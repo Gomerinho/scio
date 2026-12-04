@@ -1186,6 +1186,7 @@ pub(super) fn build_meta(
         summoner_spells: None,
         counters: Vec::new(),
         augment_synergies: Vec::new(),
+        ranking: None,
     }
 }
 

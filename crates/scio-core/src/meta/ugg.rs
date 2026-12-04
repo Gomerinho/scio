@@ -305,6 +305,7 @@ impl UggProvider {
             summoner_spells,
             counters: Vec::new(),
             augment_synergies: Vec::new(),
+            ranking: None,
         })
     }
 }

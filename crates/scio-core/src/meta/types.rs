@@ -7,7 +7,7 @@ use crate::data::types::{AugmentRarity, GameMap};
 
 pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
-pub const META_CACHE_SCHEMA_VERSION: u8 = 8;
+pub const META_CACHE_SCHEMA_VERSION: u8 = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -251,6 +251,14 @@ pub struct AugmentSynergy {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChampionRanking {
+    pub tier: u8,
+    pub rank: u16,
+    pub games: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaBuildData {
@@ -280,6 +288,8 @@ pub struct MetaBuildData {
     pub summoner_spells: Option<[u32; 2]>,
     pub counters: Vec<CounterMatchup>,
     pub augment_synergies: Vec<AugmentSynergy>,
+    #[serde(default)]
+    pub ranking: Option<ChampionRanking>,
 }
 
 impl MetaBuildData {
@@ -307,6 +317,7 @@ impl MetaBuildData {
             summoner_spells: None,
             counters: Vec::new(),
             augment_synergies: Vec::new(),
+            ranking: None,
         }
     }
 }

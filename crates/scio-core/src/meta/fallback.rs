@@ -230,6 +230,7 @@ pub fn build_fallback_meta(
         summoner_spells: Some(summoners),
         counters,
         augment_synergies: Vec::new(),
+        ranking: None,
     }
 }
 

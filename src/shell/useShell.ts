@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
 
 import type { ChampSelectTab } from "../champ-select/tabs";
+import { createChampionsShell, type ChampionsShell } from "../explorer/champions-model";
 import { t } from "../shared/i18n";
 import { createMemory, type Memory } from "../shared/memory";
 import { createUpdater, type ScioStore, type Updater } from "../shared/store";
@@ -19,12 +20,14 @@ interface Shell {
   readonly updater: Updater;
   readonly memory: Memory;
   readonly memoryError: Accessor<string | null>;
+  readonly champions: ChampionsShell;
 }
 
 export function createShell(props: { readonly store: ScioStore }): Shell {
   const [page, setPage] = createSignal<Page>("game");
   const [champSelectTab, setChampSelectTab] = createSignal<ChampSelectTab>("build");
   const [runePageIdx, setRunePageIdx] = createSignal(0);
+  const champions = createChampionsShell(props);
   const phase = createMemo(() => props.store.snapshot().phase);
   const updater = createUpdater(phase);
   const [memoryError, setMemoryError] = createSignal<string | null>(null);
@@ -68,5 +71,5 @@ export function createShell(props: { readonly store: ScioStore }): Shell {
     }
   }, { defer: true }));
 
-  return { page, setPage, champSelectTab, setChampSelectTab, runePageIdx, setRunePageIdx, phase, updater, memory, memoryError };
+  return { page, setPage, champSelectTab, setChampSelectTab, runePageIdx, setRunePageIdx, phase, updater, memory, memoryError, champions };
 }

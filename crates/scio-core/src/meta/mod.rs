@@ -286,6 +286,7 @@ pub fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -
     opgg.schema_version = META_CACHE_SCHEMA_VERSION;
     opgg.source = MetaSource::Composite;
     opgg.baseline_win_rate = lola.baseline_win_rate;
+    opgg.ranking = opgg.ranking.or(lola.ranking);
     for (slot, stats) in lola.slot_priors {
         let _ = opgg.slot_priors.insert(slot, stats);
     }
@@ -759,6 +760,27 @@ mod tests {
             .map(|stat| stat.item_id)
             .collect();
         assert_eq!(late, [3089]);
+        Ok(())
+    }
+
+    #[test]
+    fn opgg_ranking_ignored_when_champion_is_served_at_another_role() -> Result<(), CoreError> {
+        let raw = r#"{"data":{"summary":{
+            "average_stats":{"tier":1,"rank":1,"play":356068},
+            "positions":[{"name":"MID"}]
+        }}}"#;
+        let top = OpGgProvider::parse_response(raw, &sample_query(LaneRole::Top, None))?;
+        assert!(top.ranking.is_none());
+        let mid = OpGgProvider::parse_response(raw, &sample_query(LaneRole::Mid, None))?;
+        assert_eq!(mid.ranking.map(|ranking| ranking.tier), Some(1));
+        let aram = r#"{"data":{"summary":{
+            "positions":null,
+            "average_stats":{"tier":2,"rank":21,"play":119014}
+        }}}"#;
+        let aram = OpGgProvider::parse_response(aram, &sample_query(LaneRole::AramMayhem, None))?;
+        let ranking = aram.ranking;
+        assert_eq!(ranking.as_ref().map(|r| r.tier), Some(2));
+        assert_eq!(ranking.map(|r| r.rank), Some(21));
         Ok(())
     }
 

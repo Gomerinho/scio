@@ -24,7 +24,7 @@ On regarde Scio entre deux actions : pendant la sélection des champions, au ret
 
 | # | Principe | Ce qu'il impose |
 | --- | --- | --- |
-| 1 | Coup d'œil sans défilement | Champ Select et En jeu tiennent sans défiler dans 1120×740, la taille par défaut. Ils restent lisibles au minimum, 900×620. Réglages, Historique et Pool peuvent défiler. |
+| 1 | Coup d'œil sans défilement | Champ Select et En jeu tiennent sans défiler dans 1120×740, la taille par défaut. Ils restent lisibles au minimum, 900×620. Réglages, Historique et le bas de la page Champions peuvent défiler. |
 | 2 | Une action principale par écran | Un seul bouton signal par écran. Les autres actions sont secondaires ou discrètes. |
 | 3 | Scio explique ses choix | Chaque recommandation porte une ligne « pourquoi » marquée du signal. Un bloc sans contenu disparaît ou affiche une phrase utile. |
 | 4 | Toasts pour confirmer, bannières pour bloquer | Un import ou une sauvegarde donne un toast. Une bannière n'annonce qu'un blocage durable (§8). |
@@ -59,6 +59,7 @@ On regarde Scio entre deux actions : pendant la sélection des champions, au ret
 | Attention, échantillon faible, dégâts AD, relance | `warning` | `#ffb547` | « AD », libellé explicite |
 | Or, coûts, ultime R | `gold` | `#e9b949` | chiffres en or, ligne R |
 | Rareté prismatique des augments | `ring-fuchsia-300/80` | — | seule teinte hors palette, car c'est le code couleur du jeu |
+| Tier méta (blason) | voir « Blason de tier » (§8) | S, A : signal · B : blanc · C : `#ffb547` · D : `#ff5867` | lettre du tier dans le blason |
 
 ### Règles du signal
 
@@ -66,6 +67,7 @@ On regarde Scio entre deux actions : pendant la sélection des champions, au ret
 - Ailleurs, le signal est un trait, un point ou un texte court : la barre « pourquoi », un marqueur d'adaptation.
 - Toujours en aplat franc.
 - L'interrupteur Overlay activé reste en encre (ink-3, bouton blanc), car un état n'est pas une recommandation.
+- Exception : le blason de tier S est plein signal, et le tier A en trait signal (§8). C'est un classement méta, pas un bouton, et il reste petit (22 à 36 px).
 
 ### Garde-fous
 
@@ -153,9 +155,11 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
 | Nom | Sens |
 | --- | --- |
 | `live` | Partie, partie en cours |
-| `explore` | Explorer |
+| `champions` | Champions (écusson) |
+| `rift` | Faille |
+| `dice` | ARAM du Chaos |
 | `history` | Historique |
-| `pool` | Pool |
+| `pool` | Gérer ton pool |
 | `overlay` | Overlay |
 | `settings` | Réglages |
 | `pointer` | mode interactif de l'overlay |
@@ -235,6 +239,8 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
   - L'onglet actif passe en ink-3 avec un liseré intérieur cadre.
   - Icône de 16 px facultative à gauche (rôle). Compteur facultatif en texte 3, en chiffres tabulaires. Le `title` porte l'indication (« WR · joué »).
   - Pages de build : segment « nom · WR », affiché seulement s'il existe plus d'une page.
+  - `iconOnlyIdle` : les segments inactifs qui ont une icône n'affichent qu'elle (libellé en `aria-label` et `title`), l'actif garde son libellé. Sert aux rôles de la barre Champions.
+  - `dense` : onglets de 26 px, texte 12,5 px, inactifs en texte 3, marge 11 px (8 px sous 1000 px). Réservé à la page Champions et à ses panneaux. Un segment peut porter une `icon` de 14 px avant son libellé.
 
 ### Interrupteur et touches
 
@@ -267,7 +273,49 @@ Jeu maison dans `src/shared/Icon.tsx`, utilisé par `<Icon name="…" size={…}
   - Build : rangées Départ, Cœur, Ensuite, Situation, Priorité (étiquettes de 104 px). Le cœur garde ses noms sur deux lignes. « Priorité » montre l'ordre des sorts puis « Niv. 1–3 » en trois touches de 22 px.
   - Avec plusieurs pages de build, une ligne « pourquoi » (`WhyLine`) résume la page : style, deux atouts, une limite.
   - Pills de runes : keystone et icône de 14 px du style secondaire, pour distinguer deux pages au même keystone.
-- **Draft** : une carte « Besoins de ton équipe » (pills, puis bans suggérés sous un trait), puis une carte « Meilleurs picks contre <vis-à-vis> » : ton pool en tête, puis « Counters méta » sans doublon du pool. Pool vide : « Configurer ton pool » ouvre la page Pool.
+- **Draft** : une carte « Besoins de ton équipe » (pills, puis bans suggérés sous un trait), puis une carte « Meilleurs picks contre <vis-à-vis> » : ton pool en tête, puis « Counters méta » sans doublon du pool. Pool vide : « Configurer ton pool » ouvre la page Champions sur le panneau du pool.
+
+### Page Champions
+
+Fiche d'un champion hors partie, en pleine largeur (`src/explorer/`). Un clic sur un adversaire, un type de build ou un rôle met la fiche à jour sur place.
+
+- **Barre** (60 px, trait en bas) :
+  - recherche de champion de 250 px, avec le portrait courant ;
+  - au repos, sa liste montre « Récents », les visages du pool avec l'icône du rôle, puis « Gérer ton pool » et un résumé (« 6 champions · Jungle vide ») ;
+  - segment `dense` Faille / ARAM du Chaos, avec les icônes `rift` et `dice` ;
+  - segment des rôles en `iconOnlyIdle`, en Faille seulement.
+- **Bandeau** (92 px) : splash à droite sous le voile (§7), nom en display 40 px, puis victoire et « N p. », blason de tier, « Toi » (en Faille, seulement si tu as joué le champion). Les modificateurs à 0 sont en texte 3, une hâte positive en succès. En ARAM, « Équilibrage ARAM » et ses 6 modificateurs sur une ligne, à droite.
+- **Note** (48 px), quand un adversaire est choisi : champ sans bordure enregistré à la sortie ou sur Entrée, derniers duels en carrés V/D.
+- **Barre de build** :
+  - « BUILD », puis un segment de 32 px des 2 premiers types de build avec leur WR, inactifs en texte 3. Le libellé est court : l'objet clé quand deux pages partagent un type (« Flamme-ombre »), sinon le type en casse de phrase (« AP brûlure ») ; le nom complet est dans `title`. « ✓ conseillé » en succès sur le build du matchup ;
+  - « CONTRE », puis 5 portraits de 30 px (26 px sous 1000 px) à 55 % d'opacité, avec un anneau texte 1 sur l'adversaire choisi. Ce sont tes derniers vis-à-vis, complétés par les counters ;
+  - une loupe en pointillés ouvre la recherche d'adversaire ;
+  - le nom choisi suit, avec le WR du duel et un × de 28 px ;
+  - pas d'adversaire en ARAM.
+- **Pourquoi** : une ligne texte 2 de 12,5 px précédée d'un filet signal de 2 px : « Type : raison » ou « Contre X : type, raison », puis les adaptations de runes. Sans build dédié : « Pas de build dédié contre X : trop peu de parties. »
+- **Ligne de build** :
+  - étapes Départ, Cœur, Ensuite, Situation (« Contre X » avec un adversaire) et Priorité, séparées par un trait ;
+  - un sort changé pour l'adversaire porte un anneau texte 1 de 2 px.
+- **Bas** (1,9fr / 1fr, trait en haut, il remplit la hauteur) :
+  - à gauche, les runes sur 3 colonnes (« RUNES » et les 2 premières pages en tête de la première), puis la grille d'ordre des sorts (Q/W/E/R × 18 niveaux). Chaque rune affiche son effet, puis son nom en texte 3 ; une rune adaptée remplace ce nom par « Nom · contre X » en texte 1 ;
+  - à droite, une colonne sans carte, séparée par un trait à gauche ;
+  - en Faille : « Le contrent / Il domine » et « Les N matchups › », puis une grille de 4×2 portraits de 38 px, WR 12,5 px, nom 11,5 px. Un crayon de 12 px marque un adversaire qui a une note ;
+  - en ARAM : le segment de rareté, puis des lignes de 40 px (icône, nom et raison, WR, blason de 22 px).
+- **Sous 1000 px** (900 × 620) : gouttière de 18 px, bandeau de 78 px, nom de 32 px, chiffres de 20 px, recherche de 200 px ; équilibrage ARAM sur 3 colonnes sans titre ; la clé de voûte des runes passe au-dessus des deux arbres ; « Tout › » remplace « Les N matchups › ».
+- **Panneaux latéraux** :
+  - ils sont ancrés à droite après le rail, sur ink-1 avec un trait cadre à gauche, sous un voile ink-0 à 55 % ;
+  - titre display 22 px, fermeture de 28 px avec `aria-label`, Échap ferme ;
+  - « Matchups » : un filtre et un tri, puis un tableau Adversaire / Victoire / Écart / Parties / Ton bilan. Un clic sur une ligne choisit l'adversaire.
+  - « Ton champion pool » : les 5 rôles d'un coup, puces avec un × de 28 px, ajout par recherche. « Importer depuis l'historique » est un bouton secondaire, avec une phrase qui explique ce qu'il fait.
+
+### Blason de tier
+
+`src/shared/TierBadge.tsx` dessine un blason SVG au trait : 36 px dans le bandeau et 22 px sur les augments.
+
+- **Couleurs** : S est plein signal avec la lettre en ink-0 ; A a le trait et la lettre signal ; B est en blanc, C en `warning` et D en `error`.
+- **Tracé** : hors S, le fond est ink-1 et le trait de 1 px (`non-scaling-stroke`) à 75 % d'opacité.
+- **Lettre** : display 700. Le blason porte `role="img"` et « Tier X ».
+- **Classement** : le rang affiché est « 1er du classement », car la source ne donne pas le total de champions du rôle.
 
 ### Arbre de runes
 
@@ -357,7 +405,7 @@ Le chiffre reste toujours affiché.
   - la version.
 - **Barre du haut** (56 px, trait en bas), de gauche à droite :
   - le titre de la page en `.scio-label` texte 1 ;
-  - le sous-titre en 13 px texte 3 (mode · patch) ;
+  - le sous-titre en 13 px texte 3 (mode · patch ; « Patch 16.23 · Émeraude+ » sur Champions) ;
   - les onglets de la page en segment ;
   - à droite, les contrôles de l'overlay : interrupteur « Overlay » avec sa touche, puis les boutons-icônes Interactif et Disposer. Disposer ouvre la page Overlay, sauf en partie sur la page Partie, où l'overlay en jeu se dispose sur place.
 - **Contenu** : il défile à l'intérieur de sa zone, et les bannières s'affichent en tête. La grille de la coque porte `grid-rows-1` : sans cette ligne bornée à la fenêtre, une page longue fait défiler toute la fenêtre et pousse Réglages hors du rail.
@@ -367,16 +415,15 @@ Le chiffre reste toujours affiché.
 | Page | Icône | Contenu |
 | --- | --- | --- |
 | Partie | `live` | suit la phase : attente et dernier débrief en Veille ou Client, puis Champ Select, puis En partie |
-| Explorer | `explore` | explorateur de builds hors partie |
+| Champions | `champions` | fiche d'un champion hors partie : builds, runes, counters, augments ARAM ; le pool se gère dans un panneau latéral |
 | Historique | `history` | liste des dernières parties (27 rem) avec les stats perso dessous, débrief de la partie choisie à droite ; état vide quand rien n'est enregistré |
-| Pool | `pool` | champion pool par rôle, import de l'historique |
 | Overlay | `overlay` | aperçu (hors partie) ou canevas 16:9 mis à l'échelle (mode Disposer), guide, réglages des widgets |
 | Réglages | `settings` | deux colonnes de sections : Général, IA, Raccourcis, Données (tranche, source, patch, sources méta), Mises à jour ; interrupteurs daisyUI ; la source « mock » n'existe qu'en développement ; un raccourci en double reste en brouillon et affiche une erreur |
 
 Navigation :
 
 - Scio s'ouvre sur Partie.
-- **Raccourcis** : `Ctrl+1` à `Ctrl+6` ouvrent les pages du rail dans l'ordre (Partie, Explorer, Historique, Pool, Overlay, Réglages). Rangée de chiffres ou pavé numérique, lus par `event.code`, donc valables en AZERTY.
+- **Raccourcis** : `Ctrl+1` à `Ctrl+5` ouvrent les pages du rail dans l'ordre (Partie, Champions, Historique, Overlay, Réglages). Rangée de chiffres ou pavé numérique, lus par `event.code`, donc valables en AZERTY.
   - Locaux à la fenêtre principale, jamais globaux. Sans Alt, Maj ni Méta, ils ne croisent pas les raccourcis globaux (F8, Alt+Shift+E, Alt+Shift+C).
   - Ignorés quand le focus est dans un champ, une liste ou une zone éditable.
   - Affichés dans le `title` (« Partie · Ctrl+1 ») et dans `aria-keyshortcuts` de chaque entrée du rail.
@@ -423,6 +470,7 @@ Navigation :
 | 2. Structure | rail, barre du haut, page Partie, toasts, icônes, marque | faite le 2026-12-02 |
 | 3. Écrans | Champ Select, En partie compact, Disposer 16:9, Réglages en sections, Historique | faite le 2026-12-02 |
 | 4. Confort | icône de l'application, raccourcis de navigation, finitions | faite le 2026-12-03 |
+| 5. Champions | page Champions (#81) et panneau du pool (#82), rail à 5 entrées, blason de tier | faite le 2026-12-04 |
 
 ### Écarts à résorber
 
