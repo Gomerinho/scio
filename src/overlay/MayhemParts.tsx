@@ -28,12 +28,12 @@ export function rarityLabel(rarity: AugmentEntry["rarity"]): string {
 function rarityRing(tier: string): string {
   const norm = tier.toLowerCase();
   if (norm.startsWith("pris")) {
-    return "ring-2 ring-fuchsia-300/80";
+    return "ring-2 ring-prismatic";
   }
   if (norm.startsWith("or") || norm.startsWith("gold")) {
     return "ring-2 ring-gold/80";
   }
-  return "ring-2 ring-slate-300/60";
+  return "ring-2 ring-silver";
 }
 
 export function AugmentIcon(props: {

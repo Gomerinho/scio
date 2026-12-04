@@ -3,15 +3,15 @@ import type { JSX } from "solid-js";
 import type { TierLetter } from "../explorer/ipc-explorer";
 
 const SHIELD = "M20 2 L37 7 V21 C37 32.5 29.5 40.2 20 44 C10.5 40.2 3 32.5 3 21 V7 Z";
-const INK_0 = "#0a0b0d";
-const INK_1 = "#111317";
+const INK_0 = "var(--color-base-100)";
+const INK_1 = "var(--color-panel)";
 
 const TIER_STROKE: Readonly<Record<TierLetter, string>> = {
-  S: "#cbf15b",
-  A: "#cbf15b",
-  B: "#ffffff",
-  C: "#ffb547",
-  D: "#ff5867",
+  S: "var(--color-signal)",
+  A: "var(--color-signal)",
+  B: "var(--color-base-content)",
+  C: "var(--color-warning)",
+  D: "var(--color-error)",
 };
 
 export function TierBadge(props: { readonly tier: TierLetter; readonly size: number }): JSX.Element {
