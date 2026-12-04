@@ -1,8 +1,6 @@
-import { Show, type JSX } from "solid-js";
+import type { JSX } from "solid-js";
 
-import { OverlayPreview } from "../in-game/InGameTab";
-import { OverlayGuide } from "../overlay/OverlayGuide";
-import { OverlaySettingsCard } from "../settings/OverlaySettingsCard";
+import { OverlayStudio } from "../overlay/OverlayStudio";
 import { SettingsView } from "../settings/SettingsView";
 import type { ScioStore, Updater } from "../shared/store";
 import { saveSettings } from "./saveSettings";
@@ -24,16 +22,5 @@ export function SettingsPage(props: { readonly store: ScioStore; readonly update
 }
 
 export function OverlayPage(props: { readonly store: ScioStore }): JSX.Element {
-  return (
-    <div class="space-y-3.5">
-      <Show when={props.store.overlayMode() === "edit" || props.store.snapshot().inGame === null}>
-        <OverlayPreview store={props.store} />
-      </Show>
-      <OverlayGuide />
-      <OverlaySettingsCard
-        config={props.store.config()}
-        onSave={(next) => void saveSettings(props.store, next)}
-      />
-    </div>
-  );
+  return <OverlayStudio store={props.store} />;
 }

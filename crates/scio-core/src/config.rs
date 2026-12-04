@@ -81,7 +81,7 @@ pub fn default_widget_layouts() -> BTreeMap<OverlayWidget, WidgetLayout> {
             OverlayWidget::Items,
             WidgetLayout {
                 x: 2.0,
-                y: 80.0,
+                y: 72.0,
                 width: 18.0,
                 opacity: 0.85,
             },

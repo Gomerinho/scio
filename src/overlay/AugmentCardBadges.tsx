@@ -29,7 +29,7 @@ function CardBadge(props: {
       style={{ ...anchor(props.card), top: `${String(BADGE_BOTTOM_VH)}vh` }}
     >
       <Show when={props.best}>
-        <span class="text-sm font-extrabold leading-none tracking-wide">★ MEILLEUR</span>
+        <span class="text-xs font-bold uppercase leading-none tracking-[0.08em]">Meilleur</span>
       </Show>
       <span class="tabular-nums leading-none" classList={{ "text-base": props.best, "text-xs": !props.best }}>
         {props.evaluation.tier} {props.evaluation.score.toFixed(1)}
@@ -37,7 +37,7 @@ function CardBadge(props: {
       <Show when={props.aiPick}>
         <span class="rounded-sm bg-secondary px-1 text-[10px] font-bold leading-4 text-secondary-content">Choix IA</span>
       </Show>
-      <span class="w-full truncate text-[10px] font-normal leading-tight text-white/70">{props.evaluation.reason}</span>
+      <span class="line-clamp-2 w-full text-[10px] font-normal leading-tight text-white/70">{props.evaluation.reason}</span>
     </div>
   );
 }

@@ -1,19 +1,40 @@
-import type { JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
+
+export function FieldRow(props: {
+  readonly label: () => JSX.Element;
+  readonly sub?: (() => JSX.Element) | undefined;
+  readonly children: () => JSX.Element;
+}): JSX.Element {
+  return (
+    <div class="grid min-h-[30px] grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2.5 text-[13px] text-base-content">{props.label()}</div>
+        <Show when={props.sub}>
+          {(sub) => <p class="mt-0.5 text-xs leading-snug text-muted">{sub()()}</p>}
+        </Show>
+      </div>
+      {props.children()}
+    </div>
+  );
+}
 
 export function ToggleRow(props: {
   readonly label: string;
+  readonly sub?: string | undefined;
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
 }): JSX.Element {
   return (
-    <label class="flex cursor-pointer items-center justify-between gap-3">
-      <span class="text-[13px] text-base-content/85">{props.label}</span>
-      <input
-        type="checkbox"
-        class="toggle toggle-sm"
-        checked={props.checked}
-        onChange={(event) => { props.onChange(event.currentTarget.checked); }}
-      />
-    </label>
+    <FieldRow label={() => props.label} sub={props.sub === undefined ? undefined : () => props.sub}>
+      {() => (
+        <input
+          type="checkbox"
+          class="toggle toggle-sm"
+          aria-label={props.label}
+          checked={props.checked}
+          onChange={(event) => { props.onChange(event.currentTarget.checked); }}
+        />
+      )}
+    </FieldRow>
   );
 }

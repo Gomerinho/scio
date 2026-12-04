@@ -1,6 +1,7 @@
 import { createResource, For, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
+import { Icon } from "../shared/Icon";
 import {
   fetchMetaHealth,
   type ProviderHealth,
@@ -61,10 +62,15 @@ export function MetaHealthList(): JSX.Element {
   const hasData = (): boolean => hasSummary() || providers().length > 0;
 
   return (
-    <div class="flex flex-col gap-2.5 border-t border-line pt-3.5">
+    <div class="flex flex-col gap-2.5">
       <div class="flex items-center justify-between gap-2">
-        <h3 class="scio-label">{t("Sources méta")}</h3>
-        <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" onClick={() => void refetch()}>
+        <span class="text-[12.5px] text-base-content/70">{t("Sources méta")}</span>
+        <button
+          type="button"
+          class="inline-flex h-7 items-center gap-1.5 text-xs font-semibold text-base-content/70 hover:text-base-content"
+          onClick={() => void refetch()}
+        >
+          <Icon name="reroll" size={14} />
           {t("Actualiser")}
         </button>
       </div>

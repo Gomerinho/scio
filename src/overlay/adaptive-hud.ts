@@ -3,6 +3,7 @@ import { t } from "../shared/i18n";
 import type { InGameState, MatchDecision, OverlayWidget } from "../shared/types";
 
 export const FOCUS_HOLD_SEC = 5;
+export const DIMMED_FACTOR = 0.5;
 
 const PRIORITY_RANK: Readonly<Record<FocusPriority, number>> = {
   other: 1,

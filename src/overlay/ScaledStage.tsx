@@ -1,9 +1,9 @@
-import { createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 
 export const STAGE_WIDTH = 1280;
 export const STAGE_HEIGHT = 720;
 
-export function ScaledStage(props: { readonly children: () => JSX.Element }): JSX.Element {
+export function ScaledStage(props: { readonly children: (scale: Accessor<number>) => JSX.Element }): JSX.Element {
   const [scale, setScale] = createSignal(1);
   let host: HTMLDivElement | undefined;
 
@@ -30,7 +30,7 @@ export function ScaledStage(props: { readonly children: () => JSX.Element }): JS
         class="origin-top-left"
         style={{ width: `${String(STAGE_WIDTH)}px`, height: `${String(STAGE_HEIGHT)}px`, transform: `scale(${String(scale())})` }}
       >
-        {props.children()}
+        {props.children(scale)}
       </div>
     </div>
   );

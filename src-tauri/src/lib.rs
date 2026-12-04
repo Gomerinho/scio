@@ -53,7 +53,7 @@ use scio_core::meta::mayhem::{
 use scio_core::meta::types::{
     AugmentSynergy, LaneRole, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
 };
-use scio_core::mock::MockEngine;
+use scio_core::mock::{MockEngine, OverlayPreview, overlay_preview};
 use scio_core::secrets::{
     SecretStatus, clear_api_key, load_secret_status, read_api_key, set_api_key,
 };
@@ -754,6 +754,15 @@ async fn get_match_decision(controller: State<'_, AppController>) -> Result<Matc
         Ok(())
     });
     Ok(decision)
+}
+
+#[tauri::command]
+async fn get_overlay_preview(
+    controller: State<'_, AppController>,
+    aram: bool,
+) -> Result<Option<OverlayPreview>, String> {
+    let (elo, _, db, _) = resolve_active_db(&controller)?;
+    Ok(overlay_preview(aram, &db, elo))
 }
 
 fn current_build_choice(controller: &AppController) -> Result<BuildChoice, String> {
@@ -1633,6 +1642,7 @@ pub fn run() {
             meta_health::get_meta_health,
             explorer::explore_champion,
             get_match_decision,
+            get_overlay_preview,
             get_build_choice,
             set_build_choice,
             get_ai_match_advice,

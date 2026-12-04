@@ -3,18 +3,15 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } fro
 import type { FocusCue } from "../shared/decision-types";
 import type { InGameState, OverlayWidget, WidgetLayout } from "../shared/types";
 import {
+  DIMMED_FACTOR,
   isBasketHighlighted,
   isWidgetDimmed,
   mergeFocusCandidate,
   stabilizeFocus,
 } from "./adaptive-hud";
 import { forwardOverlayClicks, publishHitRegions } from "./hit-regions";
-import {
-  ALL_WIDGETS,
-  type CanvasSize,
-  PositionedWidgetFrame,
-  type PointerOrigin,
-} from "./OverlayLayoutChrome";
+import { type CanvasSize, type FrameSize, measureFrame, type PointerOrigin } from "./frame-bounds";
+import { ALL_WIDGETS, PositionedWidgetFrame } from "./OverlayLayoutChrome";
 import type { OverlayViewProps } from "./overlay-view-props";
 import { ScaledStage } from "./ScaledStage";
 import { isWidgetVisible, WidgetContent } from "./WidgetContent";
@@ -24,6 +21,7 @@ export interface TransformRequest {
   readonly kind: "drag" | "resize";
   readonly origin: PointerOrigin;
   readonly rect: CanvasSize;
+  readonly size: FrameSize | null;
 }
 
 interface OverlayCanvasProps {
@@ -111,7 +109,8 @@ export function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
   const triggerTransform = (widget: OverlayWidget, kind: "drag" | "resize", origin: PointerOrigin): void => {
     const rect = canvasRef?.getBoundingClientRect();
     if (rect !== undefined && rect.width > 0 && rect.height > 0) {
-      props.onTransform({ widget, kind, origin, rect: { width: rect.width, height: rect.height } });
+      const size = measureFrame(() => canvasRef?.querySelector<HTMLElement>(`[data-widget="${widget}"]`));
+      props.onTransform({ widget, kind, origin, rect: { width: rect.width, height: rect.height }, size });
     }
   };
 
@@ -131,7 +130,7 @@ export function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
         "relative w-full": freePositioned(),
         "h-full": scaled(),
         "min-h-[620px]": freePositioned() && !scaled(),
-        "min-h-screen": props.viewProps.isStandaloneWindow,
+        "h-[calc(100vh-1rem)]": props.viewProps.isStandaloneWindow,
       }}
     >
       <For each={ALL_WIDGETS}>
@@ -142,7 +141,7 @@ export function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
               layout={props.layoutFor(widget)}
               editing={editing()}
               freePositioned={freePositioned()}
-              dimmed={isWidgetDimmed(widget, props.game, hudView(), engaged(widget))}
+              dimFactor={isWidgetDimmed(widget, props.game, hudView(), engaged(widget)) ? DIMMED_FACTOR : 1}
               highlighted={activeFocus() === null && isBasketHighlighted(widget, props.game, props.viewProps.decision)}
               focus={activeFocus()?.widget === widget ? activeFocus() : null}
               onStartDrag={(origin) => { triggerTransform(widget, "drag", origin); }}

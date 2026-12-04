@@ -1,12 +1,4 @@
-import { DEFAULT_MODE_LAYOUT, DEFAULT_WIDGET_LAYOUTS } from "./ipc-defaults";
-import type { InGameState, ModeLayout, OverlayConfig, OverlayWidget } from "./types";
-
-export type LayoutPreset = "minimal" | "standard";
-
-export const LAYOUT_PRESETS: readonly { readonly id: LayoutPreset; readonly label: string }[] = [
-  { id: "minimal", label: "Minimaliste" },
-  { id: "standard", label: "Standard" },
-];
+import type { InGameState, ModeLayout, OverlayConfig } from "./types";
 
 export function isAramGame(game: InGameState | null): boolean {
   return game !== null && game.aramModifiers !== null;
@@ -21,16 +13,6 @@ export function mergeModeConfig(config: OverlayConfig, aram: boolean, next: Over
   return aram
     ? { ...next, enabledWidgets: config.enabledWidgets, widgets: config.widgets, aram: layout }
     : { ...next, aram: config.aram };
-}
-
-export function presetLayout(preset: LayoutPreset, aram: boolean): ModeLayout {
-  if (preset === "standard") {
-    return DEFAULT_MODE_LAYOUT;
-  }
-  const enabledWidgets: readonly OverlayWidget[] = aram
-    ? ["items", "summoners", "mayhem"]
-    : ["items", "summoners", "objectives"];
-  return { enabledWidgets, widgets: DEFAULT_WIDGET_LAYOUTS };
 }
 
 export function withModeLayout(config: OverlayConfig, aram: boolean, layout: ModeLayout): OverlayConfig {

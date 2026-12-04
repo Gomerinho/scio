@@ -3,9 +3,8 @@ import type { JSX } from "solid-js";
 import type { AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
 import type { Updater } from "../shared/updater";
 import { AiCard } from "./AiCard";
-import { DataCard } from "./DataCard";
+import { AdvancedCard, MetaCard } from "./DataCard";
 import { GeneralCard } from "./GeneralCard";
-import { HotkeysSection } from "./HotkeysSection";
 import { UpdaterCard } from "./UpdaterCard";
 
 interface SettingsViewProps {
@@ -25,17 +24,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
     <div class="grid items-start gap-3.5 lg:grid-cols-2">
       <div class="space-y-3.5">
         <GeneralCard config={props.config} onSave={props.onSave} />
-        <AiCard
-          ai={props.config.ai}
-          secretStatus={props.secretStatus}
-          onChangeAi={(ai) => { props.onSave({ ...props.config, ai }); }}
-          onSaveApiKey={props.onSaveApiKey}
-          onClearApiKey={props.onClearApiKey}
-        />
-        <HotkeysSection hotkeys={props.config.hotkeys} onChange={(hotkeys) => { props.onSave({ ...props.config, hotkeys }); }} />
-      </div>
-      <div class="space-y-3.5">
-        <DataCard
+        <MetaCard
           config={props.config}
           patchStatus={props.patchStatus}
           syncingPatch={props.syncingPatch}
@@ -47,6 +36,16 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           autoCheck={props.config.autoCheckUpdates}
           onToggleAutoCheck={(autoCheckUpdates) => { props.onSave({ ...props.config, autoCheckUpdates }); }}
         />
+      </div>
+      <div class="space-y-3.5">
+        <AiCard
+          ai={props.config.ai}
+          secretStatus={props.secretStatus}
+          onChangeAi={(ai) => { props.onSave({ ...props.config, ai }); }}
+          onSaveApiKey={props.onSaveApiKey}
+          onClearApiKey={props.onClearApiKey}
+        />
+        <AdvancedCard config={props.config} onSave={props.onSave} />
       </div>
     </div>
   );
