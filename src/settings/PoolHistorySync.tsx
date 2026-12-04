@@ -2,6 +2,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { formatRoleLabel, formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
+import { Icon } from "../shared/Icon";
 import { championIconUrl } from "../shared/icons";
 import type { PoolSuggestion } from "../shared/memory-types";
 import { errorMessage } from "../shared/store-effects";
@@ -30,11 +31,12 @@ function SuggestionList(props: {
               </span>
               <button
                 type="button"
-                class="btn btn-xs"
+                class="grid size-7 place-items-center rounded-lg text-muted hover:bg-base-300 hover:text-base-content"
                 aria-label={`Ajouter ${entry.champion} (${formatRoleLabel(entry.role)})`}
+                title={`Ajouter ${entry.champion} (${formatRoleLabel(entry.role)})`}
                 onClick={() => { props.onAdd([entry]); }}
               >
-                +
+                <Icon name="plus" size={14} />
               </button>
             </li>
           )}
@@ -81,9 +83,14 @@ export function HistorySync(props: {
 
   return (
     <div class="space-y-2 border-t border-line pt-3">
-      <button type="button" class="btn btn-sm" disabled={loading()} onClick={() => { void sync(); }}>
-        {loading() ? "Synchronisation…" : "Synchroniser depuis l'historique"}
-      </button>
+      <div class="flex flex-wrap items-center gap-3">
+        <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" disabled={loading()} onClick={() => { void sync(); }}>
+          {loading() ? "Synchronisation…" : "Importer depuis l'historique"}
+        </button>
+        <p class="min-w-0 flex-1 text-xs text-muted">
+          Ajoute les champions joués au moins 2 fois dans tes dernières parties, au rôle où tu les as joués. Rien n'est retiré.
+        </p>
+      </div>
       <Show when={error()}>{(message) => <p class="text-xs text-error" role="alert">{message()}</p>}</Show>
       <Show when={imported() !== null && pending().length === 0}>
         <p class="text-xs text-muted">Rien à ajouter : ton pool couvre déjà tes champions récents (2 parties minimum).</p>

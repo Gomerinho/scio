@@ -6,13 +6,12 @@ import { t } from "../shared/i18n";
 import { Icon, type IconName } from "../shared/Icon";
 import type { AppPhase } from "../shared/types";
 
-export type Page = "game" | "explorer" | "history" | "pool" | "overlay" | "settings";
+export type Page = "game" | "champions" | "history" | "overlay" | "settings";
 
 const NAV: readonly (readonly [Page, IconName, string])[] = [
   ["game", "live", "Partie"],
-  ["explorer", "explore", "Explorer"],
+  ["champions", "champions", "Champions"],
   ["history", "history", "Historique"],
-  ["pool", "pool", "Pool"],
   ["overlay", "overlay", "Overlay"],
 ];
 

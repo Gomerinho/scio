@@ -119,6 +119,14 @@ pub(crate) fn get_matchup_note(
 }
 
 #[tauri::command]
+pub(crate) fn list_noted_opponents(
+    controller: State<'_, AppController>,
+    champion: String,
+) -> Result<Vec<String>, String> {
+    with_store(&controller, |store| store.noted_opponents(&champion))
+}
+
+#[tauri::command]
 pub(crate) fn save_matchup_note(
     controller: State<'_, AppController>,
     champion: String,

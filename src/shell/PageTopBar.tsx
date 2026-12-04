@@ -1,7 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { champSelectSegments, visibleTab, type ChampSelectTab } from "../champ-select/tabs";
-import { formatModeLabel, formatPhaseLabel } from "../shared/format";
+import { formatEloLabel, formatModeLabel, formatPhaseLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { ScioStore } from "../shared/store";
@@ -10,9 +10,8 @@ import type { Page } from "./Rail";
 import { TopBar } from "./TopBar";
 
 const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, readonly [string, string]>> = {
-  explorer: ["Explorer", "Builds et matchups hors partie"],
+  champions: ["Champions", "Builds, counters et ton pool"],
   history: ["Historique", "Tes parties, débriefs et statistiques"],
-  pool: ["Pool", "Tes champions par rôle"],
   overlay: ["Overlay", "Aperçu et réglages des widgets"],
   settings: ["Réglages", "Général, IA, raccourcis, données et mises à jour"],
 };
@@ -26,12 +25,18 @@ function gameSubtitle(store: ScioStore): string | null {
   return formatModeLabel(mode) + (patch === "" ? "" : ` · patch ${patch}`);
 }
 
+function championsSubtitle(store: ScioStore): string {
+  const patch = store.patchStatus()?.patch.split(".").slice(0, 2).join(".") ?? "";
+  const elo = formatEloLabel(store.config().eloBracket);
+  return patch === "" ? elo : `${t("Patch")} ${patch} · ${elo}`;
+}
+
 function pageHeading(page: Page, store: ScioStore): { readonly title: string; readonly subtitle: string | null } {
   if (page === "game") {
     return { title: formatPhaseLabel(store.snapshot().phase), subtitle: gameSubtitle(store) };
   }
   const [title, subtitle] = PAGE_TITLES[page];
-  return { title: t(title), subtitle: t(subtitle) };
+  return { title: t(title), subtitle: page === "champions" ? championsSubtitle(store) : t(subtitle) };
 }
 
 export function PageTopBar(props: {

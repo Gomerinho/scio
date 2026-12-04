@@ -8,6 +8,7 @@ pub mod components;
 pub mod draft;
 pub mod draft_kits;
 pub mod evidence;
+pub mod explore;
 pub mod focus;
 pub mod gold;
 pub mod items;
