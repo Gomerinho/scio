@@ -218,11 +218,24 @@ function checkDesignCss(errors) {
   }
 }
 
+function checkFocusI18n(errors) {
+  const hud = readFileSync(join(ROOT, "src/overlay/adaptive-hud.ts"), "utf8");
+  const i18n = readFileSync(join(ROOT, "src/shared/i18n.ts"), "utf8");
+  const block = hud.match(/const FOCUS_TEMPLATES\b[\s\S]*?=\s*\{([\s\S]*?)\};/)?.[1] ?? "";
+  for (const match of block.matchAll(/:\s*"([^"]+)"/g)) {
+    const template = match[1];
+    if (!i18n.includes(`"${template}":`)) {
+      errors.push(`src/shared/i18n.ts: traduction EN manquante pour le template focus "${template}"`);
+    }
+  }
+}
+
 const errors = [];
 
 checkManifests(errors);
 checkTauriWindows(errors);
 checkDesignCss(errors);
+checkFocusI18n(errors);
 
 for (const dir of TARGET_DIRS) {
   const abs = join(ROOT, dir);
