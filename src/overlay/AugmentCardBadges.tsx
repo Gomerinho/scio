@@ -21,7 +21,7 @@ function CardBadge(props: {
 }): JSX.Element {
   return (
     <div
-      class="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center gap-0.5 rounded-md border px-2 py-1 text-center font-semibold shadow-lg"
+      class="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center gap-0.5 rounded-md border px-2 py-1 text-center font-semibold"
       classList={{
         "border-gold bg-black/85 text-gold": props.best,
         "border-white/20 bg-black/75 text-white/90": !props.best,
