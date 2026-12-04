@@ -2,26 +2,10 @@ import { Show, type JSX } from "solid-js";
 
 import { OverlayPreview } from "../in-game/InGameTab";
 import { OverlayGuide } from "../overlay/OverlayGuide";
-import { ChampionPoolCard } from "../settings/ChampionPoolCard";
 import { OverlaySettingsCard } from "../settings/OverlaySettingsCard";
 import { SettingsView } from "../settings/SettingsView";
-import type { Memory } from "../shared/memory";
 import type { ScioStore, Updater } from "../shared/store";
 import { saveSettings } from "./saveSettings";
-
-export function PoolPage(props: { readonly store: ScioStore; readonly memory: Memory }): JSX.Element {
-  return (
-    <ChampionPoolCard
-      pool={props.store.config().championPool}
-      championNames={props.store.championNames()}
-      stats={props.memory.stats().rift}
-      onImportHistory={props.memory.importHistory}
-      onChange={(championPool) => {
-        void saveSettings(props.store, { ...props.store.config(), championPool });
-      }}
-    />
-  );
-}
 
 export function SettingsPage(props: { readonly store: ScioStore; readonly updater: Updater }): JSX.Element {
   return (

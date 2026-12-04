@@ -10,11 +10,11 @@ use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
 use crate::meta::MetaProvider;
 use crate::meta::types::{
-    BuildVariant, ChampionMatchups, CorePath, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT,
-    ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaBuildData, MetaQuery, MetaSource,
-    RunePageRecommendation, SkillKey, SlotItemStat, WinRateStat, bayesian_smooth_win_rate,
-    dedup_ranked_rune_pages, elo_tier_slug, is_valid_rune_setup, pick_rate_from_fraction,
-    ratio_from_counts, weighted_meta_score,
+    BuildVariant, ChampionMatchups, ChampionRanking, CorePath, CounterMatchup,
+    DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION, MetaBuildData,
+    MetaQuery, MetaSource, RunePageRecommendation, SkillKey, SlotItemStat, WinRateStat,
+    bayesian_smooth_win_rate, dedup_ranked_rune_pages, elo_tier_slug, is_valid_rune_setup,
+    pick_rate_from_fraction, ratio_from_counts, weighted_meta_score,
 };
 
 const MAX_VARIANTS: usize = 3;
@@ -64,6 +64,13 @@ struct OpGgData {
 #[derive(Debug, Deserialize)]
 struct OpGgSummary {
     average_stats: Option<OpGgAverageStats>,
+    #[serde(default)]
+    positions: Option<Vec<OpGgPosition>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpGgPosition {
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,6 +79,10 @@ struct OpGgAverageStats {
     win_rate: Option<f32>,
     #[serde(default)]
     play: Option<u32>,
+    #[serde(default)]
+    tier: Option<u8>,
+    #[serde(default)]
+    rank: Option<u16>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -335,6 +346,7 @@ impl OpGgProvider {
             summoner_spells,
             counters,
             augment_synergies: Vec::new(),
+            ranking: extract_ranking(data.summary.as_ref(), query),
         })
     }
 }
@@ -414,6 +426,25 @@ fn rank_combos(combos: &[OpGgItemCombo], baseline_wr: f32) -> Vec<RankedCombo<'_
             .then_with(|| b.combo.play.cmp(&a.combo.play))
     });
     ranked
+}
+
+fn extract_ranking(summary: Option<&OpGgSummary>, query: &MetaQuery) -> Option<ChampionRanking> {
+    let summary = summary?;
+    let segment = query.role.opgg_segment();
+    let positions = summary.positions.as_deref().unwrap_or_default();
+    if !positions.is_empty()
+        && !positions
+            .iter()
+            .any(|position| position.name.eq_ignore_ascii_case(segment))
+    {
+        return None;
+    }
+    let avg = summary.average_stats.as_ref()?;
+    Some(ChampionRanking {
+        tier: avg.tier?,
+        rank: avg.rank?,
+        games: avg.play.unwrap_or(0),
+    })
 }
 
 fn spell_pair(combo: &OpGgItemCombo) -> Option<[u32; 2]> {

@@ -2,8 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use scio_core::data::types::GameMap;
-use scio_core::engine::BuildPage;
-use scio_core::engine::build_pages::build_pages;
+use scio_core::engine::explore::{ExploreInputs, ExploreSheet, build_explore_sheet};
 use scio_core::meta::types::{LaneRole, MetaQuery};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -20,7 +19,9 @@ static PREFETCH_GENERATION: AtomicU64 = AtomicU64::new(0);
 pub struct ExploreResult {
     pub champion: String,
     pub opponent: Option<String>,
-    pub build_pages: Vec<BuildPage>,
+    pub role: LaneRole,
+    #[serde(flatten)]
+    pub sheet: ExploreSheet,
 }
 
 #[tauri::command]
@@ -38,24 +39,53 @@ pub async fn explore_champion(
         .as_deref()
         .filter(|_| !role.is_aram_like())
         .and_then(|name| db.champion_by_name(name));
-    let query = MetaQuery {
+    let mut query = MetaQuery {
         patch,
         champion_id: profile.id,
         champion_key: profile.key.clone(),
         role,
         elo,
-        opponent_id: rival.map(|r| r.id),
+        opponent_id: None,
     };
-    let meta = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
-    let map = if role.is_aram_like() {
-        GameMap::HowlingAbyss
+    let base = resolve_meta_with_policy(&controller, &query, &db, local_only).await?;
+    let matchup_meta = match rival {
+        Some(rival) => {
+            query.opponent_id = Some(rival.id);
+            Some(resolve_meta_with_policy(&controller, &query, &db, local_only).await?)
+        }
+        None => None,
+    };
+    let matchups = if local_only || role.is_aram_like() {
+        None
     } else {
-        GameMap::SummonersRift
+        controller
+            .meta_service
+            .fetch_matchups(profile.id, role, elo)
+            .await
+            .ok()
     };
+    let flash_key = controller
+        .with_runtime(|rt| Ok(rt.config.flash_key))
+        .map_err(|err| err.to_string())?;
+    let sheet = build_explore_sheet(&ExploreInputs {
+        db: &db,
+        map: if role.is_aram_like() {
+            GameMap::HowlingAbyss
+        } else {
+            GameMap::SummonersRift
+        },
+        base: &base,
+        matchup_meta: matchup_meta.as_ref(),
+        opponent_id: rival.map(|r| r.id),
+        matchups: matchups.as_ref(),
+        aram_modifiers: role.is_aram_like().then_some(profile.aram_modifiers),
+        flash_key,
+    });
     Ok(ExploreResult {
         champion: profile.name.clone(),
         opponent: rival.map(|r| r.name.clone()),
-        build_pages: build_pages(&meta, &db, map),
+        role,
+        sheet,
     })
 }
 
