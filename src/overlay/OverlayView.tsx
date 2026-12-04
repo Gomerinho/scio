@@ -5,6 +5,7 @@ import type { OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types
 import { OverlayCanvas, type TransformRequest } from "./OverlayCanvas";
 import type { OverlayViewProps } from "./overlay-view-props";
 import type { ItemAdvisorAiProps } from "./ItemAdvisorWidget";
+import { clampToFrame } from "./frame-bounds";
 import {
   OpeningNoteSlot,
   OverlayModeBanners,
@@ -44,8 +45,9 @@ function OverlayViewBody(props: ModeAwareProps): JSX.Element {
     stopTransform?.();
     stopTransform = startPointerTransform({
       rect: req.rect,
+      size: req.size,
       origin: req.origin,
-      base: layoutFor(req.widget),
+      base: clampToFrame(layoutFor(req.widget), req.size),
       kind: req.kind,
       onDraft: (layout) => { setDraftLayouts((prev) => ({ ...prev, [req.widget]: layout })); },
       onCommit: (layout) => { stopTransform = undefined; commitLayout(req.widget, layout); },
@@ -57,14 +59,16 @@ function OverlayViewBody(props: ModeAwareProps): JSX.Element {
       <Show when={props.mode !== "edit" && props.state}>
         {(game) => <OpeningNoteSlot game={game()} decision={props.decision} />}
       </Show>
-      <OverlayModeBanners
-        config={props.config}
-        mode={props.mode}
-        aram={props.aram}
-        onAramChange={props.onAramChange}
-        onUpdateOverlayConfig={props.onUpdateOverlayConfig}
-        onSetMode={props.onSetMode}
-      />
+      <div classList={{ "pointer-events-none absolute inset-x-0 bottom-[17%] z-20 flex justify-center": props.isStandaloneWindow }}>
+        <OverlayModeBanners
+          config={props.config}
+          mode={props.mode}
+          aram={props.aram}
+          onAramChange={props.onAramChange}
+          onUpdateOverlayConfig={props.onUpdateOverlayConfig}
+          onSetMode={props.onSetMode}
+        />
+      </div>
       <Show
         when={props.state !== null || props.mode === "edit"}
         fallback={

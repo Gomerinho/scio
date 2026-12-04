@@ -27,7 +27,7 @@ use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
-use scio_core::mock::MockEngine;
+use scio_core::mock::{MockEngine, overlay_preview};
 use scio_core::replay::{ReplayLocalClient, ReplayTape, default_replays_dir, latest_replay_file};
 use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
@@ -178,6 +178,11 @@ struct AiMatchPayload {
 }
 
 #[derive(Deserialize)]
+struct OverlayPreviewPayload {
+    aram: bool,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AiAugmentsPayload {
     offered: Vec<MayhemAugmentSnapshot>,
@@ -204,6 +209,17 @@ fn apply_snapshot(rt: &mut DevRuntime, next: AppSnapshot) -> (u16, String) {
             let _ = rt.build_choice.reconcile(previous, snapshot);
             json_ok(snapshot)
         }
+        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+    }
+}
+
+fn handle_overlay_preview(rt: &DevRuntime, body: &str) -> (u16, String) {
+    match serde_json::from_str::<OverlayPreviewPayload>(body) {
+        Ok(payload) => json_ok(&overlay_preview(
+            payload.aram,
+            &rt.db,
+            rt.config.elo_bracket,
+        )),
         Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
     }
 }
@@ -539,6 +555,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         },
         "/build-choice" => handle_build_choice(rt, body),
         "/decision" => handle_decision(rt),
+        "/overlay/preview" => handle_overlay_preview(rt, body),
         "/ai/match" => handle_ai_match(rt, body),
         "/ai/augments" => handle_ai_augments(rt, body),
         "/champ-select/bundle" => handle_champ_select_bundle(rt, body),

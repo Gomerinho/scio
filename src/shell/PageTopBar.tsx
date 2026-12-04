@@ -12,8 +12,8 @@ import { TopBar } from "./TopBar";
 const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, readonly [string, string]>> = {
   champions: ["Champions", "Builds, counters et ton pool"],
   history: ["Historique", "Tes parties, débriefs et statistiques"],
-  overlay: ["Overlay", "Aperçu et réglages des widgets"],
-  settings: ["Réglages", "Général, IA, raccourcis, données et mises à jour"],
+  overlay: ["Overlay", "Place tes widgets avant la partie"],
+  settings: ["Réglages", "Application, méta et IA"],
 };
 
 function gameSubtitle(store: ScioStore): string | null {

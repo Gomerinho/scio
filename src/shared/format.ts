@@ -17,11 +17,11 @@ const MODE_LABELS: Readonly<Record<GameMode, string>> = {
 };
 
 const WIDGET_LABELS: Readonly<Record<OverlayWidget, string>> = {
-  goldDiff: "Gold & Menace",
+  goldDiff: "Or et menace",
   objectives: "Objectifs",
-  items: "Items & Back",
-  summoners: "Summoners",
-  mayhem: "ARAM / Mayhem",
+  items: "Achats",
+  summoners: "Sorts ennemis",
+  mayhem: "Équilibrage ARAM",
 };
 
 const ROLE_LABELS: Readonly<Record<PoolRoleKey, string>> = {

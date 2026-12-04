@@ -152,7 +152,7 @@ function DecisionBody(props: {
       <PageName pages={props.decision.buildPages} activeId={props.decision.activePageId} />
       <Show when={resolveTarget(props.decision, props.decision.targetItemId)}>{(target) => <TargetRow target={target()} />}</Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
-      <Show when={props.decision.backBasket}>
+      <Show when={props.showDetails || props.highlightedBack || props.decision.backWindow !== null ? props.decision.backBasket : null}>
         {(basket) => <BackBasketRow basket={basket()} window={props.decision.backWindow} highlighted={props.highlightedBack} />}
       </Show>
       <Show when={props.showDetails}>

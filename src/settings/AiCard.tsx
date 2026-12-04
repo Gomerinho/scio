@@ -3,6 +3,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, SecretStatus } from "../shared/types";
 import { Section } from "./Section";
+import { FieldRow } from "./ToggleRow";
 
 const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   geminiFlashLite: "gemini-2.5-flash-lite",
@@ -47,162 +48,146 @@ function secretInfoForProvider(
   return { configured: false, hint: "" };
 }
 
-function ApiKeyInputRow(props: {
+function ApiKeyField(props: {
   readonly provider: AiProvider;
-  readonly configured: boolean;
+  readonly status: SecretStatus;
   readonly onSaveApiKey: (provider: AiProvider, key: string) => void;
   readonly onClearApiKey: (provider: AiProvider) => void;
 }): JSX.Element {
   const [draft, setDraft] = createSignal("");
+  const info = (): { readonly configured: boolean; readonly hint: string } => secretInfoForProvider(props.provider, props.status);
   return (
-    <div class="flex gap-1.5">
-      <input
-        type="password"
-        class="input input-bordered input-xs flex-1"
-        placeholder="Coller la clé API (jamais écrite dans config.toml)"
-        value={draft()}
-        onInput={(event) => {
-          setDraft(event.currentTarget.value);
-        }}
-      />
-      <button
-        type="button"
-        class="btn btn-xs btn-neutral border-frame text-base-content"
-        disabled={draft().trim().length === 0}
-        onClick={() => {
-          props.onSaveApiKey(props.provider, draft());
-          setDraft("");
-        }}
-      >
-        Enregistrer
-      </button>
-      <Show when={props.configured}>
+    <div class="flex flex-col gap-1.5">
+      <span class="flex items-center justify-between gap-2 text-[12.5px] text-base-content/70">
+        {t("Clé API")}
+        <span class="text-xs text-muted tabular-nums">
+          {info().configured ? `${t("Enregistrée")} · ${info().hint}` : t("Aucune clé")}
+        </span>
+      </span>
+      <div class="flex gap-2">
+        <input
+          type="password"
+          class="input input-bordered input-sm min-w-0 flex-1"
+          aria-label={t("Clé API")}
+          placeholder={t("Colle ta clé (jamais écrite dans config.toml)")}
+          value={draft()}
+          onInput={(event) => { setDraft(event.currentTarget.value); }}
+        />
         <button
           type="button"
-          class="btn btn-xs btn-ghost text-error"
+          class="btn btn-sm btn-neutral border-frame text-base-content"
+          disabled={draft().trim().length === 0}
           onClick={() => {
-            props.onClearApiKey(props.provider);
+            props.onSaveApiKey(props.provider, draft());
+            setDraft("");
           }}
         >
-          Effacer
+          {t("Enregistrer")}
         </button>
-      </Show>
+        <Show when={info().configured}>
+          <button type="button" class="btn btn-sm btn-ghost text-error" onClick={() => { props.onClearApiKey(props.provider); }}>
+            {t("Effacer")}
+          </button>
+        </Show>
+      </div>
     </div>
   );
 }
 
-function ProviderCredentialsBox(props: {
-  readonly ai: AiConfig;
-  readonly secretStatus: SecretStatus;
-  readonly onChangeAi: (next: AiConfig) => void;
-  readonly onSaveApiKey: (provider: AiProvider, key: string) => void;
-  readonly onClearApiKey: (provider: AiProvider) => void;
+function TextField(props: {
+  readonly label: string;
+  readonly type: "text" | "url";
+  readonly value: string;
+  readonly placeholder: string;
+  readonly onChange: (value: string) => void;
 }): JSX.Element {
-  const info = (): { readonly configured: boolean; readonly hint: string } =>
-    secretInfoForProvider(props.ai.provider, props.secretStatus);
-
   return (
-    <div class="space-y-2 rounded-[10px] border border-line bg-base-100 p-3">
-      <div class="flex items-center justify-between text-xs">
-        <span class="text-base-content/75">Clé API (stockage local protégé)</span>
-        <Show
-          when={info().configured}
-          fallback={<span class="badge badge-ghost badge-xs">Non configurée</span>}
-        >
-          <span class="badge badge-success badge-xs tabular-nums">Active ({info().hint})</span>
-        </Show>
-      </div>
-      <ApiKeyInputRow
-        provider={props.ai.provider}
-        configured={info().configured}
-        onSaveApiKey={props.onSaveApiKey}
-        onClearApiKey={props.onClearApiKey}
+    <label class="flex flex-col gap-1.5">
+      <span class="text-[12.5px] text-base-content/70">{props.label}</span>
+      <input
+        type={props.type}
+        class="input input-bordered input-sm w-full"
+        placeholder={props.placeholder}
+        value={props.value}
+        onChange={(event) => { props.onChange(event.currentTarget.value.trim()); }}
       />
-      <label class="flex flex-col gap-1">
-        <span class="text-[11px] text-base-content/70">Modèle</span>
-        <input
-          type="text"
-          class="input input-bordered input-xs"
-          placeholder={DEFAULT_MODELS[props.ai.provider]}
-          value={props.ai.model}
-          onChange={(event) => {
-            props.onChangeAi({ ...props.ai, model: event.currentTarget.value.trim() });
-          }}
-        />
-      </label>
-      <Show when={props.ai.provider !== "geminiFlashLite"}>
-        <label class="flex flex-col gap-1">
-          <span class="text-[11px] text-base-content/70">URL API custom (optionnel)</span>
-          <input
-            type="url"
-            class="input input-bordered input-xs"
-            placeholder="https://api.groq.com/openai/v1"
-            value={props.ai.baseUrl}
-            onChange={(event) => {
-              props.onChangeAi({ ...props.ai, baseUrl: event.currentTarget.value.trim() });
-            }}
-          />
-        </label>
-      </Show>
-    </div>
+    </label>
   );
 }
 
 export function AiCard(props: AiCardProps): JSX.Element {
+  const [calls, setCalls] = createSignal<number | null>(null);
   return (
-    <Section title={t("Couche IA Rapide (Second Avis)")}>
+    <Section title={t("Second avis IA")}>
       {() => (
         <>
-        <label class="flex flex-col gap-1.5">
-          <span class="text-xs text-base-content/70">Fournisseur IA</span>
-          <select
-            class="select select-bordered select-sm"
-            value={props.ai.provider}
-            onChange={(event) => {
-              const provider = parseAiProvider(event.currentTarget.value);
-              if (provider !== null) {
-                const model =
-                  props.ai.model.trim().length > 0 ? props.ai.model : DEFAULT_MODELS[provider];
-                props.onChangeAi({ ...props.ai, provider, model });
-              }
-            }}
+          <FieldRow
+            label={() => t("Fournisseur")}
+            sub={props.ai.provider === "off" ? () => t("Scio calcule tout en local. Une IA peut ajouter un avis court sur tes achats.") : undefined}
           >
-            <option value="off">Désactivée (100 % Rust local)</option>
-            <option value="geminiFlashLite">Gemini Flash-Lite (Free Tier)</option>
-            <option value="openAiCompatible">OpenAI-compatible (Groq / Cerebras)</option>
-            <option value="jev">Jev (TypeSafe AI)</option>
-          </select>
-        </label>
-
-        <Show when={props.ai.provider !== "off"}>
-          <ProviderCredentialsBox
-            ai={props.ai}
-            secretStatus={props.secretStatus}
-            onChangeAi={props.onChangeAi}
-            onSaveApiKey={props.onSaveApiKey}
-            onClearApiKey={props.onClearApiKey}
-          />
-        </Show>
-
-        <label class="flex flex-col gap-1.5">
-          <span class="text-xs text-base-content/70 tabular-nums">
-            Plafond d&apos;appels par partie ({props.ai.maxCallsPerGame})
-          </span>
-          <input
-            type="range"
-            min="2"
-            max="12"
-            step="1"
-            value={props.ai.maxCallsPerGame}
-            class="range range-xs range-secondary"
-            onInput={(event) => {
-              props.onChangeAi({
-                ...props.ai,
-                maxCallsPerGame: Number(event.currentTarget.value),
-              });
-            }}
-          />
-        </label>
+            {() => (
+              <select
+                class="select select-bordered select-sm w-52"
+                aria-label={t("Fournisseur")}
+                value={props.ai.provider}
+                onChange={(event) => {
+                  const provider = parseAiProvider(event.currentTarget.value);
+                  if (provider !== null) {
+                    const model = props.ai.model.trim().length > 0 ? props.ai.model : DEFAULT_MODELS[provider];
+                    props.onChangeAi({ ...props.ai, provider, model });
+                  }
+                }}
+              >
+                <option value="off">{t("Désactivée")}</option>
+                <option value="geminiFlashLite">Gemini Flash-Lite</option>
+                <option value="openAiCompatible">{t("Compatible OpenAI (Groq, Cerebras)")}</option>
+                <option value="jev">Jev</option>
+              </select>
+            )}
+          </FieldRow>
+          <Show when={props.ai.provider !== "off"}>
+            <TextField
+              label={t("Modèle")}
+              type="text"
+              value={props.ai.model}
+              placeholder={DEFAULT_MODELS[props.ai.provider]}
+              onChange={(model) => { props.onChangeAi({ ...props.ai, model }); }}
+            />
+            <ApiKeyField
+              provider={props.ai.provider}
+              status={props.secretStatus}
+              onSaveApiKey={props.onSaveApiKey}
+              onClearApiKey={props.onClearApiKey}
+            />
+            <Show when={props.ai.provider !== "geminiFlashLite"}>
+              <TextField
+                label={t("URL de l'API (optionnel)")}
+                type="url"
+                value={props.ai.baseUrl}
+                placeholder="https://api.groq.com/openai/v1"
+                onChange={(baseUrl) => { props.onChangeAi({ ...props.ai, baseUrl }); }}
+              />
+            </Show>
+            <label class="flex flex-col gap-1.5">
+              <span class="flex items-center justify-between text-[12.5px] text-base-content/70">
+                {t("Appels maximum par partie")}
+                <b class="font-semibold text-base-content tabular-nums">{calls() ?? props.ai.maxCallsPerGame}</b>
+              </span>
+              <input
+                type="range"
+                min="2"
+                max="12"
+                step="1"
+                value={props.ai.maxCallsPerGame}
+                class="range range-xs"
+                onInput={(event) => { setCalls(Number(event.currentTarget.value)); }}
+                onChange={(event) => {
+                  setCalls(null);
+                  props.onChangeAi({ ...props.ai, maxCallsPerGame: Number(event.currentTarget.value) });
+                }}
+              />
+            </label>
+          </Show>
         </>
       )}
     </Section>

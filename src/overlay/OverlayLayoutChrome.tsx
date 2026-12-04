@@ -1,13 +1,14 @@
-import { For, Show, type JSX } from "solid-js";
+import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 
 import type { FocusCue } from "../shared/decision-types";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
+import { Icon } from "../shared/Icon";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
-import { ModeSwitch, PresetButtons } from "../shared/LayoutControls";
+import { ModeSwitch } from "../shared/LayoutControls";
 import { OpeningMatchupNote } from "../shared/MatchupNote";
-import { presetLayout, type LayoutPreset } from "../shared/overlay-layout";
 import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
 import { focusFrameClass, WidgetFocusHeader } from "./FocusHeader";
+import { type CanvasSize, clamp, clampToFrame, type FrameSize, maxOffset, observeFrame, type PointerOrigin } from "./frame-bounds";
 
 export const ALL_WIDGETS: readonly OverlayWidget[] = [
   "goldDiff",
@@ -17,18 +18,9 @@ export const ALL_WIDGETS: readonly OverlayWidget[] = [
   "mayhem",
 ];
 
-export interface PointerOrigin {
-  readonly clientX: number;
-  readonly clientY: number;
-}
-
-export interface CanvasSize {
-  readonly width: number;
-  readonly height: number;
-}
-
 export interface TransformArgs {
   readonly rect: CanvasSize;
+  readonly size: FrameSize | null;
   readonly origin: PointerOrigin;
   readonly base: WidgetLayout;
   readonly kind: "drag" | "resize";
@@ -36,11 +28,8 @@ export interface TransformArgs {
   readonly onCommit: (layout: WidgetLayout) => void;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 export function startPointerTransform(args: TransformArgs): () => void {
+  const max = maxOffset(args.size);
   let latest = args.base;
   const stop = (): void => {
     window.removeEventListener("pointermove", onMove);
@@ -54,8 +43,8 @@ export function startPointerTransform(args: TransformArgs): () => void {
       args.kind === "drag"
         ? {
             ...args.base,
-            x: Math.round(clamp(args.base.x + dxPct, 0, 92) * 10) / 10,
-            y: Math.round(clamp(args.base.y + dyPct, 0, 92) * 10) / 10,
+            x: Math.round(clamp(args.base.x + dxPct, 0, max.x) * 10) / 10,
+            y: Math.round(clamp(args.base.y + dyPct, 0, max.y) * 10) / 10,
           }
         : {
             ...args.base,
@@ -74,58 +63,22 @@ export function startPointerTransform(args: TransformArgs): () => void {
 }
 
 function EditToolbar(props: {
-  readonly config: OverlayConfig;
   readonly aram: boolean;
   readonly onAramChange: (aram: boolean) => void;
-  readonly onPreset: (preset: LayoutPreset) => void;
-  readonly onToggleWidget: (widget: OverlayWidget) => void;
   readonly onResetLayouts: () => void;
   readonly onFinish: () => void;
 }): JSX.Element {
   return (
-    <div class="scio-surface pointer-events-auto mb-2 flex flex-wrap items-center justify-between gap-2 rounded-box px-3 py-2 border border-primary/50">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="badge badge-primary badge-xs font-semibold">MODE ÉDITION</span>
-        <ModeSwitch aram={props.aram} onChange={props.onAramChange} />
-        <PresetButtons onPick={props.onPreset} />
-        <For each={ALL_WIDGETS}>
-          {(widget) => (
-            <button
-              type="button"
-              class="btn btn-xs"
-              classList={{
-                "btn-secondary": props.config.enabledWidgets.includes(widget),
-                "btn-ghost": !props.config.enabledWidgets.includes(widget),
-              }}
-              onClick={() => {
-                props.onToggleWidget(widget);
-              }}
-            >
-              {formatWidgetLabel(widget)}
-            </button>
-          )}
-        </For>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <button
-          type="button"
-          class="btn btn-xs btn-outline"
-          onClick={() => {
-            props.onResetLayouts();
-          }}
-        >
-          Réinitialiser
-        </button>
-        <button
-          type="button"
-          class="btn btn-xs btn-primary"
-          onClick={() => {
-            props.onFinish();
-          }}
-        >
-          Terminer (Échap)
-        </button>
-      </div>
+    <div class="scio-surface pointer-events-auto mb-2 flex w-fit flex-wrap items-center gap-3 rounded-box px-3 py-2">
+      <span class="scio-label">Disposition</span>
+      <ModeSwitch aram={props.aram} onChange={props.onAramChange} />
+      <button type="button" class="inline-flex h-7 items-center gap-1.5 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { props.onResetLayouts(); }}>
+        <Icon name="reroll" size={14} />
+        Positions par défaut
+      </button>
+      <button type="button" class="btn btn-sm btn-primary" onClick={() => { props.onFinish(); }}>
+        Terminer (Échap)
+      </button>
     </div>
   );
 }
@@ -142,23 +95,14 @@ export function OverlayModeBanners(props: {
     <>
       <Show when={props.mode === "edit"}>
         <EditToolbar
-          config={props.config}
           aram={props.aram}
           onAramChange={props.onAramChange}
-          onPreset={(preset) => { props.onUpdateOverlayConfig({ ...props.config, ...presetLayout(preset, props.aram) }); }}
-          onToggleWidget={(widget) => {
-            const enabled = props.config.enabledWidgets.includes(widget);
-            const enabledWidgets = enabled
-              ? props.config.enabledWidgets.filter((entry) => entry !== widget)
-              : [...props.config.enabledWidgets, widget];
-            props.onUpdateOverlayConfig({ ...props.config, enabledWidgets });
-          }}
           onResetLayouts={() => { props.onUpdateOverlayConfig({ ...props.config, widgets: DEFAULT_WIDGET_LAYOUTS }); }}
           onFinish={() => { props.onSetMode("locked"); }}
         />
       </Show>
       <Show when={props.mode === "interactive"}>
-        <div class="scio-surface mb-2 flex w-fit items-center gap-3 rounded-box px-3 py-1 text-xs">
+        <div class="scio-surface pointer-events-auto mb-2 flex w-fit items-center gap-3 rounded-box px-3 py-1 text-xs">
           <span class="h-1.5 w-1.5 rounded-full bg-primary" />
           <span class="font-semibold text-primary">Interactif</span>
           <button type="button" class="text-base-content/70 hover:text-base-content" onClick={() => { props.onSetMode("locked"); }}>
@@ -193,7 +137,8 @@ function WidgetEditChrome(props: {
           props.onStartDrag({ clientX: event.clientX, clientY: event.clientY });
         }}
       >
-        ✥ {formatWidgetLabel(props.widget)}
+        <Icon name="move" size={12} class="mr-1 inline" />
+        {formatWidgetLabel(props.widget)}
       </span>
       <label class="flex items-center gap-1.5 tabular-nums">
         <span>{formatPercent(props.layout.opacity)}</span>
@@ -213,14 +158,12 @@ function WidgetEditChrome(props: {
   );
 }
 
-const DIMMED_FACTOR = 0.3;
-
 export interface PositionedFrameProps {
   readonly widget: OverlayWidget;
   readonly layout: WidgetLayout;
   readonly editing: boolean;
   readonly freePositioned: boolean;
-  readonly dimmed: boolean;
+  readonly dimFactor: number;
   readonly highlighted: boolean;
   readonly focus: FocusCue | null;
   readonly onStartDrag: (origin: PointerOrigin) => void;
@@ -230,15 +173,23 @@ export interface PositionedFrameProps {
 }
 
 export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element {
-  const frameOpacity = (): string => String(props.dimmed ? props.layout.opacity * DIMMED_FACTOR : props.layout.opacity);
+  const [size, setSize] = createSignal<FrameSize | null>(null);
+  let frame: HTMLDivElement | undefined;
+  onMount(() => {
+    if (frame !== undefined) {
+      onCleanup(observeFrame(() => frame, (next) => { setSize(next); }));
+    }
+  });
+  const frameOpacity = (): string => String(props.layout.opacity * props.dimFactor);
   const frameStyle = (): JSX.CSSProperties => {
     if (!props.freePositioned) {
       return { opacity: frameOpacity() };
     }
+    const placed = clampToFrame(props.layout, size());
     return {
       position: "absolute",
-      left: `${String(props.layout.x)}%`,
-      top: `${String(props.layout.y)}%`,
+      left: `${String(placed.x)}%`,
+      top: `${String(placed.y)}%`,
       width: `${String(props.layout.width)}%`,
       opacity: frameOpacity(),
     };
@@ -246,6 +197,7 @@ export function PositionedWidgetFrame(props: PositionedFrameProps): JSX.Element 
 
   return (
     <div
+      ref={(el) => { frame = el; }}
       style={frameStyle()}
       data-widget={props.widget}
       class="relative transition-opacity duration-300"
