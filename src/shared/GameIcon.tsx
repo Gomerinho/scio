@@ -32,7 +32,7 @@ export function GameIcon(props: GameIconProps): JSX.Element {
     <span
       class={`relative inline-flex shrink-0 items-center justify-center overflow-hidden bg-base-300 font-semibold text-base-content/60 select-none ${props.round === true ? "rounded-full" : "rounded-[3px]"} ${props.class ?? ""}`}
       style={box()}
-      title={props.title}
+      title={props.title ?? props.label}
     >
       <Show when={visibleSrc()} fallback={<span aria-label={props.label}>{initials(props.label)}</span>}>
         {(src) => (

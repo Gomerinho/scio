@@ -14,6 +14,7 @@ const MIN_TIMING_GAMES: usize = 3;
 #[serde(rename_all = "camelCase")]
 pub struct BuildPath {
     pub items: Vec<u32>,
+    pub names: Vec<String>,
     pub games: u32,
     pub wins: u32,
 }
@@ -102,7 +103,7 @@ fn decided_rift(record: &MatchRecord) -> Option<bool> {
     }
 }
 
-fn best_path(paths: BTreeMap<Vec<u32>, Tally>) -> Option<BuildPath> {
+fn best_path(paths: BTreeMap<Vec<u32>, Tally>, db: &PatchDatabase) -> Option<BuildPath> {
     let mut best: Option<(Vec<u32>, Tally)> = None;
     for (items, tally) in paths {
         if tally.games >= MIN_PATH_GAMES && best.as_ref().is_none_or(|(_, b)| tally.beats(b)) {
@@ -110,6 +111,13 @@ fn best_path(paths: BTreeMap<Vec<u32>, Tally>) -> Option<BuildPath> {
         }
     }
     best.map(|(items, tally)| BuildPath {
+        names: items
+            .iter()
+            .map(|&id| {
+                db.item(id)
+                    .map_or_else(|| id.to_string(), |item| item.name.clone())
+            })
+            .collect(),
         items,
         games: tally.games,
         wins: tally.wins,
@@ -139,7 +147,7 @@ fn champion_builds(records: &[MatchRecord], db: &PatchDatabase) -> Vec<ChampionB
             champion: String::from(champion),
             games: tally.games,
             wins: tally.wins,
-            best: best_path(paths),
+            best: best_path(paths, db),
         })
         .collect();
     champions.sort_by_key(|c| std::cmp::Reverse(c.games));

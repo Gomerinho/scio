@@ -15,7 +15,7 @@ export function champSelectSegments(
 ): readonly Segment<ChampSelectTab>[] {
   const build: Segment<ChampSelectTab> = { id: "build", label: t("Build & runes") };
   if (!isAramMode(gameMode)) {
-    return [build, { id: "draft", label: t("Draft"), count: bundle.counters.length }];
+    return [build, { id: "draft", label: t("Draft"), count: bundle.counters.length, hint: `${String(bundle.counters.length)} ${t("counters méta de ton vis-à-vis")}` }];
   }
   const bench: Segment<ChampSelectTab> = { id: "bench", label: t("Banc ARAM"), count: coach?.bench.length ?? 0 };
   const augments = bundle.meta.augmentSynergies.length > 0 && gameMode === "aramMayhem";

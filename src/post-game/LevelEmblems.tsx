@@ -1,5 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
+import { useEscape } from "../shared/escape";
 import { Icon } from "../shared/Icon";
 import { t } from "../shared/i18n";
 import type { Badge, BadgeKind, RankBadges, RankTier } from "../shared/memory-types";
@@ -202,6 +203,7 @@ function EmblemChip(props: { readonly badge: Badge; readonly open: boolean; read
 }
 
 function EmblemDetail(props: { readonly badge: Badge; readonly onClose: () => void }): JSX.Element {
+  useEscape(() => { props.onClose(); });
   return (
     <div class="mt-2.5 flex items-start gap-4 rounded-[10px] border border-line bg-panel px-3.5 py-3">
       <Seal badge={props.badge} size={76} />
@@ -243,9 +245,8 @@ export function LevelEmblems(props: {
   const good = (): readonly Badge[] => badges().filter((badge) => badge.good);
   const bad = (): readonly Badge[] => badges().filter((badge) => !badge.good);
   const opened = (): Badge | undefined => badges().find((badge) => badge.kind === open());
-  const nextRank = (): void => {
-    const order = props.levels.map((level) => level.rank);
-    const next = order[(order.indexOf(rank()) + 1) % order.length] ?? rank();
+  const pickRank = (value: string): void => {
+    const next = props.levels.find((level) => level.rank === value)?.rank ?? rank();
     rememberedRank = next;
     setChosen(next);
   };
@@ -262,15 +263,21 @@ export function LevelEmblems(props: {
             when={!aram()}
             fallback={<span class="text-[11.5px] text-muted">{t("comparé à ta partie")}</span>}
           >
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-base-content"
-              title={t("Changer le rang de comparaison")}
-              onClick={nextRank}
-            >
+            <label class="relative inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-base-content has-focus-visible:outline-2 has-focus-visible:outline-base-content">
               vs <b class="font-semibold text-base-content">{RANK_LABELS[rank()]}</b>
               <Icon name="chevronDown" size={12} />
-            </button>
+              <select
+                class="absolute inset-0 cursor-pointer appearance-none opacity-0"
+                aria-label={t("Rang de comparaison")}
+                title={t("Changer le rang de comparaison")}
+                value={rank()}
+                onChange={(event) => { pickRank(event.currentTarget.value); }}
+              >
+                <For each={props.levels}>
+                  {(level) => <option value={level.rank}>{RANK_LABELS[level.rank]}</option>}
+                </For>
+              </select>
+            </label>
           </Show>
         </div>
         <div class="flex flex-wrap items-center gap-1">

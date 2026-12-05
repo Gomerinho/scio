@@ -80,7 +80,7 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
         if (target === current) {
           saved = note;
           setFailed(false);
-          setStatus("Enregistrée");
+          setStatus(t("Enregistrée"));
         }
       },
       (err: unknown) => {
@@ -149,7 +149,14 @@ export function MatchupNoteEditor(
       />
       <div class="flex items-center gap-3">
         {props.extra?.()}
-        <Show when={note.status()}>
+        <Show
+          when={note.status()}
+          fallback={
+            <Show when={props.withSave !== true}>
+              <p class="text-xs text-muted">{t("Enregistrée en quittant le champ")}</p>
+            </Show>
+          }
+        >
           {(text) => (
             <p class="text-xs" classList={{ "text-error": note.failed(), "text-success": !note.failed() }} role="status">
               {text()}
