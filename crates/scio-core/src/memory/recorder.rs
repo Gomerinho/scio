@@ -4,8 +4,8 @@ use crate::data::types::PatchDatabase;
 use crate::engine::components::ComponentPriorityStep;
 use crate::engine::{BuildPage, MatchDecision};
 use crate::memory::{
-    BufferDelay, GoldPoint, IdleGoldSpan, MatchOutcome, MatchRecord, MatchTimeline, PostGame,
-    Purchase,
+    BufferDelay, DeathMark, GoldPoint, IdleGoldSpan, LaneCs, MatchOutcome, MatchRecord,
+    MatchTimeline, PostGame, Purchase, ScoreLine,
 };
 use crate::state::{GameMode, InGameState, PlayerSnapshot};
 
@@ -16,6 +16,8 @@ const MAX_TICK_SEC: u32 = 5;
 const PENDING_TICKS_BEFORE_GIVING_UP: u32 = 60;
 const MIN_RECORDED_DURATION_SEC: u32 = 300;
 const EOG_DURATION_SLACK_SEC: u32 = 60;
+const LANE_CHECK_SEC: u32 = 600;
+const LANE_CHECK_WINDOW_SEC: u32 = 90;
 
 #[derive(Debug, Default)]
 pub struct MatchRecorder {
@@ -39,6 +41,9 @@ struct Draft {
     purchases: Vec<Purchase>,
     idle_gold: Vec<IdleGoldSpan>,
     events: Vec<crate::state::TimelineEvent>,
+    deaths: Vec<DeathMark>,
+    was_dead: bool,
+    lane_cs: Option<LaneCs>,
     champion: String,
     role: String,
     opponent: Option<String>,
@@ -64,6 +69,9 @@ impl Draft {
             purchases: Vec::new(),
             idle_gold: Vec::new(),
             events: Vec::new(),
+            deaths: Vec::new(),
+            was_dead: false,
+            lane_cs: None,
             champion: String::new(),
             role: String::new(),
             opponent: None,
@@ -143,6 +151,33 @@ impl Draft {
         }
     }
 
+    fn track_deaths(&mut self, game: &InGameState, local: &PlayerSnapshot) {
+        if local.is_dead && !self.was_dead {
+            self.deaths.push(DeathMark {
+                sec: game.game_time_sec,
+                gold: game.current_gold,
+            });
+        }
+        self.was_dead = local.is_dead;
+    }
+
+    fn track_lane(&mut self, game: &InGameState, local: &PlayerSnapshot) {
+        let in_window =
+            (LANE_CHECK_SEC..LANE_CHECK_SEC + LANE_CHECK_WINDOW_SEC).contains(&game.game_time_sec);
+        if self.lane_cs.is_some() || !in_window || local.role.is_empty() {
+            return;
+        }
+        self.lane_cs = game
+            .players
+            .iter()
+            .find(|p| p.team != local.team && p.role == local.role)
+            .map(|opponent| LaneCs {
+                sec: game.game_time_sec,
+                mine: local.creep_score,
+                theirs: opponent.creep_score,
+            });
+    }
+
     fn track_identity(&mut self, game: &InGameState, local: Option<&PlayerSnapshot>) {
         let champion = local.map_or(game.active_champion.as_str(), |p| p.champion.as_str());
         if !champion.is_empty() {
@@ -188,6 +223,9 @@ impl Draft {
                 })
                 .collect(),
             events: std::mem::take(&mut self.events),
+            deaths: std::mem::take(&mut self.deaths),
+            lane_cs: self.lane_cs,
+            scoreboard: Vec::new(),
         }
     }
 }
@@ -218,6 +256,8 @@ impl MatchRecorder {
         if let Some(player) = local {
             draft.track_purchases(game, player);
             draft.track_buffers(dt, player);
+            draft.track_deaths(game, player);
+            draft.track_lane(game, player);
         }
         draft.track_identity(game, local);
         draft.prev_gold = game.current_gold;
@@ -316,7 +356,8 @@ impl MatchRecorder {
             .filter(|o| *o != MatchOutcome::Unknown)
             .unwrap_or(live);
         let (kills, deaths, assists) = eog.map_or(draft.kda, |e| (e.kills, e.deaths, e.assists));
-        let timeline = draft.timeline();
+        let mut timeline = draft.timeline();
+        timeline.scoreboard = eog.map_or_default(|e| scoreboard(e, db));
         Some(MatchRecord {
             id: 0,
             game_id: eog.map(|e| e.game_id),
@@ -338,6 +379,19 @@ impl MatchRecorder {
             lesson: None,
         })
     }
+}
+
+fn scoreboard(eog: &crate::memory::EogStats, db: Option<&PatchDatabase>) -> Vec<ScoreLine> {
+    eog.scoreboard
+        .iter()
+        .map(|line| {
+            let mut line = line.clone();
+            if let Some(champion) = db.and_then(|db| db.champion_by_id(line.champion_id)) {
+                line.champion.clone_from(&champion.name);
+            }
+            line
+        })
+        .collect()
 }
 
 fn advice_ids(decision: &MatchDecision) -> BTreeSet<u32> {
@@ -528,6 +582,7 @@ mod tests {
             assists: 6,
             creep_score: 200,
             counts,
+            scoreboard: Vec::new(),
         })
     }
 
@@ -646,6 +701,33 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(starter.id, Some(true))]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn records_deaths_with_gold_on_hand_and_lane_cs_at_ten() -> Result<(), CoreError> {
+        let mut recorder = MatchRecorder::default();
+        let mode = GameMode::RankedSolo;
+        let tick = |time: u32, gold: u32, dead: bool| {
+            let mut state = game(time, gold, 0, vec![]);
+            state.players[0].is_dead = dead;
+            let mut rival = state.players[0].clone();
+            rival.team = String::from("CHAOS");
+            rival.is_local_player = false;
+            rival.creep_score = 95;
+            state.players.push(rival);
+            state
+        };
+        recorder.observe(mode, &tick(300, 1800, false));
+        recorder.observe(mode, &tick(305, 1800, true));
+        recorder.observe(mode, &tick(310, 1800, true));
+        recorder.observe(mode, &tick(605, 400, false));
+        recorder.observe(mode, &tick(610, 400, true));
+        let timeline = finish(&mut recorder)?.timeline;
+        let deaths: Vec<(u32, u32)> = timeline.deaths.iter().map(|d| (d.sec, d.gold)).collect();
+        assert_eq!(deaths, vec![(305, 1800), (610, 400)]);
+        let lane = timeline.lane_cs.map(|l| (l.sec, l.mine, l.theirs));
+        assert_eq!(lane, Some((605, 88, 95)));
         Ok(())
     }
 

@@ -2,8 +2,9 @@ import { Match, Switch, type JSX } from "solid-js";
 
 import type { ChampSelectTab } from "./champ-select/tabs";
 import type { ChampionsShell } from "./explorer/champions-model";
+import { defaultRole } from "./explorer/champions-model";
 import { ChampionsPage } from "./explorer/ChampionsPage";
-import { HistoryView } from "./post-game/HistoryView";
+import { HistoryView, type HistoryTab } from "./post-game/HistoryView";
 import type { Memory } from "./shared/memory";
 import type { ScioStore, Updater } from "./shared/store";
 import { OverlayPage, SettingsPage } from "./shell/ConfigPages";
@@ -16,11 +17,17 @@ export function PageContent(props: {
   readonly updater: Updater;
   readonly memory: Memory;
   readonly champSelectTab: ChampSelectTab;
+  readonly historyTab: HistoryTab;
   readonly runePageIdx: number;
   readonly onSelectRunePage: (idx: number) => void;
   readonly champions: ChampionsShell;
   readonly onOpenPage: (page: Page) => void;
+  readonly onOpenHistory: (tab: HistoryTab, matchId: number | null) => void;
 }): JSX.Element {
+  const openChampion = (champion: string): void => {
+    props.champions.state.pickChampion(champion, defaultRole(champion, props.store.config().championPool, props.memory.matches()));
+    props.onOpenPage("champions");
+  };
   return (
     <Switch>
       <Match when={props.page === "game"}>
@@ -30,7 +37,15 @@ export function PageContent(props: {
           tab={props.champSelectTab}
           runePageIdx={props.runePageIdx}
           onSelectRunePage={props.onSelectRunePage}
-          onOpenPool={() => { props.onOpenPage("champions"); props.champions.setPoolOpen(true); }}
+          nav={{
+            onOpenPool: () => { props.onOpenPage("champions"); props.champions.setPoolOpen(true); },
+            onOpenSettings: () => { props.onOpenPage("settings"); },
+            onOpenOverlay: () => { props.onOpenPage("overlay"); },
+            onOpenChampions: () => { props.onOpenPage("champions"); },
+            onOpenChampion: openChampion,
+            onOpenDebrief: (matchId) => { props.onOpenHistory("games", matchId); },
+            onOpenProgress: () => { props.onOpenHistory("progress", null); },
+          }}
         />
       </Match>
       <Match when={props.page === "champions"}>
@@ -41,7 +56,12 @@ export function PageContent(props: {
         />
       </Match>
       <Match when={props.page === "history"}>
-        <HistoryView memory={props.memory} aiProvider={props.store.config().ai.provider} />
+        <HistoryView
+          memory={props.memory}
+          aiProvider={props.store.config().ai.provider}
+          elo={props.store.config().eloBracket}
+          tab={props.historyTab}
+        />
       </Match>
       <Match when={props.page === "overlay"}>
         <OverlayPage store={props.store} />

@@ -1,4 +1,6 @@
 pub mod audit;
+pub mod builds;
+pub mod level;
 pub mod recorder;
 pub mod store;
 
@@ -48,6 +50,41 @@ pub struct BufferDelay {
     pub outstanding_sec: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeathMark {
+    pub sec: u32,
+    pub gold: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneCs {
+    pub sec: u32,
+    pub mine: u16,
+    pub theirs: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScoreLine {
+    pub champion_id: u32,
+    pub champion: String,
+    pub name: String,
+    pub ally: bool,
+    pub local: bool,
+    pub level: u16,
+    pub kills: u16,
+    pub deaths: u16,
+    pub assists: u16,
+    pub creep_score: u16,
+    pub damage_to_champions: u32,
+    pub damage_taken: u32,
+    pub gold: u32,
+    pub vision_score: u16,
+    pub items: Vec<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MatchTimeline {
@@ -56,6 +93,9 @@ pub struct MatchTimeline {
     pub idle_gold: Vec<IdleGoldSpan>,
     pub buffers: Vec<BufferDelay>,
     pub events: Vec<TimelineEvent>,
+    pub deaths: Vec<DeathMark>,
+    pub lane_cs: Option<LaneCs>,
+    pub scoreboard: Vec<ScoreLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +153,7 @@ pub struct MatchDebrief {
     pub record: MatchRecord,
     pub marks: Vec<CurveMark>,
     pub findings: Vec<Finding>,
+    pub levels: Vec<level::RankBadges>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +223,7 @@ pub struct EogStats {
     pub assists: u16,
     pub creep_score: u16,
     pub counts: bool,
+    pub scoreboard: Vec<ScoreLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

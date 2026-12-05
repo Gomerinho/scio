@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { champSelectSegments, visibleTab, type ChampSelectTab } from "../champ-select/tabs";
+import { HISTORY_TABS, type HistoryTab } from "../post-game/HistoryView";
 import { formatEloLabel, formatModeLabel, formatPhaseLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { SegmentedControl } from "../shared/SegmentedControl";
@@ -11,7 +12,7 @@ import { TopBar } from "./TopBar";
 
 const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, readonly [string, string]>> = {
   champions: ["Champions", "Builds, counters et ton pool"],
-  history: ["Historique", "Tes parties, débriefs et statistiques"],
+  history: ["Historique", ""],
   overlay: ["Overlay", "Place tes widgets avant la partie"],
   settings: ["Réglages", "Application, méta et IA"],
 };
@@ -31,9 +32,19 @@ function championsSubtitle(store: ScioStore): string {
   return patch === "" ? elo : `${t("Patch")} ${patch} · ${elo}`;
 }
 
-function pageHeading(page: Page, store: ScioStore): { readonly title: string; readonly subtitle: string | null } {
+function historySubtitle(count: number): string {
+  if (count === 0) {
+    return t("Tes parties, débriefs et statistiques");
+  }
+  return count === 1 ? t("1 partie enregistrée sur ce PC") : `${String(count)} ${t("parties enregistrées sur ce PC")}`;
+}
+
+function pageHeading(page: Page, store: ScioStore, matchCount: number): { readonly title: string; readonly subtitle: string | null } {
   if (page === "game") {
     return { title: formatPhaseLabel(store.snapshot().phase), subtitle: gameSubtitle(store) };
+  }
+  if (page === "history") {
+    return { title: t("Historique"), subtitle: historySubtitle(matchCount) };
   }
   const [title, subtitle] = PAGE_TITLES[page];
   return { title: t(title), subtitle: page === "champions" ? championsSubtitle(store) : t(subtitle) };
@@ -44,9 +55,12 @@ export function PageTopBar(props: {
   readonly store: ScioStore;
   readonly tab: ChampSelectTab;
   readonly onSelectTab: (tab: ChampSelectTab) => void;
+  readonly historyTab: HistoryTab;
+  readonly onSelectHistoryTab: (tab: HistoryTab) => void;
+  readonly matchCount: number;
   readonly onEditLayout: () => void;
 }): JSX.Element {
-  const heading = (): { readonly title: string; readonly subtitle: string | null } => pageHeading(props.page, props.store);
+  const heading = (): { readonly title: string; readonly subtitle: string | null } => pageHeading(props.page, props.store, props.matchCount);
   const bundle = (): ChampSelectBundle | null =>
     props.page === "game" && props.store.snapshot().champSelect !== null
       ? props.store.champSelectBundle()
@@ -54,6 +68,15 @@ export function PageTopBar(props: {
   return (
     <TopBar title={heading().title} subtitle={heading().subtitle} store={props.store} onEditLayout={props.onEditLayout}>
       {() => (
+        <>
+        <Show when={props.page === "history" && props.matchCount > 0}>
+          <SegmentedControl
+            ariaLabel={t("Onglets de l'historique")}
+            segments={HISTORY_TABS}
+            value={props.historyTab}
+            onChange={props.onSelectHistoryTab}
+          />
+        </Show>
         <Show when={bundle()}>
           {(current) => {
             const segments = (): ReturnType<typeof champSelectSegments> =>
@@ -68,6 +91,7 @@ export function PageTopBar(props: {
             );
           }}
         </Show>
+        </>
       )}
     </TopBar>
   );

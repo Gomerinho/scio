@@ -1,7 +1,9 @@
 import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 
 import {
+  EMPTY_BUILD_REVIEW,
   EMPTY_STATS,
+  fetchBuildReview,
   fetchDebrief,
   fetchLatestDebrief,
   fetchRecentMatches,
@@ -10,7 +12,7 @@ import {
   subscribeDebrief,
   summarizeDebrief,
 } from "./ipc-memory";
-import type { MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion, WinRate } from "./memory-types";
+import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion, WinRate } from "./memory-types";
 import { errorMessage } from "./store-effects";
 import type { AppPhase } from "./types";
 
@@ -20,6 +22,7 @@ export interface Memory {
   readonly selected: Accessor<MatchDebrief | null>;
   readonly select: (matchId: number) => Promise<void>;
   readonly stats: Accessor<PersonalStats>;
+  readonly builds: Accessor<BuildReview>;
   readonly summarizingId: Accessor<number | null>;
   readonly summarize: (matchId: number) => Promise<void>;
   readonly importHistory: () => Promise<readonly PoolSuggestion[]>;
@@ -35,6 +38,14 @@ async function reportErrors(onError: (message: string | null) => void, task: () 
   }
 }
 
+function sameRecordOr(summarized: MatchDebrief): (shown: MatchDebrief | null) => MatchDebrief | null {
+  return (shown) => (shown?.record.id === summarized.record.id ? summarized : shown);
+}
+
+function fetchInsights(): Promise<readonly [PersonalStats, BuildReview]> {
+  return Promise.all([fetchPersonalStats(), fetchBuildReview()]);
+}
+
 export function createMemory(
   phase: Accessor<AppPhase>,
   onError: (message: string | null) => void,
@@ -44,10 +55,11 @@ export function createMemory(
   const [matches, setMatches] = createSignal<readonly MatchRecord[]>([]);
   const [selected, setSelected] = createSignal<MatchDebrief | null>(null);
   const [stats, setStats] = createSignal<PersonalStats>(EMPTY_STATS);
+  const [builds, setBuilds] = createSignal<BuildReview>(EMPTY_BUILD_REVIEW);
   const [summarizingId, setSummarizingId] = createSignal<number | null>(null);
   let selectSeq = 0;
 
-  const refreshStats = (): Promise<void> => reportErrors(onError, async () => { setStats(await fetchPersonalStats()); });
+  const refreshStats = (): Promise<void> => reportErrors(onError, async () => { const [next, review] = await fetchInsights(); setStats(next); setBuilds(review); });
   const refreshMatches = (): Promise<void> => reportErrors(onError, async () => { setMatches(await fetchRecentMatches(HISTORY_LIMIT)); });
   const select = (matchId: number): Promise<void> =>
     reportErrors(onError, async () => {
@@ -104,9 +116,7 @@ export function createMemory(
     setSummarizingId(matchId);
     onError(null);
     try {
-      const summarized = await summarizeDebrief(matchId);
-      const replaceIfSame = (shown: MatchDebrief | null): MatchDebrief | null =>
-        shown?.record.id === summarized.record.id ? summarized : shown;
+      const replaceIfSame = sameRecordOr(await summarizeDebrief(matchId));
       setDebrief(replaceIfSame);
       setSelected(replaceIfSame);
     } catch (err: unknown) {
@@ -119,7 +129,7 @@ export function createMemory(
   const importHistory = (): Promise<readonly PoolSuggestion[]> =>
     importMatchHistory().then(async (suggestions) => { await refreshStats(); return suggestions; });
 
-  return { debrief, matches, selected, select, stats, summarizingId, summarize, importHistory };
+  return { debrief, matches, selected, select, stats, builds, summarizingId, summarize, importHistory };
 }
 
 export function findWinRate(rows: readonly WinRate[], champion: string, subject = ""): WinRate | null {

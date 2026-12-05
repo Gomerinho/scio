@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, on, type Accessor, type Setter 
 
 import type { ChampSelectTab } from "../champ-select/tabs";
 import { createChampionsShell, type ChampionsShell } from "../explorer/champions-model";
+import type { HistoryTab } from "../post-game/HistoryView";
 import { t } from "../shared/i18n";
 import { createMemory, type Memory } from "../shared/memory";
 import { createUpdater, type ScioStore, type Updater } from "../shared/store";
@@ -14,6 +15,8 @@ interface Shell {
   readonly setPage: Setter<Page>;
   readonly champSelectTab: Accessor<ChampSelectTab>;
   readonly setChampSelectTab: Setter<ChampSelectTab>;
+  readonly historyTab: Accessor<HistoryTab>;
+  readonly setHistoryTab: Setter<HistoryTab>;
   readonly runePageIdx: Accessor<number>;
   readonly setRunePageIdx: Setter<number>;
   readonly phase: Accessor<AppPhase>;
@@ -26,6 +29,7 @@ interface Shell {
 export function createShell(props: { readonly store: ScioStore }): Shell {
   const [page, setPage] = createSignal<Page>("game");
   const [champSelectTab, setChampSelectTab] = createSignal<ChampSelectTab>("build");
+  const [historyTab, setHistoryTab] = createSignal<HistoryTab>("games");
   const [runePageIdx, setRunePageIdx] = createSignal(0);
   const champions = createChampionsShell(props);
   const phase = createMemo(() => props.store.snapshot().phase);
@@ -71,5 +75,5 @@ export function createShell(props: { readonly store: ScioStore }): Shell {
     }
   }, { defer: true }));
 
-  return { page, setPage, champSelectTab, setChampSelectTab, runePageIdx, setRunePageIdx, phase, updater, memory, memoryError, champions };
+  return { page, setPage, champSelectTab, setChampSelectTab, historyTab, setHistoryTab, runePageIdx, setRunePageIdx, phase, updater, memory, memoryError, champions };
 }

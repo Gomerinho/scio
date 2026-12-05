@@ -40,10 +40,12 @@ pub fn debrief(record: MatchRecord) -> MatchDebrief {
         findings.extend(plan);
     }
     findings.truncate(MAX_FINDINGS);
+    let levels = super::level::levels(&record);
     MatchDebrief {
         record,
         marks,
         findings,
+        levels,
     }
 }
 
@@ -408,6 +410,7 @@ mod tests {
                 "Dragon infernal",
                 false,
             )],
+            ..MatchTimeline::default()
         }));
         let kinds: Vec<FindingKind> = result.findings.iter().map(|f| f.kind).collect();
         assert_eq!(

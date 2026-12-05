@@ -48,6 +48,13 @@
   --color-signal-ink: #0b0d06;
   --color-prismatic: rgb(240 171 252 / 0.8);
   --color-silver: rgb(203 213 225 / 0.6);
+  --color-rank-iron: #8d8f94;
+  --color-rank-bronze: #b0805c;
+  --color-rank-silver: #b9c3cf;
+  --color-rank-gold: #e9b949;
+  --color-rank-platinum: #4fbfb0;
+  --color-rank-emerald: #3cc47c;
+  --color-rank-diamond: #6fa4ff;
 }
 
 @font-face {
