@@ -1,6 +1,6 @@
 [package]
 name = "scio"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 description = "Scio — Compagnon desktop et overlay décisionnel pour League of Legends"
 license = "MIT"
