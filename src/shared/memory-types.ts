@@ -14,6 +14,29 @@ export interface Purchase {
   readonly recommended: boolean | null;
 }
 
+export interface DeathMark {
+  readonly sec: number;
+  readonly gold: number;
+}
+
+export interface ScoreLine {
+  readonly championId: number;
+  readonly champion: string;
+  readonly name: string;
+  readonly ally: boolean;
+  readonly local: boolean;
+  readonly level: number;
+  readonly kills: number;
+  readonly deaths: number;
+  readonly assists: number;
+  readonly creepScore: number;
+  readonly damageToChampions: number;
+  readonly damageTaken: number;
+  readonly gold: number;
+  readonly visionScore: number;
+  readonly items: readonly number[];
+}
+
 export interface MatchRecord {
   readonly id: number;
   readonly mode: GameMode;
@@ -32,6 +55,8 @@ export interface MatchRecord {
   readonly timeline: {
     readonly gold: readonly GoldPoint[];
     readonly purchases: readonly Purchase[];
+    readonly deaths: readonly DeathMark[];
+    readonly scoreboard: readonly ScoreLine[];
   };
   readonly lesson: string | null;
 }
@@ -48,10 +73,32 @@ export interface Finding {
   readonly advice: string;
 }
 
+export type RankTier = "iron" | "bronze" | "silver" | "gold" | "platinum" | "emerald" | "diamond";
+
+export type BadgeKind = "farm" | "kda" | "vision" | "lane" | "teamfight" | "damage";
+
+export interface Badge {
+  readonly kind: BadgeKind;
+  readonly good: boolean;
+  readonly label: string;
+  readonly value: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly advice: string;
+  readonly ratioPct: number;
+  readonly reached: RankTier;
+}
+
+export interface RankBadges {
+  readonly rank: RankTier;
+  readonly badges: readonly Badge[];
+}
+
 export interface MatchDebrief {
   readonly record: MatchRecord;
   readonly marks: readonly CurveMark[];
   readonly findings: readonly Finding[];
+  readonly levels: readonly RankBadges[];
 }
 
 export interface WinRate {
@@ -79,6 +126,42 @@ export interface StatGroup {
 export interface PersonalStats {
   readonly rift: StatGroup;
   readonly aram: StatGroup;
+}
+
+export interface BuildPath {
+  readonly items: readonly number[];
+  readonly games: number;
+  readonly wins: number;
+}
+
+export interface ChampionBuilds {
+  readonly champion: string;
+  readonly games: number;
+  readonly wins: number;
+  readonly best: BuildPath | null;
+}
+
+export interface WinningDetour {
+  readonly champion: string;
+  readonly itemId: number;
+  readonly item: string;
+  readonly games: number;
+  readonly wins: number;
+}
+
+export interface FirstItem {
+  readonly itemId: number;
+  readonly item: string;
+  readonly sec: number;
+  readonly averageSec: number | null;
+}
+
+export interface BuildReview {
+  readonly matchId: number | null;
+  readonly champions: readonly ChampionBuilds[];
+  readonly detour: WinningDetour | null;
+  readonly milestones: readonly Purchase[];
+  readonly firstItem: FirstItem | null;
 }
 
 export interface PoolSuggestion {

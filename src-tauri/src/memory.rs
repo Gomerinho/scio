@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
 use scio_core::memory::audit::debrief;
+use scio_core::memory::builds::{BuildReview, review};
 use scio_core::memory::store::{MemoryStore, pool_suggestions};
 use scio_core::memory::{MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion};
 use scio_core::state::AppPhase;
@@ -143,6 +144,17 @@ pub(crate) fn get_personal_stats(
     controller: State<'_, AppController>,
 ) -> Result<PersonalStats, String> {
     with_store(&controller, |store| store.personal_stats())
+}
+
+const REVIEW_MATCHES: u32 = 200;
+
+#[tauri::command]
+pub(crate) fn get_build_review(
+    controller: State<'_, AppController>,
+) -> Result<BuildReview, String> {
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let records = with_store(&controller, |store| store.recent_matches(REVIEW_MATCHES))?;
+    Ok(review(&records, &db))
 }
 
 #[tauri::command]

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { isTauriRuntime } from "./ipc";
-import type { MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion } from "./memory-types";
+import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion } from "./memory-types";
 
 const DEBRIEF_EVENT = "scio://debrief";
 const EMPTY_PLAN = { followedGames: 0, followedWins: 0, ignoredGames: 0, ignoredWins: 0 };
@@ -44,6 +44,12 @@ export function saveMatchupNote(champion: string, opponent: string, note: string
 
 export function fetchPersonalStats(): Promise<PersonalStats> {
   return isTauriRuntime() ? invoke<PersonalStats>("get_personal_stats") : Promise.resolve(EMPTY_STATS);
+}
+
+export const EMPTY_BUILD_REVIEW: BuildReview = { matchId: null, champions: [], detour: null, milestones: [], firstItem: null };
+
+export function fetchBuildReview(): Promise<BuildReview> {
+  return isTauriRuntime() ? invoke<BuildReview>("get_build_review") : Promise.resolve(EMPTY_BUILD_REVIEW);
 }
 
 export function importMatchHistory(): Promise<readonly PoolSuggestion[]> {

@@ -1,27 +1,35 @@
-import { createUniqueId, For, Show, type JSX } from "solid-js";
+import { createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 
 import { formatGameTime, formatGoldShort } from "../shared/format";
-import type { CurveMark, GoldPoint } from "../shared/memory-types";
+import { t } from "../shared/i18n";
+import type { CurveMark, DeathMark, GoldPoint } from "../shared/memory-types";
 
-const WIDTH = 1080;
-const HEIGHT = 160;
-const PAD = 12;
+const HEIGHT = 168;
+const PAD_LEFT = 36;
+const PAD_RIGHT = 10;
+const PAD_TOP = 28;
+const PAD_BOTTOM = 22;
+const RICH_DEATH_GOLD = 1500;
+const LABEL_GAP = 70;
 
 interface Scale {
   readonly x: (sec: number) => number;
   readonly y: (diff: number) => number;
   readonly zero: number;
+  readonly top: number;
+  readonly maxSec: number;
 }
 
-function makeScale(points: readonly GoldPoint[], marks: readonly CurveMark[]): Scale {
-  const maxSec = Math.max(1, ...points.map((p) => p.sec), ...marks.map((m) => m.sec));
-  const maxAbs = Math.max(1, ...points.map((p) => Math.abs(p.diff)));
-  const half = (HEIGHT - PAD * 2) / 2;
-  const zero = HEIGHT / 2;
+function makeScale(width: number, points: readonly GoldPoint[], maxSec: number): Scale {
+  const top = Math.ceil(Math.max(1000, ...points.map((p) => Math.abs(p.diff))) / 1000) * 1000;
+  const inner = HEIGHT - PAD_TOP - PAD_BOTTOM;
+  const zero = PAD_TOP + inner / 2;
   return {
-    x: (sec) => PAD + (Math.max(0, sec) / maxSec) * (WIDTH - PAD * 2),
-    y: (diff) => zero - (diff / maxAbs) * half,
+    x: (sec) => PAD_LEFT + (Math.max(0, sec) / maxSec) * (width - PAD_LEFT - PAD_RIGHT),
+    y: (diff) => zero - (diff / top) * (inner / 2),
     zero,
+    top,
+    maxSec,
   };
 }
 
@@ -52,78 +60,208 @@ function areaPath(points: readonly GoldPoint[], scale: Scale): string {
   return `${linePath(points, scale)} L${scale.x(last.sec).toFixed(1)},${String(scale.zero)} L${scale.x(first.sec).toFixed(1)},${String(scale.zero)} Z`;
 }
 
-function ariaSummary(lead: number, deficit: number): string {
-  return `Courbe d'écart d'or entre les deux équipes. Avance max ${formatGoldShort(lead)}, retard max ${formatGoldShort(deficit)}.`;
+function shortLabel(label: string): string {
+  return label
+    .replace("Teamfight ", "TF ")
+    .replace("Dragon ", "Drag. ")
+    .replace("Larves du Néant", "Larves")
+    .replace("Baron Nashor", "Baron");
+}
+
+function labelRows(marks: readonly CurveMark[], scale: Scale): readonly number[] {
+  let lastX = -LABEL_GAP;
+  let row = 0;
+  return marks.map((mark) => {
+    const x = scale.x(mark.sec);
+    row = x - lastX < LABEL_GAP ? 1 - row : 0;
+    lastX = x;
+    return row;
+  });
+}
+
+function minuteTicks(maxSec: number): readonly number[] {
+  const ticks: number[] = [];
+  for (let sec = 300; sec < maxSec; sec += 300) {
+    ticks.push(sec);
+  }
+  return ticks;
 }
 
 function CurveSvg(props: {
+  readonly width: number;
   readonly points: readonly GoldPoint[];
   readonly marks: readonly CurveMark[];
+  readonly deaths: readonly DeathMark[];
   readonly label: string;
 }): JSX.Element {
   const id = createUniqueId();
-  const scale = (): Scale => makeScale(props.points, props.marks);
+  const maxSec = (): number => Math.max(1, ...props.points.map((p) => p.sec), ...props.marks.map((m) => m.sec), ...props.deaths.map((d) => d.sec));
+  const scale = (): Scale => makeScale(props.width, props.points, maxSec());
+  const rows = (): readonly number[] => labelRows(props.marks, scale());
+  const axis = "fill-muted text-[10.5px]";
 
   return (
-    <svg viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`} class="w-full" role="img" aria-label={props.label}>
+    <svg width={props.width} height={HEIGHT} viewBox={`0 0 ${String(props.width)} ${String(HEIGHT)}`} class="block overflow-visible" role="img" aria-label={props.label}>
       <defs>
         <clipPath id={`${id}-above`}>
-          <rect x="0" y="0" width={WIDTH} height={scale().zero} />
+          <rect x="0" y="0" width={props.width} height={scale().zero} />
         </clipPath>
         <clipPath id={`${id}-below`}>
-          <rect x="0" y={scale().zero} width={WIDTH} height={HEIGHT - scale().zero} />
+          <rect x="0" y={scale().zero} width={props.width} height={HEIGHT - scale().zero} />
         </clipPath>
+        <linearGradient id={`${id}-up`} x1="0" y1={PAD_TOP} x2="0" y2={scale().zero} gradientUnits="userSpaceOnUse">
+          <stop offset="0" class="[stop-color:var(--color-info)]" stop-opacity="0.42" />
+          <stop offset="1" class="[stop-color:var(--color-info)]" stop-opacity="0.02" />
+        </linearGradient>
+        <linearGradient id={`${id}-down`} x1="0" y1={scale().zero} x2="0" y2={HEIGHT - PAD_BOTTOM} gradientUnits="userSpaceOnUse">
+          <stop offset="0" class="[stop-color:var(--color-error)]" stop-opacity="0.02" />
+          <stop offset="1" class="[stop-color:var(--color-error)]" stop-opacity="0.4" />
+        </linearGradient>
       </defs>
-      <line x1={PAD} x2={WIDTH - PAD} y1={scale().zero} y2={scale().zero} class="stroke-base-content/30" stroke-dasharray="4 4" />
-      <path d={areaPath(props.points, scale())} class="fill-success/25" clip-path={`url(#${id}-above)`} />
-      <path d={areaPath(props.points, scale())} class="fill-error/25" clip-path={`url(#${id}-below)`} />
-      <path d={linePath(props.points, scale())} class="fill-none stroke-base-content/70" stroke-width="1.5" />
-      <Show when={props.points.length === 1}>
-        <circle cx={scale().x(props.points[0]?.sec ?? 0)} cy={scale().y(props.points[0]?.diff ?? 0)} r="3" class="fill-base-content/70" />
-      </Show>
-      <For each={props.marks}>
-        {(mark) => (
-          <circle
-            cx={scale().x(mark.sec)}
-            cy={scale().y(diffAt(props.points, mark.sec))}
-            r="4"
-            class={mark.ally ? "fill-success stroke-base-100" : "fill-error stroke-base-100"}
-          >
-            <title>{`${formatGameTime(mark.sec)} ${mark.label}`}</title>
-          </circle>
+      <For each={minuteTicks(maxSec())}>
+        {(sec) => (
+          <>
+            <line x1={scale().x(sec)} x2={scale().x(sec)} y1={PAD_TOP} y2={HEIGHT - PAD_BOTTOM} class="stroke-base-content/5" />
+            <text x={scale().x(sec)} y={HEIGHT - 5} text-anchor="middle" class={axis}>{sec / 60}</text>
+          </>
         )}
       </For>
+      <text x={PAD_LEFT - 8} y={PAD_TOP + 4} text-anchor="end" class={axis}>{`+${String(scale().top / 1000)} k`}</text>
+      <text x={PAD_LEFT - 8} y={scale().zero + 4} text-anchor="end" class={axis}>0</text>
+      <text x={PAD_LEFT - 8} y={HEIGHT - PAD_BOTTOM + 2} text-anchor="end" class={axis}>{`−${String(scale().top / 1000)} k`}</text>
+      <line x1={PAD_LEFT} x2={props.width - PAD_RIGHT} y1={scale().zero} y2={scale().zero} class="stroke-base-content/20" stroke-dasharray="3 4" />
+      <path d={areaPath(props.points, scale())} fill={`url(#${id}-up)`} clip-path={`url(#${id}-above)`} />
+      <path d={areaPath(props.points, scale())} fill={`url(#${id}-down)`} clip-path={`url(#${id}-below)`} />
+      <path d={linePath(props.points, scale())} class="fill-none stroke-base-content" stroke-width="1.8" stroke-linejoin="round" />
+      <For each={props.marks}>
+        {(mark, index) => {
+          const cx = (): number => scale().x(mark.sec);
+          const cy = (): number => scale().y(diffAt(props.points, mark.sec));
+          const tip = (): string =>
+            mark.ally
+              ? `M${String(cx())},${String(cy() - 6)} L${String(cx() + 5.5)},${String(cy() + 3.5)} L${String(cx() - 5.5)},${String(cy() + 3.5)}Z`
+              : `M${String(cx())},${String(cy() + 6)} L${String(cx() + 5.5)},${String(cy() - 3.5)} L${String(cx() - 5.5)},${String(cy() - 3.5)}Z`;
+          return (
+            <g classList={{ "text-info": mark.ally, "text-error": !mark.ally }}>
+              <title>{`${formatGameTime(mark.sec)} ${mark.label}`}</title>
+              <line x1={cx()} x2={cx()} y1={PAD_TOP - 6} y2={cy()} class="stroke-current/35" stroke-dasharray="2 3" />
+              <path d={tip()} class="fill-current stroke-base-100" stroke-width="1.5" />
+              <text x={cx()} y={PAD_TOP - 10 - (rows()[index()] ?? 0) * 12} text-anchor="middle" class="fill-current text-[10px]">
+                {shortLabel(mark.label)}
+              </text>
+            </g>
+          );
+        }}
+      </For>
+      <For each={props.deaths}>
+        {(death) => {
+          const cx = (): number => scale().x(death.sec);
+          const y = HEIGHT - PAD_BOTTOM - 10;
+          return (
+            <g classList={{ "text-warning": death.gold >= RICH_DEATH_GOLD, "text-base-content": death.gold < RICH_DEATH_GOLD }}>
+              <title>{`${t("Mort à")} ${formatGameTime(death.sec)} ${t("avec")} ${death.gold.toLocaleString("fr-FR")} g ${t("en poche")}`}</title>
+              <path d={`M${String(cx() - 4)},${String(y)} l8,8 M${String(cx() + 4)},${String(y)} l-8,8`} class="stroke-current" stroke-width="1.6" />
+            </g>
+          );
+        }}
+      </For>
     </svg>
+  );
+}
+
+function Cross(props: { readonly tone: string }): JSX.Element {
+  return (
+    <svg width="9" height="9" aria-hidden="true" class={props.tone}>
+      <path d="M1 1l7 7M8 1 1 8" class="stroke-current" stroke-width="1.6" />
+    </svg>
+  );
+}
+
+function DeathLegend(props: { readonly deaths: readonly DeathMark[] }): JSX.Element {
+  const rich = (): readonly DeathMark[] => props.deaths.filter((death) => death.gold >= RICH_DEATH_GOLD);
+  return (
+    <div class="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11.5px]">
+      <span class="flex items-center gap-1.5">
+        <Cross tone="text-base-content" />
+        <span class="text-base-content/70">{t("Tes morts")} ({props.deaths.length})</span>
+      </span>
+      <Show when={rich().length > 0}>
+        <span class="flex items-center gap-1.5 text-warning">
+          <Cross tone="text-warning" />
+          <span class="tabular-nums">
+            {rich().length} {t("avec plus de 1 500 g en poche")} ({rich().map((death) => formatGameTime(death.sec)).join(", ")})
+          </span>
+        </span>
+      </Show>
+    </div>
+  );
+}
+
+function extreme(points: readonly GoldPoint[], sign: 1 | -1): GoldPoint | null {
+  let best: GoldPoint | null = null;
+  for (const point of points) {
+    if (point.diff * sign > (best?.diff ?? 0) * sign) {
+      best = point;
+    }
+  }
+  return best;
+}
+
+function Extreme(props: { readonly label: string; readonly point: GoldPoint | null }): JSX.Element {
+  return (
+    <Show when={props.point}>
+      {(point) => (
+        <span class="text-[12px] text-muted">
+          {props.label} <b class="font-semibold tabular-nums text-base-content">{formatGoldShort(point().diff)}</b> à{" "}
+          <span class="tabular-nums">{formatGameTime(point().sec)}</span>
+        </span>
+      )}
+    </Show>
   );
 }
 
 export function GoldCurve(props: {
   readonly points: readonly GoldPoint[];
   readonly marks: readonly CurveMark[];
+  readonly deaths: readonly DeathMark[];
 }): JSX.Element {
-  const lead = (): number => Math.max(0, ...props.points.map((p) => p.diff));
-  const deficit = (): number => Math.min(0, ...props.points.map((p) => p.diff));
+  const [width, setWidth] = createSignal(0);
+  let box: HTMLDivElement | undefined;
+  onMount(() => {
+    if (box === undefined) {
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) {
+        setWidth(Math.floor(entry.contentRect.width));
+      }
+    });
+    observer.observe(box);
+    onCleanup(() => { observer.disconnect(); });
+  });
+  const lead = (): GoldPoint | null => extreme(props.points, 1);
+  const deficit = (): GoldPoint | null => extreme(props.points, -1);
+  const summary = (): string =>
+    `${t("Courbe d'écart d'or entre les deux équipes.")} ${t("Avance max")} ${formatGoldShort(lead()?.diff ?? 0)}, ${t("retard max")} ${formatGoldShort(deficit()?.diff ?? 0)}.`;
 
   return (
-    <Show when={props.points.length > 0} fallback={<p class="text-sm text-muted">Pas de courbe d&apos;or pour cette partie.</p>}>
-      <div class="space-y-2">
-        <div class="flex gap-4 text-xs">
-          <span class="text-success">Avance max {formatGoldShort(lead())}</span>
-          <span class="text-error">Retard max {formatGoldShort(deficit())}</span>
-        </div>
-        <CurveSvg points={props.points} marks={props.marks} label={ariaSummary(lead(), deficit())} />
-        <Show when={props.marks.length > 0}>
-          <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            <For each={props.marks}>
-              {(mark) => (
-                <li class={mark.ally ? "text-success" : "text-error"}>
-                  <span class="tabular-nums">{formatGameTime(mark.sec)}</span> {mark.label}
-                </li>
-              )}
-            </For>
-          </ul>
+    <section>
+      <div class="mb-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h3 class="scio-label">{t("Écart d'or")}</h3>
+        <span class="flex-1" />
+        <Extreme label={t("Avance max")} point={lead()} />
+        <Extreme label={t("Retard max")} point={deficit()} />
+      </div>
+      <div ref={(el) => { box = el; }} class="w-full">
+        <Show when={props.points.length > 0} fallback={<p class="text-sm text-muted">{t("Pas de courbe d'or pour cette partie.")}</p>}>
+          <Show when={width() > 0}>
+            <CurveSvg width={width()} points={props.points} marks={props.marks} deaths={props.deaths} label={summary()} />
+          </Show>
+          <Show when={props.deaths.length > 0}>
+            <DeathLegend deaths={props.deaths} />
+          </Show>
         </Show>
       </div>
-    </Show>
+    </section>
   );
 }

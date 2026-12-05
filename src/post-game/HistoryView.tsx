@@ -1,90 +1,53 @@
-import { For, Show, type JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
 
-import { formatGameTime, formatMatchDate, formatModeLabel } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";
-import type { MatchRecord } from "../shared/memory-types";
-import type { AiProvider } from "../shared/types";
-import { DebriefDetail, OUTCOME_LABELS, OUTCOME_TONES } from "./DebriefView";
+import type { Segment } from "../shared/SegmentedControl";
+import type { AiProvider, EloBracket } from "../shared/types";
+import { DebriefDetail } from "./DebriefView";
+import { MatchList } from "./MatchList";
 import { PersonalStatsPanel } from "./PersonalStatsPanel";
 
-function MatchRow(props: {
-  readonly match: MatchRecord;
-  readonly active: boolean;
-  readonly onSelect: () => void;
+export type HistoryTab = "games" | "progress";
+
+export const HISTORY_TABS: readonly Segment<HistoryTab>[] = [
+  { id: "games", label: "Parties" },
+  { id: "progress", label: "Progression" },
+];
+
+export function HistoryView(props: {
+  readonly memory: Memory;
+  readonly aiProvider: AiProvider;
+  readonly elo: EloBracket;
+  readonly tab: HistoryTab;
 }): JSX.Element {
-  const kda = (): string => `${String(props.match.kills)}/${String(props.match.deaths)}/${String(props.match.assists)}`;
-
   return (
-    <button
-      type="button"
-      aria-pressed={props.active}
-      class="flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors"
-      classList={{
-        "border-frame bg-base-300": props.active,
-        "border-transparent hover:bg-base-200": !props.active,
-      }}
-      onClick={() => { props.onSelect(); }}
+    <Show
+      when={props.memory.matches().length > 0}
+      fallback={
+        <p class="scio-panel mx-auto mt-10 max-w-md px-6 py-10 text-center text-sm text-muted">
+          <b class="mb-1 block font-display text-[15px] text-base-content">{t("Aucune partie enregistrée")}</b>
+          {t("Termine une partie : son débrief et ta progression apparaîtront ici.")}
+        </p>
+      }
     >
-      <GameIcon src={championIconUrl(props.match.champion)} label={props.match.champion} size={36} round />
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-[13px] font-semibold">
-          {props.match.champion}
-          <Show when={props.match.opponent}>{(opponent) => <span class="font-normal text-muted"> vs {opponent()}</span>}</Show>
-        </span>
-        <span class="block truncate text-xs text-muted">
-          {formatModeLabel(props.match.mode)} · {formatMatchDate(props.match.endedAtMs)}
-        </span>
-      </span>
-      <span class="shrink-0 text-right tabular-nums">
-        <span class={`block text-[13px] font-semibold ${OUTCOME_TONES[props.match.outcome]}`}>{OUTCOME_LABELS[props.match.outcome]}</span>
-        <span class="block text-xs text-muted">
-          {kda()} · {props.match.creepScore} CS · {formatGameTime(props.match.durationSec)}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-export function HistoryView(props: { readonly memory: Memory; readonly aiProvider: AiProvider }): JSX.Element {
-  return (
-    <div class="space-y-3.5">
       <Show
-        when={props.memory.matches().length > 0}
+        when={props.tab === "games"}
         fallback={
-          <>
-            <p class="scio-panel px-6 py-10 text-center text-sm text-muted">
-              {t("Aucune partie enregistrée. Termine une partie : son débrief et ton historique apparaîtront ici.")}
-            </p>
+          <div class="pt-2">
             <PersonalStatsPanel stats={props.memory.stats()} />
-          </>
+          </div>
         }
       >
-        <div class="grid items-start gap-3.5 lg:grid-cols-[27rem_minmax(0,1fr)]">
-          <div class="min-w-0 space-y-3.5">
-            <section class="scio-panel space-y-1 p-2">
-              <h2 class="scio-label px-2.5 pt-1.5 pb-1">{t("Dernières parties")}</h2>
-              <For each={props.memory.matches()}>
-                {(match) => (
-                  <MatchRow
-                    match={match}
-                    active={props.memory.selected()?.record.id === match.id}
-                    onSelect={() => { void props.memory.select(match.id); }}
-                  />
-                )}
-              </For>
-            </section>
-            <PersonalStatsPanel stats={props.memory.stats()} single />
-          </div>
-          <div class="min-w-0 space-y-3.5">
+        <div class="-mt-3.5 -mr-5 -mb-3.5 -ml-7 grid h-[calc(100%+1.75rem)] grid-cols-[300px_minmax(0,1fr)] max-[999px]:grid-cols-[260px_minmax(0,1fr)]">
+          <MatchList memory={props.memory} />
+          <div class="min-h-0 overflow-y-auto">
             <Show when={props.memory.selected()}>
-              {(debrief) => <DebriefDetail debrief={debrief()} memory={props.memory} aiProvider={props.aiProvider} />}
+              {(debrief) => <DebriefDetail debrief={debrief()} memory={props.memory} aiProvider={props.aiProvider} elo={props.elo} />}
             </Show>
           </div>
         </div>
       </Show>
-    </div>
+    </Show>
   );
 }

@@ -28,6 +28,9 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           store={props.store}
           tab={shell.champSelectTab()}
           onSelectTab={(next) => { shell.setChampSelectTab(next); }}
+          historyTab={shell.historyTab()}
+          onSelectHistoryTab={(next) => { shell.setHistoryTab(next); }}
+          matchCount={shell.memory.matches().length}
           onEditLayout={() => {
             if (shell.page() !== "overlay" && !(shell.page() === "game" && shell.phase() === "inGame")) {
               shell.setPage("overlay");
@@ -43,10 +46,18 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
               updater={shell.updater}
               memory={shell.memory}
               champSelectTab={shell.champSelectTab()}
+              historyTab={shell.historyTab()}
               runePageIdx={shell.runePageIdx()}
               onSelectRunePage={(idx) => { shell.setRunePageIdx(idx); }}
               champions={shell.champions}
               onOpenPage={(next) => { shell.setPage(next); }}
+              onOpenHistory={(tab, matchId) => {
+                shell.setHistoryTab(tab);
+                if (matchId !== null) {
+                  void shell.memory.select(matchId);
+                }
+                shell.setPage("history");
+              }}
             />
           </main>
           <Toasts />

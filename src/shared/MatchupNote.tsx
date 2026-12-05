@@ -101,7 +101,13 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
 }
 
 export function MatchupNoteEditor(
-  props: NotePair & { readonly onClose?: () => void; readonly onDraft?: (draft: string) => void },
+  props: NotePair & {
+    readonly onClose?: () => void;
+    readonly onDraft?: (draft: string) => void;
+    readonly withSave?: boolean;
+    readonly rows?: number;
+    readonly extra?: () => JSX.Element;
+  },
 ): JSX.Element {
   const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
   createEffect(() => {
@@ -126,7 +132,7 @@ export function MatchupNoteEditor(
       </header>
       <textarea
         class="textarea textarea-bordered w-full text-sm"
-        rows={3}
+        rows={props.rows ?? 3}
         maxLength={MAX_NOTE_LENGTH}
         aria-label={label()}
         placeholder="Ex. All-in niveau 3, garde ton flash pour son E."
@@ -141,13 +147,26 @@ export function MatchupNoteEditor(
           }
         }}
       />
-      <Show when={note.status()}>
-        {(text) => (
-          <p class="text-xs" classList={{ "text-error": note.failed(), "text-success": !note.failed() }} role="status">
-            {text()}
-          </p>
-        )}
-      </Show>
+      <div class="flex items-center gap-3">
+        {props.extra?.()}
+        <Show when={note.status()}>
+          {(text) => (
+            <p class="text-xs" classList={{ "text-error": note.failed(), "text-success": !note.failed() }} role="status">
+              {text()}
+            </p>
+          )}
+        </Show>
+        <Show when={props.withSave === true}>
+          <button
+            type="button"
+            class="ml-auto inline-flex h-8 items-center rounded-full bg-signal px-4 text-[13px] font-bold text-signal-ink transition-[filter] hover:brightness-110 disabled:opacity-50"
+            disabled={note.loading()}
+            onClick={() => { note.save(); }}
+          >
+            {t("Enregistrer la note")}
+          </button>
+        </Show>
+      </div>
     </div>
   );
 }

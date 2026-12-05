@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::{mode_from_label, mode_from_queue_id};
 use crate::data::types::GameMap;
 use crate::live_client::non_negative_f64_to_u32;
-use crate::memory::{EogStats, HistoryGame, MatchOutcome};
+use crate::memory::{EogStats, HistoryGame, MatchOutcome, ScoreLine};
 use crate::meta::types::LaneRole;
 
 pub(super) const EOG_ENDPOINT: &str = "/lol-end-of-game/v1/eog-stats-block";
@@ -25,13 +25,33 @@ pub struct EogWire {
     queue_type: String,
     game_ended_in_early_surrender: bool,
     local_player: EogPlayer,
+    #[serde(deserialize_with = "null_default")]
     teams: Vec<EogTeam>,
+}
+
+fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct EogPlayer {
     champion_id: u32,
+    #[serde(deserialize_with = "null_default")]
+    champion_name: String,
+    #[serde(deserialize_with = "null_default")]
+    puuid: String,
+    #[serde(deserialize_with = "null_default")]
+    riot_id_game_name: String,
+    #[serde(deserialize_with = "null_default")]
+    summoner_name: String,
+    #[serde(deserialize_with = "null_default")]
+    items: Vec<u32>,
+    #[serde(deserialize_with = "null_default")]
     stats: BTreeMap<String, f64>,
 }
 
@@ -40,6 +60,41 @@ struct EogPlayer {
 struct EogTeam {
     is_player_team: bool,
     is_winning_team: bool,
+    #[serde(deserialize_with = "null_default")]
+    players: Vec<EogPlayer>,
+}
+
+impl EogPlayer {
+    fn stat(&self, key: &str) -> f64 {
+        self.stats.get(key).copied().unwrap_or(0.0)
+    }
+
+    fn line(&self, ally: bool, local: bool) -> ScoreLine {
+        let name = if self.riot_id_game_name.is_empty() {
+            self.summoner_name.clone()
+        } else {
+            self.riot_id_game_name.clone()
+        };
+        ScoreLine {
+            champion_id: self.champion_id,
+            champion: self.champion_name.clone(),
+            name,
+            ally,
+            local,
+            level: small(self.stat("LEVEL")),
+            kills: small(self.stat("CHAMPIONS_KILLED")),
+            deaths: small(self.stat("NUM_DEATHS")),
+            assists: small(self.stat("ASSISTS")),
+            creep_score: small(self.stat("MINIONS_KILLED") + self.stat("NEUTRAL_MINIONS_KILLED")),
+            damage_to_champions: non_negative_f64_to_u32(
+                self.stat("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"),
+            ),
+            damage_taken: non_negative_f64_to_u32(self.stat("TOTAL_DAMAGE_TAKEN")),
+            gold: non_negative_f64_to_u32(self.stat("GOLD_EARNED")),
+            vision_score: small(self.stat("VISION_SCORE")),
+            items: self.items.iter().copied().filter(|&id| id > 0).collect(),
+        }
+    }
 }
 
 impl EogWire {
@@ -58,6 +113,7 @@ impl EogWire {
             None if stat("LOSE") >= 1.0 => MatchOutcome::Loss,
             None => MatchOutcome::Unknown,
         };
+        let scoreboard = self.scoreboard();
         Some(EogStats {
             game_id: self.game_id,
             champion_id: self.local_player.champion_id,
@@ -71,7 +127,33 @@ impl EogWire {
                 && self.game_type == MATCHED_GAME_TYPE
                 && !self.queue_type.to_ascii_uppercase().contains("BOT")
                 && mode_from_label(&self.game_mode).is_some(),
+            scoreboard,
         })
+    }
+
+    fn scoreboard(&self) -> Vec<ScoreLine> {
+        let me = &self.local_player;
+        let by_puuid = !me.puuid.is_empty()
+            && self
+                .teams
+                .iter()
+                .any(|t| t.is_player_team && t.players.iter().any(|p| p.puuid == me.puuid));
+        let mut local_found = false;
+        let mut lines = Vec::new();
+        for team in &self.teams {
+            for player in &team.players {
+                let local = !local_found
+                    && team.is_player_team
+                    && if by_puuid {
+                        player.puuid == me.puuid
+                    } else {
+                        player.champion_id == me.champion_id
+                    };
+                local_found |= local;
+                lines.push(player.line(team.is_player_team, local));
+            }
+        }
+        lines
     }
 }
 
@@ -216,6 +298,49 @@ mod tests {
         assert_eq!((stats.kills, stats.deaths, stats.assists), (7, 2, 11));
         assert_eq!(stats.creep_score, 192);
         assert!(stats.counts);
+        assert_eq!(stats.scoreboard.len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn eog_scoreboard_lists_both_teams_and_marks_the_local_player() -> Result<(), CoreError> {
+        let body = r#"{"gameId": 5, "localPlayer": {"championId": 103, "puuid": "me"},
+            "teams": [
+              {"isPlayerTeam": false, "players": [{"championId": 238, "championName": "Zed",
+                "riotIdGameName": "Rival", "items": [3142, 0, 6692],
+                "stats": {"CHAMPIONS_KILLED": 4, "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS": 18000.0}}]},
+              {"isPlayerTeam": true, "players": [
+                {"championId": 103, "championName": "Ahri", "puuid": "other", "summonerName": "Ami"},
+                {"championId": 103, "championName": "Ahri", "puuid": "me", "riotIdGameName": "Moi",
+                 "stats": {"MINIONS_KILLED": 150, "NEUTRAL_MINIONS_KILLED": 8, "VISION_SCORE": 21}}]}]}"#;
+        let board = serde_json::from_str::<EogWire>(body)?
+            .into_stats()
+            .map_or_default(|s| s.scoreboard);
+        assert_eq!(board.len(), 3);
+        assert_eq!(
+            (board[0].ally, board[0].kills, board[0].items.clone()),
+            (false, 4, vec![3142, 6692])
+        );
+        assert_eq!(board[0].damage_to_champions, 18_000);
+        assert_eq!((board[1].name.as_str(), board[1].local), ("Ami", false));
+        let me = &board[2];
+        assert_eq!((me.name.as_str(), me.local, me.ally), ("Moi", true, true));
+        assert_eq!((me.creep_score, me.vision_score), (158, 21));
+        Ok(())
+    }
+
+    #[test]
+    fn eog_tolerates_nulls_and_finds_me_by_champion_when_puuid_misses() -> Result<(), CoreError> {
+        let body = r#"{"gameId": 6, "localPlayer": {"championId": 103, "puuid": "me", "items": null},
+            "teams": [{"isPlayerTeam": true, "players": [
+                {"championId": 64, "puuid": null, "summonerName": null, "items": null},
+                {"championId": 103, "puuid": "anonymized", "riotIdGameName": "Moi"}]}]}"#;
+        let board = serde_json::from_str::<EogWire>(body)?
+            .into_stats()
+            .map_or_default(|s| s.scoreboard);
+        assert_eq!(board.len(), 2);
+        assert!(!board[0].local);
+        assert_eq!((board[1].name.as_str(), board[1].local), ("Moi", true));
         Ok(())
     }
 
