@@ -22,10 +22,22 @@ interface PageProps {
   readonly store: ScioStore;
   readonly memory: Memory;
   readonly shell: ChampionsShell;
+  readonly onBackToHub: () => void;
 }
 
 function Notice(props: { readonly text: string }): JSX.Element {
   return <p role="status" class="px-6 py-14 text-center text-sm text-muted">{props.text}</p>;
+}
+
+function EmptyChampions(props: { readonly onManagePool: () => void }): JSX.Element {
+  return (
+    <div class="flex flex-col items-center gap-3 px-6 py-14">
+      <p role="status" class="text-center text-sm text-muted">{t("Cherche un champion pour voir ses builds et ses counters, ou ajoute tes champions à ton pool pour les retrouver ici.")}</p>
+      <button type="button" class="btn btn-sm btn-neutral border-frame" onClick={() => { props.onManagePool(); }}>
+        {t("Configurer ton pool")}
+      </button>
+    </div>
+  );
 }
 
 function ExploreError(props: { readonly message: string; readonly opponent: string | null; readonly onClearOpponent: () => void }): JSX.Element {
@@ -84,7 +96,7 @@ function useExplore(props: PageProps): { readonly result: Resource<Explored>; re
 export function ChampionsPage(props: PageProps): JSX.Element {
   const [matchupsOpen, setMatchupsOpen] = createSignal(false);
   useDefaultChampion(props);
-  onCleanup(() => { props.shell.setPoolOpen(false); });
+  onCleanup(() => { props.shell.closePool(); });
   const { result, shown } = useExplore(props);
   const state = (): ChampionsShell["state"] => props.shell.state;
   const pickChampion = (name: string): void => {
@@ -102,10 +114,10 @@ export function ChampionsPage(props: PageProps): JSX.Element {
         onPickChampion={pickChampion}
         onMode={(mode) => { state().selectMode(mode); }}
         onRole={(role) => { state().selectRole(role); }}
-        onManagePool={() => { props.shell.setPoolOpen(true); }}
+        onManagePool={() => { props.shell.openPool(); }}
       />
-      <Show when={state().champion() !== null} fallback={<Notice text={t("Cherche un champion pour voir ses builds et ses counters.")} />}>
-        <Show when={result.error === undefined} fallback={<ExploreError message={String(result.error)} opponent={state().opponent()} onClearOpponent={() => { state().pickOpponent(null); }} />}>
+      <Show when={state().champion() !== null} fallback={<EmptyChampions onManagePool={() => { props.shell.openPool(); }} />}>
+        <Show when={result.error === undefined} fallback={<ExploreError message={result.error instanceof Error ? result.error.message : String(result.error)} opponent={state().opponent()} onClearOpponent={() => { state().pickOpponent(null); }} />}>
           <Show when={shown()} fallback={<Notice text={t("Chargement de la méta…")} />}>
             {(data) => (
               <ChampionSheet
@@ -138,7 +150,7 @@ export function ChampionsPage(props: PageProps): JSX.Element {
           stats={props.memory.stats().rift}
           onImportHistory={props.memory.importHistory}
           onChange={props.shell.pool.change}
-          onClose={() => { props.shell.setPoolOpen(false); }}
+          onClose={() => { if (props.shell.closePool()) { props.onBackToHub(); } }}
         />
       </Show>
     </div>

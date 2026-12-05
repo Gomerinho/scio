@@ -97,12 +97,24 @@ export interface ChampionsShell {
   readonly state: ChampionsState;
   readonly pool: PoolDraft;
   readonly poolOpen: Accessor<boolean>;
-  readonly setPoolOpen: Setter<boolean>;
+  readonly openPool: (fromHub?: boolean) => void;
+  readonly closePool: () => boolean;
 }
 
 export function createChampionsShell(props: { readonly store: ScioStore }): ChampionsShell {
   const [poolOpen, setPoolOpen] = createSignal(false);
-  return { state: createChampionsState(), pool: createPoolDraft(props), poolOpen, setPoolOpen };
+  let backToHub = false;
+  const openPool = (fromHub = false): void => {
+    backToHub = fromHub;
+    setPoolOpen(true);
+  };
+  const closePool = (): boolean => {
+    const back = backToHub;
+    backToHub = false;
+    setPoolOpen(false);
+    return back;
+  };
+  return { state: createChampionsState(), pool: createPoolDraft(props), poolOpen, openPool, closePool };
 }
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();

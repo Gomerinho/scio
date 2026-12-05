@@ -43,6 +43,7 @@ export function HubView(props: {
             <SetupSteps
               poolSize={poolSize()}
               eloLabel={formatEloLabel(props.store.config().eloBracket)}
+              overlay={props.store.config().overlay}
               onOpenPool={props.nav.onOpenPool}
               onOpenSettings={props.nav.onOpenSettings}
               onOpenOverlay={props.nav.onOpenOverlay}

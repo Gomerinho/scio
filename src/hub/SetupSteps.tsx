@@ -1,7 +1,9 @@
 import { For, Show, type JSX } from "solid-js";
 
+import type { ModeLayout, OverlayConfig } from "../shared/config-types";
 import { Icon } from "../shared/Icon";
 import { t } from "../shared/i18n";
+import { DEFAULT_MODE_LAYOUT } from "../shared/ipc-defaults";
 
 interface Step {
   readonly title: string;
@@ -50,9 +52,23 @@ function StepCard(props: { readonly index: number; readonly step: Step; readonly
   );
 }
 
+function arranged(layout: ModeLayout): boolean {
+  const moved = DEFAULT_MODE_LAYOUT.enabledWidgets.some((widget) => {
+    const current = layout.widgets[widget];
+    const base = DEFAULT_MODE_LAYOUT.widgets[widget];
+    return current.x !== base.x || current.y !== base.y || current.width !== base.width;
+  });
+  return moved || layout.enabledWidgets.length !== DEFAULT_MODE_LAYOUT.enabledWidgets.length;
+}
+
+function overlayDone(overlay: OverlayConfig): string | null {
+  return arranged(overlay) || arranged(overlay.aram) ? `${String(overlay.enabledWidgets.length)} ${t("widgets")}` : null;
+}
+
 export function SetupSteps(props: {
   readonly poolSize: number;
   readonly eloLabel: string;
+  readonly overlay: OverlayConfig;
   readonly onOpenPool: () => void;
   readonly onOpenSettings: () => void;
   readonly onOpenOverlay: () => void;
@@ -76,7 +92,7 @@ export function SetupSteps(props: {
       title: t("Ton overlay"),
       text: t("Place les widgets sur ton écran de jeu avant ta première partie."),
       action: t("Disposer l'overlay"),
-      done: null,
+      done: overlayDone(props.overlay),
       run: props.onOpenOverlay,
     },
   ];

@@ -8,6 +8,13 @@ import type {
   OverlayVisibilityState,
 } from "../shared/types";
 
+const VISIBILITY_WORDS: Readonly<Record<OverlayVisibilityState, string>> = {
+  visible: "affiché",
+  preview: "aperçu",
+  waitingForGameFocus: "en attente",
+  hidden: "masqué",
+};
+
 const VISIBILITY_LABELS: Readonly<Record<OverlayVisibilityState, string>> = {
   visible: "Overlay affiché",
   preview: "Overlay en aperçu",
@@ -30,7 +37,7 @@ function IconToggle(props: {
       title={props.title}
       class="grid h-[34px] w-[34px] place-items-center rounded-[10px] border transition-colors"
       classList={{
-        "border-frame bg-base-300 text-base-content": props.active,
+        "border-base-content bg-base-content text-base-100": props.active,
         "border-line bg-panel text-base-content/70 hover:text-base-content": !props.active,
       }}
       onClick={() => { props.onClick(); }}
@@ -71,6 +78,7 @@ export function OverlayControls(props: {
           />
         </span>
         Overlay
+        <span class="font-medium text-muted">{VISIBILITY_WORDS[props.status.visibility]}</span>
         <kbd class="scio-kbd">{props.hotkeys.toggleOverlay}</kbd>
       </button>
       <IconToggle

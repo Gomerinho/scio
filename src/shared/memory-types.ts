@@ -130,6 +130,7 @@ export interface PersonalStats {
 
 export interface BuildPath {
   readonly items: readonly number[];
+  readonly names: readonly string[];
   readonly games: number;
   readonly wins: number;
 }

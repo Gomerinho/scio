@@ -38,7 +38,7 @@ export function PageContent(props: {
           runePageIdx={props.runePageIdx}
           onSelectRunePage={props.onSelectRunePage}
           nav={{
-            onOpenPool: () => { props.onOpenPage("champions"); props.champions.setPoolOpen(true); },
+            onOpenPool: () => { props.onOpenPage("champions"); props.champions.openPool(true); },
             onOpenSettings: () => { props.onOpenPage("settings"); },
             onOpenOverlay: () => { props.onOpenPage("overlay"); },
             onOpenChampions: () => { props.onOpenPage("champions"); },
@@ -53,6 +53,7 @@ export function PageContent(props: {
           store={props.store}
           memory={props.memory}
           shell={props.champions}
+          onBackToHub={() => { props.onOpenPage("game"); }}
         />
       </Match>
       <Match when={props.page === "history"}>

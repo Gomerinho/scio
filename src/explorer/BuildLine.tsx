@@ -60,9 +60,9 @@ function CoreItems(props: { readonly page: BuildPage }): JSX.Element {
     <div class="flex items-start gap-2">
       <For each={items()}>
         {(item) => (
-          <div class="flex w-[60px] flex-col gap-1 text-[11px] leading-tight text-base-content/70">
+          <div class="flex w-[68px] flex-col gap-1 text-[11px] leading-tight text-base-content/70">
             <ItemIcon item={item} size={40} />
-            <span class="line-clamp-2">{item.name}</span>
+            <span class="line-clamp-2" title={item.name}>{item.name}</span>
           </div>
         )}
       </For>

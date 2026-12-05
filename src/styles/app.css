@@ -112,6 +112,30 @@ html.overlay-window body {
   background: transparent;
 }
 
+@layer base {
+  button:not(:disabled),
+  [role="button"],
+  [role="tab"],
+  a[href],
+  summary,
+  select,
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :where(button, [href], input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: 2px;
+  }
+}
+
 @layer components {
   .scio-surface {
     background-color: rgb(10 11 13 / 0.8);
@@ -174,11 +198,6 @@ html.overlay-window body {
     opacity: 0;
     transform: translateY(8px);
   }
-}
-
-:where(button, [href], input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--color-base-content);
-  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

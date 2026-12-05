@@ -46,14 +46,14 @@ function BuildRow(props: { readonly champion: string; readonly builds: ChampionB
         {(best) => (
           <>
             <span class="flex flex-1 gap-[3px]">
-              <For each={best().items}>{(id) => <GameIcon src={itemIconUrl(id)} label={String(id)} size={24} />}</For>
+              <For each={best().items}>{(id, index) => <GameIcon src={itemIconUrl(id)} label={best().names[index()] ?? String(id)} size={24} />}</For>
             </span>
             <b
               class="text-[13px] tabular-nums"
               classList={{ "text-base-content": best().wins * 2 >= best().games }}
-              title={`${t("Victoires avec ce build")} : ${String(best().wins)} / ${String(best().games)}`}
+              title={`${t("Victoires avec ce build")} : ${formatWinRatio(best().wins, best().games)}`}
             >
-              {formatWinRatio(best().wins, best().games)}
+              {best().wins} V {t("sur")} {best().games}
             </b>
           </>
         )}
@@ -88,7 +88,8 @@ export function PoolBuilds(props: {
     <section class="flex min-w-0 flex-col gap-3.5">
       <Show when={judged()}>
         <div class="flex items-center gap-4 border-b border-line pb-2.5 text-[12.5px] whitespace-nowrap tabular-nums">
-          <span><span class="text-muted">{t("Plan Scio suivi")}</span> <b>{formatWinRatio(props.plan.followedWins, props.plan.followedGames)}</b></span>
+          <span class="text-muted">{t("Victoires")}</span>
+          <span><span class="text-muted">{t("plan Scio suivi")}</span> <b>{formatWinRatio(props.plan.followedWins, props.plan.followedGames)}</b></span>
           <span><span class="text-muted">{t("ignoré")}</span> <b class="text-muted">{formatWinRatio(props.plan.ignoredWins, props.plan.ignoredGames)}</b></span>
           <span class="flex-1" />
           <LinkButton label={t("Progression")} onClick={props.onOpenProgress} />

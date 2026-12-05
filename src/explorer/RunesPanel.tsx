@@ -27,7 +27,7 @@ function RuneRow(props: { readonly id: number; readonly adaptations: readonly st
     <div class="grid grid-cols-[22px_minmax(0,1fr)] items-center gap-x-2.5 py-[3px]">
       <GameIcon src={runeIconUrl(props.id)} label={runeName(props.id)} size={22} round class="bg-transparent!" />
       <div class="min-w-0 text-[12.5px] leading-tight font-medium">
-        <p class="truncate">{effect() ?? runeName(props.id)}</p>
+        <p class="truncate" title={effect() ?? runeName(props.id)}>{effect() ?? runeName(props.id)}</p>
         <Show when={detail() !== ""}>
           <p class="truncate text-[11px]" classList={{ "font-semibold text-base-content": adapted(), "font-normal text-muted": !adapted() }}>{detail()}</p>
         </Show>
