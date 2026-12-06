@@ -8,7 +8,7 @@ use scio_core::augment_vision::watch::DetectedAugments;
 use scio_core::config::{AppConfig, DataSourceMode};
 use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::types::PatchDatabase;
-use scio_core::data::{DataSyncStatus, patches_same_cycle};
+use scio_core::data::{DataSyncStatus, PatchSyncOutcome, SyncSource, patches_same_cycle};
 use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetKey};
 use scio_core::lcu::item_sets::ImportItemSetRequest;
@@ -16,15 +16,19 @@ use scio_core::meta::types::{LaneRole, MetaQuery};
 use scio_core::replay::{RecordingLocalClient, default_replays_dir};
 use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState};
 use tauri::{AppHandle, Manager};
-use tokio::time::{MissedTickBehavior, interval, sleep};
+use tokio::sync::Notify;
+use tokio::time::sleep;
 use tracing::{debug, info, warn};
 
 use crate::{
-    AppController, emit_build_choice, emit_snapshot, import_live_item_set, memory,
-    read_champ_select_import_state, window,
+    AppController, builtin_db, emit_build_choice, emit_snapshot, ensure_cached_db,
+    import_live_item_set, memory, read_champ_select_import_state, window,
 };
 
-const POLL_INTERVAL: Duration = Duration::from_secs(1);
+const ACTIVE_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const CLIENT_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(3);
+const INITIAL_SYNC_DELAY: Duration = Duration::from_secs(3);
 const ITEM_SET_RETRY_DELAY: Duration = Duration::from_secs(10);
 const PATCH_REFRESH_INTERVAL: Duration = Duration::from_hours(6);
 const LOCAL_HTTP_TIMEOUT: Duration = Duration::from_millis(900);
@@ -66,38 +70,100 @@ pub(crate) fn optional_lockfile_path(raw: &str) -> Option<PathBuf> {
     (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
 }
 
-pub(crate) fn spawn_poller(app: AppHandle) {
+const fn poll_interval_for(phase: AppPhase, has_live_override: bool) -> Duration {
+    if has_live_override {
+        return ACTIVE_POLL_INTERVAL;
+    }
+    match phase {
+        AppPhase::InGame | AppPhase::ChampSelect => ACTIVE_POLL_INTERVAL,
+        AppPhase::Client => CLIENT_POLL_INTERVAL,
+        AppPhase::Idle => IDLE_POLL_INTERVAL,
+    }
+}
+
+pub(crate) fn spawn_poller(app: AppHandle, poller_notify: Arc<Notify>) {
+    let has_live_override =
+        std::env::var("SCIO_LIVE_CLIENT_URL").is_ok_and(|raw| !raw.trim().is_empty());
     drop(tauri::async_runtime::spawn(async move {
-        let mut ticker = interval(POLL_INTERVAL);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
-            let _ = ticker.tick().await;
-            poll_once(&app).await;
+            let Some(phase) = poll_once(&app, has_live_override).await else {
+                poller_notify.notified().await;
+                continue;
+            };
+            let delay = poll_interval_for(phase, has_live_override);
+            tokio::select! {
+                () = poller_notify.notified() => {}
+                () = sleep(delay) => {}
+            }
         }
     }));
 }
 
-pub(crate) fn spawn_patch_sync_loop(app: AppHandle) {
+fn should_sync_patch_now(app: &AppHandle) -> bool {
+    if !app.webview_windows().is_empty() {
+        return true;
+    }
+    app.try_state::<AppController>().is_some_and(|controller| {
+        controller
+            .with_runtime(|rt| Ok(rt.machine.snapshot().phase != AppPhase::Idle))
+            .unwrap_or(false)
+    })
+}
+
+pub(crate) fn spawn_patch_sync_loop(app: AppHandle, sync_notify: Arc<Notify>) {
     drop(tauri::async_runtime::spawn(async move {
-        let mut ticker = interval(PATCH_REFRESH_INTERVAL);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut first_run = true;
         loop {
-            let _ = ticker.tick().await;
-            let controller = app.state::<AppController>();
-            let Ok(sync_guard) = controller.patch_sync_lock.try_lock() else {
+            if !should_sync_patch_now(&app) {
+                sync_notify.notified().await;
                 continue;
-            };
-            let res = sync_patch_locked(&controller, None).await;
+            }
+            if first_run {
+                first_run = false;
+                sleep(INITIAL_SYNC_DELAY).await;
+            }
+            let controller = app.state::<AppController>();
+            let sync_guard = controller.patch_sync_lock.lock().await;
+            let res = sync_patch_if_needed_locked(&controller).await;
             drop(sync_guard);
             match res {
-                Ok(status) => {
+                Ok(AutoSyncState::Updated(status)) => {
                     info!(patch = %status.patch, source = ?status.source, "synchronisation auto patch terminée");
-                    crate::explorer::spawn_pool_prefetch(&app);
+                    if status.source != SyncSource::OfflineCacheFallback {
+                        crate::explorer::spawn_pool_prefetch(&app);
+                    }
+                }
+                Ok(AutoSyncState::UpToDate) => crate::explorer::spawn_pool_prefetch(&app),
+                Ok(AutoSyncState::Offline) => {
+                    debug!("synchronisation auto patch ignorée hors-ligne");
                 }
                 Err(err) => warn!(%err, "synchronisation auto patch reportée"),
             }
+            sleep(PATCH_REFRESH_INTERVAL).await;
         }
     }));
+}
+
+enum AutoSyncState {
+    Updated(DataSyncStatus),
+    UpToDate,
+    Offline,
+}
+
+fn commit_patch_db(
+    controller: &AppController,
+    db: PatchDatabase,
+    status: DataSyncStatus,
+) -> Result<DataSyncStatus, String> {
+    controller
+        .with_runtime(|rt| {
+            rt.patch_db = Some(Arc::new(db));
+            rt.patch_status = Some(status.clone());
+            rt.cached_meta.clear();
+            Ok(())
+        })
+        .map_err(|err| err.to_string())?;
+    Ok(status)
 }
 
 pub(crate) async fn sync_patch_now(
@@ -110,6 +176,28 @@ pub(crate) async fn sync_patch_now(
     res
 }
 
+async fn sync_patch_if_needed_locked(controller: &AppController) -> Result<AutoSyncState, String> {
+    let loaded = controller
+        .with_runtime(|rt| Ok(rt.patch_db.as_ref().map(Arc::clone)))
+        .ok()
+        .flatten();
+    let outcome = controller
+        .sync_service
+        .sync_if_needed(None, loaded.as_deref())
+        .await
+        .map_err(|err| err.to_string())?;
+    match outcome {
+        PatchSyncOutcome::Updated(synced) => {
+            let (db, status) = *synced;
+            Ok(AutoSyncState::Updated(commit_patch_db(
+                controller, db, status,
+            )?))
+        }
+        PatchSyncOutcome::UpToDate => Ok(AutoSyncState::UpToDate),
+        PatchSyncOutcome::OfflineKeptLoaded => Ok(AutoSyncState::Offline),
+    }
+}
+
 async fn sync_patch_locked(
     controller: &AppController,
     preferred_patch: Option<&str>,
@@ -119,40 +207,64 @@ async fn sync_patch_locked(
         .sync(preferred_patch)
         .await
         .map_err(|err| err.to_string())?;
-    controller
-        .with_runtime(|rt| {
-            rt.patch_db = Some(Arc::new(db));
-            rt.patch_status = Some(status.clone());
-            rt.cached_meta.clear();
-            Ok(())
-        })
-        .map_err(|err| err.to_string())?;
-    Ok(status)
+    commit_patch_db(controller, db, status)
 }
 
-async fn poll_once(app: &AppHandle) {
+async fn run_poll_step(
+    controller: &AppController,
+    current: &AppSnapshot,
+    db: Option<&PatchDatabase>,
+    probe_live: bool,
+) -> (AppSnapshot, Option<String>) {
+    let mut coord = controller.coordinator.lock().await;
+    let next = coord.poll_next_with_live(current, db, probe_live).await;
+    let patch = coord.detected_client_patch().map(str::to_owned);
+    drop(coord);
+    (next, patch)
+}
+
+async fn poll_once(app: &AppHandle, has_live_override: bool) -> Option<AppPhase> {
     let controller = app.state::<AppController>();
-    let Ok((mode, current, active_db)) = controller.with_runtime(|rt| {
-        Ok((
-            rt.active_data_source,
-            rt.machine.snapshot().clone(),
-            Arc::clone(rt.patch_db.as_ref().unwrap_or(&rt.builtin_db)),
-        ))
-    }) else {
-        return;
-    };
+    let (mode, current, active_db) = controller
+        .with_runtime(|rt| {
+            let snap = rt.machine.snapshot();
+            let db = match (&rt.patch_db, snap.phase) {
+                (Some(loaded), _) => Some(Arc::clone(loaded)),
+                (None, AppPhase::Idle) => None,
+                (None, _) => Some(builtin_db()),
+            };
+            Ok((rt.active_data_source, snap.clone(), db))
+        })
+        .ok()?;
 
     if mode != DataSourceMode::Live {
-        return;
+        return None;
     }
 
-    let (next, client_patch) = {
-        let mut coord = controller.coordinator.lock().await;
-        let next = coord.poll_next(&current, Some(active_db.as_ref())).await;
-        let patch = coord.detected_client_patch().map(str::to_owned);
-        drop(coord);
-        (next, patch)
-    };
+    let probe_live = has_live_override
+        || current.phase == AppPhase::InGame
+        || window::win32::may_have_live_game();
+
+    let (mut next, mut client_patch) =
+        run_poll_step(&controller, &current, active_db.as_deref(), probe_live).await;
+
+    if next.phase != AppPhase::Idle && active_db.is_none() {
+        let warm_app = app.clone();
+        let loaded = tauri::async_runtime::spawn_blocking(move || {
+            let ctrl = warm_app.state::<AppController>();
+            ensure_cached_db(&ctrl)
+        })
+        .await
+        .ok()
+        .flatten();
+        if matches!(next.phase, AppPhase::ChampSelect | AppPhase::InGame) {
+            let resolved = loaded.unwrap_or_else(builtin_db);
+            (next, client_patch) =
+                run_poll_step(&controller, &current, Some(resolved.as_ref()), probe_live).await;
+        }
+    }
+
+    let next_phase = next.phase;
 
     if let Some(detected_patch) = client_patch {
         maybe_trigger_lcu_patch_sync(app, &controller, &detected_patch);
@@ -161,6 +273,7 @@ async fn poll_once(app: &AppHandle) {
     apply_and_emit_live(app, &controller, next).await;
     memory::settle_finished_match(app, &controller).await;
     maybe_auto_import_item_set(app, &controller);
+    Some(next_phase)
 }
 
 pub(crate) fn claim_auto_item_set_import(
@@ -337,6 +450,12 @@ async fn apply_and_emit_live(app: &AppHandle, controller: &AppController, mut ne
             rt.recorder.observe(mode, game);
         }
         let prev_phase = rt.machine.snapshot().phase;
+        let prev_mayhem = rt
+            .machine
+            .snapshot()
+            .game_mode
+            .and_then(scio_core::state::GameMode::augment_pool)
+            .is_some();
         let changed = apply_live_snapshot(&mut rt.machine, next)?;
         if !changed {
             return Ok(None);
@@ -347,11 +466,21 @@ async fn apply_and_emit_live(app: &AppHandle, controller: &AppController, mut ne
         } else {
             info!(from = %prev_phase, to = %snap.phase, "transition d'état détectée");
         }
-        Ok(Some((prev_phase, snap)))
+        Ok(Some((prev_phase, prev_mayhem, snap)))
     });
 
     match updated {
-        Ok(Some((prev_phase, snapshot))) => {
+        Ok(Some((prev_phase, prev_mayhem, snapshot))) => {
+            if prev_phase == AppPhase::Idle && snapshot.phase != AppPhase::Idle {
+                controller.sync_notify.notify_one();
+            }
+            let next_mayhem = snapshot
+                .game_mode
+                .and_then(scio_core::state::GameMode::augment_pool)
+                .is_some();
+            if prev_mayhem || next_mayhem {
+                controller.augment_notify.notify_one();
+            }
             reconcile_build_choice(app, controller, prev_phase, &snapshot);
             if prev_phase == AppPhase::InGame && snapshot.phase != AppPhase::InGame {
                 controller.ai_coordinator.lock().await.reset();

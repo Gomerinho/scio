@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State, WebviewWindow};
@@ -5,6 +7,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tracing::info;
 
 use crate::AppController;
+
+static AUTO_CHECK_RESULT: OnceLock<Option<UpdateInfo>> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,15 +98,25 @@ pub async fn check_for_update(
     let auto_check_enabled = controller
         .with_runtime(|rt| Ok(rt.config.auto_check_updates))
         .map_err(|err| err.to_string())?;
-    if automatic && !auto_check_enabled {
-        return Ok(None);
+    if automatic {
+        if !auto_check_enabled {
+            return Ok(None);
+        }
+        if let Some(cached) = AUTO_CHECK_RESULT.get() {
+            return Ok(cached.clone());
+        }
     }
-    let update = find_update(&app, &window, &controller).await?;
-    Ok(update.map(|update| UpdateInfo {
-        current_version: update.current_version,
-        version: update.version,
-        notes: update.body,
-    }))
+    let info = find_update(&app, &window, &controller)
+        .await?
+        .map(|update| UpdateInfo {
+            current_version: update.current_version,
+            version: update.version,
+            notes: update.body,
+        });
+    if automatic {
+        let _ = AUTO_CHECK_RESULT.set(info.clone());
+    }
+    Ok(info)
 }
 
 #[tauri::command]

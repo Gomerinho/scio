@@ -259,7 +259,10 @@ pub fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event: Short
         .ok()
         .flatten();
     if let Some(act) = action {
-        run_hotkey_action(app, act);
+        let handle = app.clone();
+        drop(tauri::async_runtime::spawn(async move {
+            run_hotkey_action(&handle, act);
+        }));
     }
 }
 

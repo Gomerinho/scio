@@ -11,7 +11,8 @@ pub mod updater;
 pub mod window;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use scio_core::error::CoreError;
@@ -46,7 +47,6 @@ use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetSync};
 use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_scio_item_sets};
 use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::memory::recorder::MatchRecorder;
-use scio_core::memory::store::MemoryStore;
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::build_fallback_meta;
 use scio_core::meta::health::{HealthStatus, MetaHealthReport};
@@ -68,7 +68,7 @@ use scio_core::state::{
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tracing::{error, info, warn};
 
 use crate::connectors::{
@@ -76,6 +76,7 @@ use crate::connectors::{
     spawn_patch_sync_loop, spawn_poller, sync_patch_now,
 };
 use crate::draft::DraftStatsCache;
+use crate::memory::MemoryState;
 use crate::window::hotkeys::{
     HotkeyAction, apply_autostart, handle_global_shortcut, sync_autostart_on_boot,
     sync_global_hotkeys,
@@ -125,6 +126,14 @@ const TRAY_QUIT_ID: &str = "tray-quit";
 const META_CACHE_CAPACITY: usize = 16;
 const META_MEMORY_TTL: Duration = Duration::from_mins(30);
 const FALLBACK_META_MEMORY_TTL: Duration = Duration::from_mins(2);
+const WORKING_SET_TRIM_DELAY: Duration = Duration::from_secs(1);
+
+static BUILTIN_DB: OnceLock<Arc<PatchDatabase>> = OnceLock::new();
+static MAIN_SUSPENDED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn builtin_db() -> Arc<PatchDatabase> {
+    Arc::clone(BUILTIN_DB.get_or_init(|| Arc::new(builtin_fallback_db())))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OverlayInputStyle {
@@ -170,6 +179,20 @@ pub(crate) struct ChampSelectBuildPin {
     pub(crate) query: MetaQuery,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowCloseState {
+    #[default]
+    Idle,
+    Destroying,
+    ReopenPending,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct WindowLifecycle {
+    pub(crate) main: WindowCloseState,
+    pub(crate) overlay: WindowCloseState,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct AppRuntime {
     pub(crate) machine: StateMachine,
@@ -177,11 +200,11 @@ pub(crate) struct AppRuntime {
     pub(crate) config: AppConfig,
     pub(crate) active_data_source: DataSourceMode,
     pub(crate) overlay: OverlayRuntimeState,
+    pub(crate) windows: WindowLifecycle,
     pub(crate) registered_hotkeys: Vec<(u32, HotkeyAction)>,
     pub(crate) config_path: PathBuf,
     pub(crate) secrets_path: PathBuf,
     pub(crate) patch_db: Option<Arc<PatchDatabase>>,
-    pub(crate) builtin_db: Arc<PatchDatabase>,
     pub(crate) patch_status: Option<DataSyncStatus>,
     pub(crate) last_lcu_patch_attempt: Option<String>,
     pub(crate) item_set_sync: ItemSetSync,
@@ -199,14 +222,23 @@ pub struct AppController {
     pub(crate) runtime: Mutex<AppRuntime>,
     pub(crate) coordinator: AsyncMutex<LiveConnectorCoordinator>,
     pub(crate) ai_coordinator: AsyncMutex<AiCoordinator>,
+    pub(crate) shared_http: ReqwestHttpClient,
     ai_http: Arc<dyn JsonHttpClient>,
     pub(crate) summary_http: Arc<dyn JsonHttpClient>,
     pub(crate) summary_lock: AsyncMutex<()>,
-    pub(crate) memory: Mutex<Option<MemoryStore>>,
+    pub(crate) memory_path: PathBuf,
+    pub(crate) memory: Mutex<MemoryState>,
     pub(crate) sync_service: DataSyncService,
     pub(crate) patch_sync_lock: AsyncMutex<()>,
     pub(crate) meta_service: MetaService,
     draft_stats: AsyncMutex<DraftStatsCache>,
+    pub(crate) overlay_notify: Arc<Notify>,
+    pub(crate) hover_notify: Arc<Notify>,
+    pub(crate) augment_notify: Arc<Notify>,
+    pub(crate) poller_notify: Arc<Notify>,
+    pub(crate) sync_notify: Arc<Notify>,
+    pub(crate) window_lock: Mutex<()>,
+    pub(crate) cached_db_loaded: Mutex<bool>,
 }
 
 impl AppController {
@@ -223,18 +255,17 @@ impl AppController {
         let active_data_source = effective_data_source(&config);
         let coordinator = build_coordinator(&config)
             .map_err(|reason| AppError::Io(std::io::Error::other(reason)))?;
+        let shared_http = ReqwestHttpClient::new(Duration::from_secs(10))?;
         let sync_http: Arc<dyn HttpClient> =
-            Arc::new(ReqwestHttpClient::new(Duration::from_secs(30))?);
+            Arc::new(shared_http.with_timeout(Duration::from_secs(30)));
         let meta_http: Arc<dyn HttpClient> =
-            Arc::new(ReqwestHttpClient::new(Duration::from_secs(10))?);
-        let ai_http: Arc<dyn JsonHttpClient> =
-            Arc::new(AiHttpClient::new(Duration::from_millis(1_600))?);
+            Arc::new(shared_http.with_timeout(Duration::from_secs(10)));
+        let ai_base = AiHttpClient::new(Duration::from_millis(1_600))?;
         let summary_http: Arc<dyn JsonHttpClient> =
-            Arc::new(AiHttpClient::new(memory::SUMMARY_HTTP_TIMEOUT)?);
-        let memory = memory::open_store(&config_path.with_file_name("memory.db"));
+            Arc::new(ai_base.with_timeout(memory::SUMMARY_HTTP_TIMEOUT));
+        let memory_path = config_path.with_file_name("memory.db");
         let sync_service = DataSyncService::new(cache_dir.clone(), sync_http)?;
         let meta_service = MetaService::new(cache_dir, meta_http);
-        let (patch_db, patch_status) = load_initial_cached_db(&sync_service);
         let mut machine = StateMachine::default();
         if active_data_source == DataSourceMode::Live {
             let _ = machine.transition_to(live_idle_snapshot())?;
@@ -246,22 +277,28 @@ impl AppController {
                 active_data_source,
                 config_path,
                 secrets_path,
-                patch_db,
-                builtin_db: Arc::new(builtin_fallback_db()),
-                patch_status,
                 _log_guard: log_guard,
                 ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(coordinator),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
-            ai_http,
+            shared_http,
+            ai_http: Arc::new(ai_base),
             summary_http,
             summary_lock: AsyncMutex::new(()),
-            memory: Mutex::new(memory),
+            memory_path,
+            memory: Mutex::new(MemoryState::Unopened),
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
             meta_service,
             draft_stats: AsyncMutex::default(),
+            overlay_notify: Arc::new(Notify::new()),
+            hover_notify: Arc::new(Notify::new()),
+            augment_notify: Arc::new(Notify::new()),
+            poller_notify: Arc::new(Notify::new()),
+            sync_notify: Arc::new(Notify::new()),
+            window_lock: Mutex::new(()),
+            cached_db_loaded: Mutex::new(false),
         })
     }
 
@@ -274,16 +311,35 @@ impl AppController {
     }
 }
 
-fn load_initial_cached_db(
-    sync_service: &DataSyncService,
-) -> (Option<Arc<PatchDatabase>>, Option<DataSyncStatus>) {
-    sync_service
-        .load_latest_cached()
-        .ok()
-        .map_or((None, None), |(cached_db, path)| {
-            let st = status_for(&cached_db, SyncSource::OfflineCacheFallback, &path);
-            (Some(Arc::new(cached_db)), Some(st))
-        })
+pub(crate) fn ensure_cached_db(controller: &AppController) -> Option<Arc<PatchDatabase>> {
+    if let Ok(Some(existing)) =
+        controller.with_runtime(|rt| Ok(rt.patch_db.as_ref().map(Arc::clone)))
+    {
+        return Some(existing);
+    }
+    let mut loaded = controller.cached_db_loaded.lock().ok()?;
+    if let Ok(Some(existing)) =
+        controller.with_runtime(|rt| Ok(rt.patch_db.as_ref().map(Arc::clone)))
+    {
+        *loaded = true;
+        return Some(existing);
+    }
+    if *loaded {
+        return None;
+    }
+    *loaded = true;
+    let (cached_db, path) = controller.sync_service.load_latest_cached().ok()?;
+    let status = status_for(&cached_db, SyncSource::OfflineCacheFallback, &path);
+    let arc_db = Arc::new(cached_db);
+    let _ = controller.with_runtime(|rt| {
+        if rt.patch_db.is_none() {
+            rt.patch_db = Some(Arc::clone(&arc_db));
+            rt.patch_status = Some(status);
+        }
+        Ok(())
+    });
+    drop(loaded);
+    Some(arc_db)
 }
 
 pub(crate) fn emit_snapshot(app: &AppHandle, snapshot: &AppSnapshot) -> Result<(), String> {
@@ -474,6 +530,9 @@ async fn apply_config_side_effects(
     }
     if mode_changed {
         controller.ai_coordinator.lock().await.reset();
+        controller.poller_notify.notify_one();
+        controller.overlay_notify.notify_one();
+        controller.augment_notify.notify_one();
         window::sync_overlay_window(app);
     }
 }
@@ -489,6 +548,9 @@ async fn set_data_source(
         .map_err(|err| err.to_string())?;
     controller.coordinator.lock().await.reset();
     controller.ai_coordinator.lock().await.reset();
+    controller.poller_notify.notify_one();
+    controller.overlay_notify.notify_one();
+    controller.augment_notify.notify_one();
     window::sync_overlay_window(&app);
     clear_build_choice(&app, &controller);
     emit_snapshot(&app, &snapshot)?;
@@ -496,7 +558,10 @@ async fn set_data_source(
 }
 
 #[tauri::command]
-fn toggle_overlay(app: AppHandle, allow_preview: Option<bool>) -> Result<OverlayStatus, String> {
+async fn toggle_overlay(
+    app: AppHandle,
+    allow_preview: Option<bool>,
+) -> Result<OverlayStatus, String> {
     window::toggle_overlay_visibility(&app, allow_preview.unwrap_or(true))
 }
 
@@ -508,7 +573,10 @@ fn get_overlay_status(controller: State<'_, AppController>) -> Result<OverlaySta
 }
 
 #[tauri::command]
-fn set_overlay_mode(app: AppHandle, mode: OverlayInteractionMode) -> Result<OverlayStatus, String> {
+async fn set_overlay_mode(
+    app: AppHandle,
+    mode: OverlayInteractionMode,
+) -> Result<OverlayStatus, String> {
     window::set_overlay_interaction_mode(&app, mode, true)
 }
 
@@ -539,6 +607,7 @@ async fn sync_patch_data(
 fn get_patch_status(
     controller: State<'_, AppController>,
 ) -> Result<Option<DataSyncStatus>, String> {
+    let _ = ensure_cached_db(&controller);
     controller
         .with_runtime(|rt| Ok(rt.patch_status.clone()))
         .map_err(|err| err.to_string())
@@ -584,7 +653,7 @@ async fn clear_ai_api_key(
 pub(crate) fn resolve_active_db(
     controller: &AppController,
 ) -> Result<(EloBracket, String, Arc<PatchDatabase>, bool), String> {
-    let (elo, mut patch, mut db, builtin, is_mock) = controller
+    let (elo, mut patch, mut db, is_mock) = controller
         .with_runtime(|rt| {
             let patch = rt
                 .patch_status
@@ -596,32 +665,23 @@ pub(crate) fn resolve_active_db(
                 rt.config.elo_bracket,
                 patch,
                 rt.patch_db.as_ref().map(Arc::clone),
-                Arc::clone(&rt.builtin_db),
                 is_mock,
             ))
         })
         .map_err(|err| err.to_string())?;
 
     if db.is_none()
-        && let Ok((cached_db, path)) = controller.sync_service.load_latest_cached()
+        && let Some(cached) = ensure_cached_db(controller)
     {
-        patch.clone_from(&cached_db.patch);
-        let status = status_for(&cached_db, SyncSource::OfflineCacheFallback, &path);
-        let arc_db = Arc::new(cached_db);
-        let _ = controller.with_runtime(|rt| {
-            if rt.patch_db.is_none() {
-                rt.patch_db = Some(Arc::clone(&arc_db));
-                rt.patch_status = Some(status);
-            }
-            Ok(())
-        });
-        db = Some(arc_db);
+        patch.clone_from(&cached.patch);
+        db = Some(cached);
     }
 
     let (resolved, local_only) = db.map_or_else(
         || {
-            patch.clone_from(&builtin.patch);
-            (builtin, true)
+            let fallback = builtin_db();
+            patch.clone_from(&fallback.patch);
+            (fallback, true)
         },
         |synced| (synced, is_mock),
     );
@@ -1411,6 +1471,8 @@ async fn mock_select_scenario(
     controller.ai_coordinator.lock().await.reset();
     clear_build_choice(&app, &controller);
     if switched_from_live {
+        controller.overlay_notify.notify_one();
+        controller.augment_notify.notify_one();
         window::sync_overlay_window(&app);
     }
     window::hotkeys::resync_flash_hotkeys(&app, prev_phase, snapshot.phase);
@@ -1469,29 +1531,178 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
         .map_err(|err| format!("copie impossible : {err}"))
 }
 
+pub(crate) fn ensure_window(
+    app: &AppHandle,
+    label: &str,
+) -> Result<tauri::WebviewWindow, tauri::Error> {
+    if let Some(existing) = app.get_webview_window(label) {
+        return Ok(existing);
+    }
+    let controller = app.try_state::<AppController>();
+    let _guard = controller.as_ref().and_then(|c| c.window_lock.lock().ok());
+    if let Some(existing) = app.get_webview_window(label) {
+        return Ok(existing);
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|cfg| cfg.label == label)
+        .ok_or(tauri::Error::WebviewNotFound)?;
+    let builder = tauri::WebviewWindowBuilder::from_config(app, config)?;
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(window::win32::WEBVIEW2_BROWSER_ARGS);
+    let created = match builder.build() {
+        Ok(win) => win,
+        Err(err) => app.get_webview_window(label).ok_or(err)?,
+    };
+    if label == "main"
+        && let Some(ctrl) = controller.as_ref()
+    {
+        ctrl.sync_notify.notify_one();
+    }
+    Ok(created)
+}
+
+fn suspend_main_webview(window: &tauri::WebviewWindow) {
+    if !MAIN_SUSPENDED.swap(true, Ordering::AcqRel) {
+        window::win32::suspend_webview(window);
+    }
+}
+
+fn resume_main_webview(window: &tauri::WebviewWindow) {
+    if MAIN_SUSPENDED.swap(false, Ordering::AcqRel) {
+        window::win32::resume_webview(window);
+    }
+}
+
+fn reveal_main(win: &tauri::WebviewWindow) {
+    resume_main_webview(win);
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+pub(crate) fn destroy_main_window(app: &AppHandle) {
+    let Some(main_win) = app.get_webview_window("main") else {
+        return;
+    };
+    let should_destroy = app
+        .try_state::<AppController>()
+        .and_then(|c| {
+            c.with_runtime(|rt| {
+                let first = rt.windows.main == WindowCloseState::Idle;
+                rt.windows.main = WindowCloseState::Destroying;
+                Ok(first)
+            })
+            .ok()
+        })
+        .unwrap_or(true);
+    if should_destroy
+        && main_win.destroy().is_err()
+        && let Some(controller) = app.try_state::<AppController>()
+    {
+        let _ = controller.with_runtime(|rt| {
+            rt.windows.main = WindowCloseState::Idle;
+            Ok(())
+        });
+    }
+}
+
 fn focus_main_window(app: &AppHandle) {
+    let deferred = app
+        .try_state::<AppController>()
+        .and_then(|c| {
+            c.with_runtime(|rt| {
+                if rt.windows.main != WindowCloseState::Idle {
+                    rt.windows.main = WindowCloseState::ReopenPending;
+                    return Ok(true);
+                }
+                Ok(false)
+            })
+            .ok()
+        })
+        .unwrap_or(false);
+    if deferred {
+        return;
+    }
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
+        reveal_main(&win);
+        return;
+    }
+    let handle = app.clone();
+    drop(tauri::async_runtime::spawn(async move {
+        match ensure_window(&handle, "main") {
+            Ok(win) => reveal_main(&win),
+            Err(err) => warn!(%err, "impossible d'ouvrir la fenêtre principale"),
+        }
+    }));
+}
+
+fn on_main_destroyed(app: &AppHandle) {
+    MAIN_SUSPENDED.store(false, Ordering::Release);
+    let reopen = app
+        .try_state::<AppController>()
+        .and_then(|c| {
+            c.with_runtime(|rt| {
+                let prev = std::mem::replace(&mut rt.windows.main, WindowCloseState::Idle);
+                Ok(prev == WindowCloseState::ReopenPending)
+            })
+            .ok()
+        })
+        .unwrap_or(false);
+    if reopen {
+        focus_main_window(app);
     }
 }
 
 fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
-    let tauri::WindowEvent::CloseRequested { api, .. } = event else {
-        return;
-    };
-    match window.label() {
-        "main" => {
-            api.prevent_close();
-            let _ = window.hide();
+    match (window.label(), event) {
+        ("main", tauri::WindowEvent::CloseRequested { .. }) => {
+            if let Some(controller) = window.app_handle().try_state::<AppController>() {
+                let _ = controller.with_runtime(|rt| {
+                    rt.windows.main = WindowCloseState::Destroying;
+                    Ok(())
+                });
+            }
         }
-        "overlay" => {
+        ("main", tauri::WindowEvent::Destroyed) => on_main_destroyed(window.app_handle()),
+        ("main", tauri::WindowEvent::Resized(size)) => {
+            if let Some(webview) = window.app_handle().get_webview_window("main") {
+                if (size.width == 0 && size.height == 0) || window.is_minimized().unwrap_or(false) {
+                    suspend_main_webview(&webview);
+                } else {
+                    resume_main_webview(&webview);
+                }
+            }
+        }
+        ("main", tauri::WindowEvent::Focused(true)) => {
+            if let Some(webview) = window.app_handle().get_webview_window("main") {
+                resume_main_webview(&webview);
+            }
+        }
+        ("overlay", tauri::WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
-            let _ = window::toggle_overlay_visibility(window.app_handle(), false);
+            let handle = window.app_handle().clone();
+            drop(tauri::async_runtime::spawn(async move {
+                let _ = window::toggle_overlay_visibility(&handle, false);
+            }));
+        }
+        ("overlay", tauri::WindowEvent::Destroyed) => {
+            window::on_overlay_destroyed(window.app_handle());
         }
         _ => {}
     }
+}
+
+fn schedule_working_set_trim(app: AppHandle) {
+    drop(tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(WORKING_SET_TRIM_DELAY).await;
+        if app.webview_windows().is_empty() {
+            window::win32::trim_process_working_set();
+        }
+    }));
 }
 
 fn handle_second_instance(app: &AppHandle, args: &[String]) {
@@ -1518,7 +1729,10 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
         .on_menu_event(|app_handle, event| match event.id.as_ref() {
             TRAY_OPEN_ID => focus_main_window(app_handle),
             TRAY_OVERLAY_ID => {
-                let _ = window::toggle_overlay_visibility(app_handle, true);
+                let handle = app_handle.clone();
+                drop(tauri::async_runtime::spawn(async move {
+                    let _ = window::toggle_overlay_visibility(&handle, true);
+                }));
             }
             TRAY_QUIT_ID => {
                 app_handle.exit(0);
@@ -1544,15 +1758,6 @@ fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
     Ok(())
 }
 
-fn create_configured_windows(app: &AppHandle) -> Result<(), tauri::Error> {
-    for window_config in &app.config().app.windows {
-        if app.get_webview_window(&window_config.label).is_none() {
-            let _ = tauri::WebviewWindowBuilder::from_config(app, window_config)?.build()?;
-        }
-    }
-    Ok(())
-}
-
 fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let app_handle = app.handle();
     let config_dir = app.path().app_config_dir()?;
@@ -1565,28 +1770,37 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let (initial_autostart, initial_hotkeys) = controller
         .with_runtime(|rt| Ok((rt.config.autostart, rt.config.hotkeys.clone())))
         .map_err(|err| std::io::Error::other(err.to_string()))?;
+    let shared_http = controller.shared_http.clone();
+    let overlay_notify = Arc::clone(&controller.overlay_notify);
+    let hover_notify = Arc::clone(&controller.hover_notify);
+    let augment_notify = Arc::clone(&controller.augment_notify);
+    let poller_notify = Arc::clone(&controller.poller_notify);
+    let sync_notify = Arc::clone(&controller.sync_notify);
     let _ = app.manage(controller);
-    if let Err(err) = icon_protocol::install(app_handle, cache_dir.clone()) {
-        warn!(%err, "protocole d'icônes indisponible");
-    }
-    create_configured_windows(app_handle)?;
-    if std::env::args().any(|arg| arg == "--minimized")
-        && let Some(main_win) = app.get_webview_window("main")
-    {
-        let _ = main_win.hide();
+    icon_protocol::install(app_handle, cache_dir.clone(), shared_http.clone());
+    let minimized = std::env::args().any(|arg| arg == "--minimized");
+    if minimized {
+        schedule_working_set_trim(app_handle.clone());
+    } else {
+        let _ = ensure_window(app_handle, "main")?;
+        let warm_handle = app_handle.clone();
+        drop(tauri::async_runtime::spawn_blocking(move || {
+            let ctrl = warm_handle.state::<AppController>();
+            let _ = ensure_cached_db(&ctrl);
+        }));
     }
     setup_tray(app_handle)?;
-    sync_autostart_on_boot(app_handle, initial_autostart);
-    let hotkey_handle = app_handle.clone();
+    let boot_handle = app_handle.clone();
     drop(tauri::async_runtime::spawn(async move {
-        if let Err(err) = sync_global_hotkeys(&hotkey_handle, &initial_hotkeys) {
+        sync_autostart_on_boot(&boot_handle, initial_autostart);
+        if let Err(err) = sync_global_hotkeys(&boot_handle, &initial_hotkeys) {
             warn!(%err, "enregistrement initial des raccourcis globaux incomplet");
         }
     }));
-    window::spawn_overlay_watcher(app_handle.clone());
-    spawn_patch_sync_loop(app_handle.clone());
-    spawn_poller(app_handle.clone());
-    augment_watcher::spawn(app_handle.clone(), cache_dir);
+    window::spawn_overlay_watcher(app_handle.clone(), overlay_notify, hover_notify);
+    spawn_patch_sync_loop(app_handle.clone(), sync_notify);
+    spawn_poller(app_handle.clone(), poller_notify);
+    augment_watcher::spawn(app_handle.clone(), cache_dir, shared_http, augment_notify);
     info!("Scio démarré");
     Ok(())
 }
@@ -1610,66 +1824,87 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
         )
 }
 
-pub fn run() {
-    let result = with_plugins(icon_protocol::register(tauri::Builder::default()))
-        .on_window_event(handle_window_event)
-        .setup(|app| setup_app(app))
-        .invoke_handler(tauri::generate_handler![
-            get_snapshot,
-            get_config,
-            save_config,
-            set_data_source,
-            toggle_overlay,
-            get_overlay_status,
-            set_overlay_mode,
-            set_overlay_hit_regions,
-            sync_patch_data,
-            get_patch_status,
-            get_secret_status,
-            save_ai_api_key,
-            clear_ai_api_key,
-            get_meta_health,
-            explorer::explore_champion,
-            get_match_decision,
-            get_overlay_preview,
-            get_build_choice,
-            set_build_choice,
-            get_ai_match_advice,
-            get_ai_augment_advice,
-            get_champ_select_bundle,
-            draft::get_draft_coach,
-            draft::import_summoner_spells,
-            search_augments,
-            get_augment_ranking,
-            evaluate_mayhem_augments,
-            list_champions,
-            get_icon_manifest,
-            get_item_card,
-            import_runes,
-            import_item_set,
-            mock_select_scenario,
-            mock_advance_time,
-            mock_simulate_back,
-            mock_toggle_combat,
-            copy_text,
-            mock_reroll_augments,
-            memory::get_latest_debrief,
-            memory::get_recent_matches,
-            memory::get_debrief,
-            memory::get_matchup_note,
-            memory::list_noted_opponents,
-            memory::save_matchup_note,
-            memory::get_personal_stats,
-            memory::get_build_review,
-            memory::import_match_history,
-            memory::summarize_debrief,
-            updater::check_for_update,
-            updater::install_update
-        ])
-        .run(tauri::generate_context!());
+fn handle_run_event(app_handle: &AppHandle, event: tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } => api.prevent_exit(),
+        tauri::RunEvent::WindowEvent {
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if app_handle.webview_windows().is_empty() => {
+            schedule_working_set_trim(app_handle.clone());
+        }
+        _ => {}
+    }
+}
 
-    if let Err(err) = result {
-        error!(%err, "erreur fatale Tauri");
+fn with_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        get_snapshot,
+        get_config,
+        save_config,
+        set_data_source,
+        toggle_overlay,
+        get_overlay_status,
+        set_overlay_mode,
+        set_overlay_hit_regions,
+        sync_patch_data,
+        get_patch_status,
+        get_secret_status,
+        save_ai_api_key,
+        clear_ai_api_key,
+        get_meta_health,
+        explorer::explore_champion,
+        get_match_decision,
+        get_overlay_preview,
+        get_build_choice,
+        set_build_choice,
+        get_ai_match_advice,
+        get_ai_augment_advice,
+        get_champ_select_bundle,
+        draft::get_draft_coach,
+        draft::import_summoner_spells,
+        search_augments,
+        get_augment_ranking,
+        evaluate_mayhem_augments,
+        list_champions,
+        get_icon_manifest,
+        get_item_card,
+        import_runes,
+        import_item_set,
+        mock_select_scenario,
+        mock_advance_time,
+        mock_simulate_back,
+        mock_toggle_combat,
+        copy_text,
+        mock_reroll_augments,
+        memory::get_latest_debrief,
+        memory::get_recent_matches,
+        memory::get_debrief,
+        memory::get_matchup_note,
+        memory::list_noted_opponents,
+        memory::save_matchup_note,
+        memory::get_personal_stats,
+        memory::get_build_review,
+        memory::import_match_history,
+        memory::summarize_debrief,
+        updater::check_for_update,
+        updater::install_update
+    ])
+}
+
+pub fn run() {
+    let result = with_commands(with_plugins(icon_protocol::register(
+        tauri::Builder::default(),
+    )))
+    .on_window_event(handle_window_event)
+    .setup(|app| setup_app(app))
+    .build(tauri::generate_context!());
+
+    match result {
+        Ok(app) => app.run(handle_run_event),
+        Err(err) => error!(%err, "erreur fatale Tauri"),
     }
 }
 
@@ -1684,17 +1919,17 @@ mod tests {
     use scio_core::config::{DataSourceMode, EloBracket};
     use scio_core::connector::LiveConnectorCoordinator;
     use scio_core::data::DataSyncService;
-    use scio_core::data::builtin::builtin_fallback_db;
     use scio_core::data::types::PatchDatabase;
     use scio_core::error::CoreError;
     use scio_core::http::{
         AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
+        ReqwestHttpClient,
     };
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;
     use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState, StateMachine};
-    use tokio::sync::Mutex as AsyncMutex;
+    use tokio::sync::{Mutex as AsyncMutex, Notify};
 
     use super::{
         AppController, AppRuntime, FALLBACK_META_MEMORY_TTL, ensure_same_live_champ_select,
@@ -1703,6 +1938,7 @@ mod tests {
     use crate::connectors::{
         claim_auto_item_set_import, claim_lcu_patch_sync, sync_lcu_patch_if_needed,
     };
+    use crate::memory::MemoryState;
 
     #[derive(Debug, Default)]
     struct CountingOfflineHttp(AtomicUsize);
@@ -1731,24 +1967,34 @@ mod tests {
         );
         let ai_http: Arc<dyn JsonHttpClient> =
             Arc::new(AiHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?);
+        let shared_http =
+            ReqwestHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?;
         let controller = AppController {
             runtime: Mutex::new(AppRuntime {
                 active_data_source: DataSourceMode::Mock,
                 config_path: PathBuf::from("config.toml"),
                 secrets_path: PathBuf::from("ai_secrets.json"),
-                builtin_db: Arc::new(builtin_fallback_db()),
                 ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
+            shared_http,
             summary_http: Arc::clone(&ai_http),
             summary_lock: AsyncMutex::new(()),
-            memory: Mutex::new(None),
+            memory_path: PathBuf::new(),
+            memory: Mutex::new(MemoryState::Unavailable),
             ai_http,
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
             meta_service: MetaService::new(dir, dyn_http),
             draft_stats: AsyncMutex::default(),
+            overlay_notify: Arc::new(Notify::new()),
+            hover_notify: Arc::new(Notify::new()),
+            augment_notify: Arc::new(Notify::new()),
+            poller_notify: Arc::new(Notify::new()),
+            sync_notify: Arc::new(Notify::new()),
+            window_lock: Mutex::new(()),
+            cached_db_loaded: Mutex::new(false),
         };
         Ok((http, controller))
     }

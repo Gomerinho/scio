@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "scio"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "scio-core",
  "serde",
@@ -3814,12 +3814,13 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "webview2-com",
  "windows",
 ]
 
 [[package]]
 name = "scio-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "flate2",
  "reqwest",

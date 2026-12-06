@@ -1,9 +1,9 @@
 import { createSignal, For, Index, Show, type JSX } from "solid-js";
 
 import { AugmentRankingPanel, createAugmentRanking, MayhemWidget } from "../overlay/MayhemWidget";
-import { OverlayView, type ItemAdvisorAiProps } from "../overlay/OverlayView";
+import { OverlayView } from "../overlay/OverlayView";
 import { SegmentedControl } from "../shared/SegmentedControl";
-import type { ScioStore } from "../shared/store";
+import { overlayAiProps, type OverlayAiProps, type ScioStore } from "../shared/store";
 import type { InGameState, MatchDecision, SkillKey, SkillRanks, SkillStep, WinRate } from "../shared/types";
 import { BuildList } from "./BuildList";
 import { ChampionColumn, EnemyBand } from "./EnemyBand";
@@ -13,7 +13,7 @@ interface InGameViewProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
   readonly matchups: readonly WinRate[];
-  readonly ai: ItemAdvisorAiProps;
+  readonly ai: OverlayAiProps;
   readonly onSelectTargetItem: (itemId: number) => void;
   readonly onSelectBuildPage: (pageId: string) => void;
   readonly onRerollAugments: () => void;
@@ -22,16 +22,6 @@ interface InGameViewProps {
 const KEYS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 const PIPS = 5;
 const ULT_PIPS = 3;
-
-export function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
-  return {
-    provider: store.config().ai.provider,
-    prefsKey: store.aiPrefsKey(),
-    envelope: store.aiMatchAdvice(),
-    loading: store.aiLoading(),
-    onRequest: () => { void store.requestAiMatchAdvice(); },
-  };
-}
 
 function ranksFromOrder(order: readonly SkillKey[], level: number): SkillRanks {
   const taken = order.slice(0, level);

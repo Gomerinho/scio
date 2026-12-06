@@ -41,6 +41,16 @@ function measureHitRegions(): readonly HitRegion[] {
   );
 }
 
+function syncSurfaceObserver(observed: Set<Element>, resizeObserver: ResizeObserver): void {
+  const current = new Set(document.querySelectorAll("[data-widget] .scio-surface"));
+  for (const el of observed) {
+    if (!current.has(el)) { resizeObserver.unobserve(el); observed.delete(el); }
+  }
+  for (const el of current) {
+    if (!observed.has(el)) { resizeObserver.observe(el); observed.add(el); }
+  }
+}
+
 function publishHitRegions(): () => void {
   let lastSent = "";
   let timer = 0;
@@ -55,11 +65,27 @@ function publishHitRegions(): () => void {
   const schedule = (): void => {
     if (timer === 0) { timer = window.setTimeout(publish, Math.max(0, MIN_MEASURE_INTERVAL_MS - (performance.now() - lastRun))); }
   };
-  const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] });
+  const observed = new Set<Element>();
+  const resizeObserver = new ResizeObserver(schedule);
+  const observer = new MutationObserver((records) => {
+    const childChanged = records.some((record) => record.type === "childList");
+    if (childChanged) { syncSurfaceObserver(observed, resizeObserver); }
+    if (childChanged || records.some((record) => record.target instanceof HTMLElement && record.target.dataset["widget"] !== undefined)) {
+      schedule();
+    }
+  });
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
+  syncSurfaceObserver(observed, resizeObserver);
   window.addEventListener("resize", schedule);
   schedule();
-  return () => { observer.disconnect(); window.removeEventListener("resize", schedule); window.clearTimeout(timer); void setOverlayHitRegions([]); };
+  return () => {
+    observer.disconnect();
+    resizeObserver.disconnect();
+    observed.clear();
+    window.removeEventListener("resize", schedule);
+    window.clearTimeout(timer);
+    void setOverlayHitRegions([]);
+  };
 }
 
 function forwardOverlayClicks(isLocked: () => boolean): () => void {

@@ -3,25 +3,26 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use scio_core::data::icon_cache::IconCache;
-use scio_core::error::CoreError;
 use scio_core::http::ReqwestHttpClient;
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime};
 
 pub const SCHEME: &str = "scio-icon";
+const PRUNE_DELAY: Duration = Duration::from_secs(30);
 
 struct IconState {
     cache: IconCache,
     http: ReqwestHttpClient,
 }
 
-pub fn install<R: Runtime>(app: &AppHandle<R>, cache_dir: PathBuf) -> Result<(), CoreError> {
+pub fn install<R: Runtime>(app: &AppHandle<R>, cache_dir: PathBuf, http: ReqwestHttpClient) {
     let cache = IconCache::new(cache_dir.join("icons"));
     let pruned = cache.clone();
-    drop(tauri::async_runtime::spawn_blocking(move || pruned.prune()));
-    let http = ReqwestHttpClient::new(Duration::from_secs(10))?;
+    drop(tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(PRUNE_DELAY).await;
+        drop(tauri::async_runtime::spawn_blocking(move || pruned.prune()));
+    }));
     let _ = app.manage(Arc::new(IconState { cache, http }));
-    Ok(())
 }
 
 fn respond(status: StatusCode, image: Option<(Vec<u8>, &'static str)>) -> Response<Vec<u8>> {

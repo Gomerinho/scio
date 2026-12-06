@@ -79,6 +79,24 @@ export function createUpdater(phase: Accessor<AppPhase>): Updater {
   return { currentVersion, available, progress, busy, message, allowed, check: async () => { await runCheck(false); }, install };
 }
 
+export interface OverlayAiProps {
+  readonly provider: AiProvider;
+  readonly prefsKey: string;
+  readonly envelope: MatchAdviceEnvelope | null;
+  readonly loading: boolean;
+  readonly onRequest: () => void;
+}
+
+export function overlayAiProps(store: ScioStore): OverlayAiProps {
+  return {
+    provider: store.config().ai.provider,
+    prefsKey: store.aiPrefsKey(),
+    envelope: store.aiMatchAdvice(),
+    loading: store.aiLoading(),
+    onRequest: () => { void store.requestAiMatchAdvice(); },
+  };
+}
+
 export interface ScioStore {
   readonly snapshot: Accessor<AppSnapshot>;
   readonly config: Accessor<AppConfig>;
@@ -196,7 +214,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
   };
 }
 
-export function createScioStore(): ScioStore {
+export function createScioStore(overlayOnly = false): ScioStore {
   const [snapshot, setSnapshot] = createSignal<AppSnapshot>(DEFAULT_SNAPSHOT);
   const [config, setConfig] = createSignal<AppConfig>(DEFAULT_CONFIG);
   const [overlayStatus, setOverlayStatus] = createSignal<OverlayStatus>(DEFAULT_OVERLAY_STATUS);
@@ -222,7 +240,7 @@ export function createScioStore(): ScioStore {
     championNames, setChampionNames, secretStatus, setSecretStatus, patchStatus, setPatchStatus,
     syncingPatch, setSyncingPatch, error, setError,
   };
-  const aiHandles = attachDerivedEffects(signals);
-  attachInitialSubscriptions(signals);
+  const aiHandles = attachDerivedEffects(signals, overlayOnly);
+  attachInitialSubscriptions(signals, overlayOnly);
   return buildStoreActions(signals, aiHandles);
 }

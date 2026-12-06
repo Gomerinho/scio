@@ -156,7 +156,7 @@ function attachDraftEffect(s: StoreSignals): void {
   });
 }
 
-export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
+export function attachDerivedEffects(s: StoreSignals, overlayOnly: boolean): DerivedEffectHandles {
   let decisionSeq = 0;
   let iconSeq = 0;
   const eloBracket = createMemo(() => s.config().eloBracket);
@@ -183,12 +183,14 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
       .catch((err: unknown) => { if (seq === decisionSeq) { s.setError(errorMessage(err)); } });
   });
 
-  attachChampSelectEffect(s);
-  attachDraftEffect(s);
+  if (!overlayOnly) {
+    attachChampSelectEffect(s);
+    attachDraftEffect(s);
+  }
   return attachAiMatchEffect(s);
 }
 
-export function attachInitialSubscriptions(s: StoreSignals): void {
+export function attachInitialSubscriptions(s: StoreSignals, overlayOnly: boolean): void {
   const onError = (err: unknown): void => { s.setError(errorMessage(err)); };
 
   onMount(() => {
@@ -209,7 +211,9 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     syncChannel(subscribeBuildChoice, fetchBuildChoice(), (choice) => { s.setBuildChoice(choice); });
     syncChannel(subscribeConfig, fetchConfig(), (cfg) => { s.setConfig(cfg); });
     syncChannel(subscribeOverlayStatus, fetchOverlayStatus(), (status) => { s.setOverlayStatus(status); });
-    hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });
+    if (!overlayOnly) {
+      hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });
+    }
     hydrate(fetchSecretStatus(), (secrets) => { s.setSecretStatus(secrets); });
     hydrate(fetchPatchStatus(), (patch) => { s.setPatchStatus(patch); });
 

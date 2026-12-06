@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
@@ -18,20 +19,38 @@ const DEBRIEF_EVENT: &str = "scio://debrief";
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) const SUMMARY_HTTP_TIMEOUT: Duration = Duration::from_secs(18);
 
+#[derive(Debug, Default)]
+pub(crate) enum MemoryState {
+    #[default]
+    Unopened,
+    Ready(MemoryStore),
+    Unavailable,
+}
+
+fn with_memory_state<T>(
+    memory: &Mutex<MemoryState>,
+    path: &Path,
+    f: impl FnOnce(&mut MemoryStore) -> Result<T, scio_core::error::CoreError>,
+) -> Result<T, String> {
+    let mut guard = memory
+        .lock()
+        .map_err(|_| String::from("mémoire locale verrouillée"))?;
+    if matches!(*guard, MemoryState::Unopened) {
+        *guard = open_store(path).map_or(MemoryState::Unavailable, MemoryState::Ready);
+    }
+    let MemoryState::Ready(store) = &mut *guard else {
+        return Err(String::from("mémoire locale indisponible (voir les logs)"));
+    };
+    let result = f(store).map_err(|err| err.to_string());
+    drop(guard);
+    result
+}
+
 fn with_store<T>(
     controller: &AppController,
     f: impl FnOnce(&mut MemoryStore) -> Result<T, scio_core::error::CoreError>,
 ) -> Result<T, String> {
-    let mut guard = controller
-        .memory
-        .lock()
-        .map_err(|_| String::from("mémoire locale verrouillée"))?;
-    let store = guard
-        .as_mut()
-        .ok_or_else(|| String::from("mémoire locale indisponible (voir les logs)"))?;
-    let result = f(store).map_err(|err| err.to_string());
-    drop(guard);
-    result
+    with_memory_state(&controller.memory, &controller.memory_path, f)
 }
 
 pub(crate) async fn settle_finished_match(app: &AppHandle, controller: &AppController) {
@@ -49,7 +68,10 @@ pub(crate) async fn settle_finished_match(app: &AppHandle, controller: &AppContr
         (post, coord.live_outcome())
     };
     let settled = controller.with_runtime(|rt| {
-        let db = Arc::clone(rt.patch_db.as_ref().unwrap_or(&rt.builtin_db));
+        let db = rt
+            .patch_db
+            .as_ref()
+            .map_or_else(crate::builtin_db, Arc::clone);
         Ok(rt
             .recorder
             .settle(&post, live, Some(db.as_ref()), now_epoch_ms()))
@@ -202,8 +224,39 @@ pub(crate) async fn summarize_debrief(
     Ok(report)
 }
 
-pub(crate) fn open_store(path: &std::path::Path) -> Option<MemoryStore> {
+fn open_store(path: &Path) -> Option<MemoryStore> {
     MemoryStore::open(path)
         .inspect_err(|err| warn!(%err, "mémoire locale indisponible"))
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::{MemoryState, with_memory_state};
+
+    #[test]
+    fn lazy_memory_opens_sqlite_on_first_use_and_stays_ready() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("scio_test_lazy_mem_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db_path = dir.join("memory.db");
+        let state = Mutex::new(MemoryState::Unopened);
+
+        assert!(!db_path.exists());
+        let saved = with_memory_state(&state, &db_path, |store| {
+            store.set_note("Ahri", "Syndra", "Garder le charme pour son E")
+        })?;
+        assert_eq!(saved, "Garder le charme pour son E");
+        assert!(db_path.is_file());
+        assert!(matches!(
+            *state.lock().map_err(|_| String::from("lock"))?,
+            MemoryState::Ready(_)
+        ));
+
+        let loaded = with_memory_state(&state, &db_path, |store| store.note("Ahri", "Syndra"))?;
+        assert_eq!(loaded, "Garder le charme pour son E");
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
 }

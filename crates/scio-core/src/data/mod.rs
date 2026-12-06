@@ -61,6 +61,13 @@ enum PatchPreference {
 }
 
 #[derive(Debug, Clone)]
+pub enum PatchSyncOutcome {
+    Updated(Box<(PatchDatabase, DataSyncStatus)>),
+    UpToDate,
+    OfflineKeptLoaded,
+}
+
+#[derive(Debug, Clone)]
 pub struct DataSyncService {
     cache_dir: PathBuf,
     http: Arc<dyn HttpClient>,
@@ -95,16 +102,41 @@ impl DataSyncService {
         &self,
         preferred_patch: Option<&str>,
     ) -> Result<(PatchDatabase, DataSyncStatus), CoreError> {
+        match self.sync_if_needed(preferred_patch, None).await? {
+            PatchSyncOutcome::Updated(synced) => Ok(*synced),
+            PatchSyncOutcome::UpToDate | PatchSyncOutcome::OfflineKeptLoaded => {
+                self.load_offline_fallback()
+            }
+        }
+    }
+
+    pub async fn sync_if_needed(
+        &self,
+        preferred_patch: Option<&str>,
+        loaded: Option<&PatchDatabase>,
+    ) -> Result<PatchSyncOutcome, CoreError> {
         let preference = parse_patch_preference(preferred_patch)?;
         let Ok(patch) = self.resolve_patch(preference).await else {
-            return self.load_offline_fallback();
+            return if loaded.is_some() {
+                Ok(PatchSyncOutcome::OfflineKeptLoaded)
+            } else {
+                self.load_offline_fallback()
+                    .map(|synced| PatchSyncOutcome::Updated(Box::new(synced)))
+            };
         };
 
         let target_cache = self.cache_path_for(&patch);
+        if let Some(current) = loaded
+            && current.patch == patch
+            && is_patch_complete_with_stats(current)
+            && is_file_fresh(&target_cache, self.cache_ttl)
+        {
+            return Ok(PatchSyncOutcome::UpToDate);
+        }
         let cached = load_cached_patch(&target_cache, self.cache_ttl);
         if let CachedPatch::Fresh(db) = cached {
             let status = status_for(&db, SyncSource::PatchCacheHit, &target_cache);
-            return Ok((db, status));
+            return Ok(PatchSyncOutcome::Updated(Box::new((db, status))));
         }
 
         let fallback_same_patch = match cached {
@@ -116,21 +148,26 @@ impl DataSyncService {
                 && let Some(prev) = fallback_same_patch.filter(|prev| prev.complete)
             {
                 let status = status_for(&prev, SyncSource::OfflineCacheFallback, &target_cache);
-                return Ok((prev, status));
+                return Ok(PatchSyncOutcome::Updated(Box::new((prev, status))));
             }
             db.save_to_file(&target_cache)?;
             if db.complete {
                 prune_stale_caches(&self.cache_dir, &patch);
             }
             let status = status_for(&db, SyncSource::RemoteSynced, &target_cache);
-            return Ok((db, status));
+            return Ok(PatchSyncOutcome::Updated(Box::new((db, status))));
         }
 
         if let Some(db) = fallback_same_patch {
             let status = status_for(&db, SyncSource::OfflineCacheFallback, &target_cache);
-            return Ok((db, status));
+            return Ok(PatchSyncOutcome::Updated(Box::new((db, status))));
         }
-        self.load_offline_fallback()
+        if loaded.is_some() {
+            Ok(PatchSyncOutcome::OfflineKeptLoaded)
+        } else {
+            self.load_offline_fallback()
+                .map(|synced| PatchSyncOutcome::Updated(Box::new(synced)))
+        }
     }
 
     pub fn load_latest_cached(&self) -> Result<(PatchDatabase, PathBuf), CoreError> {
@@ -226,6 +263,15 @@ enum CachedPatch {
     Missing,
 }
 
+fn is_patch_complete_with_stats(db: &PatchDatabase) -> bool {
+    db.complete
+        && db
+            .champions
+            .values()
+            .any(|champion| champion.base_stats != ChampionBaseStats::default())
+        && db.has_item_sheets()
+}
+
 fn load_cached_patch(path: &Path, ttl: Duration) -> CachedPatch {
     if !path.exists() {
         return CachedPatch::Missing;
@@ -233,11 +279,7 @@ fn load_cached_patch(path: &Path, ttl: Duration) -> CachedPatch {
     let Ok(db) = PatchDatabase::load_from_file(path) else {
         return CachedPatch::Missing;
     };
-    let has_base_stats = db
-        .champions
-        .values()
-        .any(|champion| champion.base_stats != ChampionBaseStats::default());
-    if db.complete && has_base_stats && db.has_item_sheets() && is_file_fresh(path, ttl) {
+    if is_patch_complete_with_stats(&db) && is_file_fresh(path, ttl) {
         CachedPatch::Fresh(db)
     } else {
         CachedPatch::StaleOrPartial(db)
@@ -555,6 +597,24 @@ mod tests {
             super::patches_same_cycle("16.23.714.2312", "16.23.1")
                 && !super::patches_same_cycle("16.24.100.1", "16.23.1")
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sync_if_needed_distinguishes_up_to_date_and_offline() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let fresh_svc = svc(dir.path(), sample_routes())?;
+        let (loaded, _) = fresh_svc.sync(None).await?;
+        assert!(matches!(
+            fresh_svc.sync_if_needed(None, Some(&loaded)).await?,
+            super::PatchSyncOutcome::UpToDate
+        ));
+
+        let offline_svc = svc(dir.path(), BTreeMap::new())?;
+        assert!(matches!(
+            offline_svc.sync_if_needed(None, Some(&loaded)).await?,
+            super::PatchSyncOutcome::OfflineKeptLoaded
+        ));
         Ok(())
     }
 }
