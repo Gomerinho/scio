@@ -26,6 +26,7 @@ const MIN_GENERIC_PICK: f32 = 0.02;
 const MAX_ALTERNATIVES: usize = 2;
 const POSITIONAL_SLOTS: usize = 2;
 const ARAM_STARTING_GOLD: u32 = 1400;
+const RIFT_STARTING_GOLD: u32 = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -604,6 +605,18 @@ fn starter_combo_score(
     let (combo, rank) = candidate;
     let (page_items, page_axes) = page;
     if combo.is_empty() {
+        return None;
+    }
+    let budget = match map {
+        GameMap::SummonersRift => RIFT_STARTING_GOLD,
+        GameMap::HowlingAbyss => ARAM_STARTING_GOLD,
+    };
+    let cost: u32 = combo
+        .iter()
+        .filter_map(|&id| db.item(id))
+        .map(|entry| entry.gold.total)
+        .sum();
+    if cost > budget {
         return None;
     }
     let first_item = page_items.first().copied();

@@ -3415,7 +3415,11 @@ fn page_starters_reject_off_build_components_and_match_each_build_family() -> Re
         },
     ];
     meta.starter_items = vec![3802, 2003];
-    meta.starter_options = vec![vec![3802, 2003], vec![2051, 2003]];
+    meta.starter_options = vec![
+        vec![1028, 1028, 1028, 1028],
+        vec![3802, 2003],
+        vec![2051, 2003],
+    ];
     let starter_ids = |pages: &[BuildPage], first: u32| -> Vec<u32> {
         pages
             .iter()
