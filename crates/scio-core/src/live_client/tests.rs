@@ -34,6 +34,25 @@ const TRANSFORM_CHAMPS: &str = "\
 20|Nunu|Nunu et Willump|T|0.2,0.78,0.02|0.5,0.5,0.5|1,1,1,0
 62|MonkeyKing|Wukong|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0";
 
+const ALIAS_ROWS: &str = "\
+Mega Gnar|GnarBig|Gnar
+Méga Gnar|GnarBig|Gnar
+Kled & Skaarl|KledRider|Kled
+Elise|EliseSpider|Elise
+Cougar Nidalee|NidaleeCougar|Nidalee
+Dragon Shyvana|ShyvanaDragon|Shyvana
+Shadow Assassin|KaynAss|Kayn
+Rhaast|KaynSlayer|Kayn
+Assassin de l'ombre|KaynAss|Kayn
+Œufnivia|AniviaEgg|Anivia
+Jayce|JayceRanged|Jayce
+Quinn|QuinnValor|Quinn
+Swain|SwainDemon|Swain
+Rek'Sai|RekSaiBurrowed|Rek'Sai
+K'Sante|KSanteAllOut|K'Sante";
+
+const LOCAL: &str = "Gomerinho#EUW";
+
 fn transform_db() -> PatchDatabase {
     let mut db = builtin_fallback_db();
     db.complete = true;
@@ -45,18 +64,12 @@ fn noop_conn() -> LiveClientConnector {
     LiveClientConnector::new(Arc::new(FakeLocalApi::default()), None)
 }
 
-fn live_player(
-    riot_id: &str,
-    team: &str,
-    position: &str,
-    champion_name: &str,
-    raw_champion_name: &str,
-) -> LivePlayer {
+fn lp(riot_id: &str, team: &str, pos: &str, disp: &str, raw: &str) -> LivePlayer {
     LivePlayer {
-        champion_name: String::from(champion_name),
-        raw_champion_name: String::from(raw_champion_name),
+        champion_name: String::from(disp),
+        raw_champion_name: String::from(raw),
         team: String::from(team),
-        position: String::from(position),
+        position: String::from(pos),
         level: 9,
         riot_id: String::from(riot_id),
         riot_id_game_name: riot_id.split('#').next().unwrap_or(riot_id).to_owned(),
@@ -65,12 +78,17 @@ fn live_player(
     }
 }
 
-fn live_payload(
-    local_riot_id: &str,
-    game_time: f64,
-    players: Vec<LivePlayer>,
-    events: Vec<LiveEvent>,
-) -> LiveAllGameData {
+fn cp(riot_id: &str, team: &str, name: &str) -> LivePlayer {
+    lp(
+        riot_id,
+        team,
+        "MIDDLE",
+        name,
+        &format!("game_character_displayname_{name}"),
+    )
+}
+
+fn payload(time: f64, players: Vec<LivePlayer>, events: Vec<LiveEvent>) -> LiveAllGameData {
     LiveAllGameData {
         active_player: LiveActivePlayer {
             champion_stats: LiveChampionStats {
@@ -80,13 +98,9 @@ fn live_payload(
             },
             current_gold: 1600.0,
             level: 9,
-            riot_id: String::from(local_riot_id),
-            riot_id_game_name: local_riot_id
-                .split('#')
-                .next()
-                .unwrap_or(local_riot_id)
-                .to_owned(),
-            summoner_name: String::from(local_riot_id),
+            riot_id: String::from(LOCAL),
+            riot_id_game_name: String::from("Gomerinho"),
+            summoner_name: String::from(LOCAL),
             full_runes: None,
             abilities: None,
         },
@@ -94,15 +108,19 @@ fn live_payload(
         events: LiveEventsEnvelope { events },
         game_data: LiveGameData {
             game_mode: String::from("CLASSIC"),
-            game_time,
+            game_time: time,
             map_number: 11,
             map_terrain: String::from("Default"),
         },
     }
 }
 
-fn expect_active(result: LivePollResult) -> Result<InGameState, CoreError> {
-    match result {
+fn norm(
+    conn: &mut LiveClientConnector,
+    data: &LiveAllGameData,
+    db: Option<&PatchDatabase>,
+) -> Result<InGameState, CoreError> {
+    match conn.normalize(data, Some(GameMode::RankedSolo), db) {
         LivePollResult::Active { state, .. } => Ok(*state),
         LivePollResult::Inactive | LivePollResult::GameEnded { .. } => {
             Err(CoreError::OfflineCacheUnavailable)
@@ -110,58 +128,56 @@ fn expect_active(result: LivePollResult) -> Result<InGameState, CoreError> {
     }
 }
 
-fn recommended_item_ids(state: &InGameState, db: &PatchDatabase) -> (u32, Vec<u32>) {
-    let query = meta_query_for_match(
+fn rec_ids(state: &InGameState, db: &PatchDatabase) -> (u32, Vec<u32>) {
+    let q = meta_query_for_match(
         state,
         GameMode::RankedSolo,
         db.patch.clone(),
         EloBracket::EmeraldPlus,
         db,
     );
-    let meta = build_fallback_meta(&query, Some(db));
-    let decision = evaluate_match(state, GameMode::RankedSolo, db, &meta);
-    let ids = decision
-        .itemization
-        .recommended_items
-        .into_iter()
-        .map(|rec| rec.item_id)
-        .collect();
-    (query.champion_id, ids)
+    let dec = evaluate_match(
+        state,
+        GameMode::RankedSolo,
+        db,
+        &build_fallback_meta(&q, Some(db)),
+    );
+    (
+        q.champion_id,
+        dec.itemization
+            .recommended_items
+            .into_iter()
+            .map(|r| r.item_id)
+            .collect(),
+    )
 }
 
-fn normalize_state(
-    conn: &mut LiveClientConnector,
-    payload: &LiveAllGameData,
-    db: Option<&PatchDatabase>,
-) -> Result<InGameState, CoreError> {
-    expect_active(conn.normalize(payload, Some(GameMode::RankedSolo), db))
+fn raw_name(s: &str) -> String {
+    if s.starts_with("SRU_") {
+        String::from(s)
+    } else {
+        format!("game_character_displayname_{s}")
+    }
 }
 
 fn viego_tick(
-    time: f64,
-    local: (&str, &str),
-    enemy_neeko: (&str, &str),
+    t: f64,
+    loc: (&str, &str),
+    neeko: (&str, &str),
     ally: (&str, &str),
 ) -> LiveAllGameData {
-    live_payload(
-        "Gomerinho#EUW",
-        time,
+    payload(
+        t,
         vec![
-            live_player("Gomerinho#EUW", "ORDER", "JUNGLE", local.0, local.1),
-            live_player("AllyTop#EUW", "ORDER", "TOP", ally.0, ally.1),
-            live_player(
-                "EnemyMid#EUW",
-                "CHAOS",
-                "MIDDLE",
-                "Ahri",
-                "game_character_displayname_Ahri",
-            ),
-            live_player(
+            lp(LOCAL, "ORDER", "JUNGLE", loc.0, &raw_name(loc.1)),
+            lp("AllyTop#EUW", "ORDER", "TOP", ally.0, &raw_name(ally.1)),
+            cp("EnemyMid#EUW", "CHAOS", "Ahri"),
+            lp(
                 "EnemySup#EUW",
                 "CHAOS",
                 "UTILITY",
-                enemy_neeko.0,
-                enemy_neeko.1,
+                neeko.0,
+                &raw_name(neeko.1),
             ),
         ],
         Vec::new(),
@@ -171,107 +187,85 @@ fn viego_tick(
 #[test]
 fn gnar_mega_gnar_sequence_keeps_champion_id_and_build_identical() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = noop_conn();
-    let tick = |time: f64, champ: &str, raw: &str| {
-        live_payload(
-            "Gomerinho#EUW",
-            time,
+    let mut conn = noop_conn();
+    let step = |c: &mut LiveClientConnector, t: f64, ch: &str, r: &str| {
+        let p = payload(
+            t,
             vec![
-                live_player("Gomerinho#EUW", "ORDER", "TOP", champ, raw),
-                live_player(
-                    "EnemyTop#EUW",
-                    "CHAOS",
-                    "TOP",
-                    "Renekton",
-                    "game_character_displayname_Renekton",
-                ),
+                lp(LOCAL, "ORDER", "TOP", ch, &raw_name(r)),
+                cp("E#1", "CHAOS", "Renekton"),
             ],
             Vec::new(),
-        )
+        );
+        norm(c, &p, Some(&db))
     };
-
-    let mini_start = normalize_state(
-        &mut connector,
-        &tick(300.0, "Gnar", "game_character_displayname_Gnar"),
-        Some(&db),
-    )?;
-    let mega_en = normalize_state(
-        &mut connector,
-        &tick(315.0, "Mega Gnar", "game_character_displayname_GnarBig"),
-        Some(&db),
-    )?;
-    let mega_fr = normalize_state(
-        &mut connector,
-        &tick(325.0, "Méga Gnar", "game_character_displayname_GnarBig"),
-        Some(&db),
-    )?;
-    let mini_end = normalize_state(
-        &mut connector,
-        &tick(340.0, "Gnar", "game_character_displayname_Gnar"),
-        Some(&db),
-    )?;
-
-    let expected_build = recommended_item_ids(&mini_start, &db);
-    assert_eq!(expected_build.0, 150);
-    for state in [&mini_start, &mega_en, &mega_fr, &mini_end] {
-        assert_eq!(state.active_champion, "Gnar");
-        assert_eq!(recommended_item_ids(state, &db), expected_build);
+    let s1 = step(&mut conn, 300.0, "Gnar", "Gnar")?;
+    let s2 = step(&mut conn, 315.0, "Mega Gnar", "GnarBig")?;
+    let s3 = step(&mut conn, 325.0, "Méga Gnar", "GnarBig")?;
+    let s4 = step(&mut conn, 340.0, "Gnar", "Gnar")?;
+    let expected = rec_ids(&s1, &db);
+    assert_eq!(expected.0, 150);
+    for st in [&s1, &s2, &s3, &s4] {
+        assert_eq!(
+            (st.active_champion.as_str(), rec_ids(st, &db)),
+            ("Gnar", expected.clone())
+        );
     }
-
-    let mut fresh = noop_conn();
-    let mid_game_mega = normalize_state(
-        &mut fresh,
-        &tick(500.0, "Méga Gnar", "game_character_displayname_GnarBig"),
-        Some(&db),
-    )?;
-    assert_eq!(mid_game_mega.active_champion, "Gnar");
-    assert_eq!(recommended_item_ids(&mid_game_mega, &db), expected_build);
+    let mid = step(&mut noop_conn(), 500.0, "Méga Gnar", "GnarBig")?;
+    assert_eq!(
+        (mid.active_champion.as_str(), rec_ids(&mid, &db)),
+        ("Gnar", expected)
+    );
     Ok(())
 }
 
 #[test]
 fn viego_possession_and_neeko_disguise_keep_locked_champions() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = noop_conn();
-
-    let base = normalize_state(
-        &mut connector,
-        &viego_tick(
+    let mut conn = noop_conn();
+    let vt = |t: f64, a: (&str, &str), b: (&str, &str), c: (&str, &str)| viego_tick(t, a, b, c);
+    let base = norm(
+        &mut conn,
+        &vt(
             400.0,
-            ("Viego", "game_character_displayname_Viego"),
-            ("Neeko", "game_character_displayname_Neeko"),
-            ("Gnar", "game_character_displayname_Gnar"),
+            ("Viego", "Viego"),
+            ("Neeko", "Neeko"),
+            ("Gnar", "Gnar"),
         ),
         Some(&db),
     )?;
-    let possessed = normalize_state(
-        &mut connector,
-        &viego_tick(
+    let poss = norm(
+        &mut conn,
+        &vt(
             410.0,
-            ("Ahri", "game_character_displayname_Ahri"),
+            ("Ahri", "Ahri"),
             ("SRU_ChaosMinionMelee", "SRU_ChaosMinionMelee"),
-            ("Mega Gnar", "game_character_displayname_GnarBig"),
+            ("Mega Gnar", "GnarBig"),
         ),
         Some(&db),
     )?;
-    let reverted = normalize_state(
-        &mut connector,
-        &viego_tick(
+    let rev = norm(
+        &mut conn,
+        &vt(
             420.0,
-            ("Viego", "game_character_displayname_Viego"),
-            ("Ahri", "game_character_displayname_Ahri"),
-            ("Gnar", "game_character_displayname_Gnar"),
+            ("Viego", "Viego"),
+            ("Ahri", "Ahri"),
+            ("Gnar", "Gnar"),
         ),
         Some(&db),
     )?;
-
-    let expected_build = recommended_item_ids(&base, &db);
-    assert_eq!(expected_build.0, 234);
-    for state in [&base, &possessed, &reverted] {
-        assert_eq!(state.active_champion, "Viego");
-        assert_eq!(recommended_item_ids(state, &db), expected_build);
-        assert_eq!(state.players[1].champion, "Gnar");
-        assert_eq!(state.players[3].champion, "Neeko");
+    let exp = rec_ids(&base, &db);
+    assert_eq!(exp.0, 234);
+    for st in [&base, &poss, &rev] {
+        assert_eq!(
+            (
+                st.active_champion.as_str(),
+                st.players[1].champion.as_str(),
+                st.players[3].champion.as_str()
+            ),
+            ("Viego", "Gnar", "Neeko")
+        );
+        assert_eq!(rec_ids(st, &db), exp);
     }
     Ok(())
 }
@@ -279,229 +273,135 @@ fn viego_possession_and_neeko_disguise_keep_locked_champions() -> Result<(), Cor
 #[test]
 fn game_end_resets_locked_champions_for_next_match() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = noop_conn();
-    let viego = live_player(
-        "Gomerinho#EUW",
-        "ORDER",
-        "JUNGLE",
-        "Viego",
-        "game_character_displayname_Viego",
-    );
-    let ahri = live_player(
-        "Gomerinho#EUW",
-        "ORDER",
-        "MIDDLE",
-        "Ahri",
-        "game_character_displayname_Ahri",
-    );
-
-    let _ = normalize_state(
-        &mut connector,
-        &live_payload("Gomerinho#EUW", 400.0, vec![viego.clone()], Vec::new()),
+    let mut conn = noop_conn();
+    let _ = norm(
+        &mut conn,
+        &payload(400.0, vec![cp(LOCAL, "ORDER", "Viego")], Vec::new()),
         Some(&db),
     )?;
-    let ended = connector.normalize(
-        &live_payload(
-            "Gomerinho#EUW",
-            1200.0,
-            vec![viego],
-            vec![LiveEvent {
-                event_name: String::from("GameEnd"),
-                event_time: 1200.0,
-                result: String::from("Win"),
-                ..LiveEvent::default()
-            }],
-        ),
+    let end = LiveEvent {
+        event_name: String::from("GameEnd"),
+        event_time: 1200.0,
+        result: String::from("Win"),
+        ..LiveEvent::default()
+    };
+    let res = conn.normalize(
+        &payload(1200.0, vec![cp(LOCAL, "ORDER", "Viego")], vec![end]),
         Some(GameMode::RankedSolo),
         Some(&db),
     );
     assert_eq!(
-        ended,
+        res,
         LivePollResult::GameEnded {
             outcome: crate::memory::MatchOutcome::Win
         }
     );
-
-    let next = normalize_state(
-        &mut connector,
-        &live_payload("Gomerinho#EUW", 60.0, vec![ahri], Vec::new()),
+    let next = norm(
+        &mut conn,
+        &payload(60.0, vec![cp(LOCAL, "ORDER", "Ahri")], Vec::new()),
         Some(&db),
     )?;
-    assert_eq!(next.active_champion, "Ahri");
-    assert_eq!(recommended_item_ids(&next, &db).0, 103);
+    assert_eq!(
+        (next.active_champion.as_str(), rec_ids(&next, &db).0),
+        ("Ahri", 103)
+    );
     Ok(())
 }
-
-const ALIAS_CASES: &[(&str, &str, &str)] = &[
-    ("Mega Gnar", "game_character_displayname_GnarBig", "Gnar"),
-    ("Méga Gnar", "game_character_displayname_GnarBig", "Gnar"),
-    (
-        "Kled & Skaarl",
-        "game_character_displayname_KledRider",
-        "Kled",
-    ),
-    ("Elise", "game_character_displayname_EliseSpider", "Elise"),
-    (
-        "Cougar Nidalee",
-        "game_character_displayname_NidaleeCougar",
-        "Nidalee",
-    ),
-    (
-        "Dragon Shyvana",
-        "game_character_displayname_ShyvanaDragon",
-        "Shyvana",
-    ),
-    (
-        "Shadow Assassin",
-        "game_character_displayname_KaynAss",
-        "Kayn",
-    ),
-    ("Rhaast", "game_character_displayname_KaynSlayer", "Kayn"),
-    (
-        "Assassin de l'ombre",
-        "game_character_displayname_KaynAss",
-        "Kayn",
-    ),
-    ("Œufnivia", "game_character_displayname_AniviaEgg", "Anivia"),
-    ("Jayce", "game_character_displayname_JayceRanged", "Jayce"),
-    ("Quinn", "game_character_displayname_QuinnValor", "Quinn"),
-    ("Swain", "game_character_displayname_SwainDemon", "Swain"),
-    (
-        "Rek'Sai",
-        "game_character_displayname_RekSaiBurrowed",
-        "Rek'Sai",
-    ),
-    (
-        "K'Sante",
-        "game_character_displayname_KSanteAllOut",
-        "K'Sante",
-    ),
-];
 
 #[test]
 fn known_transform_aliases_resolve_with_and_without_database() -> Result<(), CoreError> {
     let db = transform_db();
-    for &(display, raw, expected) in ALIAS_CASES {
+    for line in ALIAS_ROWS.lines() {
+        let mut p = line.split('|');
+        let (disp, suffix, exp) = (
+            p.next().unwrap_or(""),
+            p.next().unwrap_or(""),
+            p.next().unwrap_or(""),
+        );
+        let raw = raw_name(suffix);
         assert_eq!(
-            db.champion_by_name(display).map(|c| c.name.as_str()),
-            Some(expected)
+            db.champion_by_name(disp).map(|c| c.name.as_str()),
+            Some(exp)
         );
         assert_eq!(
-            db.champion_by_name(raw).map(|c| c.name.as_str()),
-            Some(expected)
+            db.champion_by_name(&raw).map(|c| c.name.as_str()),
+            Some(exp)
         );
-        let mut offline_conn = noop_conn();
-        let payload = live_payload(
-            "Gomerinho#EUW",
-            300.0,
-            vec![live_player("Gomerinho#EUW", "ORDER", "TOP", display, raw)],
-            Vec::new(),
-        );
-        let state = normalize_state(&mut offline_conn, &payload, None)?;
-        assert_eq!(state.active_champion, expected);
+        let st = norm(
+            &mut noop_conn(),
+            &payload(
+                300.0,
+                vec![lp(LOCAL, "ORDER", "TOP", disp, &raw)],
+                Vec::new(),
+            ),
+            None,
+        )?;
+        assert_eq!(st.active_champion, exp);
     }
     Ok(())
 }
 
-fn champ_player(riot_id: &str, team: &str, name: &str) -> LivePlayer {
-    live_player(
-        riot_id,
-        team,
-        "MIDDLE",
-        name,
-        &format!("game_character_displayname_{name}"),
-    )
-}
-
-fn run_with_hint(
-    hint: &str,
-    time: f64,
-    players: Vec<LivePlayer>,
-    db: &PatchDatabase,
-) -> Result<String, CoreError> {
-    let mut conn = noop_conn();
-    conn.set_champ_select_champion(Some(String::from(hint)));
-    let payload = live_payload("Gomerinho#EUW", time, players, Vec::new());
-    Ok(normalize_state(&mut conn, &payload, Some(db))?.active_champion)
-}
-
 #[test]
-fn champ_select_hint_protects_first_poll_without_blocking_last_second_trade()
--> Result<(), CoreError> {
-    let db = transform_db();
-    let offline_db = builtin_fallback_db();
-
-    let viego_players = vec![
-        champ_player("Gomerinho#EUW", "ORDER", "Ahri"),
-        champ_player("EnemyMid#EUW", "CHAOS", "Ahri"),
-    ];
-    assert_eq!(run_with_hint("Viego", 520.0, viego_players, &db)?, "Viego");
-
-    let minion = live_player(
-        "Gomerinho#EUW",
+fn champ_select_hint_and_unknown_first_tick_behave_safely() -> Result<(), CoreError> {
+    let (db, off) = (transform_db(), builtin_fallback_db());
+    let run =
+        |hint: &str, t: f64, ps: Vec<LivePlayer>, d: &PatchDatabase| -> Result<String, CoreError> {
+            let mut c = noop_conn();
+            c.set_champ_select_champion(Some(String::from(hint)));
+            Ok(norm(&mut c, &payload(t, ps, Vec::new()), Some(d))?.active_champion)
+        };
+    let minion = lp(
+        LOCAL,
         "ORDER",
         "MIDDLE",
         "SRU_OrderMinionMelee",
         "SRU_OrderMinionMelee",
     );
-    assert_eq!(run_with_hint("Neeko", 180.0, vec![minion], &db)?, "Neeko");
-
-    let traded = vec![
-        champ_player("Gomerinho#EUW", "ORDER", "Syndra"),
-        champ_player("AllySup#EUW", "ORDER", "Ahri"),
-    ];
-    assert_eq!(run_with_hint("Ahri", 15.0, traded, &db)?, "Syndra");
-
-    let offline_trade = vec![champ_player("Gomerinho#EUW", "ORDER", "Darius")];
     assert_eq!(
-        run_with_hint("Ahri", 15.0, offline_trade, &offline_db)?,
+        run(
+            "Viego",
+            520.0,
+            vec![cp(LOCAL, "ORDER", "Ahri"), cp("E#1", "CHAOS", "Ahri")],
+            &db
+        )?,
+        "Viego"
+    );
+    assert_eq!(run("Neeko", 180.0, vec![minion.clone()], &db)?, "Neeko");
+    assert_eq!(
+        run(
+            "Ahri",
+            15.0,
+            vec![cp(LOCAL, "ORDER", "Syndra"), cp("A#1", "ORDER", "Ahri")],
+            &db
+        )?,
+        "Syndra"
+    );
+    assert_eq!(
+        run("Ahri", 15.0, vec![cp(LOCAL, "ORDER", "Darius")], &off)?,
         "Darius"
     );
-    Ok(())
-}
 
-#[test]
-fn unknown_entity_on_first_tick_waits_for_real_champion_before_locking() -> Result<(), CoreError> {
-    let db = transform_db();
     let mut conn = noop_conn();
-    let tick = |time: f64, champ: &str, raw: &str| {
-        live_payload(
-            "Gomerinho#EUW",
-            time,
-            vec![live_player("Gomerinho#EUW", "ORDER", "MIDDLE", champ, raw)],
-            Vec::new(),
-        )
+    let mut step = |t: f64, p: LivePlayer| -> Result<String, CoreError> {
+        Ok(norm(&mut conn, &payload(t, vec![p], Vec::new()), Some(&db))?.active_champion)
     };
-
-    let disguised = normalize_state(
-        &mut conn,
-        &tick(180.0, "SRU_OrderMinionMelee", "SRU_OrderMinionMelee"),
-        Some(&db),
-    )?;
-    assert_eq!(disguised.active_champion, "SRU_OrderMinionMelee");
-
-    let revealed = normalize_state(
-        &mut conn,
-        &tick(185.0, "Neeko", "game_character_displayname_Neeko"),
-        Some(&db),
-    )?;
-    let copied = normalize_state(
-        &mut conn,
-        &tick(200.0, "Ahri", "game_character_displayname_Ahri"),
-        Some(&db),
-    )?;
-    assert_eq!(revealed.active_champion, "Neeko");
-    assert_eq!(copied.active_champion, "Neeko");
+    assert_eq!(step(180.0, minion)?, "SRU_OrderMinionMelee");
+    assert_eq!(step(185.0, cp(LOCAL, "ORDER", "Neeko"))?, "Neeko");
+    assert_eq!(step(200.0, cp(LOCAL, "ORDER", "Ahri"))?, "Neeko");
     Ok(())
 }
 
-fn spike_tick(time: f64, enemy_level: u8, enemy_items: &[u32]) -> LiveAllGameData {
-    let mut ally = live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri");
-    let mut enemy = live_player("Foe#EUW", "CHAOS", "MIDDLE", "Zed", "Zed");
-    ally.level = enemy_level;
-    enemy.level = enemy_level;
-    for player in [&mut ally, &mut enemy] {
-        player.items = enemy_items
+fn spikes_at(
+    conn: &mut LiveClientConnector,
+    db: &PatchDatabase,
+    tick: (f64, u8, &[u32]),
+) -> Result<Vec<(u32, Option<EnemySpikeEffect>)>, CoreError> {
+    let (mut ally, mut enemy) = (cp(LOCAL, "ORDER", "Ahri"), cp("Foe#EUW", "CHAOS", "Zed"));
+    ally.level = tick.1;
+    enemy.level = tick.1;
+    for pl in [&mut ally, &mut enemy] {
+        pl.items = tick
+            .2
             .iter()
             .zip(0..)
             .map(|(&item_id, slot)| LiveItem {
@@ -512,122 +412,92 @@ fn spike_tick(time: f64, enemy_level: u8, enemy_items: &[u32]) -> LiveAllGameDat
             })
             .collect();
     }
-    live_payload("Gomerinho#EUW", time, vec![ally, enemy], Vec::new())
-}
-
-fn spikes_at(
-    conn: &mut LiveClientConnector,
-    db: &PatchDatabase,
-    tick: (f64, u8, &[u32]),
-) -> Result<Vec<EnemySpike>, CoreError> {
-    let payload = spike_tick(tick.0, tick.1, tick.2);
-    let state = normalize_state(conn, &payload, Some(db))?;
-    Ok(state.spike_alerts.into_iter().map(|a| a.spike).collect())
-}
-
-fn spike_effects(spikes: Vec<EnemySpike>) -> Vec<(Option<u32>, Option<EnemySpikeEffect>)> {
-    spikes
+    let st = norm(
+        conn,
+        &payload(tick.0, vec![ally, enemy], Vec::new()),
+        Some(db),
+    )?;
+    Ok(st
+        .spike_alerts
         .into_iter()
-        .map(|spike| match spike {
-            EnemySpike::Level { level } => (Some(u32::from(level)), None),
+        .map(|a| match a.spike {
+            EnemySpike::Level { level } => (u32::from(level), None),
             EnemySpike::Item {
                 item_id, effect, ..
-            } => (Some(item_id), Some(effect)),
+            } => (item_id, Some(effect)),
         })
-        .collect()
+        .collect())
 }
 
 #[test]
-fn enemy_spikes_alert_once_then_expire_and_ignore_allies() -> Result<(), CoreError> {
+fn enemy_spikes_alert_once_distinguish_utility_and_reset_on_new_game() -> Result<(), CoreError> {
+    use EnemySpikeEffect as Fx;
     let db = builtin_fallback_db();
-    let mut conn = noop_conn();
-    assert_eq!(spikes_at(&mut conn, &db, (100.0, 5, &[]))?.len(), 0);
+    let mut c1 = noop_conn();
+    assert_eq!(spikes_at(&mut c1, &db, (100.0, 5, &[]))?, []);
+    assert_eq!(spikes_at(&mut c1, &db, (101.0, 6, &[]))?, [(6, None)]);
     assert_eq!(
-        spike_effects(spikes_at(&mut conn, &db, (101.0, 6, &[]))?),
-        vec![(Some(6), None)]
+        spikes_at(&mut c1, &db, (102.0, 6, &[3157]))?,
+        [(3157, Some(Fx::Stasis)), (6, None)]
     );
-    assert_eq!(
-        spike_effects(spikes_at(&mut conn, &db, (102.0, 6, &[3157]))?),
-        vec![
-            (Some(3157), Some(EnemySpikeEffect::Stasis)),
-            (Some(6), None)
-        ]
-    );
-    assert_eq!(spikes_at(&mut conn, &db, (105.0, 6, &[3157]))?.len(), 0);
-    assert_eq!(spikes_at(&mut conn, &db, (106.0, 6, &[]))?.len(), 0);
-    assert_eq!(spikes_at(&mut conn, &db, (107.0, 6, &[3157]))?.len(), 0);
-    Ok(())
-}
+    assert_eq!(spikes_at(&mut c1, &db, (105.0, 6, &[3157]))?, []);
+    assert_eq!(spikes_at(&mut c1, &db, (106.0, 6, &[]))?, []);
+    assert_eq!(spikes_at(&mut c1, &db, (107.0, 6, &[3157]))?, []);
 
-#[test]
-fn enemy_item_spikes_distinguish_utility_from_plain_legendaries() -> Result<(), CoreError> {
-    let db = builtin_fallback_db();
-    let mut conn = noop_conn();
-    assert_eq!(spikes_at(&mut conn, &db, (200.0, 9, &[]))?.len(), 0);
+    let mut c2 = noop_conn();
+    assert_eq!(spikes_at(&mut c2, &db, (200.0, 9, &[]))?, []);
     assert_eq!(
-        spike_effects(spikes_at(&mut conn, &db, (201.0, 9, &[3031]))?),
-        vec![(Some(3031), Some(EnemySpikeEffect::Legendary))]
+        spikes_at(&mut c2, &db, (201.0, 9, &[3031]))?,
+        [(3031, Some(Fx::Legendary))]
     );
     assert_eq!(
-        spike_effects(spikes_at(&mut conn, &db, (205.0, 9, &[3031, 3123]))?),
-        vec![(Some(3123), Some(EnemySpikeEffect::AntiHeal))]
+        spikes_at(&mut c2, &db, (205.0, 9, &[3031, 3123]))?,
+        [(3123, Some(Fx::AntiHeal))]
     );
     assert_eq!(
-        spike_effects(spikes_at(&mut conn, &db, (209.0, 9, &[3031, 3123, 3033]))?),
-        vec![(Some(3033), Some(EnemySpikeEffect::Legendary))]
+        spikes_at(&mut c2, &db, (209.0, 9, &[3031, 3123, 3033]))?,
+        [(3033, Some(Fx::Legendary))]
     );
     assert_eq!(
-        spike_effects(spikes_at(
-            &mut conn,
-            &db,
-            (213.0, 9, &[3031, 3123, 3033, 3140])
-        )?),
-        vec![(Some(3140), Some(EnemySpikeEffect::Cleanse))]
+        spikes_at(&mut c2, &db, (213.0, 9, &[3031, 3123, 3033, 3140]))?,
+        [(3140, Some(Fx::Cleanse))]
+    );
+
+    let mut c3 = noop_conn();
+    let _ = spikes_at(&mut c3, &db, (500.0, 5, &[]))?;
+    assert_eq!(
+        (
+            spikes_at(&mut c3, &db, (501.0, 6, &[]))?.len(),
+            spikes_at(&mut c3, &db, (10.0, 6, &[]))?.len()
+        ),
+        (1, 0)
     );
     Ok(())
-}
-
-#[test]
-fn enemy_spikes_restart_from_a_baseline_when_a_new_game_begins() -> Result<(), CoreError> {
-    let db = builtin_fallback_db();
-    let mut conn = noop_conn();
-    let _ = spikes_at(&mut conn, &db, (500.0, 5, &[]))?;
-    assert_eq!(spikes_at(&mut conn, &db, (501.0, 6, &[]))?.len(), 1);
-    assert_eq!(spikes_at(&mut conn, &db, (10.0, 6, &[]))?.len(), 0);
-    Ok(())
-}
-
-fn timer_events(events: &[(&str, f64, &str, &str)]) -> Vec<LiveEvent> {
-    events
-        .iter()
-        .map(|&(name, time, killer, target)| {
-            let mut event = LiveEvent {
-                event_name: String::from(name),
-                event_time: time,
-                killer_name: String::from(killer),
-                ..LiveEvent::default()
-            };
-            match name {
-                "InhibKilled" => event.inhib_killed = String::from(target),
-                "InhibRespawned" => event.inhib_respawned = String::from(target),
-                _ => event.dragon_type = String::from(target),
-            }
-            event
-        })
-        .collect()
 }
 
 fn timers_at(
     time: f64,
     events: &[(&str, f64, &str, &str)],
 ) -> Result<Vec<(ActiveTimerKind, String, bool, u32)>, CoreError> {
-    let players = vec![
-        live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri"),
-        live_player("Foe#EUW", "CHAOS", "MIDDLE", "Zed", "Zed"),
-    ];
-    let payload = live_payload("Gomerinho#EUW", time, players, timer_events(events));
-    let mut conn = noop_conn();
-    Ok(normalize_state(&mut conn, &payload, None)?
+    let evs = events
+        .iter()
+        .map(|&(name, t, killer, target)| {
+            let mut ev = LiveEvent {
+                event_name: String::from(name),
+                event_time: t,
+                killer_name: String::from(killer),
+                ..LiveEvent::default()
+            };
+            match name {
+                "InhibKilled" => ev.inhib_killed = String::from(target),
+                "InhibRespawned" => ev.inhib_respawned = String::from(target),
+                _ => ev.dragon_type = String::from(target),
+            }
+            ev
+        })
+        .collect();
+    let ps = vec![cp(LOCAL, "ORDER", "Ahri"), cp("Foe#EUW", "CHAOS", "Zed")];
+    Ok(norm(&mut noop_conn(), &payload(time, ps, evs), None)?
         .active_timers
         .into_iter()
         .map(|t| (t.kind, t.label, t.favors_ally, t.seconds_remaining))
@@ -635,154 +505,127 @@ fn timers_at(
 }
 
 #[test]
-fn inhibitor_timers_track_respawn_and_owner_side() -> Result<(), CoreError> {
-    let kills = [
-        ("InhibKilled", 400.0, "Gomerinho#EUW", "Barracks_T2_L1"),
+fn inhibitor_baron_and_elder_timers_track_owner_and_expiry() -> Result<(), CoreError> {
+    use ActiveTimerKind as K;
+    let tk = |k: K, l: &str, a: bool, s: u32| (k, String::from(l), a, s);
+    let inhibs = [
+        ("InhibKilled", 400.0, LOCAL, "Barracks_T2_L1"),
         ("InhibKilled", 450.0, "Foe#EUW", "Barracks_T1_C1"),
         ("InhibKilled", 460.0, "Foe#EUW", "Barracks_T9_R1"),
     ];
     assert_eq!(
-        timers_at(500.0, &kills)?,
+        timers_at(500.0, &inhibs)?,
         vec![
-            (
-                ActiveTimerKind::Inhibitor,
-                String::from("Inhib top"),
-                true,
-                200
-            ),
-            (
-                ActiveTimerKind::Inhibitor,
-                String::from("Inhib mid"),
-                false,
-                250
-            ),
-            (
-                ActiveTimerKind::Inhibitor,
-                String::from("Inhib bot"),
-                false,
-                260
-            ),
+            tk(K::Inhibitor, "Inhib top", true, 200),
+            tk(K::Inhibitor, "Inhib mid", false, 250),
+            tk(K::Inhibitor, "Inhib bot", false, 260),
         ]
     );
-    let mut with_respawn = kills.to_vec();
-    with_respawn.push(("InhibRespawned", 480.0, "", "Barracks_T2_L1"));
-    assert_eq!(timers_at(500.0, &with_respawn)?.len(), 2);
-    assert_eq!(timers_at(701.0, &kills)?.len(), 2);
-    assert_eq!(timers_at(761.0, &kills)?.len(), 0);
-    Ok(())
-}
+    let mut resp = inhibs.to_vec();
+    resp.push(("InhibRespawned", 480.0, "", "Barracks_T2_L1"));
+    assert_eq!(
+        (
+            timers_at(500.0, &resp)?.len(),
+            timers_at(701.0, &inhibs)?.len(),
+            timers_at(761.0, &inhibs)?.len()
+        ),
+        (2, 2, 0)
+    );
 
-#[test]
-fn baron_and_elder_buffs_count_down_for_the_killing_team() -> Result<(), CoreError> {
-    let kills = [
+    let buffs = [
         ("BaronKill", 1300.0, "Foe#EUW", ""),
-        ("DragonKill", 1400.0, "Gomerinho#EUW", "Elder"),
+        ("DragonKill", 1400.0, LOCAL, "Elder"),
     ];
     assert_eq!(
-        timers_at(1450.0, &kills)?,
+        timers_at(1450.0, &buffs)?,
         vec![
-            (ActiveTimerKind::Baron, String::from("Baron"), false, 30),
-            (
-                ActiveTimerKind::Elder,
-                String::from("Dragon ancestral"),
-                true,
-                100
-            ),
+            tk(K::Baron, "Baron", false, 30),
+            tk(K::Elder, "Dragon ancestral", true, 100)
         ]
     );
-    assert_eq!(timers_at(1551.0, &kills)?.len(), 0);
-    let unknown = [("BaronKill", 1300.0, "Minion", "")];
-    assert_eq!(timers_at(1350.0, &unknown)?.len(), 0);
+    assert_eq!(
+        (
+            timers_at(1551.0, &buffs)?.len(),
+            timers_at(1350.0, &[("BaronKill", 1300.0, "Minion", "")])?.len()
+        ),
+        (0, 0)
+    );
     Ok(())
 }
 
 #[test]
-fn skill_ranks_need_all_four_abilities_in_the_live_payload() -> Result<(), CoreError> {
-    let payload = |abilities: &str| {
-        format!(
-            r#"{{"activePlayer":{{"abilities":{abilities},"level":4,"riotId":"A#1"}},
-            "allPlayers":[{{"championName":"Ahri","team":"ORDER","riotId":"A#1"}}],
-            "events":{{"Events":[]}},"gameData":{{"gameMode":"CLASSIC","gameTime":120.0,"mapNumber":11}}}}"#
-        )
-    };
-    let ranks_of = |abilities: &str| -> Result<Option<SkillRanks>, CoreError> {
-        let raw = serde_json::from_str::<LiveAllGameData>(&payload(abilities))
-            .map_err(|_| CoreError::OfflineCacheUnavailable)?;
-        let mut conn = noop_conn();
-        Ok(normalize_state(&mut conn, &raw, None)?.skill_ranks)
+fn skill_ranks_and_timeline_normalize_cleanly() -> Result<(), CoreError> {
+    let ranks = |ab: &str| -> Result<Option<SkillRanks>, CoreError> {
+        let raw = format!(
+            r#"{{"activePlayer":{{"abilities":{ab},"level":4,"riotId":"A#1"}},"allPlayers":[{{"championName":"Ahri","team":"ORDER","riotId":"A#1"}}],"events":{{"Events":[]}},"gameData":{{"gameMode":"CLASSIC","gameTime":120.0,"mapNumber":11}}}}"#
+        );
+        let parsed: LiveAllGameData =
+            serde_json::from_str(&raw).map_err(|_| CoreError::OfflineCacheUnavailable)?;
+        Ok(norm(&mut noop_conn(), &parsed, None)?.skill_ranks)
     };
     let full = r#"{"Passive":{"id":"p"},"Q":{"abilityLevel":2},"W":{"abilityLevel":1},"E":{"abilityLevel":1},"R":{"abilityLevel":0}}"#;
     assert_eq!(
-        ranks_of(full)?,
-        Some(SkillRanks {
-            q: 2,
-            w: 1,
-            e: 1,
-            r: 0
-        })
+        (ranks(full)?, ranks("{}")?),
+        (
+            Some(SkillRanks {
+                q: 2,
+                w: 1,
+                e: 1,
+                r: 0
+            }),
+            None
+        )
     );
-    assert_eq!(ranks_of("{}")?, None);
-    Ok(())
-}
 
-#[test]
-fn events_feed_the_timeline_with_resolved_sides_only() -> Result<(), CoreError> {
-    let db = transform_db();
-    let mut connector = noop_conn();
-    let players = vec![
-        live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri"),
-        live_player("Rival#EUW", "CHAOS", "MIDDLE", "Zed", "Zed"),
-    ];
-    let event = |name: &str, time: f64, killer: &str, victim: &str| LiveEvent {
-        event_name: String::from(name),
-        event_time: time,
-        killer_name: String::from(killer),
-        victim_name: String::from(victim),
+    let ev = |n: &str, t: f64, k: &str, v: &str| LiveEvent {
+        event_name: String::from(n),
+        event_time: t,
+        killer_name: String::from(k),
+        victim_name: String::from(v),
         dragon_type: String::from("Fire"),
         ..LiveEvent::default()
     };
-    let events = vec![
-        event("DragonKill", 400.0, "Gomerinho#EUW", ""),
-        event("ChampionKill", 450.0, "Rival#EUW", "Gomerinho#EUW"),
-        event("ChampionKill", 460.0, "Inconnu", "Rival#EUW"),
-        event("BaronKill", 1300.0, "Inconnu", ""),
+    let ps = vec![cp(LOCAL, "ORDER", "Ahri"), cp("Rival#EUW", "CHAOS", "Zed")];
+    let evs = vec![
+        ev("DragonKill", 400.0, LOCAL, ""),
+        ev("ChampionKill", 450.0, "Rival#EUW", LOCAL),
+        ev("ChampionKill", 460.0, "Inconnu", "Rival#EUW"),
+        ev("BaronKill", 1300.0, "Inconnu", ""),
     ];
-    let state = expect_active(connector.normalize(
-        &live_payload("Gomerinho#EUW", 1400.0, players, events),
-        Some(GameMode::RankedSolo),
-        Some(&db),
-    ))?;
-    let summary: Vec<(u32, TimelineEventKind, &str, bool)> = state
+    let tl_st = norm(
+        &mut noop_conn(),
+        &payload(1400.0, ps, evs),
+        Some(&transform_db()),
+    )?;
+    let tl: Vec<_> = tl_st
         .timeline
         .iter()
         .map(|e| (e.sec, e.kind, e.label.as_str(), e.ally))
         .collect();
     assert_eq!(
-        summary,
-        vec![
+        tl,
+        [
             (400, TimelineEventKind::Objective, "Dragon infernal", true),
             (450, TimelineEventKind::Kill, "Ahri", false),
-            (460, TimelineEventKind::Kill, "Zed", true),
+            (460, TimelineEventKind::Kill, "Zed", true)
         ]
     );
     Ok(())
 }
 
-fn stats_state(stats: LiveChampionStats) -> Result<InGameState, CoreError> {
-    let mut conn = noop_conn();
-    let mut payload = viego_tick(
-        120.0,
-        ("Viego", "game_character_displayname_Viego"),
-        ("Neeko", "game_character_displayname_Neeko"),
-        ("Gnar", "game_character_displayname_Gnar"),
-    );
-    payload.active_player.champion_stats = stats;
-    normalize_state(&mut conn, &payload, None)
-}
-
 #[test]
-fn champion_stats_convert_remaining_fraction_penetration() -> Result<(), CoreError> {
-    let snapshot = stats_state(LiveChampionStats {
+fn champion_stats_convert_penetration_default_crit_and_require_ad() -> Result<(), CoreError> {
+    let eval = |st: LiveChampionStats| -> Result<InGameState, CoreError> {
+        let mut p = viego_tick(
+            120.0,
+            ("Viego", "Viego"),
+            ("Neeko", "Neeko"),
+            ("Gnar", "Gnar"),
+        );
+        p.active_player.champion_stats = st;
+        norm(&mut noop_conn(), &p, None)
+    };
+    let s1 = eval(LiveChampionStats {
         max_health: 2400.0,
         attack_damage: 210.0,
         crit_damage: 175.0,
@@ -791,40 +634,34 @@ fn champion_stats_convert_remaining_fraction_penetration() -> Result<(), CoreErr
         magic_penetration_percent: 0.9,
         physical_lethality: 18.0,
         ..LiveChampionStats::default()
-    })?;
-    let stats = snapshot
-        .champion_stats
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!((stats.armor_pen_pct - 0.48).abs() < 1e-4);
-    assert!((stats.magic_pen_pct - 0.10).abs() < 1e-4);
-    assert!((stats.crit_damage - 1.75).abs() < 1e-4);
-    assert!((stats.lethality - 18.0).abs() < 1e-4);
-    Ok(())
-}
-
-#[test]
-fn champion_stats_missing_penetration_means_none_and_crit_damage_defaults() -> Result<(), CoreError>
-{
-    let snapshot = stats_state(LiveChampionStats {
+    })?
+    .champion_stats
+    .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(
+        (s1.armor_pen_pct - 0.48).abs() < 1e-4
+            && (s1.magic_pen_pct - 0.10).abs() < 1e-4
+            && (s1.crit_damage - 1.75).abs() < 1e-4
+            && (s1.lethality - 18.0).abs() < 1e-4
+    );
+    let s2 = eval(LiveChampionStats {
         max_health: 1800.0,
         attack_damage: 90.0,
         ..LiveChampionStats::default()
-    })?;
-    let stats = snapshot
+    })?
+    .champion_stats
+    .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert!(
+        s2.armor_pen_pct.abs() < 1e-6
+            && s2.magic_pen_pct.abs() < 1e-6
+            && (s2.crit_damage - 1.75).abs() < 1e-4
+    );
+    assert!(
+        eval(LiveChampionStats {
+            max_health: 1800.0,
+            ..LiveChampionStats::default()
+        })?
         .champion_stats
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(stats.armor_pen_pct.abs() < 1e-6);
-    assert!(stats.magic_pen_pct.abs() < 1e-6);
-    assert!((stats.crit_damage - 1.75).abs() < 1e-4);
-    Ok(())
-}
-
-#[test]
-fn champion_stats_absent_without_attack_damage() -> Result<(), CoreError> {
-    let snapshot = stats_state(LiveChampionStats {
-        max_health: 1800.0,
-        ..LiveChampionStats::default()
-    })?;
-    assert!(snapshot.champion_stats.is_none());
+        .is_none()
+    );
     Ok(())
 }
