@@ -18,7 +18,7 @@ use crate::config::EloBracket;
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
-use crate::meta::fallback::{LcuRuneProvider, NoopLcuRuneProvider, build_fallback_meta};
+use crate::meta::fallback::build_fallback_meta;
 use crate::meta::health::{HealthLog, MetaHealthReport, ProviderHealth, ResolutionSource};
 use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
@@ -48,7 +48,6 @@ pub struct MetaService {
     lolalytics: Arc<dyn MetaProvider>,
     ugg: UggProvider,
     health: HealthLog,
-    lcu_runes: Arc<dyn LcuRuneProvider>,
     cache_ttl: Duration,
 }
 
@@ -59,7 +58,6 @@ impl MetaService {
         let opgg = OpGgProvider::new(Arc::clone(&http));
         let ugg = UggProvider::new(Arc::clone(&http));
         let lolalytics: Arc<dyn MetaProvider> = Arc::new(LolalyticsProvider::new(http));
-        let lcu_runes: Arc<dyn LcuRuneProvider> = Arc::new(NoopLcuRuneProvider);
         Self {
             cache_dir,
             snapshot,
@@ -67,15 +65,8 @@ impl MetaService {
             lolalytics,
             ugg,
             health: HealthLog::default(),
-            lcu_runes,
             cache_ttl: DEFAULT_META_CACHE_TTL,
         }
-    }
-
-    #[must_use]
-    pub fn with_lcu_runes(mut self, lcu_runes: Arc<dyn LcuRuneProvider>) -> Self {
-        self.lcu_runes = lcu_runes;
-        self
     }
 
     #[must_use]
@@ -159,7 +150,7 @@ impl MetaService {
             .combine_providers((opgg_res, lola_res), stale_fallback, query, db)
             .await;
         let effective = match resolved.source {
-            MetaSource::LcuFallback | MetaSource::LocalPreset => ResolutionSource::Fallback,
+            MetaSource::LocalPreset => ResolutionSource::Fallback,
             _ => ResolutionSource::Scraping,
         };
         self.health.record_source(effective);
@@ -206,7 +197,7 @@ impl MetaService {
             .await?;
         let mut data = snap.lookup(query)?;
         if data.source == MetaSource::Lolalytics {
-            data = enrich_with_fallback(data, query, db, self.lcu_runes.as_ref());
+            data = enrich_with_fallback(data, query, db);
         }
         if query.role.is_aram_like() && data.augment_synergies.is_empty() {
             data.augment_synergies = synergies_for(&query.champion_key, db);
@@ -246,7 +237,7 @@ impl MetaService {
                     Some(ugg_data) => {
                         merge_partial_with_stale(ugg_data, lola_data, MetaSource::Ugg)
                     }
-                    None => enrich_with_fallback(lola_data, query, db, self.lcu_runes.as_ref()),
+                    None => enrich_with_fallback(lola_data, query, db),
                 },
             },
             (Err(_), Err(_)) => match stale {
@@ -255,7 +246,7 @@ impl MetaService {
                     .fetch_ugg(query)
                     .await
                     .or(other)
-                    .unwrap_or_else(|| build_fallback_meta(query, db, self.lcu_runes.as_ref())),
+                    .unwrap_or_else(|| build_fallback_meta(query, db)),
             },
         }
     }
@@ -346,9 +337,8 @@ fn enrich_with_fallback(
     mut lola: MetaBuildData,
     query: &MetaQuery,
     db: Option<&PatchDatabase>,
-    lcu: &dyn LcuRuneProvider,
 ) -> MetaBuildData {
-    let fb = build_fallback_meta(query, db, lcu);
+    let fb = build_fallback_meta(query, db);
     if lola.rune_pages.is_empty() {
         lola.rune_pages = fb.rune_pages;
     }
@@ -438,7 +428,6 @@ mod tests {
     };
     use crate::error::CoreError;
     use crate::http::{BoxFuture, HttpClient};
-    use crate::meta::fallback::LcuRuneProvider;
     use crate::meta::health::{HealthStatus, ResolutionSource};
     use crate::meta::lolalytics::LolalyticsProvider;
     use crate::meta::mayhem::synergies_for;
@@ -449,8 +438,8 @@ mod tests {
     };
     use crate::meta::types::{
         ChampionMatchups, CounterMatchup, DEFAULT_BAYESIAN_PRIOR_WEIGHT, ItemSlot, LaneRole,
-        META_CACHE_SCHEMA_VERSION, MetaQuery, MetaSource, RunePageRecommendation, SkillKey,
-        WinRateStat, bayesian_smooth_win_rate,
+        META_CACHE_SCHEMA_VERSION, MetaQuery, MetaSource, SkillKey, WinRateStat,
+        bayesian_smooth_win_rate,
     };
     use crate::meta::ugg::UggProvider;
 
@@ -520,26 +509,6 @@ mod tests {
                     tokio::time::sleep(delay).await;
                 }
                 reply
-            })
-        }
-    }
-
-    #[derive(Debug)]
-    struct StubLcuRunes;
-
-    impl LcuRuneProvider for StubLcuRunes {
-        fn recommended_runes(&self, _query: &MetaQuery) -> Option<RunePageRecommendation> {
-            Some(RunePageRecommendation {
-                name: String::from("LCU Recommandé — Ahri"),
-                primary_style_id: 8100,
-                sub_style_id: 8200,
-                selected_perk_ids: vec![8112, 8139, 8140, 8106, 8210, 8226],
-                stat_shard_ids: vec![5005, 5008, 5001],
-                win_rate: 0.51,
-                pick_rate: 0.65,
-                games: 400,
-                score: 0.55,
-                matchup_specific: false,
             })
         }
     }
@@ -901,24 +870,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fallback_uses_lcu_runes_and_presets_when_external_providers_fail()
-    -> Result<(), CoreError> {
+    async fn fallback_uses_presets_when_external_providers_fail() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let http = Arc::new(CountingStubHttp::new(BTreeMap::new()));
-        let service =
-            MetaService::new(dir.path().to_path_buf(), http).with_lcu_runes(Arc::new(StubLcuRunes));
+        let service = MetaService::new(dir.path().to_path_buf(), http);
 
         let query = sample_query(LaneRole::AramMayhem, None);
         let fallback = service.resolve_meta(&query, None).await;
-        assert_eq!(fallback.source, MetaSource::LcuFallback);
+        assert_eq!(fallback.source, MetaSource::LocalPreset);
         assert_ne!(fallback.core_items.len(), 0);
         assert!(fallback.slot_priors.contains_key(&ItemSlot::Boots));
-        assert!(
-            fallback
-                .rune_page
-                .as_ref()
-                .is_some_and(|r| r.name.contains("LCU Recommandé"))
-        );
+        assert!(fallback.rune_page.is_some());
         assert_ne!(fallback.augment_synergies.len(), 0);
         Ok(())
     }

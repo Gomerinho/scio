@@ -46,7 +46,7 @@ use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::memory::recorder::MatchRecorder;
 use scio_core::memory::store::MemoryStore;
 use scio_core::meta::MetaService;
-use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use scio_core::meta::fallback::build_fallback_meta;
 use scio_core::meta::mayhem::{
     MayhemPickAdvice, evaluate_offered_augments, has_augment_stats, synergies_for,
 };
@@ -608,7 +608,7 @@ async fn resolve_meta_with_policy(
     local_only: bool,
 ) -> Result<MetaBuildData, String> {
     if local_only {
-        let mut meta = build_fallback_meta(query, Some(db), &NoopLcuRuneProvider);
+        let mut meta = build_fallback_meta(query, Some(db));
         if query.role.is_aram_like() {
             meta.augment_synergies = synergies_for(&query.champion_key, Some(db));
         }
@@ -629,9 +629,7 @@ async fn resolve_cached_meta(
                 .iter()
                 .find(|(cached_query, data, stored_at)| {
                     let ttl = match data.source {
-                        MetaSource::LocalPreset | MetaSource::LcuFallback | MetaSource::Ugg => {
-                            FALLBACK_META_MEMORY_TTL
-                        }
+                        MetaSource::LocalPreset | MetaSource::Ugg => FALLBACK_META_MEMORY_TTL,
                         _ if cached_query.role == LaneRole::AramMayhem
                             && !has_augment_stats(&data.augment_synergies) =>
                         {
@@ -661,26 +659,6 @@ async fn resolve_cached_meta(
         })
         .map_err(|err| err.to_string())?;
     Ok(resolved)
-}
-
-#[tauri::command]
-async fn get_champion_meta(
-    controller: State<'_, AppController>,
-    champion_id: u32,
-    champion_key: String,
-    role: LaneRole,
-    opponent_id: Option<u32>,
-) -> Result<MetaBuildData, String> {
-    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
-    let query = MetaQuery {
-        patch,
-        champion_id,
-        champion_key,
-        role,
-        elo,
-        opponent_id,
-    };
-    resolve_meta_with_policy(&controller, &query, &db, local_only).await
 }
 
 fn pin_champ_select_build(controller: &AppController, query: &MetaQuery) {
@@ -1647,7 +1625,6 @@ pub fn run() {
             get_secret_status,
             save_ai_api_key,
             clear_ai_api_key,
-            get_champion_meta,
             meta_health::get_meta_health,
             explorer::explore_champion,
             get_match_decision,

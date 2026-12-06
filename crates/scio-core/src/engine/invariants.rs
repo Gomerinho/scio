@@ -15,7 +15,7 @@ use crate::engine::{
     BuildSelection, MatchDecision, evaluate_match, evaluate_with_pages, meta_query_for_match,
 };
 use crate::error::CoreError;
-use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use crate::meta::fallback::build_fallback_meta;
 use crate::meta::types::{ItemSlot, LaneRole, MetaBuildData};
 use crate::state::{GameMode, PlayerSnapshot};
 
@@ -867,7 +867,7 @@ fn invariant_builtin_database_satisfies_legality_across_all_archetypes() {
             let seed = make_in_game(champ, 1600, 1500, 6, vec![self_row.clone()]);
             let query =
                 meta_query_for_match(&seed, mode, db.patch.clone(), EloBracket::EmeraldPlus, &db);
-            let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+            let meta = build_fallback_meta(&query, Some(&db));
             let pages = build_pages(&meta, &db, map);
             for (comp_name, foes) in &enemies {
                 let mut players = vec![self_row.clone()];

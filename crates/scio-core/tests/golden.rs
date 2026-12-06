@@ -11,7 +11,7 @@ use scio_core::data::types::{
 };
 use scio_core::engine::items::ScoredItemRecommendation;
 use scio_core::engine::{evaluate_match, meta_query_for_match};
-use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use scio_core::meta::fallback::build_fallback_meta;
 use scio_core::state::{
     GameMode, InGameState, ItemSnapshot, MatchEventsSummary, MayhemAugmentSnapshot,
     MayhemStateSnapshot, PlayerSnapshot,
@@ -538,7 +538,7 @@ fn run_case(id: &str, case: &GoldenCase, db: &PatchDatabase) -> TestResult<CaseO
         EloBracket::EmeraldPlus,
         db,
     );
-    let meta = build_fallback_meta(&query, Some(db), &NoopLcuRuneProvider);
+    let meta = build_fallback_meta(&query, Some(db));
     let decision = evaluate_match(&in_game, case.mode, db, &meta);
     let recs = &decision.itemization.recommended_items;
     let grade = grade_recommendations(&case.expect_any, &case.forbid, recs);

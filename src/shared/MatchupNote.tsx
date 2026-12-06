@@ -178,7 +178,7 @@ export function MatchupNoteEditor(
   );
 }
 
-export function MatchupNoteBanner(props: NotePair): JSX.Element {
+function MatchupNoteBanner(props: NotePair): JSX.Element {
   const [note] = createResource(
     () => ({ champion: props.champion, opponent: props.opponent }),
     (pair) => fetchMatchupNote(pair.champion, pair.opponent).catch(() => ""),

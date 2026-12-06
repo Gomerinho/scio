@@ -2698,7 +2698,7 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
     use crate::config::{ChampionPoolConfig, FlashKey};
     use crate::data::builtin::builtin_fallback_db;
     use crate::engine::{ChampSelectContext, build_champ_select_bundle};
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::MetaQuery;
     use crate::mock::MockEngine;
     use crate::state::MockScenarioId;
@@ -2716,12 +2716,8 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
         elo: EloBracket::EmeraldPlus,
         opponent_id: opp,
     };
-    let local_meta = build_fallback_meta(
-        &query(103, "Ahri", Some(238)),
-        Some(&db),
-        &NoopLcuRuneProvider,
-    );
-    let opp_meta = build_fallback_meta(&query(238, "Zed", None), Some(&db), &NoopLcuRuneProvider);
+    let local_meta = build_fallback_meta(&query(103, "Ahri", Some(238)), Some(&db));
+    let opp_meta = build_fallback_meta(&query(238, "Zed", None), Some(&db));
     let pool = ChampionPoolConfig {
         mid: vec![String::from("Orianna")],
         ..ChampionPoolConfig::default()
@@ -2759,7 +2755,7 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
 #[test]
 fn builtin_fallback_evaluates_all_mock_ingame_scenarios() -> Result<(), CoreError> {
     use crate::data::builtin::builtin_fallback_db;
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::fallback::build_fallback_meta;
     use crate::mock::MockEngine;
     use crate::state::MockScenarioId;
 
@@ -2774,7 +2770,7 @@ fn builtin_fallback_evaluates_all_mock_ingame_scenarios() -> Result<(), CoreErro
         let mode = snap.game_mode.ok_or(CoreError::OfflineCacheUnavailable)?;
         let ig = snap.in_game.ok_or(CoreError::OfflineCacheUnavailable)?;
         let query = meta_query_for_match(&ig, mode, db.patch.clone(), EloBracket::EmeraldPlus, &db);
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let meta = build_fallback_meta(&query, Some(&db));
         let decision = evaluate_match(&ig, mode, &db, &meta);
         assert_ne!(decision.itemization.recommended_items.len(), 0);
         assert!(decision.back_basket.is_some());

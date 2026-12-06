@@ -458,7 +458,7 @@ mod tests {
     use crate::data::builtin::builtin_fallback_db;
     use crate::error::CoreError;
     use crate::lcu::types::LcuCurrentSummoner;
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::{LaneRole, MetaBuildData, MetaQuery};
     use crate::state::{ChampSelectState, DraftPick, GameMode};
 
@@ -516,7 +516,7 @@ mod tests {
             elo: EloBracket::EmeraldPlus,
             opponent_id: Some(8),
         };
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let meta = build_fallback_meta(&query, Some(&db));
         let rift = first_set(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
@@ -568,7 +568,6 @@ mod tests {
                 opponent_id: None,
             },
             Some(&db),
-            &NoopLcuRuneProvider,
         );
         let scio_sets = build_scio_item_sets(&ItemSetBuildInput {
             cs: &cs,
@@ -615,7 +614,6 @@ mod tests {
                 opponent_id: None,
             },
             Some(&db),
-            &NoopLcuRuneProvider,
         );
         let scio_sets = build_scio_item_sets(&ItemSetBuildInput {
             cs: &cs,
@@ -658,7 +656,7 @@ mod tests {
             elo: EloBracket::EmeraldPlus,
             opponent_id: Some(8),
         };
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let meta = build_fallback_meta(&query, Some(&db));
         let rift = first_set(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
@@ -687,7 +685,6 @@ mod tests {
                 opponent_id: None,
             },
             Some(&db),
-            &NoopLcuRuneProvider,
         );
         let sup_set = first_set(&ItemSetBuildInput {
             cs: &flex_support_cs,

@@ -310,18 +310,6 @@ impl ReplayTape {
     }
 
     #[must_use]
-    pub fn timestamps(&self) -> Vec<u64> {
-        let mut times: Vec<u64> = self
-            .by_path
-            .values()
-            .flat_map(|entries| entries.iter().map(|ex| ex.t_ms))
-            .collect();
-        times.sort_unstable();
-        times.dedup();
-        times
-    }
-
-    #[must_use]
     pub const fn len(&self) -> usize {
         self.total_entries
     }
@@ -681,7 +669,14 @@ mod tests {
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/replays/sample-rift.jsonl.gz");
         let client = Arc::new(ReplayLocalClient::load(&fixture)?);
-        let timestamps = client.tape().timestamps();
+        let mut timestamps: Vec<u64> = client
+            .tape()
+            .by_path
+            .values()
+            .flat_map(|entries| entries.iter().map(|ex| ex.t_ms))
+            .collect();
+        timestamps.sort_unstable();
+        timestamps.dedup();
         assert!(timestamps.len() >= 5);
 
         let lock_dir = tempfile::tempdir()?;

@@ -14,7 +14,7 @@ use crate::live_client::types::{
     LiveGameData, LiveItem, LivePlayer,
 };
 use crate::live_client::{LiveClientConnector, LivePollResult};
-use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use crate::meta::fallback::build_fallback_meta;
 use crate::state::{
     ActiveTimerKind, EnemySpike, EnemySpikeEffect, GameMode, InGameState, SkillRanks,
     TimelineEventKind,
@@ -150,7 +150,7 @@ fn recommended_item_ids(state: &InGameState, db: &PatchDatabase) -> (u32, Vec<u3
         EloBracket::EmeraldPlus,
         db,
     );
-    let meta = build_fallback_meta(&query, Some(db), &NoopLcuRuneProvider);
+    let meta = build_fallback_meta(&query, Some(db));
     let decision = evaluate_match(state, GameMode::RankedSolo, db, &meta);
     let ids = decision
         .itemization

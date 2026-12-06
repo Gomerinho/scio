@@ -60,10 +60,7 @@ fn is_matchup_build(input: &ExploreInputs<'_>) -> bool {
     input.opponent_id.is_some()
         && input.matchup_meta.is_some_and(|meta| {
             meta.opponent_id == input.opponent_id
-                && !matches!(
-                    meta.source,
-                    MetaSource::LocalPreset | MetaSource::LcuFallback
-                )
+                && meta.source != MetaSource::LocalPreset
                 && build_pages(meta, input.db, input.map)
                     .first()
                     .is_some_and(|page| page.games >= MIN_MATCHUP_GAMES)
@@ -144,7 +141,7 @@ mod tests {
     use crate::config::FlashKey;
     use crate::data::builtin::builtin_fallback_db;
     use crate::data::types::GameMap;
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::LaneRole;
     use crate::meta::types::{ChampionMatchups, CounterMatchup, MetaQuery};
 
@@ -170,7 +167,7 @@ mod tests {
             elo: crate::config::EloBracket::EmeraldPlus,
             opponent_id: None,
         };
-        let mut base = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let mut base = build_fallback_meta(&query, Some(&db));
         base.counters = vec![counter(1, 0.40)];
         let full = ChampionMatchups {
             champion_id: champ,
@@ -211,7 +208,7 @@ mod tests {
             elo: crate::config::EloBracket::EmeraldPlus,
             opponent_id: Some(7),
         };
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let meta = build_fallback_meta(&query, Some(&db));
         let input = ExploreInputs {
             db: &db,
             map: GameMap::SummonersRift,

@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt;
 
 use crate::data::types::{ChampionArchetype, PatchDatabase};
 use crate::meta::types::{
@@ -7,19 +6,6 @@ use crate::meta::types::{
     MetaQuery, MetaSource, RunePageRecommendation, SkillKey, SlotItemStat, ratio_from_counts,
     weighted_meta_score,
 };
-
-pub trait LcuRuneProvider: Send + Sync + fmt::Debug {
-    fn recommended_runes(&self, query: &MetaQuery) -> Option<RunePageRecommendation>;
-}
-
-#[derive(Debug, Default)]
-pub struct NoopLcuRuneProvider;
-
-impl LcuRuneProvider for NoopLcuRuneProvider {
-    fn recommended_runes(&self, _query: &MetaQuery) -> Option<RunePageRecommendation> {
-        None
-    }
-}
 
 struct ArchetypePreset {
     starters: &'static [u32],
@@ -162,11 +148,7 @@ const SUPPORT_PRESET: ArchetypePreset = ArchetypePreset {
 };
 
 #[must_use]
-pub fn build_fallback_meta(
-    query: &MetaQuery,
-    db: Option<&PatchDatabase>,
-    lcu: &dyn LcuRuneProvider,
-) -> MetaBuildData {
+pub fn build_fallback_meta(query: &MetaQuery, db: Option<&PatchDatabase>) -> MetaBuildData {
     let archetype = infer_primary_archetype(query, db);
     let preset = preset_for_archetype(archetype);
     let map = query.role.map();
@@ -190,13 +172,7 @@ pub fn build_fallback_meta(
     let starters = filter_valid(preset.starters);
     let slot_priors = build_fallback_slot_priors(&boots, &core, &situational);
 
-    let lcu_runes = lcu.recommended_runes(query);
-    let source = if lcu_runes.is_some() {
-        MetaSource::LcuFallback
-    } else {
-        MetaSource::LocalPreset
-    };
-    let rune_pages = build_fallback_rune_pages(lcu_runes, preset, query, db);
+    let rune_pages = build_fallback_rune_pages(preset, query, db);
     let rune_page = rune_pages.first().cloned();
     let counters = fallback_counters(query.role, query.champion_id);
 
@@ -210,7 +186,7 @@ pub fn build_fallback_meta(
 
     MetaBuildData {
         schema_version: META_CACHE_SCHEMA_VERSION,
-        source,
+        source: MetaSource::LocalPreset,
         patch: query.patch.clone(),
         champion_id: query.champion_id,
         role: query.role,
@@ -289,7 +265,6 @@ fn alt_secondary_tree(primary_style: u32, current_sub: u32) -> (u32, [u32; 2]) {
 }
 
 fn build_fallback_rune_pages(
-    lcu_runes: Option<RunePageRecommendation>,
     preset: &ArchetypePreset,
     query: &MetaQuery,
     db: Option<&PatchDatabase>,
@@ -305,10 +280,7 @@ fn build_fallback_rune_pages(
     alt.pick_rate = 0.22;
     alt.score = weighted_meta_score(alt.win_rate, alt.pick_rate, 0, 0.50);
 
-    match lcu_runes {
-        Some(lcu_page) => vec![lcu_page, primary],
-        None => vec![primary, alt],
-    }
+    vec![primary, alt]
 }
 
 fn build_fallback_slot_priors(
@@ -486,7 +458,7 @@ fn fallback_counters(role: LaneRole, champion_id: u32) -> Vec<CounterMatchup> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NoopLcuRuneProvider, build_fallback_meta};
+    use super::build_fallback_meta;
     use crate::config::EloBracket;
     use crate::data::builtin::builtin_fallback_db;
     use crate::lcu::collect_valid_perks;
@@ -514,7 +486,7 @@ mod tests {
                     elo: EloBracket::EmeraldPlus,
                     opponent_id,
                 };
-                let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+                let meta = build_fallback_meta(&query, Some(&db));
                 assert!(meta.rune_pages.len() >= 2);
                 for page in &meta.rune_pages {
                     assert!(collect_valid_perks(page).is_ok());

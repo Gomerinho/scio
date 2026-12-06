@@ -1147,7 +1147,7 @@ mod tests {
     -> Result<(), CoreError> {
         use crate::data::builtin::builtin_fallback_db;
         use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_sets};
-        use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+        use crate::meta::fallback::build_fallback_meta;
         use crate::meta::types::{LaneRole, MetaQuery};
 
         let dir = tempfile::tempdir()?;
@@ -1175,7 +1175,7 @@ mod tests {
             elo: crate::config::EloBracket::EmeraldPlus,
             opponent_id: Some(134),
         };
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let meta = build_fallback_meta(&query, Some(&db));
         let payload = build_scio_item_sets(&ItemSetBuildInput {
             cs,
             mode: GameMode::RankedSolo,

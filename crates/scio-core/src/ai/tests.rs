@@ -21,7 +21,7 @@ use crate::engine::threat::compute_enemy_threat;
 use crate::engine::{evaluate_match, meta_query_for_match};
 use crate::error::CoreError;
 use crate::http::{BoxFuture, JsonHttpClient, JsonHttpRequest, LocalResponse};
-use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use crate::meta::fallback::build_fallback_meta;
 use crate::meta::mayhem::evaluate_offered_augments;
 use crate::meta::types::ItemSlot;
 use crate::mock::MockEngine;
@@ -152,7 +152,7 @@ fn sample_rift_context() -> Result<MatchDecisionContext, AdvisorError> {
         EloBracket::EmeraldPlus,
         &db,
     );
-    let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+    let meta = build_fallback_meta(&query, Some(&db));
     let decision = evaluate_match(in_game, mode, &db, &meta);
     Ok(build_match_context(in_game, mode, &decision, &db))
 }

@@ -1,6 +1,5 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";
 import type { MatchDebrief, MatchRecord } from "../shared/memory-types";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
@@ -64,24 +63,5 @@ export function DebriefDetail(props: {
         </Show>
       </div>
     </article>
-  );
-}
-
-export function DebriefView(props: { readonly memory: Memory; readonly aiProvider: AiProvider; readonly elo: EloBracket }): JSX.Element {
-  return (
-    <Show
-      when={props.memory.debrief()}
-      fallback={
-        <p class="scio-panel px-6 py-10 text-center text-sm text-muted">
-          {t("Pas encore de débrief. Termine une partie et il apparaîtra ici.")}
-        </p>
-      }
-    >
-      {(debrief) => (
-        <div class="scio-panel overflow-hidden">
-          <DebriefDetail debrief={debrief()} memory={props.memory} aiProvider={props.aiProvider} elo={props.elo} />
-        </div>
-      )}
-    </Show>
   );
 }

@@ -24,7 +24,7 @@ use scio_core::engine::{
 };
 use scio_core::http::{AiHttpClient, JsonHttpClient};
 use scio_core::lcu::types::ImportRunesRequest;
-use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use scio_core::meta::fallback::build_fallback_meta;
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::{MockEngine, overlay_preview};
@@ -237,7 +237,7 @@ fn handle_decision(rt: &DevRuntime) -> (u16, String) {
         rt.config.elo_bracket,
         &rt.db,
     );
-    let mut meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
+    let mut meta = build_fallback_meta(&query, Some(&rt.db));
     if query.role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
     }
@@ -271,7 +271,7 @@ fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
         rt.config.elo_bracket,
         &rt.db,
     );
-    let meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
+    let meta = build_fallback_meta(&query, Some(&rt.db));
     let selection = rt.build_choice.selection(query.champion_id);
     let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
     let ctx = build_match_context(in_game, mode, &decision, &rt.db);
@@ -344,7 +344,7 @@ fn fallback_meta_for(
     if champ_id == 0 {
         return MetaBuildData::empty_for(&query);
     }
-    let mut meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
+    let mut meta = build_fallback_meta(&query, Some(&rt.db));
     if role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
     }

@@ -449,7 +449,7 @@ mod tests {
     };
     use crate::error::CoreError;
     use crate::memory::{EogStats, MatchOutcome, MatchRecord, PostGame};
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::ItemSlot;
     use crate::mock::MockEngine;
     use crate::state::{
@@ -676,7 +676,7 @@ mod tests {
             EloBracket::EmeraldPlus,
             &db,
         );
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
+        let meta = build_fallback_meta(&query, Some(&db));
         let decision =
             evaluate_match_for_target(&in_game, mode, &db, &meta, BuildSelection::default());
         let starter = active_page(&decision)
