@@ -276,7 +276,6 @@ fn can_disk_cache_query(query: &MetaQuery, db: Option<&PatchDatabase>) -> bool {
 pub fn merge_opgg_and_lolalytics(mut opgg: MetaBuildData, lola: MetaBuildData) -> MetaBuildData {
     opgg.schema_version = META_CACHE_SCHEMA_VERSION;
     opgg.source = MetaSource::Composite;
-    opgg.baseline_win_rate = lola.baseline_win_rate;
     opgg.ranking = opgg.ranking.or(lola.ranking);
     for (slot, stats) in lola.slot_priors {
         let _ = opgg.slot_priors.insert(slot, stats);
@@ -644,6 +643,7 @@ mod tests {
             ),
             (MetaSource::Composite, Some([4, 14]), Some(517))
         );
+        assert!((meta.baseline_win_rate - 0.512).abs() < f32::EPSILON);
         assert_eq!(
             (&meta.core_items, &meta.skill_priority),
             (
