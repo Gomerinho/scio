@@ -51,6 +51,37 @@ export interface ResolvedItemRef {
   readonly totalGold: number;
 }
 
+export type StatKind =
+  | "attackDamage"
+  | "abilityPower"
+  | "adaptiveForce"
+  | "health"
+  | "healthRegen"
+  | "armor"
+  | "magicResist"
+  | "attackSpeed"
+  | "critChance"
+  | "critDamage"
+  | "abilityHaste"
+  | "armorPen"
+  | "magicPen"
+  | "moveSpeed"
+  | "mana"
+  | "manaRegen"
+  | "lifeSteal"
+  | "omnivamp"
+  | "healShieldPower"
+  | "tenacity"
+  | "range"
+  | "gold";
+
+export interface ItemCard {
+  readonly name: string;
+  readonly totalGold: number;
+  readonly stats: readonly { readonly value: string; readonly label: string; readonly kind: StatKind | null }[];
+  readonly effects: readonly { readonly name: string; readonly text: string; readonly active: boolean }[];
+}
+
 export interface BuildInsight {
   readonly style: string;
   readonly signatureItems: readonly string[];

@@ -2,6 +2,7 @@ pub mod augment_rules;
 pub mod builtin;
 pub mod icon_cache;
 pub mod icons;
+pub mod item_sheet;
 pub mod parsers;
 pub mod semantics;
 pub mod traits;
@@ -236,7 +237,7 @@ fn load_cached_patch(path: &Path, ttl: Duration) -> CachedPatch {
         .champions
         .values()
         .any(|champion| champion.base_stats != ChampionBaseStats::default());
-    if db.complete && has_base_stats && is_file_fresh(path, ttl) {
+    if db.complete && has_base_stats && db.has_item_sheets() && is_file_fresh(path, ttl) {
         CachedPatch::Fresh(db)
     } else {
         CachedPatch::StaleOrPartial(db)

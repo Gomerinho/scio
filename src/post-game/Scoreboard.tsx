@@ -1,7 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl, itemIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
+import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { MatchOutcome, ScoreLine } from "../shared/memory-types";
 
@@ -58,7 +59,7 @@ function PlayerRow(props: {
       <td class={`py-1.5 pr-2 pl-3 ${NARROW_HIDDEN}`}>
         <span class="flex gap-0.5">
           <For each={props.line.items.slice(0, 7)}>
-            {(id) => <GameIcon src={itemIconUrl(id)} label={String(id)} size={16} radius={3} />}
+            {(id) => <ItemIcon id={id} size={16} radius={3} />}
           </For>
         </span>
       </td>

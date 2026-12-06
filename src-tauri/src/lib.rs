@@ -29,7 +29,7 @@ use scio_core::config::{
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::{IconManifest, icon_manifest};
-use scio_core::data::types::{AugmentEntry, AugmentPool, GameMap, PatchDatabase};
+use scio_core::data::types::{AugmentEntry, AugmentPool, GameMap, ItemCard, PatchDatabase};
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
 use scio_core::engine::draft::DraftThreats;
 use scio_core::engine::rune_adapt::adapt_rune_page;
@@ -1093,6 +1093,15 @@ fn get_icon_manifest(controller: State<'_, AppController>) -> Result<IconManifes
 }
 
 #[tauri::command]
+fn get_item_card(
+    controller: State<'_, AppController>,
+    id: u32,
+) -> Result<Option<ItemCard>, String> {
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    Ok(db.item_card(id))
+}
+
+#[tauri::command]
 fn list_champions(controller: State<'_, AppController>) -> Result<Vec<String>, String> {
     let (_, _, db, _) = resolve_active_db(&controller)?;
     let mut names: Vec<String> = db
@@ -1655,6 +1664,7 @@ pub fn run() {
             evaluate_mayhem_augments,
             list_champions,
             get_icon_manifest,
+            get_item_card,
             import_runes,
             import_item_set,
             mock_select_scenario,

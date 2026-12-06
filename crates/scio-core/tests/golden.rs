@@ -293,6 +293,7 @@ fn build_extra_item(spec: &ExtraItem, sem: &ItemSemantics) -> ItemEntry {
             .passive_override_for(spec.id)
             .map_or_else(String::new, str::to_owned),
         component_spike_score: 1.0,
+        sheet: scio_core::data::types::ItemSheet::default(),
     }
 }
 
