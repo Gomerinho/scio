@@ -1,8 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { formatPercent } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
-import { itemIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
 import type {
   AiBudgetStatus,
   AiProvider,
@@ -88,7 +87,7 @@ export function AiIndicativeFooter(props: {
                 props.onQuickAction();
               }}
             >
-              <GameIcon src={itemIconUrl(alt().bestNextItemId)} label={alt().bestNextItemName} size={18} class="ring-1 ring-secondary/60" />
+              <ItemIcon focusable={false} id={alt().bestNextItemId} name={alt().bestNextItemName} size={18} class="ring-1 ring-secondary/60" />
               <span class="font-semibold">Alt. IA</span>
             </button>
           )}

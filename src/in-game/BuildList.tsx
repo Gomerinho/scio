@@ -2,9 +2,8 @@ import { For, Show, type JSX } from "solid-js";
 
 import { activePage, localOwnedIds, pageSegment, pageSlots } from "../shared/BuildPageBoard";
 import { formatGold } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
+import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";
-import { itemIconUrl } from "../shared/icons";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { PageSlot } from "../shared/meta-types";
 import type { InGameState, MatchDecision, PlannedItem, ResolvedItemRef } from "../shared/types";
@@ -90,7 +89,7 @@ function eta(game: InGameState, goldNeeded: number): string {
 function BannedIcon(props: { readonly item: PlannedItem }): JSX.Element {
   return (
     <span class="relative inline-flex shrink-0">
-      <GameIcon src={itemIconUrl(props.item.itemId)} label={props.item.name} size={20} radius={4} class="opacity-60" />
+      <ItemIcon id={props.item.itemId} name={props.item.name} size={20} radius={4} class="opacity-60" />
       <svg viewBox="0 0 20 20" aria-hidden="true" class="absolute inset-0 size-full text-error">
         <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2" />
         <path d="M4 16 16 4" stroke="currentColor" stroke-width="2" />
@@ -116,7 +115,7 @@ function SwapLine(props: { readonly swap: Swap }): JSX.Element {
 function OwnedRow(props: { readonly item: ResolvedItemRef }): JSX.Element {
   return (
     <div class="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 py-1">
-      <GameIcon src={itemIconUrl(props.item.id)} label={props.item.name} size={28} radius={6} class="ml-1.5 opacity-45 ring-1 ring-frame" />
+      <ItemIcon id={props.item.id} name={props.item.name} size={28} radius={6} class="ml-1.5 opacity-45 ring-1 ring-frame" />
       <span class="truncate text-[12.5px] text-muted">{props.item.name}</span>
       <span class="text-muted"><Icon name="check" size={12} /></span>
     </div>
@@ -136,9 +135,10 @@ function PendingRow(props: {
       aria-pressed={props.target}
       onClick={() => { props.onSelect(props.row.item.id); }}
     >
-      <GameIcon
-        src={itemIconUrl(props.row.item.id)}
-        label={props.row.item.name}
+      <ItemIcon
+        focusable={false}
+        id={props.row.item.id}
+        name={props.row.item.name}
         size={40}
         radius={8}
         class={props.target ? "ring-2 ring-signal" : "ring-1 ring-frame"}

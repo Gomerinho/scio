@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::data::icons::normalize_cdragon_asset_path;
+use crate::data::item_sheet::parse_item_sheet;
 use crate::data::semantics::{
     ItemSemantics, apply_fr_description_stats, extract_passive_summary, strip_html_tags,
     truncate_chars,
@@ -282,6 +283,7 @@ fn build_item_entry(
         tags,
         passive_summary,
         component_spike_score,
+        sheet: parse_item_sheet(description),
     }
 }
 

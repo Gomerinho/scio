@@ -5,7 +5,7 @@ use crate::config::EloBracket;
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
     AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-    ExclusivityGroup, FunctionalTag, GameMap, ItemEntry, ItemGold, ItemTier, MapMask,
+    ExclusivityGroup, FunctionalTag, GameMap, ItemEntry, ItemGold, ItemSheet, ItemTier, MapMask,
     NormalizedStats, PatchDatabase, ScalingCurve,
 };
 use crate::engine::allies::{AllyCarry, AllyProfile};
@@ -1067,6 +1067,7 @@ fn build_item_entry(spec: &ItemSpec, sem: &ItemSemantics) -> ItemEntry {
             .passive_override_for(spec.id)
             .map_or_else(String::new, str::to_owned),
         component_spike_score: spike,
+        sheet: ItemSheet::default(),
     }
 }
 
@@ -3467,6 +3468,7 @@ fn test_mr_item(id: u32, name: &str, tier: ItemTier, total: u32, from: &[u32]) -
         tags: Vec::new(),
         passive_summary: String::new(),
         component_spike_score: 0.6,
+        sheet: ItemSheet::default(),
     }
 }
 

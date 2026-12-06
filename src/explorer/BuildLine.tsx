@@ -3,19 +3,14 @@ import { For, Show, type JSX } from "solid-js";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
-import { itemIconUrl, summonerIconById } from "../shared/icons";
+import { summonerIconById } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
 import type { BuildPage, PageAlternative } from "../shared/meta-types";
 import { summonerSpellName } from "../shared/runes";
 import type { ResolvedItemRef, SkillKey } from "../shared/types";
 
 const CORE_COUNT = 3;
 const SITUATION_MAX = 3;
-
-function ItemIcon(props: { readonly item: ResolvedItemRef; readonly size: number }): JSX.Element {
-  return (
-    <GameIcon src={itemIconUrl(props.item.id)} label={props.item.name} size={props.size} radius={8} title={props.item.name} class="ring-1 ring-frame" />
-  );
-}
 
 function Step(props: { readonly label: string; readonly first?: boolean; readonly children: () => JSX.Element }): JSX.Element {
   return (
@@ -61,7 +56,7 @@ function CoreItems(props: { readonly page: BuildPage }): JSX.Element {
       <For each={items()}>
         {(item) => (
           <div class="flex w-[68px] flex-col gap-1 text-[11px] leading-tight text-base-content/70">
-            <ItemIcon item={item} size={40} />
+            <ItemIcon id={item.id} name={item.name} size={40} radius={8} class="ring-1 ring-frame" />
             <span class="line-clamp-2" title={item.name}>{item.name}</span>
           </div>
         )}
@@ -100,7 +95,7 @@ export function BuildLine(props: {
         {() => (
           <>
             <div class="flex items-center gap-2">
-              <For each={props.page.starterItems}>{(item) => <ItemIcon item={item} size={32} />}</For>
+              <For each={props.page.starterItems}>{(item) => <ItemIcon id={item.id} name={item.name} size={32} radius={8} class="ring-1 ring-frame" />}</For>
             </div>
             <Show when={props.page.summonerSpells}>
               {(spells) => <Spells spells={spells()} base={props.baseSpells} opponent={props.opponent} />}
@@ -113,7 +108,7 @@ export function BuildLine(props: {
         <Step label={t("Ensuite")}>
           {() => (
             <div class="flex flex-wrap gap-2">
-              <For each={later()}>{(item) => <ItemIcon item={item} size={32} />}</For>
+              <For each={later()}>{(item) => <ItemIcon id={item.id} name={item.name} size={32} radius={8} class="ring-1 ring-frame" />}</For>
             </div>
           )}
         </Step>
@@ -124,7 +119,7 @@ export function BuildLine(props: {
             <For each={situation()}>
               {(alt) => (
                 <div class="flex items-center gap-2 text-xs whitespace-nowrap text-base-content/70" title={`${alt.item.name} — ${alt.reason}`}>
-                  <ItemIcon item={alt.item} size={26} />
+                  <ItemIcon id={alt.item.id} name={alt.item.name} size={26} radius={8} class="ring-1 ring-frame" />
                   {alt.reason}
                 </div>
               )}

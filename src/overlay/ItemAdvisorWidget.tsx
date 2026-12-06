@@ -2,8 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 
 import { localOwnedIds } from "../shared/BuildPageBoard";
 import { formatGold, formatWinRate } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
-import { itemIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
 import type { InGameState, MatchDecision, ScoredItemRecommendation, SkillKey } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
 import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
@@ -64,7 +63,7 @@ function TargetRow(props: { readonly target: TargetInfo }): JSX.Element {
 
   return (
     <div class="flex items-center gap-2" title={`Objectif : ${props.target.name} — ${formatGold(props.target.remaining)} manquants`}>
-      <GameIcon src={itemIconUrl(props.target.itemId)} label={props.target.name} size={28} class="ring-1 ring-primary" />
+      <ItemIcon id={props.target.itemId} name={props.target.name} size={28} class="ring-1 ring-primary" />
       <div class="min-w-0 flex-1">
         <div class="flex items-baseline gap-2">
           <span class="truncate text-xs font-semibold">{props.target.name}</span>
@@ -101,7 +100,7 @@ function alternativeTooltip(item: ScoredItemRecommendation): string {
 function BootsRow(props: { readonly boots: ScoredItemRecommendation; readonly due: boolean; readonly timing: string }): JSX.Element {
   return (
     <div class="flex items-center gap-1.5" title={`${props.boots.name} — ${props.boots.shortReason}`}>
-      <GameIcon src={itemIconUrl(props.boots.itemId)} label={props.boots.name} size={18} class={props.due ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame"} />
+      <ItemIcon id={props.boots.itemId} name={props.boots.name} size={18} class={props.due ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame"} />
       <span class={`truncate text-[10px] ${props.due ? "font-semibold text-primary" : "text-base-content/70"}`}>
         {props.timing}
       </span>
@@ -121,9 +120,10 @@ function AlternativesRow(props: {
       <For each={props.items}>
         {(item) => (
           <button type="button" title={alternativeTooltip(item)} onClick={() => { props.onSelect(item.itemId); }}>
-            <GameIcon
-              src={itemIconUrl(item.itemId)}
-              label={item.name}
+            <ItemIcon
+              focusable={false}
+              id={item.itemId}
+              name={item.name}
               size={20}
               class={item.itemId === props.activeId ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame hover:opacity-100"}
             />

@@ -152,6 +152,67 @@ pub struct ItemEntry {
     pub tags: Vec<FunctionalTag>,
     pub passive_summary: String,
     pub component_spike_score: f32,
+    #[serde(default)]
+    pub sheet: ItemSheet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ItemSheet {
+    pub stats: Vec<ItemStatLine>,
+    pub effects: Vec<ItemEffect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemCard {
+    pub name: String,
+    pub total_gold: u32,
+    #[serde(flatten)]
+    pub sheet: ItemSheet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemStatLine {
+    pub value: String,
+    pub label: String,
+    pub kind: Option<StatKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatKind {
+    AttackDamage,
+    AbilityPower,
+    AdaptiveForce,
+    Health,
+    HealthRegen,
+    Armor,
+    MagicResist,
+    AttackSpeed,
+    CritChance,
+    CritDamage,
+    AbilityHaste,
+    ArmorPen,
+    MagicPen,
+    MoveSpeed,
+    Mana,
+    ManaRegen,
+    LifeSteal,
+    Omnivamp,
+    HealShieldPower,
+    Tenacity,
+    Range,
+    Gold,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemEffect {
+    pub name: String,
+    pub text: String,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -355,6 +416,20 @@ impl PatchDatabase {
     #[must_use]
     pub fn item(&self, id: u32) -> Option<&ItemEntry> {
         self.items.get(&id)
+    }
+
+    #[must_use]
+    pub fn item_card(&self, id: u32) -> Option<ItemCard> {
+        self.item(id).map(|item| ItemCard {
+            name: item.name.clone(),
+            total_gold: item.gold.total,
+            sheet: item.sheet.clone(),
+        })
+    }
+
+    #[must_use]
+    pub fn has_item_sheets(&self) -> bool {
+        self.items.values().any(|item| !item.sheet.stats.is_empty())
     }
 
     #[must_use]

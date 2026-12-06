@@ -30,7 +30,7 @@ use scio_core::config::{
 use scio_core::connector::{LiveConnectorCoordinator, live_idle_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::{IconManifest, icon_manifest};
-use scio_core::data::types::{AugmentEntry, AugmentPool, GameMap, PatchDatabase};
+use scio_core::data::types::{AugmentEntry, AugmentPool, GameMap, ItemCard, PatchDatabase};
 use scio_core::data::{DataSyncService, DataSyncStatus, SyncSource, status_for};
 use scio_core::engine::draft::DraftThreats;
 use scio_core::engine::rune_adapt::adapt_rune_page;
@@ -1169,6 +1169,15 @@ fn get_icon_manifest(controller: State<'_, AppController>) -> Result<IconManifes
 }
 
 #[tauri::command]
+fn get_item_card(
+    controller: State<'_, AppController>,
+    id: u32,
+) -> Result<Option<ItemCard>, String> {
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    Ok(db.item_card(id))
+}
+
+#[tauri::command]
 fn list_champions(controller: State<'_, AppController>) -> Result<Vec<String>, String> {
     let (_, _, db, _) = resolve_active_db(&controller)?;
     let mut names: Vec<String> = db
@@ -1865,63 +1874,69 @@ fn handle_run_event(app_handle: &AppHandle, event: tauri::RunEvent) {
     }
 }
 
+fn with_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.invoke_handler(tauri::generate_handler![
+        get_snapshot,
+        get_config,
+        save_config,
+        set_data_source,
+        toggle_overlay,
+        get_overlay_status,
+        set_overlay_mode,
+        set_overlay_hit_regions,
+        sync_patch_data,
+        get_patch_status,
+        get_secret_status,
+        save_ai_api_key,
+        clear_ai_api_key,
+        get_champion_meta,
+        meta_health::get_meta_health,
+        explorer::explore_champion,
+        get_match_decision,
+        get_overlay_preview,
+        get_build_choice,
+        set_build_choice,
+        get_ai_match_advice,
+        get_ai_augment_advice,
+        get_champ_select_bundle,
+        draft::get_draft_coach,
+        draft::import_summoner_spells,
+        search_augments,
+        get_augment_ranking,
+        evaluate_mayhem_augments,
+        list_champions,
+        get_icon_manifest,
+        get_item_card,
+        import_runes,
+        import_item_set,
+        mock_select_scenario,
+        mock_advance_time,
+        mock_simulate_back,
+        mock_toggle_combat,
+        clipboard::copy_text,
+        mock_reroll_augments,
+        memory::get_latest_debrief,
+        memory::get_recent_matches,
+        memory::get_debrief,
+        memory::get_matchup_note,
+        memory::list_noted_opponents,
+        memory::save_matchup_note,
+        memory::get_personal_stats,
+        memory::get_build_review,
+        memory::import_match_history,
+        memory::summarize_debrief,
+        updater::check_for_update,
+        updater::install_update
+    ])
+}
+
 pub fn run() {
-    let result = with_plugins(icon_protocol::register(tauri::Builder::default()))
-        .on_window_event(handle_window_event)
-        .setup(|app| setup_app(app))
-        .invoke_handler(tauri::generate_handler![
-            get_snapshot,
-            get_config,
-            save_config,
-            set_data_source,
-            toggle_overlay,
-            get_overlay_status,
-            set_overlay_mode,
-            set_overlay_hit_regions,
-            sync_patch_data,
-            get_patch_status,
-            get_secret_status,
-            save_ai_api_key,
-            clear_ai_api_key,
-            get_champion_meta,
-            meta_health::get_meta_health,
-            explorer::explore_champion,
-            get_match_decision,
-            get_overlay_preview,
-            get_build_choice,
-            set_build_choice,
-            get_ai_match_advice,
-            get_ai_augment_advice,
-            get_champ_select_bundle,
-            draft::get_draft_coach,
-            draft::import_summoner_spells,
-            search_augments,
-            get_augment_ranking,
-            evaluate_mayhem_augments,
-            list_champions,
-            get_icon_manifest,
-            import_runes,
-            import_item_set,
-            mock_select_scenario,
-            mock_advance_time,
-            mock_simulate_back,
-            mock_toggle_combat,
-            clipboard::copy_text,
-            mock_reroll_augments,
-            memory::get_latest_debrief,
-            memory::get_recent_matches,
-            memory::get_debrief,
-            memory::get_matchup_note,
-            memory::list_noted_opponents,
-            memory::save_matchup_note,
-            memory::get_personal_stats,
-            memory::get_build_review,
-            memory::import_match_history,
-            memory::summarize_debrief,
-            updater::check_for_update,
-            updater::install_update
-        ])
-        .build(tauri::generate_context!());
+    let result = with_commands(with_plugins(icon_protocol::register(
+        tauri::Builder::default(),
+    )))
+    .on_window_event(handle_window_event)
+    .setup(|app| setup_app(app))
+    .build(tauri::generate_context!());
 
     match result {
         Ok(app) => app.run(handle_run_event),

@@ -2,7 +2,8 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatGold, formatGoldCompact, formatGoldShort, formatPercent, goldDiffTone } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl, itemIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
+import { championIconUrl } from "../shared/icons";
 import type { EnemySpike, EnemySpikeAlert, EnemySpikeEffect } from "../shared/tempo-types";
 import type {
   EnemyThreatProfile,
@@ -107,7 +108,7 @@ function SpikeLabel(props: { readonly spike: EnemySpike }): JSX.Element {
     >
       {(item) => (
         <>
-          <GameIcon src={itemIconUrl(item().itemId)} label={item().name} size={16} class="ring-1 ring-frame" />
+          <ItemIcon id={item().itemId} name={item().name} size={16} class="ring-1 ring-frame" />
           <span class="font-semibold">{item().name}</span>
           <span class="text-warning">{SPIKE_EFFECT_LABELS[item().effect]}</span>
         </>

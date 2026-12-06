@@ -3,7 +3,8 @@ import { For, Show, type JSX } from "solid-js";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
-import { itemIconUrl, summonerIconById } from "../shared/icons";
+import { summonerIconById } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
 import { summonerSpellName } from "../shared/runes";
 import type { PageAlternative, PageSlot } from "../shared/meta-types";
 import type { FlashKey, ResolvedItemRef } from "../shared/types";
@@ -35,19 +36,6 @@ export function BuildRow(props: {
       <span class="scio-label">{props.label}</span>
       {props.children()}
     </div>
-  );
-}
-
-function ItemIcon(props: { readonly item: ResolvedItemRef; readonly size: number }): JSX.Element {
-  return (
-    <GameIcon
-      src={itemIconUrl(props.item.id)}
-      label={props.item.name}
-      size={props.size}
-      radius={8}
-      title={props.item.name}
-      class="ring-1 ring-frame"
-    />
   );
 }
 
@@ -95,7 +83,7 @@ export function StarterLine(props: {
     <div class="flex min-w-0 flex-wrap items-center gap-y-2">
       <Show when={props.starters.length > 0}>
         <div class="flex items-center gap-2">
-          <For each={props.starters}>{(item) => <ItemIcon item={item} size={34} />}</For>
+          <For each={props.starters}>{(item) => <ItemIcon id={item.id} name={item.name} size={34} radius={8} class="ring-1 ring-frame" />}</For>
           <Gold amount={startersGold()} />
         </div>
       </Show>
@@ -105,7 +93,7 @@ export function StarterLine(props: {
             <Show when={props.starters.length > 0}><Separator /></Show>
             <div class="flex items-center gap-2">
               <span class="scio-label mr-1">{t("Bottes")}</span>
-              <ItemIcon item={boots()} size={34} />
+              <ItemIcon id={boots().id} name={boots().name} size={34} radius={8} class="ring-1 ring-frame" />
               <Gold amount={boots().totalGold} />
             </div>
           </>
@@ -134,7 +122,7 @@ function alternativesTitle(slot: PageSlot): string {
 function CoreItem(props: { readonly slot: PageSlot }): JSX.Element {
   return (
     <div class="relative flex min-w-0 items-center gap-[9px]" title={alternativesTitle(props.slot)}>
-      <ItemIcon item={props.slot.item} size={38} />
+      <ItemIcon id={props.slot.item.id} name={props.slot.item.name} size={38} radius={8} class="ring-1 ring-frame" />
       <Show when={props.slot.alternatives.length > 0}>
         <span class="absolute top-[25px] left-[23px] grid h-[17px] place-items-center rounded-md border border-frame bg-base-100 px-[5px] text-[10px] font-bold text-base-content/70">
           +{props.slot.alternatives.length}
@@ -171,7 +159,7 @@ export function LaterRow(props: { readonly slots: readonly PageSlot[] }): JSX.El
       <For each={props.slots}>
         {(slot) => (
           <div class="flex min-w-0 items-center gap-2" title={alternativesTitle(slot)}>
-            <ItemIcon item={slot.item} size={30} />
+            <ItemIcon id={slot.item.id} name={slot.item.name} size={30} radius={8} class="ring-1 ring-frame" />
             <span class="truncate text-xs font-semibold">{slot.item.name}</span>
             <Gold amount={slot.item.totalGold} />
           </div>
@@ -190,7 +178,7 @@ export function SituationRow(props: { readonly alternatives: readonly PageAltern
             class="flex min-w-0 items-center gap-2.5 py-1"
             classList={{ "border-b border-line": idx() < 2 && props.alternatives.length > 2 }}
           >
-            <ItemIcon item={alt.item} size={30} />
+            <ItemIcon id={alt.item.id} name={alt.item.name} size={30} radius={8} class="ring-1 ring-frame" />
             <div class="min-w-0">
               <p class="truncate text-sm leading-tight font-semibold">{alt.item.name}</p>
               <p class="truncate text-xs text-muted">{alt.reason}</p>

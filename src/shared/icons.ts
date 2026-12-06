@@ -2,6 +2,7 @@ import { createRoot, createSignal } from "solid-js";
 
 import { CDRAGON, DDRAGON } from "./icon-sources";
 import { normalizeKey, summonerSpellKeyById, summonerSpellKeyByName } from "./runes";
+import type { StatKind } from "./meta-types";
 import type { PoolRoleKey } from "./types";
 
 export interface IconManifest {
@@ -79,6 +80,37 @@ export function augmentIconUrl(idOrName: string, name: string): string | null {
   const augments = manifest()?.augments ?? {};
   const path = augments[idOrName] ?? augments[name];
   return path === undefined ? null : `${CDRAGON}/plugins/rcp-be-lol-game-data/global/default/${path}`;
+}
+
+const TEXT_ICONS = `${CDRAGON}/plugins/rcp-be-lol-game-data/global/default/assets/ux/fonts/texticons/lol`;
+
+const STAT_ICON: Readonly<Record<StatKind, string>> = {
+  attackDamage: "statsicon/scalead",
+  abilityPower: "statsicon/scaleap",
+  adaptiveForce: "statsicon/scaleadaptiveforce",
+  health: "statsicon/scalehealth",
+  healthRegen: "statsicon/scalehpregen",
+  armor: "statsicon/scalearmor",
+  magicResist: "statsicon/scalemr",
+  attackSpeed: "statsicon/scaleas",
+  critChance: "statsicon/scalecrit",
+  critDamage: "statsicon/scalecritmult",
+  abilityHaste: "statsicon/scaleah",
+  armorPen: "statsicon/scaleapen",
+  magicPen: "statsicon/scalempen",
+  moveSpeed: "statsicon/scalems",
+  mana: "statsicon/scalemana",
+  manaRegen: "statsicon/scalemanaregen",
+  lifeSteal: "statsicon/scalels",
+  omnivamp: "statsicon/scalesv",
+  healShieldPower: "statsicon/scalehealshield",
+  tenacity: "statsicon/scaletenacity",
+  range: "statsicon/scalerange",
+  gold: "gameplay/goldcoins",
+};
+
+export function statIconUrl(kind: StatKind): string {
+  return `${TEXT_ICONS}/${STAT_ICON[kind]}.png`;
 }
 
 const ROLE_ICON: Readonly<Record<PoolRoleKey, string>> = {

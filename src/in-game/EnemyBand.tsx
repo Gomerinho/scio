@@ -1,8 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { formatGoldCompact } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
-import { championLoadingUrl, itemIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
+import { championLoadingUrl } from "../shared/icons";
 import type { EnemyCounters, EnemyThreatProfile, EnemyThreatSummary, PlannedItem } from "../shared/types";
 
 const TILE_VEIL = "bg-[linear-gradient(180deg,rgb(10_11_13/0)_30%,rgb(10_11_13/0.9)_78%,#0a0b0d_100%)]";
@@ -82,7 +82,7 @@ function FoeTile(props: { readonly foe: Foe }): JSX.Element {
         <p class="mt-1 hidden h-4 truncate text-[11.5px] leading-4 text-base-content/70 lg:block">{subline(props.foe)}</p>
         <div class="mt-2.5 flex h-8 items-end gap-1.5">
           <For each={props.foe.counters}>
-            {(item) => <GameIcon src={itemIconUrl(item.itemId)} label={item.name} title={item.name} size={carry() ? 32 : 26} radius={6} class="ring-1 ring-frame" />}
+            {(item) => <ItemIcon id={item.itemId} name={item.name} size={carry() ? 32 : 26} radius={6} class="ring-1 ring-frame" />}
           </For>
         </div>
       </div>

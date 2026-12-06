@@ -2,8 +2,9 @@ import { Show, type JSX } from "solid-js";
 
 import { activePage } from "../shared/BuildPageBoard";
 import { GameIcon } from "../shared/GameIcon";
+import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";
-import { itemIconUrl, summonerIconById } from "../shared/icons";
+import { summonerIconById } from "../shared/icons";
 import { runeIconUrl, runeName, summonerSpellName } from "../shared/runes";
 import type { AdaptedRunePage, ChampSelectBundle, ChampSelectState } from "../shared/types";
 
@@ -44,7 +45,7 @@ export function ItemSetItem(props: {
   return (
     <div class="flex min-w-0 items-center gap-2">
       <Done shown={props.cs.itemSetImported} />
-      <GameIcon src={itemIconUrl(first())} label={name()} size={28} radius={7} class="ring-1 ring-frame" />
+      <ItemIcon id={first()} name={name()} size={28} radius={7} class="ring-1 ring-frame" />
       <span class="truncate text-[13px] font-semibold">{name()}</span>
     </div>
   );

@@ -4,6 +4,8 @@ import type { Language } from "./types";
 
 const EN: Readonly<Record<string, string>> = {
   "Partie": "Game",
+  "Passif": "Passive",
+  "Actif": "Active",
   "Historique": "History",
   "Réglages": "Settings",
   "Ouvrir": "Open",

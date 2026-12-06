@@ -2,6 +2,7 @@ pub mod augment_rules;
 pub mod builtin;
 pub mod icon_cache;
 pub mod icons;
+pub mod item_sheet;
 pub mod parsers;
 pub mod semantics;
 pub mod traits;
@@ -268,6 +269,7 @@ fn is_patch_complete_with_stats(db: &PatchDatabase) -> bool {
             .champions
             .values()
             .any(|champion| champion.base_stats != ChampionBaseStats::default())
+        && db.has_item_sheets()
 }
 
 fn load_cached_patch(path: &Path, ttl: Duration) -> CachedPatch {
