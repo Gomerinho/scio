@@ -1,9 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { formatGameTime, formatGold } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
+import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";
-import { itemIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { DeathMark, Purchase } from "../shared/memory-types";
 
@@ -97,9 +96,9 @@ export function BuildTimeline(props: {
             style={{ left: `calc(${pct(placed.purchase.sec)} - ${String(ICON / 2 - placed.shift * (ICON + 2))}px)` }}
             title={`${placed.purchase.name} · ${formatGameTime(placed.purchase.sec)}`}
           >
-            <GameIcon
-              src={itemIconUrl(placed.purchase.itemId)}
-              label={placed.purchase.name}
+            <ItemIcon
+              id={placed.purchase.itemId}
+              name={placed.purchase.name}
               size={ICON}
               class={placed.purchase.recommended === false ? "outline-[1.5px] outline-offset-2 outline-warning outline-dashed" : ""}
             />

@@ -503,6 +503,7 @@ mod tests {
             tags: Vec::new(),
             passive_summary: String::new(),
             component_spike_score: 0.0,
+            sheet: crate::data::types::ItemSheet::default(),
         }
     }
 

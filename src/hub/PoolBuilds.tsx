@@ -4,8 +4,9 @@ import { POOL_ROLES } from "../explorer/champions-model";
 import type { ChampionPoolConfig } from "../shared/config-types";
 import { formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
+import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";
-import { championIconUrl, itemIconUrl } from "../shared/icons";
+import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { BuildReview, ChampionBuilds, PlanStats, WinningDetour } from "../shared/memory-types";
 
@@ -46,7 +47,7 @@ function BuildRow(props: { readonly champion: string; readonly builds: ChampionB
         {(best) => (
           <>
             <span class="flex flex-1 gap-[3px]">
-              <For each={best().items}>{(id, index) => <GameIcon src={itemIconUrl(id)} label={best().names[index()] ?? String(id)} size={24} />}</For>
+              <For each={best().items}>{(id, index) => <ItemIcon id={id} name={best().names[index()] ?? ""} size={24} />}</For>
             </span>
             <b
               class="text-[13px] tabular-nums"
@@ -66,7 +67,7 @@ function BuildRow(props: { readonly champion: string; readonly builds: ChampionB
 function DetourTip(props: { readonly detour: WinningDetour }): JSX.Element {
   return (
     <div class="flex items-start gap-2.5 rounded-[10px] bg-base-200 px-3 py-2.5 text-[12.5px] text-base-content/70">
-      <GameIcon src={itemIconUrl(props.detour.itemId)} label={props.detour.item} size={26} />
+      <ItemIcon id={props.detour.itemId} name={props.detour.item} size={26} />
       <p>
         <b class="text-base-content">{t("Ton écart qui gagne")}</b> : {props.detour.item} {t("sur")} {props.detour.champion},{" "}
         <span class="tabular-nums">{props.detour.wins} V {t("sur")} {props.detour.games}</span>, {t("hors plan")}.

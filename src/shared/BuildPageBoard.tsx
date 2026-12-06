@@ -1,9 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { formatPercent } from "./format";
-import { GameIcon } from "./GameIcon";
+import { ItemIcon } from "./ItemIcon";
 import { Icon } from "./Icon";
-import { itemIconUrl } from "./icons";
 import { SegmentedControl, type Segment } from "./SegmentedControl";
 import type { PageAlternative, PageSlot } from "./meta-types";
 import type { BuildPage, InGameState, ResolvedItemRef } from "./types";
@@ -46,20 +45,18 @@ export function pageSegment(page: BuildPage): Segment<string> {
 
 function Pickable(props: {
   readonly itemId: number;
-  readonly title: string;
   readonly onSelect: ((itemId: number) => void) | undefined;
   readonly renderBody: () => JSX.Element;
 }): JSX.Element {
   return (
     <Show
       when={props.onSelect}
-      fallback={<div class="flex flex-col items-center gap-0.5" title={props.title}>{props.renderBody()}</div>}
+      fallback={<div class="flex flex-col items-center gap-0.5">{props.renderBody()}</div>}
     >
       {(select) => (
         <button
           type="button"
           class="flex flex-col items-center gap-0.5 rounded-sm hover:brightness-125"
-          title={props.title}
           onClick={() => { select()(props.itemId); }}
         >
           {props.renderBody()}
@@ -78,12 +75,13 @@ function Alternative(props: {
   const pendingRing = (): string => (props.targeted ? "ring-1 ring-primary" : "ring-1 ring-frame");
   const item = (): ResolvedItemRef => props.alternative.item;
   return (
-    <Pickable itemId={item().id} title={`${item().name} — ${props.alternative.reason}`} onSelect={props.onSelect}
+    <Pickable itemId={item().id} onSelect={props.onSelect}
       renderBody={() => (
         <>
-          <GameIcon
-            src={itemIconUrl(item().id)}
-            label={item().name}
+          <ItemIcon
+            focusable={false}
+            id={item().id}
+            name={item().name}
             size={26}
             class={props.owned ? "ring-2 ring-success" : pendingRing()}
           />
@@ -130,13 +128,13 @@ function SlotColumn(props: {
           <>
             <Pickable
               itemId={slot().item.id}
-              title={slot().item.name}
               onSelect={props.props.onSelectItem}
               renderBody={() => (
                 <>
-                  <GameIcon
-                    src={itemIconUrl(slot().item.id)}
-                    label={slot().item.name}
+                  <ItemIcon
+                    focusable={false}
+                    id={slot().item.id}
+                    name={slot().item.name}
                     size={40}
                     class={slotRing(isTarget(slot().item.id), isFilled(slot()))}
                   />

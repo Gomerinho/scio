@@ -1,8 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { activePage, pageSlots } from "../shared/BuildPageBoard";
-import { GameIcon } from "../shared/GameIcon";
-import { itemIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
 import type { BuildPage } from "../shared/types";
 
 export function PageName(props: { readonly pages: readonly BuildPage[]; readonly activeId: string | null }): JSX.Element {
@@ -37,9 +36,10 @@ function ProgressIcons(props: {
                 title={`${filled().item.name} (clic : viser cet item)`}
                 onClick={() => { props.onSelectTarget(filled().item.id); }}
               >
-                <GameIcon
-                  src={itemIconUrl(filled().item.id)}
-                  label={filled().item.name}
+                <ItemIcon
+                  focusable={false}
+                  id={filled().item.id}
+                  name={filled().item.name}
                   size={22}
                   class={progressRing(filled().item.id === props.targetId, props.owned.has(filled().item.id))}
                 />

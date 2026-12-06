@@ -1,8 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { formatCooldown } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
-import { itemIconUrl, objectiveIconUrl } from "../shared/icons";
+import { ItemIcon } from "../shared/ItemIcon";
+import { objectiveIconUrl } from "../shared/icons";
 import type { BackWindow } from "../shared/decision-types";
 import type { BackBasket, ComponentOrderPlan, SellAdvice, SittingComponentRecommendation } from "../shared/types";
 
@@ -25,7 +25,7 @@ export function ComponentChain(props: { readonly order: ComponentOrderPlan; read
               <span class="text-xs text-muted">›</span>
             </Show>
             <div class="flex items-center gap-0.5" title={`${step.name} — ${step.reason}`}>
-              <GameIcon src={itemIconUrl(step.itemId)} label={step.name} size={22} class="ring-1 ring-frame" />
+              <ItemIcon id={step.itemId} name={step.name} size={22} class="ring-1 ring-frame" />
               <Show when={props.showDetails}>
                 <span class="text-[10px] text-gold tabular-nums">{compactGold(step.remainingCost)}</span>
               </Show>
@@ -79,9 +79,9 @@ export function BackBasketRow(props: {
         <For each={props.basket.items}>
           {(buy) => (
             <div class="flex flex-col items-center" title={`${buy.name} — ${buy.reason}`}>
-              <GameIcon
-                src={itemIconUrl(buy.itemId)}
-                label={buy.name}
+              <ItemIcon
+                id={buy.itemId}
+                name={buy.name}
                 size={24}
                 class={buy.itemId === props.window?.itemId ? "ring-2 ring-gold" : "ring-1 ring-frame"}
               />
@@ -121,7 +121,7 @@ export function SittingHint(props: {
       {(sitting) => (
         <div class="flex items-center gap-1" title={`Composant tampon : ${sitting().name}`}>
           <RowLabel>Tampon</RowLabel>
-          <GameIcon src={itemIconUrl(sitting().itemId)} label={sitting().name} size={22} class="ring-1 ring-warning/70" />
+          <ItemIcon id={sitting().itemId} name={sitting().name} size={22} class="ring-1 ring-warning/70" />
           <span class="truncate text-[11px] text-warning">{sitting().shortReason}</span>
           <span class="ml-auto text-[10px] text-gold tabular-nums">{compactGold(sitting().remainingCost)}</span>
         </div>
@@ -143,12 +143,12 @@ export function SellRow(props: { readonly sale: SellAdvice }): JSX.Element {
   return (
     <div class="flex items-center gap-1.5" title={props.sale.reason}>
       <RowLabel>Vente</RowLabel>
-      <GameIcon src={itemIconUrl(props.sale.itemId)} label={props.sale.name} size={22} class="ring-1 ring-error/70" />
+      <ItemIcon id={props.sale.itemId} name={props.sale.name} size={22} class="ring-1 ring-error/70" />
       <Show when={props.sale.replacement}>
         {(next) => (
           <>
             <span class="text-xs text-muted">›</span>
-            <GameIcon src={itemIconUrl(next().itemId)} label={next().name} size={22} class="ring-1 ring-success/70" />
+            <ItemIcon id={next().itemId} name={next().name} size={22} class="ring-1 ring-success/70" />
           </>
         )}
       </Show>

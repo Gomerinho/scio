@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
     AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionBaseStats,
-    ChampionProfile, DamageProfile, FunctionalTag, ItemEntry, ItemGold, ItemTier, MapMask,
-    NormalizedStats, PatchDatabase, ScalingCurve, known_champion_primary_role,
+    ChampionProfile, DamageProfile, FunctionalTag, ItemEntry, ItemGold, ItemSheet, ItemTier,
+    MapMask, NormalizedStats, PatchDatabase, ScalingCurve, known_champion_primary_role,
 };
 
 struct BuiltinItem {
@@ -1002,6 +1002,7 @@ fn build_item(spec: &BuiltinItem, sem: &ItemSemantics) -> ItemEntry {
             .passive_override_for(spec.id)
             .map_or_else(String::new, str::to_owned),
         component_spike_score: spike,
+        sheet: ItemSheet::default(),
     }
 }
 

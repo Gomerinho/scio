@@ -5,8 +5,8 @@ interface GameIconProps {
   readonly label: string;
   readonly size: number;
   readonly round?: boolean;
-  readonly radius?: number;
-  readonly class?: string;
+  readonly radius?: number | undefined;
+  readonly class?: string | undefined;
   readonly title?: string;
 }
 

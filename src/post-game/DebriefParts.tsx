@@ -2,8 +2,9 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatGameTime, formatMatchDate, formatModeLabel } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
+import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";
-import { championIconUrl, championSplashUrl, itemIconUrl } from "../shared/icons";
+import { championIconUrl, championSplashUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { Finding, MatchDebrief, MatchOutcome, MatchRecord, Purchase } from "../shared/memory-types";
 
@@ -87,9 +88,9 @@ export function FindingCard(props: { readonly finding: Finding }): JSX.Element {
 
 function PurchaseChip(props: { readonly purchase: Purchase }): JSX.Element {
   return (
-    <li class="flex flex-col items-center gap-0.5" title={props.purchase.name}>
+    <li class="flex flex-col items-center gap-0.5">
       <span class="relative">
-        <GameIcon src={itemIconUrl(props.purchase.itemId)} label={props.purchase.name} size={30} />
+        <ItemIcon id={props.purchase.itemId} name={props.purchase.name} size={30} />
         <Show when={props.purchase.recommended === false}>
           <span class="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-warning text-base-100" role="img" aria-label={t("Hors plan")}>
             <Icon name="close" size={9} />
