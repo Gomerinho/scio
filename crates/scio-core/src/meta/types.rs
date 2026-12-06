@@ -9,11 +9,14 @@ pub const DEFAULT_BAYESIAN_PRIOR_WEIGHT: f32 = 200.0;
 pub const LOW_SAMPLE_THRESHOLD: u32 = 100;
 pub const META_CACHE_SCHEMA_VERSION: u8 = 9;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum LaneRole {
     Top,
     Jungle,
+    #[default]
     Mid,
     Bottom,
     Support,
@@ -108,21 +111,24 @@ pub struct MetaQuery {
     pub opponent_id: Option<u32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MetaSource {
     Composite,
     OpGg,
     Lolalytics,
     Ugg,
-    LcuFallback,
+    #[default]
     LocalPreset,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemSlot {
     Boots,
+    #[default]
     Slot1,
     Slot2,
     Slot3,
@@ -130,7 +136,7 @@ pub enum ItemSlot {
     Slot5,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlotItemStat {
     pub item_id: u32,
@@ -164,7 +170,7 @@ impl SkillKey {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunePageRecommendation {
     pub name: String,
@@ -181,7 +187,7 @@ pub struct RunePageRecommendation {
     pub matchup_specific: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildVariant {
     pub label: String,
@@ -259,7 +265,7 @@ pub struct ChampionRanking {
     pub games: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetaBuildData {
     #[serde(default)]
@@ -297,27 +303,13 @@ impl MetaBuildData {
     pub fn empty_for(query: &MetaQuery) -> Self {
         Self {
             schema_version: META_CACHE_SCHEMA_VERSION,
-            source: MetaSource::LocalPreset,
             patch: query.patch.clone(),
             champion_id: query.champion_id,
             role: query.role,
             elo: query.elo,
             opponent_id: query.opponent_id,
             baseline_win_rate: 0.50,
-            starter_items: Vec::new(),
-            starter_options: Vec::new(),
-            core_items: Vec::new(),
-            slot_priors: BTreeMap::new(),
-            rune_page: None,
-            rune_pages: Vec::new(),
-            build_variants: Vec::new(),
-            core_paths: Vec::new(),
-            skill_priority: Vec::new(),
-            skill_order: Vec::new(),
-            summoner_spells: None,
-            counters: Vec::new(),
-            augment_synergies: Vec::new(),
-            ranking: None,
+            ..Self::default()
         }
     }
 }

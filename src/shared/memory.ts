@@ -1,17 +1,9 @@
 import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 
 import {
-  EMPTY_BUILD_REVIEW,
-  EMPTY_STATS,
-  fetchBuildReview,
-  fetchDebrief,
-  fetchLatestDebrief,
-  fetchRecentMatches,
-  fetchPersonalStats,
-  importMatchHistory,
-  subscribeDebrief,
-  summarizeDebrief,
-} from "./ipc-memory";
+  EMPTY_BUILD_REVIEW, EMPTY_STATS, fetchBuildReview, fetchDebrief, fetchLatestDebrief,
+  fetchPersonalStats, fetchRecentMatches, importMatchHistory, subscribeDebrief, summarizeDebrief,
+} from "./ipc";
 import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion, WinRate } from "./memory-types";
 import { errorMessage } from "./store-effects";
 import type { AppPhase } from "./types";

@@ -1,14 +1,8 @@
 const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
-
+const IGNORED_KEYS = new Set(["Escape", "Tab", "Enter"]);
 const MODIFIER_ALIASES: Readonly<Record<string, string>> = {
-  ctrl: "Ctrl",
-  control: "Ctrl",
-  alt: "Alt",
-  shift: "Shift",
-  meta: "Meta",
-  super: "Meta",
+  ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", meta: "Meta", super: "Meta",
 };
-
 const MODIFIER_ORDER: readonly string[] = ["Ctrl", "Alt", "Shift", "Meta"];
 
 export interface KeyInputState {
@@ -20,16 +14,10 @@ export interface KeyInputState {
 }
 
 function normalizeKeyName(rawKey: string): string {
-  if (rawKey.length === 1) {
-    return rawKey.toUpperCase();
-  }
-  if (/^F([1-9]|1[0-2])$/iu.test(rawKey)) {
-    return rawKey.toUpperCase();
-  }
   if (rawKey === " ") {
     return "Space";
   }
-  return rawKey;
+  return rawKey.length === 1 || /^F([1-9]|1[0-2])$/iu.test(rawKey) ? rawKey.toUpperCase() : rawKey;
 }
 
 export function eventToHotkey(event: KeyInputState): string | null {
@@ -37,24 +25,13 @@ export function eventToHotkey(event: KeyInputState): string | null {
     return null;
   }
   const key = normalizeKeyName(event.key);
-  if (key === "Escape" || key === "Tab" || key === "Enter") {
+  if (IGNORED_KEYS.has(key)) {
     return null;
   }
-  const parts: string[] = [];
-  if (event.ctrlKey) {
-    parts.push("Ctrl");
-  }
-  if (event.altKey) {
-    parts.push("Alt");
-  }
-  if (event.shiftKey) {
-    parts.push("Shift");
-  }
-  if (event.metaKey) {
-    parts.push("Meta");
-  }
-  parts.push(key);
-  return parts.join("+");
+  const mods: readonly (readonly [boolean, string])[] = [
+    [event.ctrlKey, "Ctrl"], [event.altKey, "Alt"], [event.shiftKey, "Shift"], [event.metaKey, "Meta"],
+  ];
+  return [...mods.filter(([on]) => on).map(([, name]) => name), key].join("+");
 }
 
 function normalizeHotkeyString(spec: string): string {
@@ -73,24 +50,14 @@ function normalizeHotkeyString(spec: string): string {
     }
   }
   const ordered = MODIFIER_ORDER.filter((mod) => modifiers.has(mod));
-  if (mainKey.length > 0) {
-    ordered.push(mainKey);
-  }
-  return ordered.join("+");
+  return (mainKey.length > 0 ? [...ordered, mainKey] : ordered).join("+");
 }
 
 export function matchesHotkey(event: KeyInputState, configured: string): boolean {
   const pressed = eventToHotkey(event);
-  if (pressed === null) {
-    return false;
-  }
-  return pressed === normalizeHotkeyString(configured);
+  return pressed !== null && pressed === normalizeHotkeyString(configured);
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+  return target instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable);
 }

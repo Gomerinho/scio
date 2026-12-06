@@ -5,9 +5,8 @@ import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { summonerIconById } from "../shared/icons";
 import { ItemIcon } from "../shared/ItemIcon";
-import type { BuildPage, PageAlternative } from "../shared/meta-types";
 import { summonerSpellName } from "../shared/runes";
-import type { ResolvedItemRef, SkillKey } from "../shared/types";
+import type { BuildPage, PageAlternative, ResolvedItemRef, SkillKey } from "../shared/types";
 
 const CORE_COUNT = 3;
 const SITUATION_MAX = 3;
@@ -33,47 +32,10 @@ function Spells(props: { readonly spells: readonly [number, number]; readonly ba
       <For each={props.spells}>
         {(id) => (
           <GameIcon
-            src={summonerIconById(id)}
-            label={summonerSpellName(id)}
-            size={24}
-            radius={6}
+            src={summonerIconById(id)} label={summonerSpellName(id)} size={24} radius={6}
             title={changed(id) ? `${summonerSpellName(id)} · ${t("changé contre")} ${props.opponent ?? ""}` : summonerSpellName(id)}
             class={changed(id) ? "ring-2 ring-base-content" : "ring-1 ring-frame"}
           />
-        )}
-      </For>
-    </div>
-  );
-}
-
-function CoreItems(props: { readonly page: BuildPage }): JSX.Element {
-  const items = (): readonly ResolvedItemRef[] => [
-    ...(props.page.boots === null ? [] : [props.page.boots.item]),
-    ...props.page.items.slice(0, CORE_COUNT).map((slot) => slot.item),
-  ];
-  return (
-    <div class="flex items-start gap-2">
-      <For each={items()}>
-        {(item) => (
-          <div class="flex w-[68px] flex-col gap-1 text-[11px] leading-tight text-base-content/70">
-            <ItemIcon id={item.id} name={item.name} size={40} radius={8} class="ring-1 ring-frame" />
-            <span class="line-clamp-2" title={item.name}>{item.name}</span>
-          </div>
-        )}
-      </For>
-    </div>
-  );
-}
-
-function SkillKeys(props: { readonly priority: readonly SkillKey[] }): JSX.Element {
-  return (
-    <div class="flex items-center gap-1.5">
-      <For each={props.priority}>
-        {(key, idx) => (
-          <>
-            <Show when={idx() > 0}><Icon name="chevronRight" size={11} class="text-muted" /></Show>
-            <b class="font-display text-[13px] font-bold">{key}</b>
-          </>
         )}
       </For>
     </div>
@@ -87,6 +49,10 @@ export function BuildLine(props: {
   readonly matchupBuild: boolean;
   readonly priority: readonly SkillKey[];
 }): JSX.Element {
+  const core = (): readonly ResolvedItemRef[] => [
+    ...(props.page.boots === null ? [] : [props.page.boots.item]),
+    ...props.page.items.slice(0, CORE_COUNT).map((slot) => slot.item),
+  ];
   const later = (): readonly ResolvedItemRef[] => props.page.items.slice(CORE_COUNT).map((slot) => slot.item);
   const situation = (): readonly PageAlternative[] => situational(props.page);
   return (
@@ -97,20 +63,27 @@ export function BuildLine(props: {
             <div class="flex items-center gap-2">
               <For each={props.page.starterItems}>{(item) => <ItemIcon id={item.id} name={item.name} size={32} radius={8} class="ring-1 ring-frame" />}</For>
             </div>
-            <Show when={props.page.summonerSpells}>
-              {(spells) => <Spells spells={spells()} base={props.baseSpells} opponent={props.opponent} />}
-            </Show>
+            <Show when={props.page.summonerSpells}>{(spells) => <Spells spells={spells()} base={props.baseSpells} opponent={props.opponent} />}</Show>
           </>
         )}
       </Step>
-      <Step label={t("Cœur")}>{() => <CoreItems page={props.page} />}</Step>
+      <Step label={t("Cœur")}>
+        {() => (
+          <div class="flex items-start gap-2">
+            <For each={core()}>
+              {(item) => (
+                <div class="flex w-[68px] flex-col gap-1 text-[11px] leading-tight text-base-content/70">
+                  <ItemIcon id={item.id} name={item.name} size={40} radius={8} class="ring-1 ring-frame" />
+                  <span class="line-clamp-2" title={item.name}>{item.name}</span>
+                </div>
+              )}
+            </For>
+          </div>
+        )}
+      </Step>
       <Show when={later().length > 0}>
         <Step label={t("Ensuite")}>
-          {() => (
-            <div class="flex flex-wrap gap-2">
-              <For each={later()}>{(item) => <ItemIcon id={item.id} name={item.name} size={32} radius={8} class="ring-1 ring-frame" />}</For>
-            </div>
-          )}
+          {() => <div class="flex flex-wrap gap-2"><For each={later()}>{(item) => <ItemIcon id={item.id} name={item.name} size={32} radius={8} class="ring-1 ring-frame" />}</For></div>}
         </Step>
       </Show>
       <Show when={situation().length > 0}>
@@ -128,7 +101,15 @@ export function BuildLine(props: {
         </Step>
       </Show>
       <Show when={props.priority.length > 0}>
-        <Step label={t("Priorité")}>{() => <SkillKeys priority={props.priority} />}</Step>
+        <Step label={t("Priorité")}>
+          {() => (
+            <div class="flex items-center gap-1.5">
+              <For each={props.priority}>
+                {(key, idx) => (<><Show when={idx() > 0}><Icon name="chevronRight" size={11} class="text-muted" /></Show><b class="font-display text-[13px] font-bold">{key}</b></>)}
+              </For>
+            </div>
+          )}
+        </Step>
       </Show>
     </div>
   );

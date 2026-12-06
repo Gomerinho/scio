@@ -310,18 +310,6 @@ impl ReplayTape {
     }
 
     #[must_use]
-    pub fn timestamps(&self) -> Vec<u64> {
-        let mut times: Vec<u64> = self
-            .by_path
-            .values()
-            .flat_map(|entries| entries.iter().map(|ex| ex.t_ms))
-            .collect();
-        times.sort_unstable();
-        times.dedup();
-        times
-    }
-
-    #[must_use]
     pub const fn len(&self) -> usize {
         self.total_entries
     }
@@ -536,9 +524,9 @@ mod tests {
     use crate::state::{AppPhase, GameMode, StateMachine};
 
     #[derive(Debug)]
-    struct EchoLocalClient;
+    struct EchoClient;
 
-    impl LocalApiClient for EchoLocalClient {
+    impl LocalApiClient for EchoClient {
         fn send<'a>(
             &'a self,
             req: LocalRequest<'a>,
@@ -548,13 +536,13 @@ mod tests {
         }
     }
 
-    async fn send_mock(
-        client: &RecordingLocalClient,
+    async fn send(
+        c: &RecordingLocalClient,
         method: HttpMethod,
         url: &str,
         body: &str,
     ) -> Result<(), CoreError> {
-        let _ = client
+        let _ = c
             .send(LocalRequest {
                 method,
                 url,
@@ -565,73 +553,47 @@ mod tests {
         Ok(())
     }
 
-    async fn record_full_session(recorder: &RecordingLocalClient) -> Result<(), CoreError> {
+    #[tokio::test]
+    async fn recorder_filters_strips_secrets_and_caps_files() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let rec = RecordingLocalClient::new(Arc::new(EchoClient), dir.path().to_path_buf());
         let phase = "https://127.0.0.1:54321/lol-gameflow/v1/gameflow-phase";
         let live = "https://127.0.0.1:2999/liveclientdata/allgamedata";
-        let calls = [
+        let pages = "https://127.0.0.1:54321/lol-perks/v1/pages";
+        let sel = "https://127.0.0.1:54321/lol-champ-select/v1/session/my-selection";
+        let end = r#"{"events":{"Events":[{"EventName":"GameEnd"}]}}"#;
+        for _ in 0..21 {
+            send(&rec, HttpMethod::Get, phase, r#""ChampSelect""#).await?;
+            send(&rec, HttpMethod::Get, phase, r#""Lobby""#).await?;
+        }
+        for (m, u, b) in [
             (HttpMethod::Get, phase, r#""Lobby""#),
             (HttpMethod::Get, phase, r#""ChampSelect""#),
-            (
-                HttpMethod::Put,
-                "https://127.0.0.1:54321/lol-perks/v1/pages/22",
-                r#"{"imported":true}"#,
-            ),
-            (
-                HttpMethod::Post,
-                "https://127.0.0.1:54321/lol-perks/v1/pages",
-                r#"{"created":true}"#,
-            ),
-            (
-                HttpMethod::Patch,
-                "https://127.0.0.1:54321/lol-champ-select/v1/session/my-selection",
-                r#"{"spell1Id":4}"#,
-            ),
+            (HttpMethod::Put, pages, r#"{"imported":true}"#),
+            (HttpMethod::Post, pages, r#"{"created":true}"#),
+            (HttpMethod::Patch, sel, r#"{"spell1Id":4}"#),
             (HttpMethod::Get, live, r#"{"gameData":{}}"#),
-            (
-                HttpMethod::Get,
-                live,
-                r#"{"events":{"Events":[{"EventName":"GameEnd"}]}}"#,
-            ),
+            (HttpMethod::Get, live, end),
             (HttpMethod::Get, phase, r#""InProgress""#),
-            (
-                HttpMethod::Get,
-                live,
-                r#"{"events":{"Events":[{"EventName":"GameEnd"}]}}"#,
-            ),
+            (HttpMethod::Get, live, end),
             (HttpMethod::Get, phase, r#""InProgress""#),
-        ];
-        for (method, url, body) in calls {
-            send_mock(recorder, method, url, body).await?;
+        ] {
+            send(&rec, m, u, b).await?;
         }
-        Ok(())
-    }
+        drop(rec);
 
-    #[tokio::test]
-    async fn recorder_filters_methods_strips_secrets_and_keeps_twenty_sessions()
-    -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let recorder =
-            RecordingLocalClient::new(Arc::new(EchoLocalClient), dir.path().to_path_buf());
-        let phase_url = "https://127.0.0.1:54321/lol-gameflow/v1/gameflow-phase";
-
-        for _ in 0..21 {
-            send_mock(&recorder, HttpMethod::Get, phase_url, r#""ChampSelect""#).await?;
-            send_mock(&recorder, HttpMethod::Get, phase_url, r#""Lobby""#).await?;
-        }
-        record_full_session(&recorder).await?;
-        drop(recorder);
-
-        let files = list_replays_newest_first(dir.path())?;
-        assert_eq!(files.len(), MAX_REPLAY_FILES);
+        assert_eq!(
+            list_replays_newest_first(dir.path())?.len(),
+            MAX_REPLAY_FILES
+        );
         let latest = latest_replay_file(dir.path())?.ok_or(CoreError::OfflineCacheUnavailable)?;
-        let tape = ReplayTape::load(&latest)?;
-        assert_eq!(tape.len(), 3);
-
-        let raw_bytes = std::fs::read(&latest)?;
+        assert_eq!(ReplayTape::load(&latest)?.len(), 3);
         let mut decoded = String::new();
-        let _ =
-            std::io::Read::read_to_string(&mut GzDecoder::new(raw_bytes.as_slice()), &mut decoded)?;
-        for forbidden in [
+        let _ = std::io::Read::read_to_string(
+            &mut GzDecoder::new(std::fs::read(&latest)?.as_slice()),
+            &mut decoded,
+        )?;
+        for bad in [
             "super_secret_lockfile_pw",
             "Authorization",
             "\"PUT\"",
@@ -640,7 +602,7 @@ mod tests {
             "\"Lobby\"",
             "\"InProgress\"",
         ] {
-            assert!(!decoded.contains(forbidden));
+            assert!(!decoded.contains(bad));
         }
         Ok(())
     }
@@ -648,11 +610,11 @@ mod tests {
     #[test]
     fn replay_tape_recovers_flushed_lines_from_truncated_gzip() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let path = dir.path().join("crashed.jsonl.gz");
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        let crashed = dir.path().join("crashed.jsonl.gz");
+        let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
         for (t_ms, body) in [(0, r#""ChampSelect""#), (1000, r#""InProgress""#)] {
             write_exchange_line(
-                &mut encoder,
+                &mut enc,
                 &RecordedExchange {
                     t_ms,
                     method: String::from("GET"),
@@ -662,15 +624,16 @@ mod tests {
                 },
             )?;
         }
-        encoder.flush()?;
-        std::fs::write(&path, encoder.get_ref())?;
-
-        let tape = ReplayTape::load(&path)?;
-        assert_eq!(tape.len(), 2);
+        enc.flush()?;
+        std::fs::write(&crashed, enc.get_ref())?;
+        let tape = ReplayTape::load(&crashed)?;
         assert_eq!(
-            tape.response_at("/lol-gameflow/v1/gameflow-phase", 1000)
-                .map(|ex| ex.body.as_str()),
-            Some(r#""InProgress""#)
+            (
+                tape.len(),
+                tape.response_at("/lol-gameflow/v1/gameflow-phase", 1000)
+                    .map(|e| e.body.as_str())
+            ),
+            (2, Some(r#""InProgress""#))
         );
         Ok(())
     }
@@ -681,24 +644,28 @@ mod tests {
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/replays/sample-rift.jsonl.gz");
         let client = Arc::new(ReplayLocalClient::load(&fixture)?);
-        let timestamps = client.tape().timestamps();
-        assert!(timestamps.len() >= 5);
+        let mut ts: Vec<u64> = client
+            .tape()
+            .by_path
+            .values()
+            .flat_map(|v| v.iter().map(|e| e.t_ms))
+            .collect();
+        ts.sort_unstable();
+        ts.dedup();
+        assert!(ts.len() >= 5);
 
-        let lock_dir = tempfile::tempdir()?;
-        let lockfile = lock_dir.path().join("lockfile");
-        std::fs::write(&lockfile, "LeagueClient:1:54321:replay:https")?;
-
+        let dir = tempfile::tempdir()?;
+        let lock = dir.path().join("lockfile");
+        std::fs::write(&lock, "LeagueClient:1:54321:replay:https")?;
         let db = builtin_fallback_db();
         let mut coord = LiveConnectorCoordinator::new(
             Arc::<ReplayLocalClient>::clone(&client),
-            Some(lockfile),
+            Some(lock),
             None,
         );
-        let mut sm = StateMachine::default();
-        let mut saw_champ_select = false;
-        let mut in_game_times: Vec<(u32, u32, u8)> = Vec::new();
+        let (mut sm, mut saw_cs, mut times) = (StateMachine::default(), false, Vec::new());
 
-        for t_ms in timestamps {
+        for t_ms in ts {
             client.set_time_ms(t_ms);
             let next = coord.poll_next(sm.snapshot(), Some(&db)).await;
             let _ = apply_live_snapshot(&mut sm, next)?;
@@ -706,27 +673,32 @@ mod tests {
             if snap.phase == AppPhase::ChampSelect
                 && let Some(cs) = &snap.champ_select
             {
-                assert_eq!(snap.game_mode, Some(GameMode::RankedSolo));
-                assert_eq!(cs.local_champion, "Ahri");
-                assert_eq!(cs.detected_opponent, "Syndra");
-                saw_champ_select = true;
+                assert_eq!(
+                    (
+                        snap.game_mode,
+                        cs.local_champion.as_str(),
+                        cs.detected_opponent.as_str()
+                    ),
+                    (Some(GameMode::RankedSolo), "Ahri", "Syndra")
+                );
+                saw_cs = true;
             }
             if snap.phase == AppPhase::InGame
                 && let Some(ig) = &snap.in_game
             {
-                assert_eq!(ig.active_champion, "Ahri");
-                assert_ne!(ig.objectives.len(), 0);
-                in_game_times.push((
+                assert!(ig.active_champion == "Ahri" && !ig.objectives.is_empty());
+                times.push((
                     ig.game_time_sec,
                     ig.current_gold,
                     ig.events_summary.ally_dragons,
                 ));
             }
         }
-
-        assert!(saw_champ_select);
-        assert_eq!(in_game_times, vec![(420, 1350, 0), (780, 1650, 1)]);
-        assert_eq!(coord.live_outcome(), MatchOutcome::Win);
+        assert!(
+            saw_cs
+                && times == [(420, 1350, 0), (780, 1650, 1)]
+                && coord.live_outcome() == MatchOutcome::Win
+        );
         Ok(())
     }
 }

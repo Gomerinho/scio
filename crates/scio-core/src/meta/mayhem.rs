@@ -612,46 +612,52 @@ mod tests {
     #[test]
     fn opgg_stats_spread_scores_and_settle_shared_icons() {
         let db = builtin_fallback_db();
-        let stat = |id, performance, popular| OpGgAugment {
+        let st = |id, performance, popular| OpGgAugment {
             id,
             performance,
             popular,
         };
         let stats = [
-            stat(1001, 90.0, 3.0),
-            stat(1002, 80.0, 2.0),
-            stat(1003, 170.0, 0.0),
+            st(1001, 90.0, 3.0),
+            st(1002, 80.0, 2.0),
+            st(1003, 170.0, 0.0),
         ];
-        let synergies = synergies_from_stats(&stats, &db);
-        let (top, shared) = (&synergies[0], &synergies[1]);
-        assert_eq!(top.augment_id, Some(1001));
+        let syns = synergies_from_stats(&stats, &db);
+        let (top, shared) = (&syns[0], &syns[1]);
         assert!(
-            top.win_rate
-                .is_some_and(|wr| (wr - 90.0 / 170.0).abs() < 1e-6)
+            top.augment_id == Some(1001)
+                && top
+                    .win_rate
+                    .is_some_and(|w| (w - 90.0 / 170.0).abs() < 1e-6)
         );
-        assert!((synergies[2].synergy_score - 4.0).abs() < f32::EPSILON);
-        assert_eq!(synergies[2].rank, None);
-        let lucky = synergies_from_stats(&[stats[0], stat(1002, 170.0, 0.001)], &db);
-        assert_eq!(lucky[0].augment_id, Some(1001));
-        let rescaled = synergies_from_stats(&[stat(1001, 48.0, 3.0)], &db);
-        assert_eq!(rescaled, Vec::new());
+        assert!((syns[2].synergy_score - 4.0).abs() < f32::EPSILON && syns[2].rank.is_none());
+        assert_eq!(
+            synergies_from_stats(&[stats[0], st(1002, 170.0, 0.001)], &db)[0].augment_id,
+            Some(1001)
+        );
+        assert_eq!(
+            synergies_from_stats(&[st(1001, 48.0, 3.0)], &db),
+            Vec::new()
+        );
 
         let offer = [
             aug(&shared.api_name, &shared.name, "Or", ""),
             aug(&top.api_name, &top.name, "Or", ""),
             aug("inconnu", "Inconnu", "Prismatique", "vitesse d'attaque"),
         ];
-        let advice =
-            evaluate_offered_augments("Jinx", &offer, &[], (0, &[]), (None, Some(&db), &synergies));
-        assert_eq!(advice.best_index, Some(1));
-        assert!((advice.evaluations[0].score - shared.synergy_score).abs() < f32::EPSILON);
-        assert!((advice.evaluations[1].score - top.synergy_score).abs() < f32::EPSILON);
-        assert!((advice.evaluations[2].score - 5.0).abs() < f32::EPSILON);
+        let adv =
+            evaluate_offered_augments("Jinx", &offer, &[], (0, &[]), (None, Some(&db), &syns));
+        assert_eq!(adv.best_index, Some(1));
+        assert!(
+            (adv.evaluations[0].score - shared.synergy_score).abs() < f32::EPSILON
+                && (adv.evaluations[1].score - top.synergy_score).abs() < f32::EPSILON
+                && (adv.evaluations[2].score - 5.0).abs() < f32::EPSILON
+        );
     }
 
     #[test]
     fn picked_augments_stack_combos_and_flag_conflicts() {
-        let picked = vec![
+        let picked = [
             aug(
                 "ARAM_JeweledGauntlet",
                 "Gantelet précieux",
@@ -661,161 +667,119 @@ mod tests {
             aug("ARAM_ADAPt", "ADAPt", "Or", ""),
             aug("ARAM_Eureka", "Eurêka", "Or", ""),
         ];
-        let offer = vec![
+        let combo_offer = [
             aug("ARAM_ItsCritical", "C'est critique", "Argent", ""),
             aug("ARAM_escAPADe", "Conversion physique", "Or", ""),
             aug("ARAM_WitchfulThinking", "Pensée magique", "Argent", ""),
         ];
-        let advice = evaluate_offered_augments("Lux", &offer, &picked, (0, &[]), (None, None, &[]));
-        let reasons: Vec<&str> = advice
-            .evaluations
-            .iter()
-            .map(|e| e.reason.as_str())
-            .collect();
+        let c =
+            evaluate_offered_augments("Lux", &combo_offer, &picked, (0, &[]), (None, None, &[]));
         assert_eq!(
-            reasons,
+            c.evaluations
+                .iter()
+                .map(|e| e.reason.as_str())
+                .collect::<Vec<_>>(),
             [
                 "Combo crit sur sorts avec Gantelet précieux",
                 "Conflit avec ADAPt : conversions opposées",
-                "Combo puissance avec ADAPt (+1)",
+                "Combo puissance avec ADAPt (+1)"
             ]
         );
-        assert_eq!(advice.best_index, Some(2));
-        assert!(advice.evaluations[1].score < 5.6);
+        assert!(c.best_index == Some(2) && c.evaluations[1].score < 5.6);
     }
 
     #[test]
-    fn offered_augments_rank_combo_and_recommend_reroll_on_weak_rolls() {
+    fn legacy_reroll_rule_ranks_strong_and_weak_offers() {
         let db = builtin_fallback_db();
-        let picked = vec![aug(
+        let ctx = (None, Some(&db), &[][..]);
+        let picked = [aug(
             "tap_dancer",
             "Danseur de claquettes",
             "Prismatique",
             "Vitesse de déplacement et vitesse d'attaque",
         )];
-        let strong_offer = vec![
-            aug(
-                "celestial_body",
-                "Corps céleste",
-                "Or",
-                "+1 000 PV, -10 % dégâts infligés",
-            ),
-            aug(
-                "dual_wield",
-                "Ambidextrie",
-                "Prismatique",
-                "Double attaque à effets réduits",
-            ),
-            aug(
-                "witchful_thinking",
-                "Pensée magique",
-                "Argent",
-                "+70 puissance",
-            ),
-        ];
+        let cel = aug(
+            "celestial_body",
+            "Corps céleste",
+            "Or",
+            "+1 000 PV, -10 % dégâts infligés",
+        );
+        let dual = aug(
+            "dual_wield",
+            "Ambidextrie",
+            "Prismatique",
+            "Double attaque à effets réduits",
+        );
+        let witch = aug(
+            "witchful_thinking",
+            "Pensée magique",
+            "Argent",
+            "+70 puissance",
+        );
+        let aid = aug(
+            "first_aid_kit",
+            "Trousse de secours",
+            "Argent",
+            "+25 % soins sur un allié",
+        );
 
         let strong = evaluate_offered_augments(
             "Jinx",
-            &strong_offer,
+            &[cel.clone(), dual, witch.clone()],
             &picked,
             (2, &[]),
-            (None, Some(&db), &[]),
+            ctx,
         );
-        assert_eq!(strong.best_index, Some(1));
-        assert!(!strong.should_reroll);
-        assert!(strong.evaluations[1].score > strong.evaluations[0].score);
+        assert!(
+            strong.best_index == Some(1)
+                && !strong.should_reroll
+                && strong.evaluations[1].score > strong.evaluations[0].score
+        );
+        let weak_offer = [cel, witch, aid];
+        let weak = evaluate_offered_augments("Jinx", &weak_offer, &picked, (2, &[]), ctx);
+        assert!(weak.should_reroll && weak.reroll_reason.contains("Reroll"));
+        assert!(
+            !evaluate_offered_augments("Jinx", &weak_offer, &picked, (0, &[]), ctx).should_reroll
+        );
     }
 
     #[test]
-    fn legacy_reroll_rule_applies_when_cards_are_unknown() {
+    fn per_card_rerolls_skip_best_card_and_ignore_unread_slots() {
         let db = builtin_fallback_db();
-        let picked = vec![aug(
-            "tap_dancer",
-            "Danseur de claquettes",
-            "Prismatique",
-            "Vitesse de déplacement et vitesse d'attaque",
-        )];
-        let weak_offer = vec![
-            aug(
-                "celestial_body",
-                "Corps céleste",
-                "Or",
-                "+1 000 PV, -10 % dégâts infligés",
-            ),
-            aug(
-                "witchful_thinking",
-                "Pensée magique",
-                "Argent",
-                "+70 puissance",
-            ),
-            aug(
-                "first_aid_kit",
-                "Trousse de secours",
-                "Argent",
-                "+25 % soins sur un allié",
-            ),
-        ];
-        let weak = evaluate_offered_augments(
-            "Jinx",
-            &weak_offer,
-            &picked,
-            (2, &[]),
-            (None, Some(&db), &[]),
-        );
-        assert!(weak.should_reroll);
-        assert!(weak.reroll_reason.contains("Reroll"));
-
-        let no_rerolls = evaluate_offered_augments(
-            "Jinx",
-            &weak_offer,
-            &picked,
-            (0, &[]),
-            (None, Some(&db), &[]),
-        );
-        assert!(!no_rerolls.should_reroll);
-    }
-
-    #[test]
-    fn per_card_rerolls_skip_the_best_card_and_ignore_unread_slots() {
-        let db = builtin_fallback_db();
-        let offer = vec![
-            aug(
-                "witchful_thinking",
-                "Pensée magique",
-                "Argent",
-                "+70 puissance",
-            ),
-            aug("dual_wield", "Ambidextrie", "Prismatique", "Double attaque"),
-            aug("", "Lecture…", "", ""),
-        ];
         let ctx = (None, Some(&db), &[][..]);
-        let free = evaluate_offered_augments("Jinx", &offer, &[], (3, &[true, true, true]), ctx);
-        assert_eq!(free.best_index, Some(1));
-        assert_eq!(free.reroll_indices, vec![0]);
-        assert!(!free.should_reroll);
-        assert!(free.reroll_reason.contains("Relance la carte 1"));
-        assert!((free.evaluations[2].score - 1.0).abs() < f32::EPSILON);
-        assert_eq!(free.evaluations[2].reason, "Lecture en cours");
-
-        let spent = evaluate_offered_augments("Jinx", &offer, &[], (1, &[false, true, false]), ctx);
+        let witch = aug(
+            "witchful_thinking",
+            "Pensée magique",
+            "Argent",
+            "+70 puissance",
+        );
+        let dual = aug("dual_wield", "Ambidextrie", "Prismatique", "Double attaque");
+        let cel = aug(
+            "celestial_body",
+            "Corps céleste",
+            "Or",
+            "-10 % dégâts infligés",
+        );
+        let ocr_offer = [witch.clone(), dual, aug("", "Lecture…", "", "")];
+        let free =
+            evaluate_offered_augments("Jinx", &ocr_offer, &[], (3, &[true, true, true]), ctx);
+        assert_eq!(
+            (
+                free.best_index,
+                &free.reroll_indices,
+                free.should_reroll,
+                free.evaluations[2].reason.as_str()
+            ),
+            (Some(1), &vec![0], false, "Lecture en cours")
+        );
+        assert!(
+            free.reroll_reason.contains("Relance la carte 1")
+                && (free.evaluations[2].score - 1.0).abs() < f32::EPSILON
+        );
+        let spent =
+            evaluate_offered_augments("Jinx", &ocr_offer, &[], (1, &[false, true, false]), ctx);
         assert!(spent.reroll_indices.is_empty() && !spent.should_reroll);
-
-        let weak = vec![
-            aug(
-                "witchful_thinking",
-                "Pensée magique",
-                "Argent",
-                "+70 puissance",
-            ),
-            aug(
-                "celestial_body",
-                "Corps céleste",
-                "Or",
-                "-10 % dégâts infligés",
-            ),
-        ];
-        let last = evaluate_offered_augments("Jinx", &weak, &[], (1, &[true, false]), ctx);
-        assert_eq!(last.reroll_indices, vec![last.best_index.unwrap_or(9)]);
-        assert!(last.should_reroll);
+        let last = evaluate_offered_augments("Jinx", &[witch, cel], &[], (1, &[true, false]), ctx);
+        assert!(last.should_reroll && last.reroll_indices == [last.best_index.unwrap_or(9)]);
     }
 }

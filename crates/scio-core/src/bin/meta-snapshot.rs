@@ -438,10 +438,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use scio_core::config::EloBracket;
-    use scio_core::data::types::{
-        AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionBaseStats,
-        ChampionProfile, DamageProfile, PatchDatabase, ScalingCurve,
-    };
+    use scio_core::data::builtin::builtin_fallback_db;
+    use scio_core::data::types::{AugmentEntry, AugmentRarity, PatchDatabase};
     use scio_core::error::CoreError;
     use scio_core::http::{BoxFuture, HttpClient};
     use scio_core::meta::lolalytics::LolalyticsProvider;
@@ -472,7 +470,7 @@ mod tests {
             self.hits
                 .lock()
                 .ok()
-                .and_then(|map| map.get(url).copied())
+                .and_then(|m| m.get(url).copied())
                 .unwrap_or(0)
         }
     }
@@ -480,8 +478,7 @@ mod tests {
     impl HttpClient for StubHttp {
         fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
             if let Ok(mut map) = self.hits.lock() {
-                let count = map.entry(url.to_owned()).or_insert(0);
-                *count = count.saturating_add(1);
+                *map.entry(url.to_owned()).or_insert(0) += 1;
             }
             let reply = self
                 .routes
@@ -496,91 +493,86 @@ mod tests {
     }
 
     fn sample_db() -> PatchDatabase {
-        let champ = ChampionProfile {
-            id: 103,
-            key: String::from("Ahri"),
-            name: String::from("Ahri"),
-            archetypes: vec![ChampionArchetype::Mage],
-            primary_role: Some(LaneRole::Mid),
-            damage_profile: DamageProfile {
-                physical: 0.15,
-                magic: 0.83,
-                true_dmg: 0.02,
-            },
-            scaling: ScalingCurve::default(),
-            aram_modifiers: AramBalanceModifiers::default(),
-            base_stats: ChampionBaseStats::default(),
-        };
-        let aug = AugmentEntry {
-            id: 3,
-            api_name: String::from("ARAM_ADAPt"),
-            name: String::from("Adaptation"),
-            rarity: AugmentRarity::Silver,
-            description: String::new(),
-            tags: Vec::new(),
-            is_aram_mayhem: true,
-            icon: String::new(),
-        };
-        PatchDatabase {
-            patch: String::from("16.23.1"),
-            locale: String::from("fr_FR"),
-            complete: true,
-            items: BTreeMap::new(),
-            champions: BTreeMap::from([(103, champ)]),
-            augments: BTreeMap::from([(3, aug)]),
+        let mut db = builtin_fallback_db();
+        db.patch = String::from("16.23.1");
+        db.complete = true;
+        db.items.clear();
+        db.champions.retain(|id, _| *id == 103);
+        if let Some(ahri) = db.champions.get_mut(&103) {
+            ahri.primary_role = Some(LaneRole::Mid);
         }
-    }
-
-    fn sample_opgg() -> String {
-        let counters: Vec<String> = (1..=15)
-            .map(|id| format!(r#"{{"champion_id":{id},"play":100,"win":45}}"#))
-            .collect();
-        format!(
-            r#"{{"data":{{"summary":{{"average_stats":{{"win_rate":0.51,"play":9000}}}},
-              "starter_items":[{{"ids":[1056],"play":1000,"win":510,"pick_rate":0.8}}],
-              "core_items":[{{"ids":[3118,4645,3157],"play":1000,"win":520,"pick_rate":0.4}}],
-              "counters":[{}]}}}}"#,
-            counters.join(",")
-        )
-    }
-
-    fn sample_lola() -> String {
-        String::from(
-            r#"<script type="qwik/json">{"objs":[
-              {"avgWr":"1","boots":"2","item1":"4"},51.5,["3"],[3020,53.0,55.0,5000,12],["5"],[3118,53.2,60.0,6000,11]
-            ]}</script>"#,
-        )
-    }
-
-    fn sample_mayhem() -> String {
-        String::from(
-            r#"<script>self.__next_f.push([1,"46:[\"$\",{\"data\":[{\"id\":3,\"tier\":0,\"performance\":92.3,\"popular\":2.2,\"name\":\"ADAPt\"}]}]\n"])</script>"#,
-        )
-    }
-
-    fn sample_aram_wr() -> String {
-        String::from(r#"{"data":[{"id":103,"average_stats":{"play":500,"win_rate":0.53}}]}"#)
+        db.augments = BTreeMap::from([(
+            3,
+            AugmentEntry {
+                id: 3,
+                api_name: String::from("ARAM_ADAPt"),
+                name: String::from("Adaptation"),
+                rarity: AugmentRarity::Silver,
+                description: String::new(),
+                tags: Vec::new(),
+                is_aram_mayhem: true,
+                icon: String::new(),
+            },
+        )]);
+        db
     }
 
     #[test]
     fn cli_args_parse_and_validate_concurrency() -> std::io::Result<()> {
-        let parsed = parse_args([
-            String::from("--output"),
-            String::from("out.json.gz"),
-            String::from("--concurrency"),
-            String::from("4"),
-            String::from("--patch"),
-            String::from("16.23.1"),
-        ])?;
-        assert_eq!(parsed.output, PathBuf::from("out.json.gz"));
-        assert_eq!(parsed.concurrency, 4);
-        assert_eq!(parsed.patch.as_deref(), Some("16.23.1"));
+        let parsed = parse_args(
+            [
+                "--output",
+                "out.json.gz",
+                "--concurrency",
+                "4",
+                "--patch",
+                "16.23.1",
+            ]
+            .into_iter()
+            .map(String::from),
+        )?;
+        assert_eq!(
+            (parsed.output, parsed.concurrency, parsed.patch.as_deref()),
+            (PathBuf::from("out.json.gz"), 4, Some("16.23.1"))
+        );
         assert!(parse_args([String::from("--concurrency"), String::from("0")]).is_err());
         Ok(())
     }
 
+    fn base_routes(mid: &MetaQuery) -> BTreeMap<String, String> {
+        let counters: Vec<String> = (1..=15)
+            .map(|id| format!(r#"{{"champion_id":{id},"play":100,"win":45}}"#))
+            .collect();
+        let opgg = format!(
+            r#"{{"data":{{"summary":{{"average_stats":{{"win_rate":0.51,"play":9000}}}},"starter_items":[{{"ids":[1056],"play":1000,"win":510,"pick_rate":0.8}}],"core_items":[{{"ids":[3118,4645,3157],"play":1000,"win":520,"pick_rate":0.4}}],"counters":[{}]}}}}"#,
+            counters.join(",")
+        );
+        let lola = String::from(
+            r#"<script type="qwik/json">{"objs":[{"avgWr":"1","boots":"2","item1":"4"},51.5,["3"],[3020,53.0,55.0,5000,12],["5"],[3118,53.2,60.0,6000,11]]}</script>"#,
+        );
+        let mayhem = String::from(
+            r#"<script>self.__next_f.push([1,"46:[\"$\",{\"data\":[{\"id\":3,\"tier\":0,\"performance\":92.3,\"popular\":2.2,\"name\":\"ADAPt\"}]}]\n"])</script>"#,
+        );
+        let aram = MetaQuery {
+            role: LaneRole::Aram,
+            elo: EloBracket::AllRanks,
+            ..mid.clone()
+        };
+        BTreeMap::from([
+            (
+                String::from(ARAM_WR_URL),
+                String::from(
+                    r#"{"data":[{"id":103,"average_stats":{"play":500,"win_rate":0.53}}]}"#,
+                ),
+            ),
+            (OpGgProvider::build_url(&aram), opgg),
+            (LolalyticsProvider::build_url(&aram), lola),
+            (OpGgProvider::mayhem_augments_url("Ahri"), mayhem),
+        ])
+    }
+
     #[tokio::test]
-    async fn build_snapshot_stores_full_matchups_caches_ugg_and_rejects_broken_mode()
+    async fn build_snapshot_stores_matchups_caches_ugg_and_rejects_broken_mode()
     -> Result<(), CoreError> {
         let db = Arc::new(sample_db());
         let mid = MetaQuery {
@@ -591,42 +583,46 @@ mod tests {
             elo: EloBracket::EmeraldPlus,
             opponent_id: None,
         };
+        let aram_only = base_routes(&mid);
         let aram = MetaQuery {
             role: LaneRole::Aram,
             elo: EloBracket::AllRanks,
             ..mid.clone()
         };
-        let aram_only = BTreeMap::from([
-            (String::from(ARAM_WR_URL), sample_aram_wr()),
-            (OpGgProvider::build_url(&aram), sample_opgg()),
-            (LolalyticsProvider::build_url(&aram), sample_lola()),
-            (OpGgProvider::mayhem_augments_url("Ahri"), sample_mayhem()),
-        ]);
-        let mut full_routes = aram_only.clone();
-        let _ = full_routes.insert(OpGgProvider::build_url(&mid), sample_opgg());
-        let _ = full_routes.insert(LolalyticsProvider::build_url(&mid), sample_lola());
-        let http = Arc::new(StubHttp::new(full_routes));
+        let mut full = aram_only.clone();
+        let _ = full.insert(
+            OpGgProvider::build_url(&mid),
+            aram_only[&OpGgProvider::build_url(&aram)].clone(),
+        );
+        let _ = full.insert(
+            LolalyticsProvider::build_url(&mid),
+            aram_only[&LolalyticsProvider::build_url(&aram)].clone(),
+        );
+        let http = Arc::new(StubHttp::new(full));
         let (snap, cov) = build_snapshot(Arc::clone(&db), Arc::<StubHttp>::clone(&http), 2).await?;
         assert_eq!(
             (cov.rift_champions, cov.aram_champions, cov.mayhem_champions),
             (1, 1, 1)
         );
-        let mid_key = snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus);
-        assert_eq!(
-            snap.entries.get(&mid_key).map(|d| d.source),
-            Some(MetaSource::Composite)
-        );
-        let matchups = snap
+        let key = snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus);
+        let mu = snap
             .matchups
-            .get(&mid_key)
+            .get(&key)
             .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!((matchups.games, matchups.matchups.len()), (9000, 15));
+        assert_eq!(
+            (
+                snap.entries.get(&key).map(|d| d.source),
+                mu.games,
+                mu.matchups.len(),
+                http.hits_for(&UggProvider::build_url(&mid)?)
+            ),
+            (Some(MetaSource::Composite), 9000, 15, 1)
+        );
         assert!(snap.entries.contains_key(&snapshot_key(
             103,
             LaneRole::AramMayhem,
             EloBracket::AllRanks
         )));
-        assert_eq!(http.hits_for(&UggProvider::build_url(&mid)?), 1);
         assert!(
             build_snapshot(db, Arc::new(StubHttp::new(aram_only)), 2)
                 .await

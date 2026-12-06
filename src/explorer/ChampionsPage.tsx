@@ -1,14 +1,16 @@
 import { createEffect, createMemo, createResource, createSignal, onCleanup, Show, type JSX, type Resource } from "solid-js";
 
 import { t } from "../shared/i18n";
+import { exploreChampion, type ExploreResult, type ExploreRole } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
 import type { ScioStore } from "../shared/store";
 import { ChampionSheet } from "./ChampionSheet";
 import { ChampionsBar } from "./ChampionsBar";
 import { defaultRole, POOL_ROLES, recentChampions, type ChampionsShell } from "./champions-model";
-import { exploreChampion, type ExploreResult, type ExploreRole } from "./ipc-explorer";
-import { PoolSheet } from "./PoolSheet";
-import { MatchupsSheet } from "./Sheets";
+import { PoolSheetBody } from "./PoolRoleRow";
+import { MatchupsSheet, Sheet } from "./Sheets";
+
+export { defaultRole, type ChampionsShell };
 
 const RECENT_LIMIT = 8;
 
@@ -144,14 +146,22 @@ export function ChampionsPage(props: PageProps): JSX.Element {
         )}
       </Show>
       <Show when={props.shell.poolOpen()}>
-        <PoolSheet
-          pool={props.shell.pool.pool()}
-          names={props.store.championNames()}
-          stats={props.memory.stats().rift}
-          onImportHistory={props.memory.importHistory}
-          onChange={props.shell.pool.change}
+        <Sheet
+          title={t("Ton champion pool")}
+          subtitle={t("Mis en avant dans la recherche Champions et dans le Draft de Champ Select.")}
           onClose={() => { if (props.shell.closePool()) { props.onBackToHub(); } }}
-        />
+        >
+          {() => (
+            <PoolSheetBody
+              roles={POOL_ROLES}
+              pool={props.shell.pool.pool()}
+              names={props.store.championNames()}
+              stats={props.memory.stats().rift}
+              onImportHistory={props.memory.importHistory}
+              onChange={props.shell.pool.change}
+            />
+          )}
+        </Sheet>
       </Show>
     </div>
   );

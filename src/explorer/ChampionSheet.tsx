@@ -3,12 +3,11 @@ import { Show, type JSX } from "solid-js";
 import { formatRoleLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { findWinRate, type Memory } from "../shared/memory";
-import type { BuildPage } from "../shared/meta-types";
+import type { BuildPage, ExploreResult } from "../shared/types";
 import { BuildBar, type OpponentProps } from "./BuildBar";
 import { ChampionHero, NoteBar } from "./ChampionHero";
 import { BottomSplit, PageDetails } from "./ChampionDetails";
 import { lastOutcomes, quickOpponents, recentOpponents, type ChampionsState } from "./champions-model";
-import type { ExploreResult } from "./ipc-explorer";
 
 const SHOWN_PAGES = 2;
 

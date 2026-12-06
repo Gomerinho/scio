@@ -5,7 +5,7 @@ use crate::data::types::PatchDatabase;
 use crate::engine::{
     BuildSelection, MatchDecision, evaluate_match_for_target, meta_query_for_match,
 };
-use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use crate::meta::fallback::build_fallback_meta;
 use crate::meta::mayhem::synergies_for;
 use crate::state::{GameMode, InGameState};
 
@@ -28,7 +28,7 @@ pub fn overlay_preview(aram: bool, db: &PatchDatabase, elo: EloBracket) -> Optio
     let mode = snapshot.game_mode.unwrap_or(GameMode::RankedSolo);
     let state = snapshot.in_game?;
     let query = meta_query_for_match(&state, mode, db.patch.clone(), elo, db);
-    let mut meta = build_fallback_meta(&query, Some(db), &NoopLcuRuneProvider);
+    let mut meta = build_fallback_meta(&query, Some(db));
     if query.role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(db));
     }

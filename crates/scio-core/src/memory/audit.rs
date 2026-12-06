@@ -307,7 +307,7 @@ mod tests {
     };
     use crate::state::{GameMode, TimelineEvent, TimelineEventKind};
 
-    fn record(timeline: MatchTimeline) -> MatchRecord {
+    fn rec(timeline: MatchTimeline) -> MatchRecord {
         MatchRecord {
             id: 1,
             game_id: Some(10),
@@ -330,7 +330,7 @@ mod tests {
         }
     }
 
-    fn event(sec: u32, kind: TimelineEventKind, label: &str, ally: bool) -> TimelineEvent {
+    fn ev(sec: u32, kind: TimelineEventKind, label: &str, ally: bool) -> TimelineEvent {
         TimelineEvent {
             sec,
             kind,
@@ -341,51 +341,45 @@ mod tests {
 
     #[test]
     fn marks_collapse_grubs_and_cluster_teamfights() {
-        let mut events: Vec<TimelineEvent> = [500, 520, 540]
+        let mut events: Vec<_> = [500, 520, 540]
             .into_iter()
-            .map(|sec| event(sec, TimelineEventKind::Objective, "Larve du Néant", true))
+            .map(|s| ev(s, TimelineEventKind::Objective, "Larve du Néant", true))
             .collect();
-        events.push(event(
+        events.push(ev(
             1100,
             TimelineEventKind::Objective,
             "Dragon infernal",
             false,
         ));
-        for (sec, ally) in [(900, true), (905, false), (910, false), (990, true)] {
-            events.push(event(sec, TimelineEventKind::Kill, "Zed", ally));
-        }
-        let result = debrief(record(MatchTimeline {
+        events.extend(
+            [(900, true), (905, false), (910, false), (990, true)]
+                .into_iter()
+                .map(|(s, a)| ev(s, TimelineEventKind::Kill, "Zed", a)),
+        );
+        let m = debrief(rec(MatchTimeline {
             events,
             ..MatchTimeline::default()
         }));
-        let labels: Vec<(u32, &str, bool)> = result
+        let marks: Vec<_> = m
             .marks
             .iter()
-            .map(|m| (m.sec, m.label.as_str(), m.ally))
+            .map(|x| (x.sec, x.label.as_str(), x.ally))
             .collect();
         assert_eq!(
-            labels,
-            vec![
+            marks,
+            [
                 (500, "Larves du Néant", true),
                 (910, "Teamfight 1-2", false),
-                (1100, "Dragon infernal", false),
+                (1100, "Dragon infernal", false)
             ]
         );
     }
 
     #[test]
-    fn findings_follow_priority_and_cap_at_three() {
-        let result = debrief(record(MatchTimeline {
-            gold: vec![
-                GoldPoint {
-                    sec: 600,
-                    diff: 2000,
-                },
-                GoldPoint {
-                    sec: 720,
-                    diff: -200,
-                },
-            ],
+    fn findings_prioritize_cap_and_fall_back_to_swing_and_peak() {
+        let gp = |sec, diff| GoldPoint { sec, diff };
+        let capped = debrief(rec(MatchTimeline {
+            gold: vec![gp(600, 2000), gp(720, -200)],
             purchases: (0..8)
                 .map(|i| Purchase {
                     sec: 100 + i,
@@ -404,7 +398,7 @@ mod tests {
                 name: String::from("Sabre"),
                 outstanding_sec: 300,
             }],
-            events: vec![event(
+            events: vec![ev(
                 1120,
                 TimelineEventKind::Objective,
                 "Dragon infernal",
@@ -412,46 +406,31 @@ mod tests {
             )],
             ..MatchTimeline::default()
         }));
-        let kinds: Vec<FindingKind> = result.findings.iter().map(|f| f.kind).collect();
         assert_eq!(
-            kinds,
-            vec![
+            capped.findings.iter().map(|f| f.kind).collect::<Vec<_>>(),
+            [
                 FindingKind::IdleGold,
                 FindingKind::LateBuffer,
                 FindingKind::Purchases
             ]
         );
         assert_eq!(
-            result.findings[0].text,
+            capped.findings[0].text,
             "1 min 40 s avec plus de 1 500 g non dépensés avant Dragon infernal (18:40)"
         );
         assert_eq!(
-            result.findings[2].text,
+            capped.findings[2].text,
             "3 achats sur 8 suivaient le plan Scio"
         );
-    }
 
-    #[test]
-    fn swing_and_peak_fill_in_when_nothing_else_applies() {
-        let result = debrief(record(MatchTimeline {
-            gold: vec![
-                GoldPoint {
-                    sec: 600,
-                    diff: 2000,
-                },
-                GoldPoint {
-                    sec: 720,
-                    diff: -200,
-                },
-                GoldPoint {
-                    sec: 1500,
-                    diff: 100,
-                },
-            ],
+        let sw = debrief(rec(MatchTimeline {
+            gold: vec![gp(600, 2000), gp(720, -200), gp(1500, 100)],
             ..MatchTimeline::default()
         }));
-        let kinds: Vec<FindingKind> = result.findings.iter().map(|f| f.kind).collect();
-        assert_eq!(kinds, vec![FindingKind::GoldSwing, FindingKind::PeakLead]);
-        assert!(result.findings[0].text.contains("2 200 g"));
+        assert_eq!(
+            sw.findings.iter().map(|f| f.kind).collect::<Vec<_>>(),
+            [FindingKind::GoldSwing, FindingKind::PeakLead]
+        );
+        assert!(sw.findings[0].text.contains("2 200 g"));
     }
 }

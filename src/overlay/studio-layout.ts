@@ -1,7 +1,7 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
-import { configForMode, withGlobalOpacity, withModeLayout } from "../shared/overlay-layout";
+import { configForMode, withGlobalOpacity, withModeLayout } from "../shared/format";
 import type { ScioStore } from "../shared/store";
 import type { AppConfig, OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
 import { clampToFrame, type DragRequest } from "./frame-bounds";

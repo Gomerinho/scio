@@ -69,3 +69,9 @@ export function SegmentedControl<T extends string>(props: {
     </div>
   );
 }
+
+const LAYOUT_MODES: readonly Segment<"rift" | "aram">[] = [{ id: "rift", label: "Faille" }, { id: "aram", label: "ARAM" }];
+
+export function ModeSwitch(props: { readonly aram: boolean; readonly onChange: (aram: boolean) => void }): JSX.Element {
+  return <SegmentedControl ariaLabel="Mode" segments={LAYOUT_MODES} value={props.aram ? "aram" : "rift"} onChange={(mode) => { props.onChange(mode === "aram"); }} />;
+}

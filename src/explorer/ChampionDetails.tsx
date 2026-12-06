@@ -1,12 +1,11 @@
 import { createResource, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
-import { listNotedOpponents } from "../shared/ipc-memory";
-import type { BuildPage } from "../shared/meta-types";
+import { listNotedOpponents } from "../shared/ipc";
+import type { BuildPage, ExploreResult } from "../shared/types";
 import { AugmentCard } from "./AugmentCard";
 import { BuildLine } from "./BuildLine";
 import { whyText, type ChampionsState } from "./champions-model";
-import type { ExploreResult } from "./ipc-explorer";
 import { MatchupCard } from "./MatchupCard";
 import { RunesWide, SkillOrderGrid } from "./RunesPanel";
 

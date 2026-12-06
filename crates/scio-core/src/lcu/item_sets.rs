@@ -456,13 +456,19 @@ mod tests {
     };
     use crate::config::EloBracket;
     use crate::data::builtin::builtin_fallback_db;
+    use crate::data::types::PatchDatabase;
     use crate::error::CoreError;
     use crate::lcu::types::LcuCurrentSummoner;
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+    use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::{LaneRole, MetaBuildData, MetaQuery};
     use crate::state::{ChampSelectState, DraftPick, GameMode};
 
-    fn sample_cs_with_healers() -> ChampSelectState {
+    fn healers_cs() -> ChampSelectState {
+        let foe = |role: &str, ch: &str| DraftPick {
+            role: String::from(role),
+            champion: String::from(ch),
+            is_local_player: false,
+        };
         ChampSelectState {
             local_champion: String::from("Ahri"),
             local_champion_id: 103,
@@ -470,113 +476,124 @@ mod tests {
             detected_opponent: String::from("Vladimir"),
             detected_opponent_id: Some(8),
             rune_page_name: String::from("Scio • Ahri"),
-            runes_imported: false,
-            item_set_name: String::new(),
-            item_set_imported: false,
-            allies: Vec::new(),
             enemies: vec![
-                DraftPick {
-                    role: String::from("TOP"),
-                    champion: String::from("Aatrox"),
-                    is_local_player: false,
-                },
-                DraftPick {
-                    role: String::from("MID"),
-                    champion: String::from("Vladimir"),
-                    is_local_player: false,
-                },
-                DraftPick {
-                    role: String::from("UTILITY"),
-                    champion: String::from("Soraka"),
-                    is_local_player: false,
-                },
+                foe("TOP", "Aatrox"),
+                foe("MID", "Vladimir"),
+                foe("UTILITY", "Soraka"),
             ],
-            bans: Vec::new(),
             ..ChampSelectState::default()
         }
     }
 
-    fn first_set(input: &ItemSetBuildInput<'_>) -> Result<LcuItemSetPayload, CoreError> {
-        build_scio_item_sets(input)?
+    fn query_for(id: u32, key: &str, role: LaneRole, opp: Option<u32>) -> MetaQuery {
+        MetaQuery {
+            patch: String::from("offline"),
+            champion_id: id,
+            champion_key: String::from(key),
+            role,
+            elo: EloBracket::EmeraldPlus,
+            opponent_id: opp,
+        }
+    }
+
+    fn build_sets(
+        db: &PatchDatabase,
+        cs: &ChampSelectState,
+        mode: GameMode,
+        q: &MetaQuery,
+    ) -> Result<Vec<LcuItemSetPayload>, CoreError> {
+        let meta = build_fallback_meta(q, Some(db));
+        build_scio_item_sets(&ItemSetBuildInput {
+            cs,
+            mode,
+            meta: &meta,
+            page_id: None,
+            db,
+        })
+    }
+
+    fn first_set(
+        db: &PatchDatabase,
+        cs: &ChampSelectState,
+        mode: GameMode,
+        q: &MetaQuery,
+    ) -> Result<LcuItemSetPayload, CoreError> {
+        build_sets(db, cs, mode, q)?
             .into_iter()
             .next()
             .ok_or(CoreError::OfflineCacheUnavailable)
     }
 
     #[test]
-    fn item_set_builder_generates_map_specific_blocks_and_filters_invalid_items()
-    -> Result<(), CoreError> {
+    fn item_set_builder_adapts_by_map_anti_heal_role_and_empty_items() -> Result<(), CoreError> {
         let db = builtin_fallback_db();
-        let cs = sample_cs_with_healers();
-        let query = MetaQuery {
-            patch: String::from("offline"),
-            champion_id: 103,
-            champion_key: String::from("Ahri"),
-            role: LaneRole::Mid,
-            elo: EloBracket::EmeraldPlus,
-            opponent_id: Some(8),
+        let cs = healers_cs();
+        let q = query_for(103, "Ahri", LaneRole::Mid, Some(8));
+        let rift = first_set(&db, &cs, GameMode::RankedSolo, &q)?;
+        assert_eq!(
+            (&rift.associated_champions, &rift.associated_maps),
+            (&vec![103], &vec![11])
+        );
+        assert!(
+            rift.blocks
+                .iter()
+                .any(|b| b.block_type == "Consommables" && b.items.iter().any(|i| i.id == "2055"))
+        );
+        assert!(
+            rift.blocks
+                .iter()
+                .find(|b| b.block_type.starts_with("Build complet"))
+                .is_some_and(|b| (2..=6).contains(&b.items.len()))
+        );
+        assert!(
+            rift.blocks
+                .iter()
+                .flat_map(|b| &b.items)
+                .any(|i| i.id == "3165" || i.id == "3916")
+        );
+
+        let aram = first_set(&db, &cs, GameMode::Aram, &q)?;
+        assert_eq!(aram.associated_maps, [12]);
+        assert!(!aram.blocks.iter().any(|b| b.block_type == "Consommables"
+            || b.items.iter().any(|i| i.id == "1056" || i.id == "2055")));
+
+        let sup_cs = ChampSelectState {
+            local_champion: String::from("Soraka"),
+            local_champion_id: 16,
+            assigned_role: String::from("FLEX"),
+            ..cs.clone()
         };
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
-        let rift = first_set(&ItemSetBuildInput {
+        let sup = first_set(
+            &db,
+            &sup_cs,
+            GameMode::NormalDraft,
+            &query_for(16, "Soraka", LaneRole::Support, None),
+        )?;
+        assert!(sup.blocks.iter().any(|b| b.block_type == "Situationnels"));
+
+        let mut bare = builtin_fallback_db();
+        bare.items.retain(|id, _| *id == 2003 || *id == 2055);
+        let empty = MetaBuildData::empty_for(&query_for(103, "Ahri", LaneRole::Mid, None));
+        let bad = build_scio_item_sets(&ItemSetBuildInput {
             cs: &cs,
             mode: GameMode::RankedSolo,
-            meta: &meta,
+            meta: &empty,
             page_id: None,
-            db: &db,
-        })?;
-        assert_eq!(rift.associated_champions, vec![103]);
-        assert_eq!(rift.associated_maps, vec![11]);
-        assert!(rift.blocks.iter().any(|b| b.block_type == "Consommables"
-            && b.items.iter().any(|it| it.id == "2055")));
-        let core_items = rift
-            .blocks
-            .iter()
-            .find(|b| b.block_type.starts_with("Build complet"))
-            .map(|b| b.items.len());
-        assert!(core_items.is_some_and(|count| (2..=6).contains(&count)));
-
-        let aram = first_set(&ItemSetBuildInput {
-            cs: &cs,
-            mode: GameMode::Aram,
-            meta: &meta,
-            page_id: None,
-            db: &db,
-        })?;
-        assert_eq!(aram.associated_maps, vec![12]);
-        assert!(!aram.blocks.iter().any(|b| b.block_type == "Consommables"));
-        assert!(
-            !aram
-                .blocks
-                .iter()
-                .any(|b| b.items.iter().any(|it| it.id == "1056" || it.id == "2055"))
-        );
+            db: &bare,
+        });
+        assert!(matches!(bad, Err(CoreError::InvalidItemSet { .. })));
         Ok(())
     }
 
     #[test]
-    fn merge_item_sets_replaces_only_scio_sets_and_preserves_personal_sets() -> Result<(), CoreError>
-    {
+    fn merge_item_sets_replaces_only_scio_sets_and_rejects_bad_payloads() -> Result<(), CoreError> {
         let db = builtin_fallback_db();
-        let cs = sample_cs_with_healers();
-        let meta = build_fallback_meta(
-            &MetaQuery {
-                patch: String::from("offline"),
-                champion_id: 103,
-                champion_key: String::from("Ahri"),
-                role: LaneRole::Mid,
-                elo: EloBracket::EmeraldPlus,
-                opponent_id: None,
-            },
-            Some(&db),
-            &NoopLcuRuneProvider,
-        );
-        let scio_sets = build_scio_item_sets(&ItemSetBuildInput {
-            cs: &cs,
-            mode: GameMode::RankedSolo,
-            meta: &meta,
-            page_id: None,
-            db: &db,
-        })?;
+        let scio = build_sets(
+            &db,
+            &healers_cs(),
+            GameMode::RankedSolo,
+            &query_for(103, "Ahri", LaneRole::Mid, None),
+        )?;
         let existing = json!({
             "accountId": 4242,
             "timestamp": 1000,
@@ -586,146 +603,46 @@ mod tests {
                 {"uid": "scio-active-item-set-2", "title": "Scio • OldPage", "blocks": []}
             ]
         });
-        let merged = merge_item_sets_payload(existing, 9999, &scio_sets, 5555)?;
+        let merged = merge_item_sets_payload(existing, 9999, &scio, 5555)?;
         let sets = merged
             .get("itemSets")
             .and_then(serde_json::Value::as_array)
             .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(sets.len(), 2);
-        assert_eq!(sets[0]["uid"], "user-custom-1");
-        assert_eq!(sets[0]["customFlag"], true);
-        assert_eq!(sets[1]["uid"], SCIO_ITEM_SET_UID);
-        assert_eq!(sets[1]["title"], "Scio • BURST AP");
-        assert_eq!(merged["accountId"], 4242);
-        assert_eq!(merged["timestamp"], 5555);
-        Ok(())
-    }
-
-    #[test]
-    fn merge_item_sets_rejects_unreadable_payloads() -> Result<(), CoreError> {
-        let db = builtin_fallback_db();
-        let cs = sample_cs_with_healers();
-        let meta = build_fallback_meta(
-            &MetaQuery {
-                patch: String::from("offline"),
-                champion_id: 103,
-                champion_key: String::from("Ahri"),
-                role: LaneRole::Mid,
-                elo: EloBracket::EmeraldPlus,
-                opponent_id: None,
-            },
-            Some(&db),
-            &NoopLcuRuneProvider,
+        assert_eq!(
+            (sets.len(), &sets[0]["uid"], &sets[0]["customFlag"]),
+            (2, &json!("user-custom-1"), &json!(true))
         );
-        let scio_sets = build_scio_item_sets(&ItemSetBuildInput {
-            cs: &cs,
-            mode: GameMode::RankedSolo,
-            meta: &meta,
-            page_id: None,
-            db: &db,
-        })?;
+        assert_eq!(
+            (&sets[1]["uid"], &sets[1]["title"]),
+            (&json!(SCIO_ITEM_SET_UID), &json!("Scio • BURST AP"))
+        );
+        assert_eq!(
+            (&merged["accountId"], &merged["timestamp"]),
+            (&json!(4242), &json!(5555))
+        );
 
-        let fresh = merge_item_sets_payload(json!({"itemSets": []}), 777, &scio_sets, 1234)?;
-        assert_eq!(fresh["accountId"], 777);
-        assert_eq!(fresh["itemSets"].as_array().map(Vec::len), Some(1));
-
-        for unreadable in [
+        let fresh = merge_item_sets_payload(json!({"itemSets": []}), 777, &scio, 1234)?;
+        assert_eq!(
+            (
+                &fresh["accountId"],
+                fresh["itemSets"].as_array().map(Vec::len)
+            ),
+            (&json!(777), Some(1))
+        );
+        for bad in [
             json!(["bad"]),
             json!({}),
             json!({"itemSets": null}),
             json!({"itemSets": "oops"}),
         ] {
-            let merged = merge_item_sets_payload(unreadable, 777, &scio_sets, 1234);
-            assert!(matches!(merged, Err(CoreError::InvalidPayload { .. })));
+            assert!(matches!(
+                merge_item_sets_payload(bad, 777, &scio, 1234),
+                Err(CoreError::InvalidPayload { .. })
+            ));
         }
-
-        let summoner: LcuCurrentSummoner =
+        let sum: LcuCurrentSummoner =
             serde_json::from_str(r#"{"summonerId": 777, "accountId": null}"#)?;
-        assert_eq!(summoner.summoner_id, Some(777));
-        assert_eq!(summoner.account_id, None);
+        assert_eq!((sum.summoner_id, sum.account_id), (Some(777), None));
         Ok(())
-    }
-
-    #[test]
-    fn item_set_builder_adapts_anti_heal_and_respects_resolved_role() -> Result<(), CoreError> {
-        let db = builtin_fallback_db();
-        let cs = sample_cs_with_healers();
-        let query = MetaQuery {
-            patch: String::from("offline"),
-            champion_id: 103,
-            champion_key: String::from("Ahri"),
-            role: LaneRole::Mid,
-            elo: EloBracket::EmeraldPlus,
-            opponent_id: Some(8),
-        };
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
-        let rift = first_set(&ItemSetBuildInput {
-            cs: &cs,
-            mode: GameMode::RankedSolo,
-            meta: &meta,
-            page_id: None,
-            db: &db,
-        })?;
-        assert!(
-            rift.blocks
-                .iter()
-                .flat_map(|b| &b.items)
-                .any(|it| it.id == "3165" || it.id == "3916")
-        );
-
-        let mut flex_support_cs = sample_cs_with_healers();
-        flex_support_cs.local_champion = String::from("Soraka");
-        flex_support_cs.local_champion_id = 16;
-        flex_support_cs.assigned_role = String::from("FLEX");
-        let sup_meta = build_fallback_meta(
-            &MetaQuery {
-                patch: String::from("offline"),
-                champion_id: 16,
-                champion_key: String::from("Soraka"),
-                role: LaneRole::Support,
-                elo: EloBracket::EmeraldPlus,
-                opponent_id: None,
-            },
-            Some(&db),
-            &NoopLcuRuneProvider,
-        );
-        let sup_set = first_set(&ItemSetBuildInput {
-            cs: &flex_support_cs,
-            mode: GameMode::NormalDraft,
-            meta: &sup_meta,
-            page_id: None,
-            db: &db,
-        })?;
-        assert!(
-            sup_set
-                .blocks
-                .iter()
-                .any(|b| b.block_type == "Situationnels")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn item_set_builder_rejects_consumables_only_set_on_rift() {
-        let mut db = builtin_fallback_db();
-        db.items.retain(|id, _| *id == 2003 || *id == 2055);
-        let cs = sample_cs_with_healers();
-        let query = MetaQuery {
-            patch: String::from("offline"),
-            champion_id: 103,
-            champion_key: String::from("Ahri"),
-            role: LaneRole::Mid,
-            elo: EloBracket::EmeraldPlus,
-            opponent_id: None,
-        };
-        let empty_meta = MetaBuildData::empty_for(&query);
-        let res = build_scio_item_sets(&ItemSetBuildInput {
-            cs: &cs,
-            mode: GameMode::RankedSolo,
-            meta: &empty_meta,
-            page_id: None,
-            db: &db,
-        });
-        assert!(matches!(res, Err(CoreError::InvalidItemSet { .. })));
     }
 }

@@ -501,10 +501,7 @@ mod tests {
 
     use super::{MemoryStore, pool_suggestions};
     use crate::data::builtin::builtin_fallback_db;
-    use crate::data::types::{
-        AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-        PatchDatabase, ScalingCurve,
-    };
+    use crate::data::types::{ChampionArchetype, ChampionProfile, PatchDatabase};
     use crate::error::CoreError;
     use crate::memory::{
         GoldPoint, HistoryGame, MatchOutcome, MatchRecord, MatchTimeline, PlanStats, Purchase,
@@ -514,26 +511,20 @@ mod tests {
 
     fn db() -> PatchDatabase {
         let mut db = builtin_fallback_db();
-        for (id, name) in [(103, "Ahri"), (64, "Lee Sin")] {
-            let _ = db.champions.insert(
-                id,
-                ChampionProfile {
-                    id,
-                    key: String::from(name),
-                    name: String::from(name),
-                    archetypes: vec![ChampionArchetype::Mage],
-                    primary_role: None,
-                    damage_profile: DamageProfile::default(),
-                    scaling: ScalingCurve::default(),
-                    aram_modifiers: AramBalanceModifiers::default(),
-                    base_stats: ChampionBaseStats::default(),
-                },
-            );
-        }
+        let _ = db.champions.insert(
+            64,
+            ChampionProfile {
+                id: 64,
+                key: String::from("Lee Sin"),
+                name: String::from("Lee Sin"),
+                archetypes: vec![ChampionArchetype::Mage],
+                ..ChampionProfile::default()
+            },
+        );
         db
     }
 
-    fn record(game_id: Option<i64>, ended_at_ms: i64, outcome: MatchOutcome) -> MatchRecord {
+    fn rec(game_id: Option<i64>, ended_at_ms: i64, outcome: MatchOutcome) -> MatchRecord {
         MatchRecord {
             id: 0,
             game_id,
@@ -559,7 +550,7 @@ mod tests {
         }
     }
 
-    fn history(game_id: i64, champion_id: u32, ended_at_ms: i64, role: LaneRole) -> HistoryGame {
+    fn hist(game_id: i64, champion_id: u32, ended_at_ms: i64, role: LaneRole) -> HistoryGame {
         HistoryGame {
             game_id,
             ended_at_ms,
@@ -576,13 +567,42 @@ mod tests {
     }
 
     #[test]
-    fn reopening_keeps_data_and_newer_schema_is_refused() -> Result<(), CoreError> {
+    fn persistence_schema_guard_ordering_and_idempotency_work() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let id = open(&dir)?.save_match(&record(Some(1), 1000, MatchOutcome::Win))?;
+        let store = open(&dir)?;
+        let first = store.save_match(&rec(Some(7), 1000, MatchOutcome::Unknown))?;
+        store.set_lesson(first, "Recule plus tôt.")?;
+        assert_eq!(
+            store.save_match(&rec(Some(7), 2000, MatchOutcome::Win))?,
+            first
+        );
+        let latest = store.latest_match()?;
+        assert_eq!(
+            (
+                latest.as_ref().map(|m| m.outcome),
+                latest.and_then(|m| m.lesson).as_deref()
+            ),
+            (Some(MatchOutcome::Win), Some("Recule plus tôt."))
+        );
+
+        for (gid, ts) in [(1, 3000), (2, 1000)] {
+            let _ = store.save_match(&rec(Some(gid), ts, MatchOutcome::Win))?;
+        }
+        assert_eq!(
+            store
+                .recent_matches(2)?
+                .iter()
+                .map(|m| m.ended_at_ms)
+                .collect::<Vec<_>>(),
+            [3000, 2000]
+        );
+        assert_eq!(store.recent_matches(10)?.len(), 3);
+        drop(store);
+
         let reopened = open(&dir)?;
         assert_eq!(
-            reopened.match_by_id(id)?.map(|m| m.champion),
-            Some(String::from("Ahri"))
+            reopened.match_by_id(first)?.map(|m| m.champion).as_deref(),
+            Some("Ahri")
         );
         drop(reopened);
 
@@ -595,194 +615,153 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn recent_matches_are_newest_first_and_limited() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let store = open(&dir)?;
-        for (game_id, ended_at_ms) in [(1, 3000), (2, 1000), (3, 2000)] {
-            let _ = store.save_match(&record(Some(game_id), ended_at_ms, MatchOutcome::Win))?;
-        }
-        let ended: Vec<i64> = store
-            .recent_matches(2)?
-            .iter()
-            .map(|m| m.ended_at_ms)
-            .collect();
-        assert_eq!(ended, vec![3000, 2000]);
-        assert_eq!(store.recent_matches(10)?.len(), 3);
-        Ok(())
-    }
-
-    #[test]
-    fn save_is_idempotent_on_game_id_and_keeps_lesson() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let store = open(&dir)?;
-        let first = store.save_match(&record(Some(7), 1000, MatchOutcome::Unknown))?;
-        store.set_lesson(first, "Recule plus tôt.")?;
-        let second = store.save_match(&record(Some(7), 2000, MatchOutcome::Win))?;
-        assert_eq!(first, second);
-        let latest = store.latest_match()?;
-        assert_eq!(latest.as_ref().map(|m| m.outcome), Some(MatchOutcome::Win));
-        assert_eq!(
-            latest.and_then(|m| m.lesson),
-            Some(String::from("Recule plus tôt."))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn history_adopts_unidentified_match_and_never_duplicates() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let mut store = open(&dir)?;
-        let db = db();
-        let live_id = store.save_match(&record(None, 10_000_000, MatchOutcome::Unknown))?;
-        let games = [
-            history(500, 103, 10_000_000 + 5 * 60 * 1000, LaneRole::Mid),
-            history(501, 64, 20_000_000, LaneRole::Jungle),
-            history(502, 9999, 30_000_000, LaneRole::Top),
-        ];
-        assert_eq!(store.import_history(&games, &db)?, 1);
-        assert_eq!(store.import_history(&games, &db)?, 0);
-        let adopted = store.match_by_id(live_id)?;
-        assert_eq!(adopted.as_ref().map(|m| m.game_id), Some(Some(500)));
-        assert_eq!(adopted.map(|m| m.outcome), Some(MatchOutcome::Win));
-        assert_eq!(store.latest_match()?.map(|m| m.id), Some(live_id));
-        Ok(())
-    }
-
-    #[test]
-    fn notes_are_trimmed_capped_normalised_and_deletable() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let store = open(&dir)?;
-        assert_eq!(store.note("Lee Sin", "Elise")?, "");
-        let long = format!("  {}  ", "a".repeat(400));
-        assert_eq!(
-            store.set_note("Lee Sin", "Elise", &long)?.chars().count(),
-            280
-        );
-        assert_eq!(store.note("leesin", "ELISE")?.chars().count(), 280);
-        assert_eq!(store.set_note("Lee Sin", "Elise", "  ")?, "");
-        assert_eq!(store.note("Lee Sin", "Elise")?, "");
-        let _ = store.set_note("Lee Sin", "Zed", "x")?;
-        let _ = store.set_note("Lee Sin", "Elise", "y")?;
-        let _ = store.set_note("Ahri", "Yasuo", "z")?;
-        assert_eq!(store.noted_opponents("leesin")?, ["elise", "zed"]);
-        Ok(())
-    }
-
-    #[test]
-    fn personal_stats_group_by_map_and_skip_unknown_outcomes() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let store = open(&dir)?;
-        let _ = store.save_match(&record(Some(1), 1000, MatchOutcome::Win))?;
-        let _ = store.save_match(&record(Some(2), 2000, MatchOutcome::Loss))?;
-        let _ = store.save_match(&record(Some(3), 3000, MatchOutcome::Unknown))?;
-        let mut aram = record(Some(4), 4000, MatchOutcome::Win);
-        aram.mode = GameMode::AramMayhem;
-        aram.augments = vec![String::from("Mage de combat")];
-        let _ = store.save_match(&aram)?;
-        let stats = store.personal_stats()?;
-        assert_eq!(
-            (stats.rift.champions[0].games, stats.rift.champions[0].wins),
-            (2, 1)
-        );
-        assert_eq!(stats.rift.matchups[0].subject, "Zed");
-        assert_eq!(stats.rift.pages[0].subject, "Voie standard");
-        assert_eq!(stats.rift.augments.len(), 0);
-        assert_eq!(stats.aram.augments[0].subject, "Mage de combat");
-        Ok(())
-    }
-
-    fn purchases_with(flags: &[Option<bool>]) -> Vec<Purchase> {
-        flags
-            .iter()
+    fn mk_purchases(spec: &str) -> Vec<Purchase> {
+        spec.bytes()
             .enumerate()
-            .map(|(i, &recommended)| Purchase {
-                sec: u32::try_from(i).unwrap_or(0) * 100,
-                item_id: 3000 + u32::try_from(i).unwrap_or(0),
-                name: String::from("Objet"),
-                recommended,
+            .map(|(i, b)| {
+                let idx = u32::try_from(i).unwrap_or(0);
+                Purchase {
+                    sec: idx * 100,
+                    item_id: 3000 + idx,
+                    name: String::from("Objet"),
+                    recommended: match b {
+                        b'T' => Some(true),
+                        b'F' => Some(false),
+                        _ => None,
+                    },
+                }
             })
             .collect()
     }
 
     #[test]
-    fn personal_stats_aggregate_plan_adherence_and_skip_unjudged_games() -> Result<(), CoreError> {
+    fn history_adopts_live_match_and_pool_suggests() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let mut store = open(&dir)?;
-
-        let mut followed_win = record(Some(1), 1000, MatchOutcome::Win);
-        followed_win.timeline.purchases =
-            purchases_with(&[Some(true), Some(true), Some(true), Some(false), None]);
-        let _ = store.save_match(&followed_win)?;
-
-        let mut followed_loss = record(Some(2), 2000, MatchOutcome::Loss);
-        followed_loss.timeline.purchases =
-            purchases_with(&[Some(true), Some(true), Some(true), Some(true)]);
-        let _ = store.save_match(&followed_loss)?;
-
-        let mut ignored_loss = record(Some(3), 3000, MatchOutcome::Loss);
-        ignored_loss.timeline.purchases =
-            purchases_with(&[Some(true), Some(false), Some(false), Some(false)]);
-        let _ = store.save_match(&ignored_loss)?;
-
-        let mut ignored_win = record(Some(4), 4000, MatchOutcome::Win);
-        ignored_win.timeline.purchases =
-            purchases_with(&[Some(false), Some(false), Some(true), Some(false)]);
-        let _ = store.save_match(&ignored_win)?;
-
-        let mut too_few = record(Some(5), 5000, MatchOutcome::Win);
-        too_few.timeline.purchases = purchases_with(&[Some(true), Some(true), Some(true)]);
-        let _ = store.save_match(&too_few)?;
-
-        let _ = store.import_history(&[history(6, 103, 6000, LaneRole::Mid)], &db())?;
-
-        let mut aram_followed = record(Some(7), 7000, MatchOutcome::Win);
-        aram_followed.mode = GameMode::Aram;
-        aram_followed.timeline.purchases =
-            purchases_with(&[Some(true), Some(true), Some(true), Some(false)]);
-        let _ = store.save_match(&aram_followed)?;
-
-        let stats = store.personal_stats()?;
-        assert_eq!(stats.rift.champions[0].games, 6);
+        let db = db();
+        let live_id = store.save_match(&rec(None, 10_000_000, MatchOutcome::Unknown))?;
+        let games = [
+            hist(500, 103, 10_300_000, LaneRole::Mid),
+            hist(501, 64, 20_000_000, LaneRole::Jungle),
+            hist(502, 9999, 30_000_000, LaneRole::Top),
+        ];
         assert_eq!(
-            stats.rift.plan,
-            PlanStats {
-                followed_games: 2,
-                followed_wins: 1,
-                ignored_games: 2,
-                ignored_wins: 1,
-            }
+            (
+                store.import_history(&games, &db)?,
+                store.import_history(&games, &db)?
+            ),
+            (1, 0)
         );
         assert_eq!(
-            stats.aram.plan,
-            PlanStats {
-                followed_games: 1,
-                followed_wins: 1,
-                ignored_games: 0,
-                ignored_wins: 0,
-            }
+            store.match_by_id(live_id)?.map(|m| (m.game_id, m.outcome)),
+            Some((Some(500), MatchOutcome::Win))
+        );
+        assert_eq!(store.latest_match()?.map(|m| m.id), Some(live_id));
+
+        let pool = pool_suggestions(
+            &[
+                hist(1, 103, 1, LaneRole::Mid),
+                hist(2, 103, 2, LaneRole::Mid),
+                hist(3, 64, 3, LaneRole::Jungle),
+                hist(4, 103, 4, LaneRole::Top),
+            ],
+            &db,
+        );
+        assert_eq!(
+            (
+                pool.len(),
+                pool[0].role,
+                pool[0].champion.as_str(),
+                pool[0].games
+            ),
+            (1, LaneRole::Mid, "Ahri", 2)
         );
         Ok(())
     }
 
     #[test]
-    fn pool_suggestions_need_two_games_per_role() {
-        let db = db();
-        let games = [
-            history(1, 103, 1, LaneRole::Mid),
-            history(2, 103, 2, LaneRole::Mid),
-            history(3, 64, 3, LaneRole::Jungle),
-            history(4, 103, 4, LaneRole::Top),
-        ];
-        let suggestions = pool_suggestions(&games, &db);
-        assert_eq!(suggestions.len(), 1);
+    fn notes_trim_cap_normalise_and_delete() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let store = open(&dir)?;
+        assert_eq!(store.note("Lee Sin", "Elise")?, "");
+        let long = format!("  {}  ", "a".repeat(400));
         assert_eq!(
             (
-                suggestions[0].role,
-                suggestions[0].champion.as_str(),
-                suggestions[0].games
+                store.set_note("Lee Sin", "Elise", &long)?.chars().count(),
+                store.note("leesin", "ELISE")?.chars().count()
             ),
-            (LaneRole::Mid, "Ahri", 2)
+            (280, 280)
         );
+        assert_eq!(
+            (
+                store.set_note("Lee Sin", "Elise", "  ")?,
+                store.note("Lee Sin", "Elise")?
+            ),
+            (String::new(), String::new())
+        );
+        for (a, b, v) in [
+            ("Lee Sin", "Zed", "x"),
+            ("Lee Sin", "Elise", "y"),
+            ("Ahri", "Yasuo", "z"),
+        ] {
+            let _ = store.set_note(a, b, v)?;
+        }
+        assert_eq!(store.noted_opponents("leesin")?, ["elise", "zed"]);
+        Ok(())
+    }
+
+    #[test]
+    fn personal_stats_group_by_map_and_track_plan_adherence() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let mut store = open(&dir)?;
+        for (gid, ts, out, mode, spec) in [
+            (1, 1000, MatchOutcome::Win, GameMode::RankedSolo, "TTTFN"),
+            (2, 2000, MatchOutcome::Loss, GameMode::RankedSolo, "TTTT"),
+            (3, 3000, MatchOutcome::Loss, GameMode::RankedSolo, "TFFF"),
+            (4, 4000, MatchOutcome::Win, GameMode::RankedSolo, "FFTF"),
+            (5, 5000, MatchOutcome::Win, GameMode::RankedSolo, "TTT"),
+            (8, 8000, MatchOutcome::Unknown, GameMode::RankedSolo, ""),
+            (7, 7000, MatchOutcome::Win, GameMode::AramMayhem, "TTTF"),
+        ] {
+            let mut m = rec(Some(gid), ts, out);
+            m.mode = mode;
+            if mode == GameMode::AramMayhem {
+                m.augments = vec![String::from("Mage de combat")];
+            }
+            m.timeline.purchases = mk_purchases(spec);
+            let _ = store.save_match(&m)?;
+        }
+        let _ = store.import_history(&[hist(6, 103, 6000, LaneRole::Mid)], &db())?;
+        let st = store.personal_stats()?;
+        assert_eq!(
+            (
+                st.rift.champions[0].games,
+                st.rift.champions[0].wins,
+                st.rift.matchups[0].subject.as_str(),
+                st.rift.pages[0].subject.as_str(),
+                st.rift.augments.len()
+            ),
+            (6, 4, "Zed", "Voie standard", 0)
+        );
+        assert_eq!(st.aram.augments[0].subject, "Mage de combat");
+        assert_eq!(
+            st.rift.plan,
+            PlanStats {
+                followed_games: 2,
+                followed_wins: 1,
+                ignored_games: 2,
+                ignored_wins: 1
+            }
+        );
+        assert_eq!(
+            st.aram.plan,
+            PlanStats {
+                followed_games: 1,
+                followed_wins: 1,
+                ignored_games: 0,
+                ignored_wins: 0
+            }
+        );
+        Ok(())
     }
 }

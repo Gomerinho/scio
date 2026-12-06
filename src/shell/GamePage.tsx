@@ -1,9 +1,9 @@
 import { Match, Switch, type JSX } from "solid-js";
 
-import { ChampSelectView } from "../champ-select/ChampSelectView";
-import type { ChampSelectTab } from "../champ-select/tabs";
+import { ChampSelectView, type ChampSelectTab } from "../champ-select/ChampSelectView";
+export type { ChampSelectTab };
 import { HubView, type HubNavigation } from "../hub/HubView";
-import { InGameTab } from "../in-game/InGameTab";
+import { InGameTab } from "../in-game/InGameView";
 import type { Memory } from "../shared/memory";
 import type { ScioStore } from "../shared/store";
 import type { FlashKey } from "../shared/types";

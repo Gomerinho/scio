@@ -3,18 +3,15 @@ import { For, Index, Show, type JSX } from "solid-js";
 import { formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
-import type { AdaptedRunePage } from "../shared/draft-types";
 import { runeEffect, runeIconUrl, runeName } from "../shared/runes";
-import type { SkillKey } from "../shared/types";
+import type { AdaptedRunePage, SkillKey } from "../shared/types";
 
 const SKILL_KEYS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 const MAX_LEVEL = 18;
 const SHOWN_PAGES = 2;
 
-function isAdapted(id: number, adaptations: readonly string[]): boolean {
-  const name = runeName(id).toLowerCase();
-  return adaptations.some((line) => line.toLowerCase().startsWith(name));
-}
+const isAdapted = (id: number, adaptations: readonly string[]): boolean =>
+  adaptations.some((line) => line.toLowerCase().startsWith(runeName(id).toLowerCase()));
 
 function RuneRow(props: { readonly id: number; readonly adaptations: readonly string[]; readonly opponent: string | null }): JSX.Element {
   const adapted = (): boolean => props.opponent !== null && isAdapted(props.id, props.adaptations);
@@ -45,33 +42,6 @@ function TreeHeader(props: { readonly styleId: number }): JSX.Element {
   );
 }
 
-function PageSwitch(props: { readonly pages: readonly AdaptedRunePage[]; readonly selected: number; readonly onSelect: (idx: number) => void }): JSX.Element {
-  return (
-    <div role="tablist" aria-label={t("Page de runes")} class="inline-flex shrink-0 gap-0.5 rounded-full border border-line bg-panel p-[3px]">
-      <For each={props.pages}>
-        {(entry, idx) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={idx() === props.selected}
-            aria-label={entry.page.name}
-            title={entry.page.name}
-            class="inline-flex h-[26px] items-center gap-1.5 rounded-full px-[11px] max-[999px]:px-2"
-            classList={{
-              "bg-base-300 ring-1 ring-frame ring-inset": idx() === props.selected,
-              "hover:bg-base-200": idx() !== props.selected,
-            }}
-            onClick={() => { props.onSelect(idx()); }}
-          >
-            <GameIcon src={runeIconUrl(entry.page.selectedPerkIds[0] ?? 0)} label={entry.page.name} size={16} round class="bg-transparent!" />
-            <small class="text-xs font-medium text-muted tabular-nums">{formatWinRate(entry.page.winRate)}</small>
-          </button>
-        )}
-      </For>
-    </div>
-  );
-}
-
 export function RunesWide(props: {
   readonly pages: readonly AdaptedRunePage[];
   readonly selected: number;
@@ -90,7 +60,21 @@ export function RunesWide(props: {
               <div class="mb-1 flex min-h-8 items-center gap-2.5">
                 <span class="scio-label">{t("Runes")}</span>
                 <Show when={props.pages.length > 1} fallback={<span class="text-xs text-muted tabular-nums">{formatWinRate(entry().page.winRate)}</span>}>
-                  <PageSwitch pages={props.pages.slice(0, SHOWN_PAGES)} selected={props.selected} onSelect={props.onSelect} />
+                  <div role="tablist" aria-label={t("Page de runes")} class="inline-flex shrink-0 gap-0.5 rounded-full border border-line bg-panel p-[3px]">
+                    <For each={props.pages.slice(0, SHOWN_PAGES)}>
+                      {(item, idx) => (
+                        <button
+                          type="button" role="tab" aria-selected={idx() === props.selected} aria-label={item.page.name} title={item.page.name}
+                          class="inline-flex h-[26px] items-center gap-1.5 rounded-full px-[11px] max-[999px]:px-2"
+                          classList={{ "bg-base-300 ring-1 ring-frame ring-inset": idx() === props.selected, "hover:bg-base-200": idx() !== props.selected }}
+                          onClick={() => { props.onSelect(idx()); }}
+                        >
+                          <GameIcon src={runeIconUrl(item.page.selectedPerkIds[0] ?? 0)} label={item.page.name} size={16} round class="bg-transparent!" />
+                          <small class="text-xs font-medium text-muted tabular-nums">{formatWinRate(item.page.winRate)}</small>
+                        </button>
+                      )}
+                    </For>
+                  </div>
                 </Show>
               </div>
               <div class="mt-1 flex items-start gap-2.5">
@@ -131,10 +115,7 @@ export function SkillOrderGrid(props: { readonly order: readonly SkillKey[] }): 
                 <b class="text-center font-display text-xs leading-5 font-bold">{key}</b>
                 <Index each={Array.from({ length: MAX_LEVEL }, (_, level) => props.order[level] === key)}>
                   {(on, level) => (
-                    <i
-                      class="h-[18px] rounded-[4px] text-center text-[10.5px] leading-[18px] font-semibold not-italic tabular-nums"
-                      classList={{ "bg-base-300 text-base-content ring-1 ring-frame ring-inset": on(), "bg-panel text-transparent": !on() }}
-                    >
+                    <i class="h-[18px] rounded-[4px] text-center text-[10.5px] leading-[18px] font-semibold not-italic tabular-nums" classList={{ "bg-base-300 text-base-content ring-1 ring-frame ring-inset": on(), "bg-panel text-transparent": !on() }}>
                       {level + 1}
                     </i>
                   )}

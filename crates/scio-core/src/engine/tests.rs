@@ -1,12 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
-use crate::config::EloBracket;
+use crate::config::{ChampionPoolConfig, EloBracket, FlashKey, OverlayWidget as W};
+use crate::data::builtin::builtin_fallback_db;
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-    ExclusivityGroup, FunctionalTag, GameMap, ItemEntry, ItemGold, ItemSheet, ItemTier, MapMask,
-    NormalizedStats, PatchDatabase, ScalingCurve,
+    AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, ExclusivityGroup,
+    GameMap, ItemEntry, ItemGold, NormalizedStats, PatchDatabase,
 };
 use crate::engine::allies::{AllyCarry, AllyProfile};
 use crate::engine::build_pages::{
@@ -17,1134 +17,223 @@ use crate::engine::components::{
     BackBasket, BackBasketContext, BasketItem, ComponentContext, ComponentOrderPlan, PurchaseKind,
     prioritize_components, solve_back_basket,
 };
-use crate::engine::evidence::weigh_candidates;
+use crate::engine::evidence::{augment_axes, augment_synergy, stat_axes, weigh_candidates};
+use crate::engine::focus::{
+    FOCUS_HOLD_SEC, FocusCue, FocusPriority as P, pick_focus, stabilize_focus,
+};
 use crate::engine::gold::compute_team_gold;
 use crate::engine::items::{
-    ItemizationContext, ScoredItemRecommendation, SittingComponentKind,
+    ItemizationAdvice, ItemizationContext, ScoredItemRecommendation, SittingComponentKind as Sck,
     SittingComponentRecommendation, recommend_items,
 };
 use crate::engine::skills::{next_skill, upcoming_skills};
 use crate::engine::swap::SellAdvice;
-use crate::engine::tempo::compute_back_window;
-use crate::engine::threat::{EnemyThreatProfile, compute_enemy_threat};
+use crate::engine::tempo::{BackWindow, compute_back_window};
+use crate::engine::threat::{EnemyThreatProfile, EnemyThreatSummary, compute_enemy_threat};
 use crate::engine::{
-    BuildSelection, MatchDecision, evaluate_match, evaluate_match_for_target, meta_query_for_match,
+    BuildSelection, ChampSelectContext, MatchDecision, build_champ_select_bundle, evaluate_match,
+    evaluate_match_for_target, meta_query_for_match, resolve_lane_role,
 };
 use crate::error::CoreError;
 use crate::lcu::item_sets::{ItemSetBuildInput, build_scio_item_sets};
+use crate::meta::fallback::build_fallback_meta;
+use crate::meta::mayhem::{MayhemAugmentEvaluation, MayhemPickAdvice};
 use crate::meta::types::{
-    CorePath, ItemSlot, LaneRole, MetaBuildData, MetaSource, SkillKey, SlotItemStat,
+    CorePath, ItemSlot, LaneRole, MetaBuildData, MetaQuery, MetaSource, SkillKey, SlotItemStat,
 };
+use crate::mock::MockEngine;
 use crate::state::{
-    ChampSelectState, ChampionStatsSnapshot, GameMode, InGameState, ItemSnapshot,
-    MayhemAugmentSnapshot, MayhemStateSnapshot, ObjectiveTimerSnapshot, PlayerSnapshot, SkillRanks,
+    ActiveTimerKind, ActiveTimerSnapshot, ChampSelectState, ChampionStatsSnapshot, EnemySpike,
+    EnemySpikeAlert, EnemySpikeEffect, GameMode, InGameState, ItemSnapshot, MayhemAugmentSnapshot,
+    MayhemStateSnapshot, MockScenarioId, ObjectiveTimerSnapshot, PlayerSnapshot, SkillRanks,
 };
 
-struct ItemSpec {
-    id: u32,
-    name: &'static str,
-    tier: ItemTier,
-    gold: (u32, u32),
-    maps: (bool, bool),
-    from: &'static [u32],
-    stats: &'static [(&'static str, f32)],
-}
+const EXTRA_TEST_ITEMS: &str = "\
+3078|Force de la trinité|L|333|3333|*||ad=45.0,ah=20.0,hp=300.0
+3004|Manamune|L|400|2900|*|3070|ad=35.0,ah=25.0,mana=500.0
+3042|Muramana|L|0|2900|*|3004|ad=35.0,ah=25.0,mana=860.0
+3173|Broyeurs enchaînés|B|750|2000|*|3111|mr=30.0,tenacity=0.30,ms=50.0
+3340|Balise camouflée|C|0|0|R||
+1056|Anneau de Doran|S|400|400|*||ap=18.0,hp=90.0
+3118|Malignité|L|650|2700|*|3802|ap=85.0,mana=600.0,ah=15.0
+4645|Flamme-ombre|L|900|3200|*|1058|ap=110.0,mpen_flat=15.0
+3102|Voile de la banshee|L|500|3000|*|1058|ap=105.0,mr=40.0
+6653|Tourment de Liandry|L|800|3000|*|1026,1028|ap=70.0,hp=300.0
+3135|Bâton du vide|L|700|3000|*|1026|ap=95.0,mpen_pct=0.40
+3165|Morellonomicon|L|650|2850|*|3916,1026|ap=75.0,hp=350.0,ah=15.0
+3032|Flèches sauvages de Yun Tal|L|800|3000|*|1038|ad=55.0,as=0.35,crit=0.25
+6676|Percepteur|L|625|3000|*|1037,1018|ad=50.0,crit=0.25,leth=10.0
+3036|Salutations de Dominik|L|700|3100|*|1018|ad=35.0,crit=0.25,apen=0.35
+3068|Égide solaire|L|700|2700|*|1028|hp=350.0,armor=50.0
+3075|Cotte épineuse|L|700|2450|*|3076|hp=150.0,armor=75.0
+3065|Visage spirituel|L|700|2700|*|3067|hp=400.0,mr=50.0,ah=10.0
+3153|Lame du roi déchu|L|700|3200|*|1037|ad=40.0,as=0.25,ls=0.10
+3124|Lame enragée de Guinsoo|L|700|3000|*|1037|ad=30.0,ap=30.0,as=0.25
+3091|Au bout du rouleau|L|700|2800|*|1043,1057|as=0.50,mr=45.0,tenacity=0.20
+3139|Cimeterre mercuriel|L|700|3200|*|3140,1037|ad=40.0,mr=40.0,ls=0.10
+1043|Arc courbe|E|700|700|*||as=0.15
+3302|Terminus|L|700|3000|*|1037|ad=30.0,as=0.35
+2510|Crépuscule et Aube|L|300|3100|*|1026,3067|ap=60.0,hp=300.0,as=0.20,ah=10.0
+3143|Présage de Randuin|L|800|2700|*|1011|hp=350.0,armor=75.0
+6665|Jak'Sho, le Protéiforme|L|650|3200|*|1011,1031,1057|hp=350.0,armor=45.0,mr=45.0
+2504|Rookern kaénique|L|700|2900|*|1028|hp=400.0,mr=80.0
+3046|Danseur fantôme|L|700|2650|*|1018|as=0.60,crit=0.25
+6333|Danse de la mort|L|700|3300|*|3133,1037|ad=60.0,armor=50.0,ah=15.0
+3026|Ange gardien|L|700|3200|*|1038|ad=55.0,armor=45.0
+6694|Rancune de Serylda|L|700|3000|*|3133|ad=45.0,ah=15.0,apen=0.35
+3814|Manteau de la nuit|L|700|3000|*|1037,1028|ad=50.0,leth=15.0,hp=250.0
+3072|Soif-de-sang|L|700|3400|*|1038,1037|ad=80.0,ls=0.15
+6609|Épée dentelée chimico-punk|L|700|3100|*|3123,3067|ad=45.0,hp=450.0,ah=15.0
+1011|Ceinture du géant|E|500|900|*|1028|hp=350.0
+1031|Cotte de mailles|E|500|800|*||armor=40.0
+1057|Manteau de négatron|E|450|850|*|1033|mr=45.0";
 
-struct ChampSpec {
-    id: u32,
-    key: &'static str,
-    archetypes: &'static [ChampionArchetype],
-    damage: (f32, f32, f32),
-    scaling: (f32, f32, f32),
-}
+const EXTRA_TEST_CHAMPS: &str = "\
+145|Kai'Sa|Kai'Sa|K|0.68,0.30,0.02|0.40,0.75,0.90|1.0,1.0,1.0,0
+10|Kayle|Kayle|FS|0.45,0.50,0.05|0.25,0.65,0.98|1.0,1.0,1.0,0
+222|Jinx|Jinx|K|0.90,0.08,0.02|0.25,0.65,0.98|1.0,1.0,1.0,0
+36|Dr. Mundo|Dr. Mundo|TF|0.65,0.32,0.03|0.45,0.70,0.85|1.0,1.0,1.0,0
+223|Tahm Kench|Tahm Kench|TS|0.35,0.62,0.03|0.60,0.70,0.68|1.0,1.0,1.0,0
+8|Vladimir|Vladimir|M|0.08,0.90,0.02|0.25,0.65,0.98|1.0,1.0,1.0,0
+86|Garen|Garen|FT|0.75,0.0,0.25|0.55,0.72,0.65|1.0,1.0,1.0,0
+23|Tryndamere|Tryndamere|FA|0.95,0.03,0.02|0.55,0.75,0.85|1.0,1.0,1.0,0
+895|Nilah|Nilah|FA|0.95,0.03,0.02|0.40,0.75,0.90|1.0,1.0,1.0,0
+59|Jarvan IV|Jarvan IV|FT|0.85,0.13,0.02|0.75,0.70,0.50|1.0,1.0,1.0,0
+142|Zoé|Zoé|M|0.08,0.88,0.04|0.65,0.82,0.62|1.0,1.0,1.0,0
+157|Yasuo|Yasuo|FA|0.86,0.12,0.02|0.45,0.80,0.85|1.0,1.0,1.0,0
+69|Cassiopeia|Cassiopeia|M|0.05,0.93,0.02|0.50,0.82,0.95|1.0,1.0,1.0,0";
 
-const ITEM_FIXTURES: &[ItemSpec] = &[
-    ItemSpec {
-        id: 3078,
-        name: "Force de la trinité",
-        tier: ItemTier::Legendary,
-        gold: (333, 3333),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ad", 45.0), ("ah", 20.0), ("hp", 300.0)],
-    },
-    ItemSpec {
-        id: 3004,
-        name: "Manamune",
-        tier: ItemTier::Legendary,
-        gold: (400, 2900),
-        maps: (true, true),
-        from: &[3070],
-        stats: &[("ad", 35.0), ("ah", 25.0), ("mana", 500.0)],
-    },
-    ItemSpec {
-        id: 3042,
-        name: "Muramana",
-        tier: ItemTier::Legendary,
-        gold: (0, 2900),
-        maps: (true, true),
-        from: &[3004],
-        stats: &[("ad", 35.0), ("ah", 25.0), ("mana", 860.0)],
-    },
-    ItemSpec {
-        id: 1001,
-        name: "Bottes",
-        tier: ItemTier::Boots,
-        gold: (300, 300),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ms", 25.0)],
-    },
-    ItemSpec {
-        id: 3173,
-        name: "Broyeurs enchaînés",
-        tier: ItemTier::Boots,
-        gold: (750, 2000),
-        maps: (true, true),
-        from: &[3111],
-        stats: &[("mr", 30.0), ("tenacity", 0.30), ("ms", 50.0)],
-    },
-    ItemSpec {
-        id: 2055,
-        name: "Balise de contrôle",
-        tier: ItemTier::Consumable,
-        gold: (75, 75),
-        maps: (true, false),
-        from: &[],
-        stats: &[],
-    },
-    ItemSpec {
-        id: 3340,
-        name: "Balise camouflée",
-        tier: ItemTier::Consumable,
-        gold: (0, 0),
-        maps: (true, false),
-        from: &[],
-        stats: &[],
-    },
-    ItemSpec {
-        id: 1026,
-        name: "Baguette explosive",
-        tier: ItemTier::Basic,
-        gold: (850, 850),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ap", 45.0)],
-    },
-    ItemSpec {
-        id: 1027,
-        name: "Cristal de saphir",
-        tier: ItemTier::Basic,
-        gold: (300, 300),
-        maps: (true, true),
-        from: &[],
-        stats: &[("mana", 300.0)],
-    },
-    ItemSpec {
-        id: 1028,
-        name: "Cristal de rubis",
-        tier: ItemTier::Basic,
-        gold: (400, 400),
-        maps: (true, true),
-        from: &[],
-        stats: &[("hp", 150.0)],
-    },
-    ItemSpec {
-        id: 1033,
-        name: "Cape de néant",
-        tier: ItemTier::Basic,
-        gold: (400, 400),
-        maps: (true, true),
-        from: &[],
-        stats: &[("mr", 20.0)],
-    },
-    ItemSpec {
-        id: 1036,
-        name: "Épée longue",
-        tier: ItemTier::Basic,
-        gold: (350, 350),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ad", 10.0)],
-    },
-    ItemSpec {
-        id: 1037,
-        name: "Pioche",
-        tier: ItemTier::Basic,
-        gold: (875, 875),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ad", 25.0)],
-    },
-    ItemSpec {
-        id: 1038,
-        name: "BF Glaive",
-        tier: ItemTier::Basic,
-        gold: (1300, 1300),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ad", 40.0)],
-    },
-    ItemSpec {
-        id: 1018,
-        name: "Cape d'agilité",
-        tier: ItemTier::Basic,
-        gold: (600, 600),
-        maps: (true, true),
-        from: &[],
-        stats: &[("crit", 0.15)],
-    },
-    ItemSpec {
-        id: 1052,
-        name: "Tome d'amplification",
-        tier: ItemTier::Basic,
-        gold: (400, 400),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ap", 20.0)],
-    },
-    ItemSpec {
-        id: 1056,
-        name: "Anneau de Doran",
-        tier: ItemTier::Starter,
-        gold: (400, 400),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ap", 18.0), ("hp", 90.0)],
-    },
-    ItemSpec {
-        id: 1058,
-        name: "Baguette trop grosse",
-        tier: ItemTier::Basic,
-        gold: (1200, 1200),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ap", 65.0)],
-    },
-    ItemSpec {
-        id: 2022,
-        name: "Particule brillante",
-        tier: ItemTier::Basic,
-        gold: (250, 250),
-        maps: (true, true),
-        from: &[],
-        stats: &[("ah", 5.0)],
-    },
-    ItemSpec {
-        id: 2051,
-        name: "Corne du gardien",
-        tier: ItemTier::Starter,
-        gold: (950, 950),
-        maps: (false, true),
-        from: &[],
-        stats: &[("hp", 150.0)],
-    },
-    ItemSpec {
-        id: 3070,
-        name: "Larme de la déesse",
-        tier: ItemTier::Basic,
-        gold: (400, 400),
-        maps: (true, true),
-        from: &[],
-        stats: &[("mana", 240.0)],
-    },
-    ItemSpec {
-        id: 3802,
-        name: "Chapitre perdu",
-        tier: ItemTier::Epic,
-        gold: (250, 1200),
-        maps: (true, true),
-        from: &[1052, 1027, 2022],
-        stats: &[("ap", 40.0), ("mana", 300.0), ("ah", 10.0)],
-    },
-    ItemSpec {
-        id: 3145,
-        name: "Alternateur Hextech",
-        tier: ItemTier::Epic,
-        gold: (300, 1100),
-        maps: (true, true),
-        from: &[1052, 1052],
-        stats: &[("ap", 45.0)],
-    },
-    ItemSpec {
-        id: 2420,
-        name: "Protège-bras du savant",
-        tier: ItemTier::Epic,
-        gold: (500, 1600),
-        maps: (true, true),
-        from: &[1052, 1052],
-        stats: &[("ap", 40.0), ("armor", 25.0)],
-    },
-    ItemSpec {
-        id: 3155,
-        name: "Hexterminateur",
-        tier: ItemTier::Epic,
-        gold: (200, 1300),
-        maps: (true, true),
-        from: &[1036, 1033, 1036],
-        stats: &[("ad", 25.0), ("mr", 25.0)],
-    },
-    ItemSpec {
-        id: 3133,
-        name: "Marteau de Caulfield",
-        tier: ItemTier::Epic,
-        gold: (350, 1050),
-        maps: (true, true),
-        from: &[1036, 1036],
-        stats: &[("ad", 20.0), ("ah", 10.0)],
-    },
-    ItemSpec {
-        id: 3044,
-        name: "Phage",
-        tier: ItemTier::Epic,
-        gold: (350, 1100),
-        maps: (true, true),
-        from: &[1028, 1036],
-        stats: &[("ad", 15.0), ("hp", 200.0)],
-    },
-    ItemSpec {
-        id: 3067,
-        name: "Gemme exaltante",
-        tier: ItemTier::Epic,
-        gold: (150, 800),
-        maps: (true, true),
-        from: &[1028, 2022],
-        stats: &[("hp", 200.0), ("ah", 10.0)],
-    },
-    ItemSpec {
-        id: 3916,
-        name: "Orbe de l'oubli",
-        tier: ItemTier::Epic,
-        gold: (400, 800),
-        maps: (true, true),
-        from: &[1052],
-        stats: &[("ap", 25.0)],
-    },
-    ItemSpec {
-        id: 3123,
-        name: "Marque du bourreau",
-        tier: ItemTier::Epic,
-        gold: (450, 800),
-        maps: (true, true),
-        from: &[1036],
-        stats: &[("ad", 15.0)],
-    },
-    ItemSpec {
-        id: 3076,
-        name: "Armure roncière",
-        tier: ItemTier::Epic,
-        gold: (200, 800),
-        maps: (true, true),
-        from: &[],
-        stats: &[("armor", 30.0)],
-    },
-    ItemSpec {
-        id: 3140,
-        name: "Ceinture de mercure",
-        tier: ItemTier::Epic,
-        gold: (900, 1300),
-        maps: (true, true),
-        from: &[1033],
-        stats: &[("mr", 30.0)],
-    },
-    ItemSpec {
-        id: 3020,
-        name: "Chaussures de sorcier",
-        tier: ItemTier::Boots,
-        gold: (800, 1100),
-        maps: (true, true),
-        from: &[1001],
-        stats: &[("mpen_flat", 12.0), ("ms", 45.0)],
-    },
-    ItemSpec {
-        id: 3111,
-        name: "Sandales de Mercure",
-        tier: ItemTier::Boots,
-        gold: (950, 1250),
-        maps: (true, true),
-        from: &[1001],
-        stats: &[("mr", 20.0), ("tenacity", 0.30), ("ms", 45.0)],
-    },
-    ItemSpec {
-        id: 3047,
-        name: "Coques en acier",
-        tier: ItemTier::Boots,
-        gold: (900, 1200),
-        maps: (true, true),
-        from: &[1001],
-        stats: &[("armor", 25.0), ("ms", 45.0)],
-    },
-    ItemSpec {
-        id: 3006,
-        name: "Jambières du berzerker",
-        tier: ItemTier::Boots,
-        gold: (800, 1100),
-        maps: (true, true),
-        from: &[1001],
-        stats: &[("as", 0.25), ("ms", 45.0)],
-    },
-    ItemSpec {
-        id: 3158,
-        name: "Bottes de lucidité",
-        tier: ItemTier::Boots,
-        gold: (600, 900),
-        maps: (true, true),
-        from: &[1001],
-        stats: &[("ah", 10.0), ("ms", 45.0)],
-    },
-    ItemSpec {
-        id: 3118,
-        name: "Malignité",
-        tier: ItemTier::Legendary,
-        gold: (650, 2700),
-        maps: (true, true),
-        from: &[3802],
-        stats: &[("ap", 85.0), ("mana", 600.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 6655,
-        name: "Compagnon de Luden",
-        tier: ItemTier::Legendary,
-        gold: (150, 2850),
-        maps: (true, true),
-        from: &[3802, 3145, 1052],
-        stats: &[("ap", 100.0), ("mana", 600.0), ("ah", 10.0)],
-    },
-    ItemSpec {
-        id: 4645,
-        name: "Flamme-ombre",
-        tier: ItemTier::Legendary,
-        gold: (900, 3200),
-        maps: (true, true),
-        from: &[1058],
-        stats: &[("ap", 110.0), ("mpen_flat", 15.0)],
-    },
-    ItemSpec {
-        id: 3157,
-        name: "Sablier de Zhonya",
-        tier: ItemTier::Legendary,
-        gold: (450, 3250),
-        maps: (true, true),
-        from: &[2420, 1058],
-        stats: &[("ap", 105.0), ("armor", 50.0)],
-    },
-    ItemSpec {
-        id: 3102,
-        name: "Voile de la banshee",
-        tier: ItemTier::Legendary,
-        gold: (500, 3000),
-        maps: (true, true),
-        from: &[1058],
-        stats: &[("ap", 105.0), ("mr", 40.0)],
-    },
-    ItemSpec {
-        id: 6653,
-        name: "Tourment de Liandry",
-        tier: ItemTier::Legendary,
-        gold: (800, 3000),
-        maps: (true, true),
-        from: &[1026, 1028],
-        stats: &[("ap", 70.0), ("hp", 300.0)],
-    },
-    ItemSpec {
-        id: 3135,
-        name: "Bâton du vide",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[1026],
-        stats: &[("ap", 95.0), ("mpen_pct", 0.40)],
-    },
-    ItemSpec {
-        id: 3165,
-        name: "Morellonomicon",
-        tier: ItemTier::Legendary,
-        gold: (650, 2850),
-        maps: (true, true),
-        from: &[3916, 1026],
-        stats: &[("ap", 75.0), ("hp", 350.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 3089,
-        name: "Coiffe de Rabadon",
-        tier: ItemTier::Legendary,
-        gold: (1200, 3600),
-        maps: (true, true),
-        from: &[1058, 1058],
-        stats: &[("ap", 130.0)],
-    },
-    ItemSpec {
-        id: 3115,
-        name: "Dent de Nashor",
-        tier: ItemTier::Legendary,
-        gold: (700, 2900),
-        maps: (true, true),
-        from: &[1026],
-        stats: &[("ap", 80.0), ("as", 0.50), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 3087,
-        name: "Poignard de Statikk",
-        tier: ItemTier::Legendary,
-        gold: (600, 2700),
-        maps: (true, true),
-        from: &[1037],
-        stats: &[("ad", 50.0), ("as", 0.35)],
-    },
-    ItemSpec {
-        id: 3031,
-        name: "Lame d'infini",
-        tier: ItemTier::Legendary,
-        gold: (625, 3400),
-        maps: (true, true),
-        from: &[1038, 1037, 1018],
-        stats: &[("ad", 70.0), ("crit", 0.25)],
-    },
-    ItemSpec {
-        id: 3032,
-        name: "Flèches sauvages de Yun Tal",
-        tier: ItemTier::Legendary,
-        gold: (800, 3000),
-        maps: (true, true),
-        from: &[1038],
-        stats: &[("ad", 55.0), ("as", 0.35), ("crit", 0.25)],
-    },
-    ItemSpec {
-        id: 6672,
-        name: "Tueur de krakens",
-        tier: ItemTier::Legendary,
-        gold: (700, 3100),
-        maps: (true, true),
-        from: &[1037],
-        stats: &[("ad", 45.0), ("as", 0.40)],
-    },
-    ItemSpec {
-        id: 6676,
-        name: "Percepteur",
-        tier: ItemTier::Legendary,
-        gold: (625, 3000),
-        maps: (true, true),
-        from: &[1037, 1018],
-        stats: &[("ad", 50.0), ("crit", 0.25), ("leth", 10.0)],
-    },
-    ItemSpec {
-        id: 3036,
-        name: "Salutations de Dominik",
-        tier: ItemTier::Legendary,
-        gold: (700, 3100),
-        maps: (true, true),
-        from: &[1018],
-        stats: &[("ad", 35.0), ("crit", 0.25), ("apen", 0.35)],
-    },
-    ItemSpec {
-        id: 3033,
-        name: "Rappel mortel",
-        tier: ItemTier::Legendary,
-        gold: (600, 3300),
-        maps: (true, true),
-        from: &[3123, 1018],
-        stats: &[("ad", 35.0), ("crit", 0.25), ("apen", 0.30)],
-    },
-    ItemSpec {
-        id: 3071,
-        name: "Couperet noir",
-        tier: ItemTier::Legendary,
-        gold: (225, 3000),
-        maps: (true, true),
-        from: &[3044, 1037, 3067],
-        stats: &[("ad", 40.0), ("hp", 400.0), ("ah", 20.0)],
-    },
-    ItemSpec {
-        id: 3156,
-        name: "Gueule de Malmortius",
-        tier: ItemTier::Legendary,
-        gold: (750, 3100),
-        maps: (true, true),
-        from: &[3155, 3133],
-        stats: &[("ad", 60.0), ("mr", 40.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 3053,
-        name: "Gage de Sterak",
-        tier: ItemTier::Legendary,
-        gold: (800, 3200),
-        maps: (true, true),
-        from: &[1037, 1028],
-        stats: &[("ad", 45.0), ("hp", 400.0), ("tenacity", 0.20)],
-    },
-    ItemSpec {
-        id: 6673,
-        name: "Arc-bouclier immortel",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[1037, 1018],
-        stats: &[("ad", 55.0), ("crit", 0.25)],
-    },
-    ItemSpec {
-        id: 6692,
-        name: "Éclipse",
-        tier: ItemTier::Legendary,
-        gold: (800, 2900),
-        maps: (true, true),
-        from: &[3133, 1037],
-        stats: &[("ad", 60.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 6697,
-        name: "Hubris",
-        tier: ItemTier::Legendary,
-        gold: (800, 3000),
-        maps: (true, true),
-        from: &[3133],
-        stats: &[("ad", 60.0), ("leth", 18.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 3084,
-        name: "Cœuracier",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[1028],
-        stats: &[("hp", 900.0)],
-    },
-    ItemSpec {
-        id: 3083,
-        name: "Armure de Warmog",
-        tier: ItemTier::Legendary,
-        gold: (700, 3100),
-        maps: (true, true),
-        from: &[1028],
-        stats: &[("hp", 1000.0)],
-    },
-    ItemSpec {
-        id: 3068,
-        name: "Égide solaire",
-        tier: ItemTier::Legendary,
-        gold: (700, 2700),
-        maps: (true, true),
-        from: &[1028],
-        stats: &[("hp", 350.0), ("armor", 50.0)],
-    },
-    ItemSpec {
-        id: 3075,
-        name: "Cotte épineuse",
-        tier: ItemTier::Legendary,
-        gold: (700, 2450),
-        maps: (true, true),
-        from: &[3076],
-        stats: &[("hp", 150.0), ("armor", 75.0)],
-    },
-    ItemSpec {
-        id: 3065,
-        name: "Visage spirituel",
-        tier: ItemTier::Legendary,
-        gold: (700, 2700),
-        maps: (true, true),
-        from: &[3067],
-        stats: &[("hp", 400.0), ("mr", 50.0), ("ah", 10.0)],
-    },
-    ItemSpec {
-        id: 6617,
-        name: "Régénérateur de pierre de lune",
-        tier: ItemTier::Legendary,
-        gold: (700, 2200),
-        maps: (true, true),
-        from: &[3067],
-        stats: &[("ap", 25.0), ("hp", 200.0), ("hsp", 0.12)],
-    },
-    ItemSpec {
-        id: 3153,
-        name: "Lame du roi déchu",
-        tier: ItemTier::Legendary,
-        gold: (700, 3200),
-        maps: (true, true),
-        from: &[1037],
-        stats: &[("ad", 40.0), ("as", 0.25), ("ls", 0.10)],
-    },
-    ItemSpec {
-        id: 3124,
-        name: "Lame enragée de Guinsoo",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[1037],
-        stats: &[("ad", 30.0), ("ap", 30.0), ("as", 0.25)],
-    },
-    ItemSpec {
-        id: 3091,
-        name: "Au bout du rouleau",
-        tier: ItemTier::Legendary,
-        gold: (700, 2800),
-        maps: (true, true),
-        from: &[1043, 1057],
-        stats: &[("as", 0.50), ("mr", 45.0), ("tenacity", 0.20)],
-    },
-    ItemSpec {
-        id: 3139,
-        name: "Cimeterre mercuriel",
-        tier: ItemTier::Legendary,
-        gold: (700, 3200),
-        maps: (true, true),
-        from: &[3140, 1037],
-        stats: &[("ad", 40.0), ("mr", 40.0), ("ls", 0.10)],
-    },
-    ItemSpec {
-        id: 1043,
-        name: "Arc courbe",
-        tier: ItemTier::Epic,
-        gold: (700, 700),
-        maps: (true, true),
-        from: &[],
-        stats: &[("as", 0.15)],
-    },
-    ItemSpec {
-        id: 3302,
-        name: "Terminus",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[1037],
-        stats: &[("ad", 30.0), ("as", 0.35)],
-    },
-    ItemSpec {
-        id: 2510,
-        name: "Crépuscule et Aube",
-        tier: ItemTier::Legendary,
-        gold: (300, 3100),
-        maps: (true, true),
-        from: &[1026, 3067],
-        stats: &[("ap", 60.0), ("hp", 300.0), ("as", 0.20), ("ah", 10.0)],
-    },
-    ItemSpec {
-        id: 3143,
-        name: "Présage de Randuin",
-        tier: ItemTier::Legendary,
-        gold: (800, 2700),
-        maps: (true, true),
-        from: &[1011],
-        stats: &[("hp", 350.0), ("armor", 75.0)],
-    },
-    ItemSpec {
-        id: 6665,
-        name: "Jak'Sho, le Protéiforme",
-        tier: ItemTier::Legendary,
-        gold: (650, 3200),
-        maps: (true, true),
-        from: &[1011, 1031, 1057],
-        stats: &[("hp", 350.0), ("armor", 45.0), ("mr", 45.0)],
-    },
-    ItemSpec {
-        id: 2504,
-        name: "Rookern kaénique",
-        tier: ItemTier::Legendary,
-        gold: (700, 2900),
-        maps: (true, true),
-        from: &[1028],
-        stats: &[("hp", 400.0), ("mr", 80.0)],
-    },
-    ItemSpec {
-        id: 3046,
-        name: "Danseur fantôme",
-        tier: ItemTier::Legendary,
-        gold: (700, 2650),
-        maps: (true, true),
-        from: &[1018],
-        stats: &[("as", 0.60), ("crit", 0.25)],
-    },
-    ItemSpec {
-        id: 6333,
-        name: "Danse de la mort",
-        tier: ItemTier::Legendary,
-        gold: (700, 3300),
-        maps: (true, true),
-        from: &[3133, 1037],
-        stats: &[("ad", 60.0), ("armor", 50.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 3026,
-        name: "Ange gardien",
-        tier: ItemTier::Legendary,
-        gold: (700, 3200),
-        maps: (true, true),
-        from: &[1038],
-        stats: &[("ad", 55.0), ("armor", 45.0)],
-    },
-    ItemSpec {
-        id: 6694,
-        name: "Rancune de Serylda",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[3133],
-        stats: &[("ad", 45.0), ("ah", 15.0), ("apen", 0.35)],
-    },
-    ItemSpec {
-        id: 3814,
-        name: "Manteau de la nuit",
-        tier: ItemTier::Legendary,
-        gold: (700, 3000),
-        maps: (true, true),
-        from: &[1037, 1028],
-        stats: &[("ad", 50.0), ("leth", 15.0), ("hp", 250.0)],
-    },
-    ItemSpec {
-        id: 3072,
-        name: "Soif-de-sang",
-        tier: ItemTier::Legendary,
-        gold: (700, 3400),
-        maps: (true, true),
-        from: &[1038, 1037],
-        stats: &[("ad", 80.0), ("ls", 0.15)],
-    },
-    ItemSpec {
-        id: 6609,
-        name: "Épée dentelée chimico-punk",
-        tier: ItemTier::Legendary,
-        gold: (700, 3100),
-        maps: (true, true),
-        from: &[3123, 3067],
-        stats: &[("ad", 45.0), ("hp", 450.0), ("ah", 15.0)],
-    },
-    ItemSpec {
-        id: 1011,
-        name: "Ceinture du géant",
-        tier: ItemTier::Epic,
-        gold: (500, 900),
-        maps: (true, true),
-        from: &[1028],
-        stats: &[("hp", 350.0)],
-    },
-    ItemSpec {
-        id: 1031,
-        name: "Cotte de mailles",
-        tier: ItemTier::Epic,
-        gold: (500, 800),
-        maps: (true, true),
-        from: &[],
-        stats: &[("armor", 40.0)],
-    },
-    ItemSpec {
-        id: 1057,
-        name: "Manteau de négatron",
-        tier: ItemTier::Epic,
-        gold: (450, 850),
-        maps: (true, true),
-        from: &[1033],
-        stats: &[("mr", 45.0)],
-    },
+const BENCH_ROSTER: &[&str] = &[
+    "Renekton|O|TOP|12|2,2,3,130|3071,3047",
+    "Ahri|O|MID|13|4,2,4,150|3118,4645,3020|*",
+    "Jinx|O|BOTTOM|12|3,3,2,145|3032,3006",
+    "Aatrox|C|TOP|13|4,1,2,140|6692,3047",
+    "Syndra|C|MID|14|6,1,3,160|6655,4645,3020",
+    "Kai'Sa|C|BOTTOM|12|3,2,4,150|3087,3115,1052",
+    "Dr. Mundo|C|JUNGLE|12|2,2,5,120|3084,3065",
+    "Nautilus|C|UTILITY|10|0,4,9,24|3111",
 ];
 
-const CHAMP_FIXTURES: &[ChampSpec] = &[
-    ChampSpec {
-        id: 103,
-        key: "Ahri",
-        archetypes: &[ChampionArchetype::Mage, ChampionArchetype::Assassin],
-        damage: (0.15, 0.82, 0.03),
-        scaling: (0.55, 0.72, 0.68),
-    },
-    ChampSpec {
-        id: 134,
-        key: "Syndra",
-        archetypes: &[ChampionArchetype::Mage],
-        damage: (0.10, 0.88, 0.02),
-        scaling: (0.55, 0.78, 0.76),
-    },
-    ChampSpec {
-        id: 145,
-        key: "Kai'Sa",
-        archetypes: &[ChampionArchetype::Marksman],
-        damage: (0.68, 0.30, 0.02),
-        scaling: (0.40, 0.75, 0.90),
-    },
-    ChampSpec {
-        id: 58,
-        key: "Renekton",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
-        damage: (0.86, 0.08, 0.06),
-        scaling: (0.92, 0.68, 0.40),
-    },
-    ChampSpec {
-        id: 10,
-        key: "Kayle",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Support],
-        damage: (0.45, 0.50, 0.05),
-        scaling: (0.25, 0.65, 0.98),
-    },
-    ChampSpec {
-        id: 222,
-        key: "Jinx",
-        archetypes: &[ChampionArchetype::Marksman],
-        damage: (0.90, 0.08, 0.02),
-        scaling: (0.25, 0.65, 0.98),
-    },
-    ChampSpec {
-        id: 238,
-        key: "Zed",
-        archetypes: &[ChampionArchetype::Assassin],
-        damage: (0.92, 0.06, 0.02),
-        scaling: (0.72, 0.85, 0.55),
-    },
-    ChampSpec {
-        id: 36,
-        key: "Dr. Mundo",
-        archetypes: &[ChampionArchetype::Tank, ChampionArchetype::Fighter],
-        damage: (0.65, 0.32, 0.03),
-        scaling: (0.45, 0.70, 0.85),
-    },
-    ChampSpec {
-        id: 223,
-        key: "Tahm Kench",
-        archetypes: &[ChampionArchetype::Tank, ChampionArchetype::Support],
-        damage: (0.35, 0.62, 0.03),
-        scaling: (0.60, 0.70, 0.68),
-    },
-    ChampSpec {
-        id: 16,
-        key: "Soraka",
-        archetypes: &[ChampionArchetype::Support, ChampionArchetype::Mage],
-        damage: (0.15, 0.83, 0.02),
-        scaling: (0.55, 0.72, 0.78),
-    },
-    ChampSpec {
-        id: 266,
-        key: "Aatrox",
-        archetypes: &[ChampionArchetype::Fighter],
-        damage: (0.90, 0.04, 0.06),
-        scaling: (0.60, 0.82, 0.62),
-    },
-    ChampSpec {
-        id: 90,
-        key: "Malzahar",
-        archetypes: &[ChampionArchetype::Mage],
-        damage: (0.10, 0.88, 0.02),
-        scaling: (0.48, 0.74, 0.78),
-    },
-    ChampSpec {
-        id: 111,
-        key: "Nautilus",
-        archetypes: &[ChampionArchetype::Tank, ChampionArchetype::Support],
-        damage: (0.30, 0.68, 0.02),
-        scaling: (0.65, 0.68, 0.55),
-    },
-    ChampSpec {
-        id: 8,
-        key: "Vladimir",
-        archetypes: &[ChampionArchetype::Mage],
-        damage: (0.08, 0.90, 0.02),
-        scaling: (0.25, 0.65, 0.98),
-    },
-    ChampSpec {
-        id: 86,
-        key: "Garen",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
-        damage: (0.75, 0.0, 0.25),
-        scaling: (0.55, 0.72, 0.65),
-    },
-    ChampSpec {
-        id: 23,
-        key: "Tryndamere",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
-        damage: (0.95, 0.03, 0.02),
-        scaling: (0.55, 0.75, 0.85),
-    },
-    ChampSpec {
-        id: 895,
-        key: "Nilah",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
-        damage: (0.95, 0.03, 0.02),
-        scaling: (0.40, 0.75, 0.90),
-    },
-    ChampSpec {
-        id: 59,
-        key: "Jarvan IV",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
-        damage: (0.85, 0.13, 0.02),
-        scaling: (0.75, 0.70, 0.50),
-    },
-    ChampSpec {
-        id: 142,
-        key: "Zoé",
-        archetypes: &[ChampionArchetype::Mage],
-        damage: (0.08, 0.88, 0.04),
-        scaling: (0.65, 0.82, 0.62),
-    },
-    ChampSpec {
-        id: 157,
-        key: "Yasuo",
-        archetypes: &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
-        damage: (0.86, 0.12, 0.02),
-        scaling: (0.45, 0.80, 0.85),
-    },
-    ChampSpec {
-        id: 69,
-        key: "Cassiopeia",
-        archetypes: &[ChampionArchetype::Mage],
-        damage: (0.05, 0.93, 0.02),
-        scaling: (0.50, 0.82, 0.95),
-    },
-    ChampSpec {
-        id: 412,
-        key: "Thresh",
-        archetypes: &[ChampionArchetype::Support, ChampionArchetype::Tank],
-        damage: (0.35, 0.63, 0.02),
-        scaling: (0.64, 0.72, 0.64),
-    },
-    ChampSpec {
-        id: 777,
-        key: "Yone",
-        archetypes: &[ChampionArchetype::Assassin, ChampionArchetype::Fighter],
-        damage: (0.72, 0.25, 0.03),
-        scaling: (0.50, 0.80, 0.88),
-    },
+const LATE_GAME_ROSTER: &[&str] = &[
+    "Ahri|O|MID|17|6,4,7,260|3118,4645,3089,3157,3020|*",
+    "Renekton|O|TOP|17|5,4,6,250|6692,3071,3053,3156,3047",
+    "Jinx|O|BOTTOM|17|8,4,6,290|3032,3031,3036,6673,3006",
+    "Kayle|O|JUNGLE|17|5,4,7,240|3115,3089,3157,3135,3006",
+    "Nautilus|O|UTILITY|15|1,5,16,40|3084,3068,3075,3111",
+    "Syndra|C|MID|18|5,4,5,290|6655,4645,3089,3157,3135,3020",
+    "Malzahar|C|TOP|18|5,4,5,220|6653,3157,3020",
+    "Kai'Sa|C|BOTTOM|17|5,4,6,260|3087,3115,3157,3089,3006",
+    "Aatrox|C|JUNGLE|17|5,4,6,250|6692,3071,3053,3047",
+    "Soraka|C|UTILITY|15|1,5,16,30|6617,3083,3065,3111",
 ];
 
-fn build_stats(entries: &[(&str, f32)]) -> NormalizedStats {
-    let mut s = NormalizedStats::default();
-    for &(key, val) in entries {
-        match key {
-            "ad" => s.ad = val,
-            "ap" => s.ap = val,
-            "hp" => s.hp = val,
-            "armor" => s.armor = val,
-            "mr" => s.mr = val,
-            "as" => s.attack_speed = val,
-            "crit" => s.crit_chance = val,
-            "ah" => s.ability_haste = val,
-            "leth" => s.lethality = val,
-            "apen" => s.armor_pen_pct = val,
-            "mpen_flat" => s.magic_pen_flat = val,
-            "mpen_pct" => s.magic_pen_pct = val,
-            "ms" => s.move_speed_flat = val,
-            "mana" => s.mana = val,
-            "tenacity" => s.tenacity = val,
-            "hsp" => s.heal_shield_power = val,
-            "ls" => s.lifesteal = val,
-            _ => {}
-        }
-    }
-    s
-}
-
-fn build_item_entry(spec: &ItemSpec, sem: &ItemSemantics) -> ItemEntry {
-    let stats = build_stats(spec.stats);
-    let exclusivity = sem.exclusivity_for(spec.id);
-    let mut tags = sem.tags_for(spec.id);
-    if stats.armor_pen_pct >= 0.15 && !tags.contains(&FunctionalTag::AntiArmor) {
-        tags.push(FunctionalTag::AntiArmor);
-    }
-    if stats.magic_pen_pct >= 0.15 && !tags.contains(&FunctionalTag::AntiMr) {
-        tags.push(FunctionalTag::AntiMr);
-    }
-    let spike = sem.spike_score_for(spec.id).unwrap_or(match spec.tier {
-        ItemTier::Legendary => 1.0,
-        ItemTier::Boots => 0.70,
-        ItemTier::Epic => 0.60,
-        ItemTier::Starter => 0.50,
-        ItemTier::Basic => 0.35,
-        ItemTier::Consumable => 0.25,
-    });
-    ItemEntry {
-        id: spec.id,
-        name: String::from(spec.name),
-        tier: spec.tier,
-        gold: ItemGold {
-            base: spec.gold.0,
-            total: spec.gold.1,
-            sell: spec.gold.1 * 70 / 100,
-            purchasable: true,
-        },
-        maps: MapMask {
-            summoners_rift: spec.maps.0,
-            howling_abyss: spec.maps.1,
-        },
-        from: spec.from.to_vec(),
-        into: Vec::new(),
-        stats,
-        exclusivity,
-        tags,
-        passive_summary: sem
-            .passive_override_for(spec.id)
-            .map_or_else(String::new, str::to_owned),
-        component_spike_score: spike,
-        sheet: ItemSheet::default(),
-    }
+fn need<T>(opt: Option<T>) -> Result<T, CoreError> {
+    opt.ok_or(CoreError::OfflineCacheUnavailable)
 }
 
 pub(super) fn fixture_db() -> Result<PatchDatabase, CoreError> {
     let sem = ItemSemantics::embedded()?;
-    let items = ITEM_FIXTURES
-        .iter()
-        .map(|spec| (spec.id, build_item_entry(spec, &sem)))
-        .collect();
-    let champions = CHAMP_FIXTURES
-        .iter()
-        .map(|spec| {
-            let profile = ChampionProfile {
-                id: spec.id,
-                key: String::from(spec.key),
-                name: String::from(spec.key),
-                archetypes: spec.archetypes.to_vec(),
-                primary_role: None,
-                damage_profile: DamageProfile {
-                    physical: spec.damage.0,
-                    magic: spec.damage.1,
-                    true_dmg: spec.damage.2,
-                },
-                scaling: ScalingCurve {
-                    early: spec.scaling.0,
-                    mid: spec.scaling.1,
-                    late: spec.scaling.2,
-                },
-                aram_modifiers: AramBalanceModifiers::default(),
-                base_stats: ChampionBaseStats::default(),
-            };
-            (spec.id, profile)
-        })
-        .collect();
-
-    Ok(PatchDatabase {
-        patch: String::from("16.23.1"),
-        locale: String::from("fr_FR"),
-        complete: true,
-        items,
-        champions,
-        augments: BTreeMap::new(),
-    })
+    let mut db = builtin_fallback_db();
+    db.patch = String::from("16.23.1");
+    db.complete = true;
+    db.augments.clear();
+    let extra_i = crate::data::builtin::parse_compact_items(EXTRA_TEST_ITEMS, &sem);
+    let extra_c = crate::data::builtin::parse_compact_champs(EXTRA_TEST_CHAMPS);
+    db.items.extend(extra_i);
+    db.champions.extend(extra_c);
+    for profile in db.champions.values_mut() {
+        profile.primary_role = None;
+        profile.aram_modifiers = AramBalanceModifiers::default();
+    }
+    Ok(db)
 }
 
 pub(super) fn player(
     identity: (&str, &str, &str),
     level: u8,
-    kda_cs: (u16, u16, u16, u16),
-    item_ids: &[u32],
+    kda: (u16, u16, u16, u16),
+    items: &[u32],
     local: bool,
 ) -> PlayerSnapshot {
+    let items = items
+        .iter()
+        .map(|&id| ItemSnapshot {
+            id,
+            ..ItemSnapshot::default()
+        })
+        .collect();
     PlayerSnapshot {
         champion: String::from(identity.0),
         team: String::from(identity.1),
         role: String::from(identity.2),
         level,
-        kills: kda_cs.0,
-        deaths: kda_cs.1,
-        assists: kda_cs.2,
-        creep_score: kda_cs.3,
+        kills: kda.0,
+        deaths: kda.1,
+        assists: kda.2,
+        creep_score: kda.3,
         summoners: [String::from("Saut éclair"), String::from("Téléportation")],
-        items: item_ids
-            .iter()
-            .map(|&id| ItemSnapshot {
-                id,
-                name: String::new(),
-                total_gold: 0,
-            })
-            .collect(),
-        equipped_gold: 0,
+        items,
         is_local_player: local,
-        keystone_rune: None,
-        secondary_rune_tree: None,
-        is_dead: false,
-        respawn_timer_sec: 0,
+        ..PlayerSnapshot::default()
     }
+}
+
+pub(super) fn parse_row(spec: &str) -> PlayerSnapshot {
+    let mut p = spec.split('|');
+    let champ = p.next().unwrap_or_default();
+    let team = if p.next() == Some("C") {
+        "CHAOS"
+    } else {
+        "ORDER"
+    };
+    let role = p.next().unwrap_or("MID");
+    let lvl = p.next().and_then(|s| s.parse().ok()).unwrap_or(11);
+    let mut k = p.next().unwrap_or("0,0,0,0").split(',');
+    let n = |s: Option<&str>| s.and_then(|v| v.parse().ok()).unwrap_or(0);
+    let kda = (n(k.next()), n(k.next()), n(k.next()), n(k.next()));
+    let raw_items = p.next().unwrap_or_default();
+    let items: Vec<u32> = raw_items
+        .split(',')
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    player((champ, team, role), lvl, kda, &items, p.next() == Some("*"))
+}
+
+pub(super) fn rows(specs: &[&str]) -> Vec<PlayerSnapshot> {
+    specs.iter().map(|s| parse_row(s)).collect()
+}
+
+fn rec_ids(d: &MatchDecision) -> Vec<u32> {
+    d.itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect()
+}
+
+fn top_rec(d: &MatchDecision) -> Option<u32> {
+    d.itemization.recommended_items.first().map(|r| r.item_id)
+}
+
+fn rec_rank(d: &MatchDecision, id: u32) -> Option<usize> {
+    d.itemization
+        .recommended_items
+        .iter()
+        .position(|r| r.item_id == id)
+}
+
+fn boots_id(d: &MatchDecision) -> Option<u32> {
+    d.itemization
+        .boots_recommendation
+        .as_ref()
+        .map(|b| b.item_id)
+}
+
+fn has_sit(d: &MatchDecision, kind: Sck, id: u32) -> bool {
+    d.itemization
+        .sitting_components
+        .iter()
+        .any(|s| s.kind == kind && s.item_id == id)
 }
 
 pub(super) fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
@@ -1164,7 +253,6 @@ pub(super) fn build_meta(
     core_items: Vec<u32>,
     priors: &[(ItemSlot, Vec<SlotItemStat>)],
 ) -> MetaBuildData {
-    let slot_priors = priors.iter().cloned().collect();
     MetaBuildData {
         schema_version: 2,
         source: MetaSource::Composite,
@@ -1172,103 +260,123 @@ pub(super) fn build_meta(
         champion_id,
         role,
         elo: EloBracket::EmeraldPlus,
-        opponent_id: None,
         baseline_win_rate: 0.515,
-        starter_items: Vec::new(),
-        starter_options: Vec::new(),
         core_items,
-        slot_priors,
-        rune_page: None,
-        rune_pages: Vec::new(),
-        build_variants: Vec::new(),
-        core_paths: Vec::new(),
-        skill_priority: Vec::new(),
-        skill_order: Vec::new(),
-        summoner_spells: None,
-        counters: Vec::new(),
-        augment_synergies: Vec::new(),
-        ranking: None,
+        slot_priors: priors.iter().cloned().collect(),
+        ..MetaBuildData::default()
     }
 }
 
+pub(super) fn parse_meta(id: u32, role: LaneRole, core: &[u32], spec: &str) -> MetaBuildData {
+    let mut priors = Vec::new();
+    for seg in spec.split('|').filter(|s| !s.is_empty()) {
+        let Some((s, entries)) = seg.split_once(':') else {
+            continue;
+        };
+        let slot = match s {
+            "B" => ItemSlot::Boots,
+            "1" => ItemSlot::Slot1,
+            "2" => ItemSlot::Slot2,
+            "3" => ItemSlot::Slot3,
+            "4" => ItemSlot::Slot4,
+            _ => ItemSlot::Slot5,
+        };
+        let stats = entries
+            .split(',')
+            .filter_map(|e| {
+                let (id_s, rest) = e.split_once('=')?;
+                let mut p = rest.split('/');
+                let mut st = stat(
+                    id_s.parse().ok()?,
+                    p.next()?.parse().ok()?,
+                    p.next()?.parse().ok()?,
+                );
+                if let Some(g) = p.next().and_then(|v| v.parse().ok()) {
+                    st.games = g;
+                }
+                Some(st)
+            })
+            .collect();
+        priors.push((slot, stats));
+    }
+    build_meta(id, role, core.to_vec(), &priors)
+}
+
+fn with_paths(mut meta: MetaBuildData, paths: &[(&[u32], u32, u32)]) -> MetaBuildData {
+    meta.core_paths = paths
+        .iter()
+        .map(|&(it, games, wins)| CorePath {
+            items: it.to_vec(),
+            games,
+            wins,
+        })
+        .collect();
+    meta
+}
+
 pub(super) fn ahri_meta() -> MetaBuildData {
-    build_meta(
-        103,
-        LaneRole::Mid,
-        vec![3118, 4645, 3089],
-        &[
-            (
-                ItemSlot::Boots,
-                vec![
-                    stat(3020, 0.535, 0.62),
-                    stat(3111, 0.515, 0.14),
-                    stat(3047, 0.510, 0.10),
-                ],
-            ),
-            (
-                ItemSlot::Slot1,
-                vec![stat(3118, 0.535, 0.60), stat(6655, 0.525, 0.30)],
-            ),
-            (
-                ItemSlot::Slot2,
-                vec![stat(4645, 0.540, 0.45), stat(6653, 0.530, 0.25)],
-            ),
-            (
-                ItemSlot::Slot3,
-                vec![
-                    stat(3089, 0.560, 0.30),
-                    stat(3157, 0.545, 0.25),
-                    stat(6653, 0.540, 0.18),
-                    stat(3102, 0.538, 0.12),
-                    stat(3135, 0.535, 0.12),
-                    stat(3165, 0.525, 0.10),
-                ],
-            ),
-        ],
-    )
+    let s = "B:3020=.535/.62,3111=.515/.14,3047=.51/.10|1:3118=.535/.60,6655=.525/.30|2:4645=.54/.45,6653=.53/.25|3:3089=.56/.30,3157=.545/.25,6653=.54/.18,3102=.538/.12,3135=.535/.12,3165=.525/.10";
+    parse_meta(103, LaneRole::Mid, &[3118, 4645, 3089], s)
 }
 
 pub(super) fn bruiser_meta() -> MetaBuildData {
-    build_meta(
-        58,
-        LaneRole::Top,
-        vec![6692, 3071, 3053],
+    let s =
+        "B:3047=.52/.48,3111=.518/.40|1:6692=.525/.50|2:3071=.535/.55|3:3053=.54/.40,3156=.538/.20";
+    parse_meta(58, LaneRole::Top, &[6692, 3071, 3053], s)
+}
+
+pub(super) fn jinx_meta() -> MetaBuildData {
+    let s = "B:3006=.53/.80,3047=.515/.10|1:3032=.535/.65|2:3031=.545/.60|3:3036=.545/.35,3033=.542/.25,6673=.53/.15";
+    parse_meta(222, LaneRole::Bottom, &[3032, 3031, 3036], s)
+}
+
+pub(super) fn kayle_aram_meta() -> MetaBuildData {
+    let s = "B:3006=.525/.55,3020=.53/.35|1:3115=.54/.55,3153=.525/.20,6672=.52/.15|2:3089=.555/.35,2510=.545/.25,3124=.53/.20,6672=.52/.12|3:4645=.55/.28,3157=.54/.18,2510=.54/.16,3302=.535/.12,3091=.53/.10|4:3089=.56/.25,2510=.545/.18,3157=.54/.16,6672=.525/.08|5:3089=.56/.25,2510=.545/.18,3157=.54/.16,6672=.525/.08";
+    let m = parse_meta(10, LaneRole::AramMayhem, &[3115, 3089, 4645], s);
+    with_paths(
+        m,
         &[
-            (
-                ItemSlot::Boots,
-                vec![stat(3047, 0.520, 0.48), stat(3111, 0.518, 0.40)],
-            ),
-            (ItemSlot::Slot1, vec![stat(6692, 0.525, 0.50)]),
-            (ItemSlot::Slot2, vec![stat(3071, 0.535, 0.55)]),
-            (
-                ItemSlot::Slot3,
-                vec![stat(3053, 0.540, 0.40), stat(3156, 0.538, 0.20)],
-            ),
+            (&[3115, 3089, 4645], 6000, 3300),
+            (&[3153, 3124, 3302], 1800, 960),
         ],
     )
 }
 
-pub(super) fn jinx_meta() -> MetaBuildData {
-    build_meta(
-        222,
-        LaneRole::Bottom,
-        vec![3032, 3031, 3036],
+pub(super) fn zed_meta() -> MetaBuildData {
+    let s = "B:3158=.53/.65|1:6697=.535/.50|2:6692=.535/.45|3:6694=.54/.24,3814=.535/.20,6333=.545/.16,3026=.54/.14,3156=.535/.12|4:6694=.54/.24,3814=.535/.20,6333=.545/.16,3026=.54/.14,3156=.535/.12|5:6694=.54/.24,3814=.535/.20,6333=.545/.16,3026=.54/.14,3156=.535/.12";
+    parse_meta(238, LaneRole::Mid, &[6697, 6692, 6694], s)
+}
+
+fn corki_meta() -> MetaBuildData {
+    let s = "B:3006=.53/.70|1:3031=.54/.55,3078=.52/.25|2:3004=.53/.40,6676=.54/.30|3:6673=.54/.30,3036=.53/.20,6692=.52/.20,3053=.52/.15,3156=.52/.15";
+    let m = parse_meta(222, LaneRole::Bottom, &[3078, 3004, 6676], s);
+    with_paths(
+        m,
         &[
-            (
-                ItemSlot::Boots,
-                vec![stat(3006, 0.530, 0.80), stat(3047, 0.515, 0.10)],
-            ),
-            (ItemSlot::Slot1, vec![stat(3032, 0.535, 0.65)]),
-            (ItemSlot::Slot2, vec![stat(3031, 0.545, 0.60)]),
-            (
-                ItemSlot::Slot3,
-                vec![
-                    stat(3036, 0.545, 0.35),
-                    stat(3033, 0.542, 0.25),
-                    stat(6673, 0.530, 0.15),
-                ],
-            ),
+            (&[3078, 3004, 6676], 3000, 1650),
+            (&[3070, 3031, 6676, 3032], 2500, 1400),
+            (&[3004, 3078, 6676], 1500, 800),
+            (&[3078, 3042, 6676], 900, 480),
+            (&[3031, 6676, 6673], 800, 420),
         ],
+    )
+}
+
+fn trinity_meta() -> MetaBuildData {
+    with_paths(
+        corki_meta(),
+        &[
+            (&[3031, 6676, 3032], 6000, 3300),
+            (&[3078, 3004, 6676], 1500, 800),
+        ],
+    )
+}
+
+fn yone_crit_meta() -> MetaBuildData {
+    let s = "B:3006=.52/.88|1:3153=.52/.80|2:6673=.55/.65|3:3031=.58/.68|4:6333=.60/.19,3026=.63/.07,3036=.59/.05,3072=.61/.04,3091=.59/.03,3139=.57/.02,6665=.61/.03|5:3026=.63/.15,6333=.61/.14,6665=.62/.08,3091=.60/.04,3139=.58/.03,3036=.59/.04";
+    with_paths(
+        parse_meta(777, LaneRole::Top, &[3153, 6673, 3031], s),
+        &[(&[3153, 6673, 3031], 15_000, 9_750)],
     )
 }
 
@@ -1280,230 +388,280 @@ pub(super) fn make_in_game(
     players: Vec<PlayerSnapshot>,
 ) -> InGameState {
     InGameState {
-        rune_perk_ids: Vec::new(),
         game_time_sec: time,
         active_champion: String::from(active),
         current_gold: gold,
         free_item_slots: free_slots,
         at_fountain: true,
-        in_combat: false,
-        is_dead: false,
-        team_gold_diff: 0,
         players,
-        objectives: Vec::new(),
-        events_summary: crate::state::MatchEventsSummary::default(),
-        aram_modifiers: None,
-        mayhem: None,
-        skill_ranks: None,
-        active_timers: Vec::new(),
-        spike_alerts: Vec::new(),
-        timeline: Vec::new(),
-        champion_stats: None,
+        ..InGameState::default()
     }
+}
+
+fn eval_solo(
+    db: &PatchDatabase,
+    m: &MetaBuildData,
+    tgs: (u32, u32, u8),
+    p: Vec<PlayerSnapshot>,
+) -> MatchDecision {
+    let active = p.first().map_or("", |x| x.champion.as_str()).to_owned();
+    evaluate_match(
+        &make_in_game(&active, tgs.0, tgs.1, tgs.2, p),
+        GameMode::RankedSolo,
+        db,
+        m,
+    )
+}
+
+fn eval_vs(
+    db: &PatchDatabase,
+    m: &MetaBuildData,
+    tgs: (u32, u32, u8),
+    local: &str,
+    enemies: &[PlayerSnapshot],
+) -> MatchDecision {
+    let mut p = vec![parse_row(local)];
+    p.extend_from_slice(enemies);
+    eval_solo(db, m, tgs, p)
+}
+
+fn vs_ids(
+    db: &PatchDatabase,
+    m: &MetaBuildData,
+    tgs: (u32, u32, u8),
+    local: &str,
+    enemies: &[PlayerSnapshot],
+) -> Vec<u32> {
+    rec_ids(&eval_vs(db, m, tgs, local, enemies))
+}
+
+fn sel(page: &str) -> BuildSelection<'_> {
+    BuildSelection {
+        page_id: Some(page),
+        target_item_id: None,
+    }
+}
+
+fn obj(name: &str, seconds_until_spawn: u32, status: &str) -> ObjectiveTimerSnapshot {
+    ObjectiveTimerSnapshot {
+        name: String::from(name),
+        seconds_until_spawn,
+        status: String::from(status),
+    }
+}
+
+fn aug_snap(id: &str, name: &str, tier: &str, summary: &str) -> MayhemAugmentSnapshot {
+    MayhemAugmentSnapshot {
+        id: String::from(id),
+        name: String::from(name),
+        tier: String::from(tier),
+        summary: String::from(summary),
+    }
+}
+
+fn plain_advice(
+    db: &PatchDatabase,
+    m: &MetaBuildData,
+    g: &InGameState,
+    page: Option<ActivePage<'_>>,
+) -> ItemizationAdvice {
+    let threat = compute_enemy_threat(g, db, GameMap::SummonersRift);
+    let ctx = ItemizationContext {
+        in_game: g,
+        map: GameMap::SummonersRift,
+        threat: &threat,
+        allies: &AllyProfile::default(),
+        combat: None,
+        lane_diff: 0,
+        meta: m,
+        page,
+    };
+    recommend_items(&ctx, db)
 }
 
 fn basket_for(
     db: &PatchDatabase,
-    target_item_id: u32,
-    gold_slots: (u32, u8),
-    owned_ids: &[u32],
-    champ_threat: (&str, &EnemyThreatProfile),
+    target: u32,
+    gs: (u32, u8),
+    owned: &[u32],
+    ct: (&str, &EnemyThreatProfile),
 ) -> BackBasket {
-    solve_back_basket(
-        &BackBasketContext {
-            target_item_id,
-            sitting_components: &[],
-            current_gold: gold_slots.0,
-            free_item_slots: gold_slots.1,
-            map: GameMap::SummonersRift,
-            component_ctx: ComponentContext {
-                owned_ids,
-                champion: db.champion_by_name(champ_threat.0),
-                threat: champ_threat.1,
-                lane_diff: 0,
-                game_time_sec: 1100,
-            },
-        },
-        db,
-    )
+    let comp = ComponentContext {
+        owned_ids: owned,
+        champion: db.champion_by_name(ct.0),
+        threat: ct.1,
+        lane_diff: 0,
+        game_time_sec: 1100,
+    };
+    let ctx = BackBasketContext {
+        target_item_id: target,
+        sitting_components: &[],
+        current_gold: gs.0,
+        free_item_slots: gs.1,
+        map: GameMap::SummonersRift,
+        component_ctx: comp,
+    };
+    solve_back_basket(&ctx, db)
 }
 
 fn step_ids(plan: &ComponentOrderPlan) -> Vec<u32> {
     plan.steps.iter().map(|s| s.item_id).collect()
 }
 
-fn basket_ids(basket: &BackBasket) -> Vec<u32> {
-    basket.items.iter().map(|i| i.item_id).collect()
+fn basket_ids(b: &BackBasket) -> Vec<u32> {
+    b.items.iter().map(|i| i.item_id).collect()
+}
+
+fn sitting_rec(
+    kind: Sck,
+    item_id: u32,
+    remaining_cost: u32,
+    priority: f32,
+    upgrades_into: Option<u32>,
+) -> SittingComponentRecommendation {
+    SittingComponentRecommendation {
+        kind,
+        item_id,
+        name: String::new(),
+        remaining_cost,
+        priority,
+        short_reason: String::new(),
+        upgrades_into,
+    }
+}
+
+pub(super) fn heavy_ap_enemies() -> Vec<PlayerSnapshot> {
+    rows(&[
+        "Syndra|C|MID|18|12,2,6,220|6655,4645,3089,3020",
+        "Vladimir|C|TOP|18|10,2,5,210|4645,3089,3157,3020",
+        "Ahri|C|UTILITY|17|8,3,12,160|3118,4645,3020",
+    ])
+}
+
+pub(super) fn kayle_crit_enemies() -> Vec<PlayerSnapshot> {
+    rows(&[
+        "Garen|C|NONE|21|22,12,9,60|3006,3046,6676,3031,3036,1038",
+        "Jarvan IV|C|NONE|21|10,11,28,55|6697,3068,6692,6676,3031",
+        "Tryndamere|C|NONE|20|6,8,29,50|3006,3153,3031,3033,1037",
+        "Nilah|C|NONE|21|6,10,20,50|6676,3006,3031,1037",
+        "Zoé|C|NONE|21|1,9,26,45|6655,4645,3020",
+    ])
+}
+
+fn ap_cc_enemies() -> Vec<PlayerSnapshot> {
+    rows(&[
+        "Syndra|C|JUNGLE|14|10,4,5,160|6653,4645,3157,3020",
+        "Ahri|C|MIDDLE|14|5,6,8,190|6655,4645,3020",
+        "Nautilus|C|UTILITY|12|2,6,11,20|3068,3111",
+        "Jinx|C|BOTTOM|13|6,8,4,140|6672,3124,3006",
+        "Aatrox|C|TOP|14|0,9,0,120|3078,3111",
+    ])
+}
+
+fn jinx_vs_healers() -> InGameState {
+    let p = rows(&[
+        "Jinx|O|BOTTOM|13|5,2,4,190|3032,3031,3006|*",
+        "Aatrox|C|TOP|14|6,2,4,180|3068,3075,3047",
+        "Soraka|C|UTILITY|12|1,1,14,20|6617,3083",
+        "Malzahar|C|MID|13|4,2,6,170|6653,3020",
+    ]);
+    make_in_game("Jinx", 1500, 1400, 3, p)
+}
+
+fn jinx_alone(items: &[u32]) -> InGameState {
+    let p = vec![
+        player(("Jinx", "ORDER", "BOTTOM"), 9, (1, 1, 1, 80), items, true),
+        parse_row("Ahri|C|MID|9|1,1,1,80|"),
+    ];
+    make_in_game("Jinx", 600, 500, 4, p)
+}
+
+fn live_stats() -> ChampionStatsSnapshot {
+    ChampionStatsSnapshot {
+        attack_damage: 180.0,
+        ability_power: 180.0,
+        attack_speed: 1.4,
+        crit_chance: 0.5,
+        crit_damage: 1.75,
+        ability_haste: 20.0,
+        max_health: 2000.0,
+        armor: 70.0,
+        magic_resist: 45.0,
+        ..ChampionStatsSnapshot::default()
+    }
 }
 
 #[test]
 fn team_gold_diff_lane_diff_and_unspent_alert_are_exact() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let players = vec![
-        player(
-            ("Ahri", "CHAOS", "MID"),
-            11,
-            (3, 2, 3, 130),
-            &[3118, 3020, 3340],
-            true,
+    let p = rows(&[
+        "Ahri|C|MID|11|3,2,3,130|3118,3020,3340|*",
+        "Syndra|O|MID|12|6,1,2,145|6655,3020",
+        "Jinx|O|BOTTOM|11|5,0,3,160|3032",
+    ]);
+    let game = make_in_game("Ahri", 960, 1420, 3, p);
+    let s = compute_team_gold(&game, &db, GameMap::SummonersRift);
+    assert_eq!(
+        (
+            s.allies_equipped_gold,
+            s.enemies_equipped_gold,
+            s.team_gold_diff
         ),
-        player(
-            ("Syndra", "ORDER", "MID"),
-            12,
-            (6, 1, 2, 145),
-            &[6655, 3020],
-            false,
-        ),
-        player(
-            ("Jinx", "ORDER", "BOTTOM"),
-            11,
-            (5, 0, 3, 160),
-            &[3032],
-            false,
-        ),
-    ];
-    let game = make_in_game("Ahri", 960, 1420, 3, players);
-    let summary = compute_team_gold(&game, &db, GameMap::SummonersRift);
-    assert_eq!(summary.allies_equipped_gold, 3800);
-    assert_eq!(summary.enemies_equipped_gold, 6950);
-    assert_eq!(summary.team_gold_diff, -3150);
-
-    let lane = summary
-        .lane_diff
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
+        (3800, 6950, -3150)
+    );
+    let lane = need(s.lane_diff)?;
     assert_eq!(
         (lane.opponent_champion.as_str(), lane.diff),
         ("Syndra", -150)
     );
-
-    let jinx = summary
-        .players
-        .iter()
-        .find(|p| p.champion == "Jinx")
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(jinx.unspent_alert);
-    assert!(jinx.estimated_unspent_gold >= 1300);
-
-    let aram = compute_team_gold(&game, &db, GameMap::HowlingAbyss);
-    assert!(aram.lane_diff.is_none());
+    let jinx = need(s.players.iter().find(|x| x.champion == "Jinx"))?;
+    assert!(jinx.unspent_alert && jinx.estimated_unspent_gold >= 1300);
+    assert!(
+        compute_team_gold(&game, &db, GameMap::HowlingAbyss)
+            .lane_diff
+            .is_none()
+    );
     Ok(())
 }
 
 #[test]
 fn hybrid_champion_damage_profile_adapts_to_real_items() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let magic_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            12,
-            (3, 2, 3, 140),
-            &[3118, 3020],
-            true,
-        ),
-        player(
-            ("Kai'Sa", "CHAOS", "BOTTOM"),
-            13,
-            (6, 1, 4, 160),
-            &[3087, 3115, 3157],
-            false,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            13,
-            (7, 1, 3, 155),
-            &[6655, 4645, 3020],
-            false,
-        ),
-    ];
-    let magic_game = make_in_game("Ahri", 1100, 1400, 3, magic_players);
-    let magic_threat = compute_enemy_threat(&magic_game, &db, GameMap::SummonersRift);
-    let kaisa_magic = magic_threat
-        .enemies
-        .iter()
-        .find(|e| e.champion == "Kai'Sa")
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(kaisa_magic.damage_profile.magic > 0.55);
-    assert!(magic_threat.magic_share > 0.65);
+    let rift = GameMap::SummonersRift;
+    let mp = rows(&[
+        "Ahri|O|MID|12|3,2,3,140|3118,3020|*",
+        "Kai'Sa|C|BOTTOM|13|6,1,4,160|3087,3115,3157",
+        "Syndra|C|MID|13|7,1,3,155|6655,4645,3020",
+    ]);
+    let mt = compute_enemy_threat(&make_in_game("Ahri", 1100, 1400, 3, mp), &db, rift);
+    let km = need(mt.enemies.iter().find(|e| e.champion == "Kai'Sa"))?;
+    assert!(km.damage_profile.magic > 0.55 && mt.magic_share > 0.65);
 
-    let phys_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            12,
-            (3, 2, 3, 140),
-            &[3118, 3020],
-            true,
-        ),
-        player(
-            ("Kai'Sa", "CHAOS", "BOTTOM"),
-            13,
-            (6, 1, 4, 160),
-            &[6672, 6676, 3031],
-            false,
-        ),
-    ];
-    let phys_game = make_in_game("Ahri", 1100, 1400, 3, phys_players);
-    let phys_threat = compute_enemy_threat(&phys_game, &db, GameMap::SummonersRift);
-    let kaisa_phys = phys_threat
-        .enemies
-        .first()
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(kaisa_phys.damage_profile.physical > 0.85);
+    let pp = rows(&[
+        "Ahri|O|MID|12|3,2,3,140|3118,3020|*",
+        "Kai'Sa|C|BOTTOM|13|6,1,4,160|6672,6676,3031",
+    ]);
+    let pt = compute_enemy_threat(&make_in_game("Ahri", 1100, 1400, 3, pp), &db, rift);
+    assert!(need(pt.enemies.first())?.damage_profile.physical > 0.85);
     Ok(())
 }
 
 #[test]
 fn threat_scaling_shifts_from_early_bully_to_late_hypercarry() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let early_players = vec![
-        player(("Ahri", "ORDER", "MID"), 6, (1, 1, 0, 55), &[3802], true),
-        player(
-            ("Renekton", "CHAOS", "TOP"),
-            6,
-            (1, 1, 0, 55),
-            &[3044],
-            false,
-        ),
-        player(
-            ("Kayle", "CHAOS", "BOTTOM"),
-            6,
-            (1, 1, 0, 55),
-            &[3044],
-            false,
-        ),
-    ];
-    let late_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            16,
-            (4, 4, 4, 220),
-            &[3118, 4645, 3089],
-            true,
-        ),
-        player(
-            ("Renekton", "CHAOS", "TOP"),
-            16,
-            (4, 4, 4, 220),
-            &[3071, 3053],
-            false,
-        ),
-        player(
-            ("Kayle", "CHAOS", "BOTTOM"),
-            16,
-            (4, 4, 4, 220),
-            &[3071, 3053],
-            false,
-        ),
-    ];
-    let early = compute_enemy_threat(
-        &make_in_game("Ahri", 420, 900, 4, early_players),
-        &db,
-        GameMap::SummonersRift,
-    );
-    let late = compute_enemy_threat(
-        &make_in_game("Ahri", 1920, 900, 2, late_players),
-        &db,
-        GameMap::SummonersRift,
-    );
+    let rift = GameMap::SummonersRift;
+    let ep = rows(&[
+        "Ahri|O|MID|6|1,1,0,55|3802|*",
+        "Renekton|C|TOP|6|1,1,0,55|3044",
+        "Kayle|C|BOTTOM|6|1,1,0,55|3044",
+    ]);
+    let lp = rows(&[
+        "Ahri|O|MID|16|4,4,4,220|3118,4645,3089|*",
+        "Renekton|C|TOP|16|4,4,4,220|3071,3053",
+        "Kayle|C|BOTTOM|16|4,4,4,220|3071,3053",
+    ]);
+    let early = compute_enemy_threat(&make_in_game("Ahri", 420, 900, 4, ep), &db, rift);
+    let late = compute_enemy_threat(&make_in_game("Ahri", 1920, 900, 2, lp), &db, rift);
     assert_eq!(
         early.primary_threat.as_ref().map(|e| e.champion.as_str()),
         Some("Renekton")
@@ -1516,371 +674,132 @@ fn threat_scaling_shifts_from_early_bully_to_late_hypercarry() -> Result<(), Cor
 }
 
 #[test]
-fn slot1_preserves_core_while_boots_adapt_to_enemy_threat() -> Result<(), CoreError> {
+fn slot1_core_started_item_and_boots_timing_hold() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let players = vec![
-        player(("Ahri", "ORDER", "MID"), 8, (1, 1, 1, 75), &[1001], true),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            9,
-            (5, 0, 2, 85),
-            &[6655, 3020],
-            false,
-        ),
-        player(
-            ("Nautilus", "CHAOS", "UTILITY"),
-            7,
-            (0, 1, 6, 15),
-            &[3111],
-            false,
-        ),
-    ];
-    let dec = evaluate_match(
-        &make_in_game("Ahri", 600, 1300, 4, players),
-        GameMode::RankedSolo,
-        &db,
-        &ahri_meta(),
-    );
-    assert_eq!(dec.itemization.target_slot, ItemSlot::Slot1);
+    let meta = ahri_meta();
+    let roster = rows(&[
+        "Ahri|O|MID|8|1,1,1,75|1001|*",
+        "Syndra|C|MID|9|5,0,2,85|6655,3020",
+        "Nautilus|C|UTILITY|7|0,1,6,15|3111",
+    ]);
+    let dec = eval_solo(&db, &meta, (600, 1300, 4), roster);
     assert_eq!(
-        dec.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3118)
+        (dec.itemization.target_slot, top_rec(&dec), boots_id(&dec)),
+        (ItemSlot::Slot1, Some(3118), Some(3111))
     );
-    assert_eq!(
-        dec.itemization
-            .boots_recommendation
-            .as_ref()
-            .map(|b| b.item_id),
-        Some(3111)
-    );
-    Ok(())
-}
-
-#[test]
-fn started_item_stays_target_and_boots_come_right_after_first_item() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let evaluate = |ahri_items: &[u32]| {
-        let players = vec![
-            player(("Ahri", "ORDER", "MID"), 9, (2, 1, 1, 90), ahri_items, true),
-            player(("Syndra", "CHAOS", "MID"), 9, (1, 2, 1, 85), &[6655], false),
+    let run = |items: &[u32]| {
+        let lp = vec![
+            player(("Ahri", "ORDER", "MID"), 9, (2, 1, 1, 90), items, true),
+            parse_row("Syndra|C|MID|9|1,2,1,85|6655"),
         ];
-        evaluate_match(
-            &make_in_game("Ahri", 700, 400, 4, players),
-            GameMode::RankedSolo,
-            &db,
-            &ahri_meta(),
-        )
+        eval_solo(&db, &meta, (700, 400, 4), lp)
     };
-
-    let started = evaluate(&[3145, 1001]);
-    let first = started.itemization.recommended_items.first();
-    assert_eq!(first.map(|r| r.item_id), Some(6655));
+    let started = run(&[3145, 1001]);
+    let first = need(started.itemization.recommended_items.first())?;
     assert_eq!(
-        first.map(|r| r.short_reason.as_str()),
-        Some("Item en cours")
+        (
+            first.item_id,
+            first.short_reason.as_str(),
+            started.itemization.boots_due
+        ),
+        (6655, "Item en cours", false)
     );
-    assert!(!started.itemization.boots_due);
-
-    let after_first_item = evaluate(&[3118, 1001]);
-    assert!(after_first_item.itemization.boots_due);
-    let boots_id = after_first_item
-        .itemization
-        .boots_recommendation
-        .as_ref()
-        .map(|b| b.item_id);
+    let after = run(&[3118, 1001]);
+    assert!(after.itemization.boots_due);
     assert_eq!(
-        after_first_item
-            .component_order
-            .as_ref()
-            .map(|o| o.target_item_id),
-        boots_id
+        after.component_order.as_ref().map(|o| o.target_item_id),
+        boots_id(&after)
     );
     Ok(())
 }
 
 #[test]
-fn slot3_pivots_to_liandry_for_double_hp_tanks() -> Result<(), CoreError> {
+fn slot3_pivots_for_tanks_assassins_ap_and_lifeline() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let tank_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            14,
-            (5, 2, 5, 190),
-            &[3118, 4645, 3020],
-            true,
-        ),
-        player(
-            ("Dr. Mundo", "CHAOS", "TOP"),
-            14,
-            (6, 2, 5, 180),
-            &[3084, 3083, 3065],
-            false,
-        ),
-        player(
-            ("Tahm Kench", "CHAOS", "UTILITY"),
-            13,
-            (2, 2, 12, 60),
-            &[3084, 3068],
-            false,
-        ),
-    ];
-    let tanks = evaluate_match(
-        &make_in_game("Ahri", 1500, 1600, 3, tank_players),
-        GameMode::RankedSolo,
-        &db,
-        &ahri_meta(),
-    );
-    assert_eq!(tanks.itemization.target_slot, ItemSlot::Slot3);
-    assert_eq!(
-        tanks
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(6653)
-    );
-    assert!(tanks.threat.alerts.iter().any(|a| a == "Double Tank HP"));
-    Ok(())
-}
-
-#[test]
-fn slot3_pivots_to_zhonya_and_seekers_for_fed_ad_assassin() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let zed_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            13,
-            (3, 4, 4, 170),
-            &[3118, 4645, 3020],
-            true,
-        ),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            15,
-            (11, 1, 3, 185),
-            &[6697, 6692, 3158],
-            false,
-        ),
-    ];
-    let zed = evaluate_match(
-        &make_in_game("Ahri", 1400, 1650, 3, zed_players),
-        GameMode::RankedSolo,
-        &db,
-        &ahri_meta(),
+    let (am, bm) = (ahri_meta(), bruiser_meta());
+    let run = |m, tgs, spec| eval_solo(&db, m, tgs, rows(spec));
+    let td = run(
+        &am,
+        (1500, 1600, 3),
+        &[
+            "Ahri|O|MID|14|5,2,5,190|3118,4645,3020|*",
+            "Dr. Mundo|C|TOP|14|6,2,5,180|3084,3083,3065",
+            "Tahm Kench|C|UTILITY|13|2,2,12,60|3084,3068",
+        ],
     );
     assert_eq!(
-        zed.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3157)
+        (td.itemization.target_slot, top_rec(&td)),
+        (ItemSlot::Slot3, Some(6653))
     );
-    assert!(
-        zed.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == SittingComponentKind::SeekersArmguard && s.item_id == 2420)
+    assert!(td.threat.alerts.iter().any(|a| a == "Double Tank HP"));
+
+    let zd = run(
+        &am,
+        (1400, 1650, 3),
+        &[
+            "Ahri|O|MID|13|3,4,4,170|3118,4645,3020|*",
+            "Zed|C|MID|15|11,1,3,185|6697,6692,3158",
+        ],
     );
+    assert!(top_rec(&zd) == Some(3157) && has_sit(&zd, Sck::SeekersArmguard, 2420));
+
+    let md = run(
+        &bm,
+        (1450, 1420, 3),
+        &[
+            "Renekton|O|TOP|13|3,3,3,175|6692,3071,3111|*",
+            "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
+            "Kai'Sa|C|BOTTOM|13|5,2,5,170|3087,3115,3157",
+        ],
+    );
+    assert!(top_rec(&md) == Some(3156) && has_sit(&md, Sck::Hexdrinker, 3155));
+
+    let sd = run(
+        &bm,
+        (1750, 1420, 2),
+        &[
+            "Renekton|O|TOP|15|4,3,4,210|6692,3071,3053,3111|*",
+            "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
+        ],
+    );
+    assert!(rec_ids(&sd).iter().all(|&id| id != 3156 && id != 2051));
+    assert!(!has_sit(&sd, Sck::Hexdrinker, 3155));
     Ok(())
 }
 
 #[test]
-fn bruiser_pivots_to_maw_and_hexdrinker_against_heavy_ap() -> Result<(), CoreError> {
+fn anti_heal_qss_and_enemy_counters_follow_threats_and_pool() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let vs_ap = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            13,
-            (3, 3, 3, 175),
-            &[6692, 3071, 3111],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            15,
-            (8, 1, 4, 195),
-            &[6655, 4645, 3020],
-            false,
-        ),
-        player(
-            ("Kai'Sa", "CHAOS", "BOTTOM"),
-            13,
-            (5, 2, 5, 170),
-            &[3087, 3115, 3157],
-            false,
-        ),
-    ];
-    let maw = evaluate_match(
-        &make_in_game("Renekton", 1450, 1420, 3, vs_ap),
-        GameMode::RankedSolo,
-        &db,
-        &bruiser_meta(),
-    );
-    assert_eq!(
-        maw.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3156)
-    );
-    assert!(
-        maw.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == SittingComponentKind::Hexdrinker && s.item_id == 3155)
-    );
-    Ok(())
-}
-
-#[test]
-fn itemization_enforces_lifeline_and_map_exclusivity() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let with_sterak = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            15,
-            (4, 3, 4, 210),
-            &[6692, 3071, 3053, 3111],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            15,
-            (8, 1, 4, 195),
-            &[6655, 4645, 3020],
-            false,
-        ),
-    ];
-    let sterak = evaluate_match(
-        &make_in_game("Renekton", 1750, 1420, 2, with_sterak),
-        GameMode::RankedSolo,
-        &db,
-        &bruiser_meta(),
-    );
-    assert!(
-        sterak
-            .itemization
-            .recommended_items
-            .iter()
-            .all(|r| r.item_id != 3156 && r.item_id != 2051)
-    );
-    assert!(
-        sterak
-            .itemization
-            .sitting_components
-            .iter()
-            .all(|s| s.item_id != 3155)
-    );
-    Ok(())
-}
-
-fn jinx_vs_healers_and_suppression() -> InGameState {
-    let players = vec![
-        player(
-            ("Jinx", "ORDER", "BOTTOM"),
-            13,
-            (5, 2, 4, 190),
-            &[3032, 3031, 3006],
-            true,
-        ),
-        player(
-            ("Aatrox", "CHAOS", "TOP"),
-            14,
-            (6, 2, 4, 180),
-            &[3068, 3075, 3047],
-            false,
-        ),
-        player(
-            ("Soraka", "CHAOS", "UTILITY"),
-            12,
-            (1, 1, 14, 20),
-            &[6617, 3083],
-            false,
-        ),
-        player(
-            ("Malzahar", "CHAOS", "MID"),
-            13,
-            (4, 2, 6, 170),
-            &[6653, 3020],
-            false,
-        ),
-    ];
-    make_in_game("Jinx", 1500, 1400, 3, players)
-}
-
-#[test]
-fn qss_is_skipped_when_champion_pool_never_builds_it() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let game = jinx_vs_healers_and_suppression();
-    let without_mercurial = evaluate_match(&game, GameMode::RankedSolo, &db, &jinx_meta());
-    assert!(
-        without_mercurial
-            .itemization
-            .sitting_components
-            .iter()
-            .all(|s| s.kind != SittingComponentKind::QuicksilverSash)
-    );
-    Ok(())
-}
-
-#[test]
-fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let game = jinx_vs_healers_and_suppression();
-    let mut meta = jinx_meta();
-    let _ = meta
+    let g = jinx_vs_healers();
+    let base = evaluate_match(&g, GameMode::RankedSolo, &db, &jinx_meta());
+    assert!(!has_sit(&base, Sck::QuicksilverSash, 3140));
+    let mut m = jinx_meta();
+    let _ = m
         .slot_priors
         .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
-    let dec = evaluate_match(&game, GameMode::RankedSolo, &db, &meta);
-    assert_eq!(
-        dec.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3033)
-    );
-    assert!(dec.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
-    assert!(
-        dec.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == SittingComponentKind::QuicksilverSash && s.item_id == 3140)
-    );
-    assert!(
-        dec.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == SittingComponentKind::AntiHeal && s.item_id == 3123)
-    );
-    Ok(())
-}
+    let d = evaluate_match(&g, GameMode::RankedSolo, &db, &m);
+    assert_eq!(top_rec(&d), Some(3033));
+    assert!(d.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
+    assert!(has_sit(&d, Sck::QuicksilverSash, 3140) && has_sit(&d, Sck::AntiHeal, 3123));
 
-#[test]
-fn enemy_counters_follow_each_enemy_threat() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut meta = jinx_meta();
-    let _ = meta
-        .slot_priors
-        .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
-    let dec = evaluate_match(
-        &jinx_vs_healers_and_suppression(),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-    );
-    let counters = |champion: &str| -> Vec<u32> {
-        dec.itemization
+    let ctrs = |c: &str| -> Vec<u32> {
+        d.itemization
             .enemy_counters
             .iter()
-            .find(|c| c.champion == champion)
-            .map_or_default(|c| c.items.iter().map(|i| i.item_id).collect())
+            .find(|x| x.champion == c)
+            .map_or_default(|x| x.items.iter().map(|i| i.item_id).collect())
     };
-    let healers: Vec<&str> = dec
+    let healers: Vec<&str> = d
         .threat
         .enemies
         .iter()
         .filter(|e| e.tags.iter().any(|t| t == "Soin élevé"))
         .map(|e| e.champion.as_str())
         .collect();
-    assert_ne!(healers, Vec::<&str>::new());
-    assert!(healers.iter().all(|h| counters(h).contains(&3033)));
-    assert_eq!(
-        dec.itemization.enemy_counters.len(),
-        dec.threat.enemies.len()
-    );
+    assert!(!healers.is_empty() && healers.iter().all(|h| ctrs(h).contains(&3033)));
+    assert_eq!(d.itemization.enemy_counters.len(), d.threat.enemies.len());
     assert!(
-        dec.itemization
+        d.itemization
             .enemy_counters
             .iter()
             .all(|c| c.items.len() <= 2)
@@ -1889,710 +808,289 @@ fn enemy_counters_follow_each_enemy_threat() -> Result<(), CoreError> {
 }
 
 #[test]
-fn component_order_prioritizes_spikes_and_lane_state() -> Result<(), CoreError> {
+fn component_order_prioritizes_spikes_defenses_and_owned() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let neutral = EnemyThreatProfile::default();
-    let plan = |champ: &str, target: u32, lane_diff: i32| -> Option<ComponentOrderPlan> {
-        let ctx = ComponentContext {
-            owned_ids: &[],
-            champion: db.champion_by_name(champ),
-            threat: &neutral,
-            lane_diff,
-            game_time_sec: 720,
-        };
-        prioritize_components(&ctx, &db, target)
-    };
-
-    let luden = plan("Ahri", 6655, 0).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(step_ids(&luden), vec![3802, 3145, 1052]);
-
-    let ahead_bc = plan("Renekton", 3071, 250).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(step_ids(&ahead_bc), vec![3044, 1037, 3067]);
-
-    let behind_bc = plan("Renekton", 3071, -600).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(step_ids(&behind_bc), vec![3044, 3067, 1037]);
-
-    let ie = plan("Jinx", 3031, 0).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(step_ids(&ie), vec![1038, 1037, 1018]);
-    Ok(())
-}
-
-#[test]
-fn component_order_prioritizes_defensive_spikes_and_subtracts_owned() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let phys_burst = EnemyThreatProfile {
+    let neut = EnemyThreatProfile::default();
+    let phys = EnemyThreatProfile {
         burst_ad: 0.85,
         physical_share: 0.75,
-        ..EnemyThreatProfile::default()
+        ..neut.clone()
     };
-    let zhonya_ctx = ComponentContext {
-        owned_ids: &[],
-        champion: db.champion_by_name("Ahri"),
-        threat: &phys_burst,
-        lane_diff: -200,
-        game_time_sec: 1200,
-    };
-    let zhonya =
-        prioritize_components(&zhonya_ctx, &db, 3157).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(step_ids(&zhonya), vec![2420, 1058]);
-
-    let magic_burst = EnemyThreatProfile {
+    let mag = EnemyThreatProfile {
         burst_ap: 0.85,
         magic_share: 0.72,
-        ..EnemyThreatProfile::default()
+        ..neut.clone()
     };
-    let maw_ctx = ComponentContext {
-        owned_ids: &[3155],
-        champion: db.champion_by_name("Renekton"),
-        threat: &magic_burst,
-        lane_diff: 0,
-        game_time_sec: 1200,
+    let plan = |c: &str, t: u32, own: &[u32], th: &EnemyThreatProfile, ld: i32| {
+        let ctx = ComponentContext {
+            owned_ids: own,
+            champion: db.champion_by_name(c),
+            threat: th,
+            lane_diff: ld,
+            game_time_sec: 720,
+        };
+        need(prioritize_components(&ctx, &db, t))
     };
-    let maw =
-        prioritize_components(&maw_ctx, &db, 3156).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(maw.total_remaining_cost, 1800);
-    assert_eq!(step_ids(&maw), vec![3133]);
-    Ok(())
-}
-
-#[test]
-fn back_basket_solves_varied_gold_budgets() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let magic_threat = EnemyThreatProfile {
-        burst_ap: 0.80,
-        magic_share: 0.68,
-        ..EnemyThreatProfile::default()
-    };
-    let neutral = EnemyThreatProfile::default();
-
-    let b450 = basket_for(&db, 3156, (450, 3), &[3111], ("Renekton", &magic_threat));
-    assert_eq!(basket_ids(&b450), vec![1033]);
-    assert_eq!((b450.spent_gold, b450.remaining_gold), (400, 50));
-
-    let b875 = basket_for(&db, 3031, (875, 3), &[3006], ("Jinx", &neutral));
-    assert_eq!((basket_ids(&b875), b875.spent_gold), (vec![1037], 875));
-
-    let b1350 = basket_for(&db, 6655, (1350, 3), &[3020], ("Ahri", &neutral));
+    let ids =
+        |c, t, th, ld| -> Result<Vec<u32>, CoreError> { Ok(step_ids(&plan(c, t, &[], th, ld)?)) };
+    assert_eq!(ids("Ahri", 6655, &neut, 0)?, [3802, 3145, 1052]);
+    assert_eq!(ids("Renekton", 3071, &neut, 250)?, [3044, 1037, 3067]);
+    assert_eq!(ids("Renekton", 3071, &neut, -600)?, [3044, 3067, 1037]);
+    assert_eq!(ids("Jinx", 3031, &neut, 0)?, [1038, 1037, 1018]);
+    assert_eq!(ids("Ahri", 3157, &phys, -200)?, [2420, 1058]);
+    let maw = plan("Renekton", 3156, &[3155], &mag, 0)?;
     assert_eq!(
-        (basket_ids(&b1350), b1350.spent_gold),
-        (vec![3802, 2055], 1275)
+        (maw.total_remaining_cost, step_ids(&maw)),
+        (1800, vec![3133])
     );
-
-    let b1420 = basket_for(&db, 3156, (1420, 3), &[3111], ("Renekton", &magic_threat));
-    assert_eq!(basket_ids(&b1420), vec![3155, 2055]);
-    assert_eq!((b1420.spent_gold, b1420.remaining_gold), (1375, 45));
+    let lud = plan("Ahri", 6655, &[3020, 1052], &neut, 0)?;
+    assert_eq!(
+        lud.steps.first().map(|s| (s.item_id, s.remaining_cost)),
+        Some((3802, 800))
+    );
     Ok(())
 }
 
 #[test]
-fn back_basket_enforces_tight_and_full_inventory_slots() -> Result<(), CoreError> {
+fn back_basket_handles_budgets_and_owned_leaves() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let magic_threat = EnemyThreatProfile {
+    let neut = EnemyThreatProfile::default();
+    let mag = EnemyThreatProfile {
         burst_ap: 0.80,
         magic_share: 0.68,
-        ..EnemyThreatProfile::default()
+        ..neut.clone()
     };
+    let chk = |tgt, gs, own: &[u32], ch, th, exp: &[u32], spent| {
+        let basket = basket_for(&db, tgt, gs, own, (ch, th));
+        assert_eq!(
+            (basket_ids(&basket), basket.spent_gold),
+            (exp.to_vec(), spent)
+        );
+    };
+    let rn =
+        |tgt, gs, own: &[u32], exp: &[u32], spent| chk(tgt, gs, own, "Renekton", &mag, exp, spent);
+    let ah =
+        |tgt, gs, own: &[u32], exp: &[u32], spent| chk(tgt, gs, own, "Ahri", &neut, exp, spent);
+    rn(3156, (450, 3), &[3111], &[1033], 400);
+    chk(3031, (875, 3), &[3006], "Jinx", &neut, &[1037], 875);
+    ah(6655, (1350, 3), &[3020], &[3802, 2055], 1275);
+    rn(3156, (1420, 3), &[3111], &[3155, 2055], 1375);
+    rn(3156, (2100, 1), &[3111, 1036], &[3155, 3133], 2000);
+    ah(6655, (850, 3), &[3020, 1052], &[3802], 800);
+    ah(3089, (2500, 3), &[3020, 1058], &[3089, 2055], 2475);
+    ah(3089, (1300, 3), &[3020, 1058], &[1058, 2055], 1275);
+    ah(6655, (1575, 3), &[], &[3802, 1001, 2055], 1575);
+    Ok(())
+}
 
-    let b2100 = basket_for(
-        &db,
-        3156,
-        (2100, 1),
-        &[3111, 1036],
-        ("Renekton", &magic_threat),
-    );
-    assert_eq!(basket_ids(&b2100), vec![3155, 3133]);
-    assert_eq!((b2100.spent_gold, b2100.free_slots_after), (2000, 0));
-
-    let tight = basket_for(&db, 3156, (900, 1), &[3111], ("Renekton", &magic_threat));
+#[test]
+fn back_basket_handles_tight_slots_and_wards() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let neut = EnemyThreatProfile::default();
+    let mag = EnemyThreatProfile {
+        burst_ap: 0.80,
+        magic_share: 0.68,
+        ..neut.clone()
+    };
+    let tight = basket_for(&db, 3156, (900, 1), &[3111], ("Renekton", &mag));
     assert_eq!((tight.items.len(), tight.free_slots_after), (1, 0));
+    let zero = basket_for(&db, 3156, (850, 0), &[3111, 3155, 3133], ("Renekton", &mag));
+    assert_eq!(
+        (
+            zero.items.first().map(|i| i.kind),
+            basket_ids(&zero),
+            zero.free_slots_after
+        ),
+        (Some(PurchaseKind::ItemCompletion), vec![3156, 2055], 0)
+    );
+    let clv = basket_for(&db, 3071, (900, 3), &[3047, 1037], ("Renekton", &neut));
+    assert!(clv.items.iter().all(|i| i.item_id != 1037));
+    let ward = basket_for(&db, 3031, (100, 0), &[3006, 2055], ("Jinx", &neut));
+    assert_eq!(
+        (
+            basket_ids(&ward),
+            ward.items.first().map(|i| i.slot_delta),
+            ward.free_slots_after
+        ),
+        (vec![2055], Some(0), 0)
+    );
+    Ok(())
+}
 
-    let zero_slot = basket_for(
-        &db,
-        3156,
-        (850, 0),
-        &[3111, 3155, 3133],
-        ("Renekton", &magic_threat),
+#[test]
+fn back_basket_prioritizes_affordable_sitting_and_map_fillers() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let neut = EnemyThreatProfile::default();
+    let solve = |t, sit: &[SittingComponentRecommendation], g, map, c, own: &[u32]| {
+        let comp = ComponentContext {
+            owned_ids: own,
+            champion: db.champion_by_name(c),
+            threat: &neut,
+            lane_diff: 0,
+            game_time_sec: 720,
+        };
+        let ctx = BackBasketContext {
+            target_item_id: t,
+            sitting_components: sit,
+            current_gold: g,
+            free_item_slots: 3,
+            map,
+            component_ctx: comp,
+        };
+        basket_ids(&solve_back_basket(&ctx, &db))
+    };
+    let anti = [sitting_rec(Sck::AntiHeal, 3916, 800, 0.85, Some(3165))];
+    assert_eq!(
+        solve(6655, &anti, 1250, GameMap::SummonersRift, "Ahri", &[3020]),
+        [3916, 1052]
     );
     assert_eq!(
-        zero_slot.items.first().map(|i| i.kind),
-        Some(PurchaseKind::ItemCompletion)
+        solve(6655, &[], 1350, GameMap::HowlingAbyss, "Ahri", &[3020]),
+        [3802]
     );
-    assert_eq!(basket_ids(&zero_slot), vec![3156, 2055]);
-    assert_eq!(zero_slot.free_slots_after, 0);
+    let pair = [
+        sitting_rec(Sck::QuicksilverSash, 3140, 1300, 0.92, Some(3139)),
+        sitting_rec(Sck::AntiHeal, 3123, 800, 0.88, Some(3033)),
+    ];
+    assert_eq!(
+        solve(3031, &pair, 900, GameMap::SummonersRift, "Jinx", &[3006]),
+        [3123, 2055]
+    );
     Ok(())
 }
 
 #[test]
-fn back_basket_prioritizes_sitting_component_and_map_fillers() -> Result<(), CoreError> {
+fn full_engine_pipeline_is_sub_millisecond_and_late_gold_never_overflows() -> Result<(), CoreError>
+{
     let db = fixture_db()?;
-    let neutral = EnemyThreatProfile::default();
-    let ahri = db.champion_by_name("Ahri");
-
-    let boots_filler = basket_for(&db, 6655, (1575, 3), &[], ("Ahri", &neutral));
-    assert_eq!(basket_ids(&boots_filler), vec![3802, 1001, 2055]);
-
-    let sitting = SittingComponentRecommendation {
-        kind: SittingComponentKind::AntiHeal,
-        item_id: 3916,
-        name: String::from("Orbe de l'oubli"),
-        remaining_cost: 800,
-        priority: 0.85,
-        short_reason: String::from("Anti-heal 800g"),
-        upgrades_into: Some(3165),
-    };
-    let base_comp = ComponentContext {
-        owned_ids: &[3020],
-        champion: ahri,
-        threat: &neutral,
-        lane_diff: 0,
-        game_time_sec: 720,
-    };
-    let with_sitting = solve_back_basket(
-        &BackBasketContext {
-            target_item_id: 6655,
-            sitting_components: &[sitting],
-            current_gold: 1250,
-            free_item_slots: 3,
-            map: GameMap::SummonersRift,
-            component_ctx: base_comp,
-        },
-        &db,
-    );
-    assert_eq!(basket_ids(&with_sitting), vec![3916, 1052]);
-
-    let aram = solve_back_basket(
-        &BackBasketContext {
-            target_item_id: 6655,
-            sitting_components: &[],
-            current_gold: 1350,
-            free_item_slots: 3,
-            map: GameMap::HowlingAbyss,
-            component_ctx: base_comp,
-        },
-        &db,
-    );
-    assert_eq!(basket_ids(&aram), vec![3802]);
-    Ok(())
-}
-
-struct PlayerRow {
-    id: (&'static str, &'static str, &'static str),
-    lvl: u8,
-    kda: (u16, u16, u16, u16),
-    items: &'static [u32],
-    local: bool,
-}
-
-const BENCH_ROSTER: &[PlayerRow] = &[
-    PlayerRow {
-        id: ("Renekton", "ORDER", "TOP"),
-        lvl: 12,
-        kda: (2, 2, 3, 130),
-        items: &[3071, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Ahri", "ORDER", "MID"),
-        lvl: 13,
-        kda: (4, 2, 4, 150),
-        items: &[3118, 4645, 3020],
-        local: true,
-    },
-    PlayerRow {
-        id: ("Jinx", "ORDER", "BOTTOM"),
-        lvl: 12,
-        kda: (3, 3, 2, 145),
-        items: &[3032, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Aatrox", "CHAOS", "TOP"),
-        lvl: 13,
-        kda: (4, 1, 2, 140),
-        items: &[6692, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Syndra", "CHAOS", "MID"),
-        lvl: 14,
-        kda: (6, 1, 3, 160),
-        items: &[6655, 4645, 3020],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Kai'Sa", "CHAOS", "BOTTOM"),
-        lvl: 12,
-        kda: (3, 2, 4, 150),
-        items: &[3087, 3115, 1052],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Dr. Mundo", "CHAOS", "JUNGLE"),
-        lvl: 12,
-        kda: (2, 2, 5, 120),
-        items: &[3084, 3065],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Nautilus", "CHAOS", "UTILITY"),
-        lvl: 10,
-        kda: (0, 4, 9, 24),
-        items: &[3111],
-        local: false,
-    },
-];
-
-fn bench_players() -> Vec<PlayerSnapshot> {
-    BENCH_ROSTER
-        .iter()
-        .map(|row| player(row.id, row.lvl, row.kda, row.items, row.local))
-        .collect()
-}
-
-#[test]
-fn full_engine_pipeline_completes_under_one_millisecond() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = ahri_meta();
-    let mut game = make_in_game("Ahri", 1300, 1420, 3, bench_players());
-    game.champion_stats = Some(live_stats());
-    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
-    let advice = recommend_items(
-        &ItemizationContext {
-            in_game: &game,
-            map: GameMap::SummonersRift,
-            threat: &threat,
-            allies: &AllyProfile::default(),
-            combat: None,
-            lane_diff: -650,
-            meta: &meta,
-            page: None,
-        },
-        &db,
-    );
-    assert_ne!(advice.recommended_items.len(), 0);
+    let m = ahri_meta();
+    let mut g = make_in_game("Ahri", 1300, 1420, 3, rows(BENCH_ROSTER));
+    g.champion_stats = Some(live_stats());
+    assert_ne!(plain_advice(&db, &m, &g, None).recommended_items.len(), 0);
 
     let fastest = (0..100)
         .map(|_| {
             let start = Instant::now();
-            let decision = evaluate_match(&game, GameMode::RankedSolo, &db, &meta);
-            assert!(decision.back_basket.is_some());
+            assert!(
+                evaluate_match(&g, GameMode::RankedSolo, &db, &m)
+                    .back_basket
+                    .is_some()
+            );
             start.elapsed().as_micros()
         })
         .min()
         .unwrap_or(u128::MAX);
     assert!(fastest < 1000, "latence trop élevée : {fastest} µs");
-    Ok(())
-}
 
-const LATE_GAME_ROSTER: &[PlayerRow] = &[
-    PlayerRow {
-        id: ("Ahri", "ORDER", "MID"),
-        lvl: 17,
-        kda: (6, 4, 7, 260),
-        items: &[3118, 4645, 3089, 3157, 3020],
-        local: true,
-    },
-    PlayerRow {
-        id: ("Renekton", "ORDER", "TOP"),
-        lvl: 17,
-        kda: (5, 4, 6, 250),
-        items: &[6692, 3071, 3053, 3156, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Jinx", "ORDER", "BOTTOM"),
-        lvl: 17,
-        kda: (8, 4, 6, 290),
-        items: &[3032, 3031, 3036, 6673, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Kayle", "ORDER", "JUNGLE"),
-        lvl: 17,
-        kda: (5, 4, 7, 240),
-        items: &[3115, 3089, 3157, 3135, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Nautilus", "ORDER", "UTILITY"),
-        lvl: 15,
-        kda: (1, 5, 16, 40),
-        items: &[3084, 3068, 3075, 3111],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Syndra", "CHAOS", "MID"),
-        lvl: 18,
-        kda: (5, 4, 5, 290),
-        items: &[6655, 4645, 3089, 3157, 3135, 3020],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Malzahar", "CHAOS", "TOP"),
-        lvl: 18,
-        kda: (5, 4, 5, 220),
-        items: &[6653, 3157, 3020],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Kai'Sa", "CHAOS", "BOTTOM"),
-        lvl: 17,
-        kda: (5, 4, 6, 260),
-        items: &[3087, 3115, 3157, 3089, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Aatrox", "CHAOS", "JUNGLE"),
-        lvl: 17,
-        kda: (5, 4, 6, 250),
-        items: &[6692, 3071, 3053, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Soraka", "CHAOS", "UTILITY"),
-        lvl: 15,
-        kda: (1, 5, 16, 30),
-        items: &[6617, 3083, 3065, 3111],
-        local: false,
-    },
-];
-
-#[test]
-fn threat_averages_do_not_overflow_u16_in_late_game() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let players: Vec<PlayerSnapshot> = LATE_GAME_ROSTER
-        .iter()
-        .map(|row| player(row.id, row.lvl, row.kda, row.items, row.local))
-        .collect();
-    let game = make_in_game("Ahri", 2200, 1500, 1, players);
-    let gold = compute_team_gold(&game, &db, GameMap::SummonersRift);
+    let late = make_in_game("Ahri", 2200, 1500, 1, rows(LATE_GAME_ROSTER));
+    let gold = compute_team_gold(&late, &db, GameMap::SummonersRift);
     assert!(gold.allies_equipped_gold + gold.enemies_equipped_gold > u32::from(u16::MAX));
-
-    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
-    let syndra = threat
-        .enemies
-        .iter()
-        .find(|e| e.champion == "Syndra")
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    let malzahar = threat
-        .enemies
-        .iter()
-        .find(|e| e.champion == "Malzahar")
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(syndra.equipped_gold > malzahar.equipped_gold + 6000);
-    assert!(syndra.threat_score > malzahar.threat_score + 0.15);
-    Ok(())
-}
-
-#[test]
-fn owned_basic_component_upgrades_epic_and_avoids_duplicate_leaves() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let neutral = EnemyThreatProfile::default();
-    let luden_ctx = ComponentContext {
-        owned_ids: &[3020, 1052],
-        champion: db.champion_by_name("Ahri"),
-        threat: &neutral,
-        lane_diff: 0,
-        game_time_sec: 540,
-    };
-    let plan =
-        prioritize_components(&luden_ctx, &db, 6655).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(
-        plan.steps.first().map(|s| (s.item_id, s.remaining_cost)),
-        Some((3802, 800))
+    let threat = compute_enemy_threat(&late, &db, GameMap::SummonersRift);
+    let syn = need(threat.enemies.iter().find(|e| e.champion == "Syndra"))?;
+    let mal = need(threat.enemies.iter().find(|e| e.champion == "Malzahar"))?;
+    assert!(
+        syn.equipped_gold > mal.equipped_gold + 6000 && syn.threat_score > mal.threat_score + 0.15
     );
-
-    let basket = basket_for(&db, 6655, (850, 3), &[3020, 1052], ("Ahri", &neutral));
-    assert_eq!(basket_ids(&basket), vec![3802]);
-    assert_eq!(basket.spent_gold, 800);
-
-    let rabadon = basket_for(&db, 3089, (2500, 3), &[3020, 1058], ("Ahri", &neutral));
-    assert_eq!(basket_ids(&rabadon), vec![3089, 2055]);
-    let rabadon_part = basket_for(&db, 3089, (1300, 3), &[3020, 1058], ("Ahri", &neutral));
-    assert_eq!(basket_ids(&rabadon_part), vec![1058, 2055]);
-
-    let cleaver = basket_for(&db, 3071, (900, 3), &[3047, 1037], ("Renekton", &neutral));
-    assert!(cleaver.items.iter().all(|i| i.item_id != 1037));
     Ok(())
 }
 
 #[test]
-fn tier3_boots_excluded_and_manaless_mage_gets_no_mana_sitting() -> Result<(), CoreError> {
+fn guards_reject_tier3_boots_manaless_mana_and_illegal_overrides() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let vlad_meta = build_meta(
+    let vlad = parse_meta(
         8,
         LaneRole::Mid,
-        vec![4645, 3089, 3157],
-        &[
-            (
-                ItemSlot::Boots,
-                vec![stat(3020, 0.525, 0.50), stat(3111, 0.515, 0.25)],
-            ),
-            (ItemSlot::Slot1, vec![stat(4645, 0.530, 0.45)]),
-        ],
+        &[4645, 3089, 3157],
+        "B:3020=.525/.50,3111=.515/.25|1:4645=.53/.45",
     );
-    let players = vec![
-        player(
-            ("Vladimir", "ORDER", "MID"),
-            8,
-            (2, 1, 1, 78),
-            &[1001],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            9,
-            (5, 0, 2, 88),
-            &[6655, 3020],
-            false,
-        ),
-        player(
-            ("Nautilus", "CHAOS", "UTILITY"),
-            7,
-            (0, 1, 6, 18),
-            &[3111],
-            false,
-        ),
-    ];
-    let item = evaluate_match(
-        &make_in_game("Vladimir", 600, 1300, 4, players),
-        GameMode::RankedSolo,
-        &db,
-        &vlad_meta,
-    )
-    .itemization;
-    assert!(item.boots_candidates.iter().all(|b| b.item_id != 3173));
-    assert_eq!(
-        item.boots_recommendation.as_ref().map(|b| b.item_id),
-        Some(3111)
-    );
+    let vp = rows(&[
+        "Vladimir|O|MID|8|2,1,1,78|1001|*",
+        "Syndra|C|MID|9|5,0,2,88|6655,3020",
+        "Nautilus|C|UTILITY|7|0,1,6,18|3111",
+    ]);
+    let vd = eval_solo(&db, &vlad, (600, 1300, 4), vp);
     assert!(
-        item.sitting_components
+        vd.itemization
+            .boots_candidates
             .iter()
-            .all(|s| s.kind != SittingComponentKind::EarlyMana)
+            .all(|b| b.item_id != 3173)
     );
-    Ok(())
-}
+    assert_eq!(boots_id(&vd), Some(3111));
+    assert!(
+        vd.itemization
+            .sitting_components
+            .iter()
+            .all(|s| s.kind != Sck::EarlyMana)
+    );
 
-#[test]
-fn illegal_target_override_is_rejected_without_dead_components() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let players = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            15,
-            (4, 3, 4, 210),
-            &[6692, 3071, 3053, 3111],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            15,
-            (8, 1, 4, 195),
-            &[6655, 4645, 3020],
-            false,
-        ),
-    ];
-    let game = make_in_game("Renekton", 1750, 1400, 2, players);
-    let dec = evaluate_match_for_target(
-        &game,
-        GameMode::RankedSolo,
-        &db,
-        &bruiser_meta(),
-        BuildSelection {
-            target_item_id: Some(3156),
-            ..BuildSelection::default()
-        },
-    );
+    let rp = rows(&[
+        "Renekton|O|TOP|15|4,3,4,210|6692,3071,3053,3111|*",
+        "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
+    ]);
+    let g = make_in_game("Renekton", 1750, 1400, 2, rp);
+    let pick = BuildSelection {
+        target_item_id: Some(3156),
+        ..BuildSelection::default()
+    };
+    let dec = evaluate_match_for_target(&g, GameMode::RankedSolo, &db, &bruiser_meta(), pick);
     assert_ne!(
         dec.back_basket.as_ref().map(|b| b.target_item_id),
         Some(3156)
     );
+    let neut = EnemyThreatProfile::default();
+    let dir = basket_for(&db, 3156, (1400, 2), &[3053, 3111], ("Renekton", &neut));
+    assert!(dir.items.iter().all(|i| !matches!(
+        i.kind,
+        PurchaseKind::EpicComponent | PurchaseKind::BasicComponent
+    )));
+    Ok(())
+}
 
-    let direct = basket_for(
-        &db,
-        3156,
-        (1400, 2),
-        &[3053, 3111],
-        ("Renekton", &EnemyThreatProfile::default()),
-    );
-    assert!(
-        direct.items.iter().all(
-            |i| i.kind != PurchaseKind::EpicComponent && i.kind != PurchaseKind::BasicComponent
+#[test]
+fn meta_query_and_slot_stat_volume_and_paths_work() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let g = make_in_game("Ahri", 1200, 1400, 3, rows(BENCH_ROSTER));
+    let mq = |mode| {
+        meta_query_for_match(
+            &g,
+            mode,
+            String::from("16.23.1"),
+            EloBracket::EmeraldPlus,
+            &db,
         )
-    );
-    Ok(())
-}
-
-#[test]
-fn basket_falls_back_to_affordable_sitting_and_stacks_second_ward() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let neutral = EnemyThreatProfile::default();
-    let sittings = [
-        SittingComponentRecommendation {
-            kind: SittingComponentKind::QuicksilverSash,
-            item_id: 3140,
-            name: String::from("Ceinture de mercure"),
-            remaining_cost: 1300,
-            priority: 0.92,
-            short_reason: String::from("Purge suppression / CC"),
-            upgrades_into: Some(3139),
-        },
-        SittingComponentRecommendation {
-            kind: SittingComponentKind::AntiHeal,
-            item_id: 3123,
-            name: String::from("Marque du bourreau"),
-            remaining_cost: 800,
-            priority: 0.88,
-            short_reason: String::from("Anti-heal 800g"),
-            upgrades_into: Some(3033),
-        },
-    ];
-    let basket = solve_back_basket(
-        &BackBasketContext {
-            target_item_id: 3031,
-            sitting_components: &sittings,
-            current_gold: 900,
-            free_item_slots: 3,
-            map: GameMap::SummonersRift,
-            component_ctx: ComponentContext {
-                owned_ids: &[3006],
-                champion: db.champion_by_name("Jinx"),
-                threat: &neutral,
-                lane_diff: 0,
-                game_time_sec: 1100,
-            },
-        },
-        &db,
-    );
-    assert_eq!(basket_ids(&basket), vec![3123, 2055]);
-
-    let ward_stack = basket_for(&db, 3031, (100, 0), &[3006, 2055], ("Jinx", &neutral));
-    assert_eq!(basket_ids(&ward_stack), vec![2055]);
-    assert_eq!(ward_stack.items.first().map(|i| i.slot_delta), Some(0));
-    assert_eq!(ward_stack.free_slots_after, 0);
-    Ok(())
-}
-
-#[test]
-fn meta_query_resolves_role_and_opponent_by_mode() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let game = make_in_game("Ahri", 1200, 1400, 3, bench_players());
-    let rift_q = meta_query_for_match(
-        &game,
-        GameMode::RankedSolo,
-        String::from("16.23.1"),
-        EloBracket::EmeraldPlus,
-        &db,
-    );
+    };
+    let (rq, aq) = (mq(GameMode::RankedSolo), mq(GameMode::Aram));
     assert_eq!(
-        (rift_q.champion_id, rift_q.role, rift_q.opponent_id),
+        (rq.champion_id, rq.role, rq.opponent_id),
         (103, LaneRole::Mid, Some(134))
     );
+    assert_eq!((aq.role, aq.opponent_id), (LaneRole::Aram, None));
 
-    let aram_q = meta_query_for_match(
-        &game,
-        GameMode::Aram,
-        String::from("16.23.1"),
-        EloBracket::EmeraldPlus,
-        &db,
-    );
-    assert_eq!((aram_q.role, aram_q.opponent_id), (LaneRole::Aram, None));
-    Ok(())
-}
-
-#[test]
-fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let low_vol = SlotItemStat {
-        item_id: 3157,
-        raw_win_rate: 0.49,
-        smoothed_win_rate: 0.49,
-        pick_rate: 0.02,
-        games: 80,
-        score: 0.49,
-    };
-    let high_vol = SlotItemStat {
-        item_id: 3157,
-        raw_win_rate: 0.56,
-        smoothed_win_rate: 0.56,
-        pick_rate: 0.28,
-        games: 25_000,
-        score: 0.56,
-    };
-    let meta = build_meta(
+    let vm = parse_meta(
         103,
         LaneRole::Mid,
-        vec![3118, 4645, 3089],
-        &[
-            (ItemSlot::Slot2, vec![low_vol]),
-            (ItemSlot::Slot3, vec![high_vol]),
-        ],
+        &[3118, 4645, 3089],
+        "2:3157=.49/.02/80|3:3157=.56/.28/25000",
     );
-    let slot4_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            15,
-            (5, 2, 5, 210),
-            &[3118, 4645, 3089, 3020],
-            true,
-        ),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            15,
-            (9, 2, 4, 200),
-            &[6697, 6692, 3158],
-            false,
-        ),
-    ];
-    let slot4 = evaluate_match(
-        &make_in_game("Ahri", 1800, 1600, 2, slot4_players),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-    );
-    let zhonya = slot4
-        .itemization
-        .recommended_items
-        .iter()
-        .find(|r| r.item_id == 3157)
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(zhonya.slot_win_rate.is_some_and(|wr| wr > 0.555));
+    let sp = rows(&[
+        "Ahri|O|MID|15|5,2,5,210|3118,4645,3089,3020|*",
+        "Zed|C|MID|15|9,2,4,200|6697,6692,3158",
+    ]);
+    let s4 = eval_solo(&db, &vm, (1800, 1600, 2), sp);
+    let zh = need(
+        s4.itemization
+            .recommended_items
+            .iter()
+            .find(|r| r.item_id == 3157),
+    )?;
+    assert!(zh.slot_win_rate.is_some_and(|w| w > 0.555));
     Ok(())
 }
 
-fn ahri_against_ad(items: &[u32], meta: &MetaBuildData) -> Result<Vec<u32>, CoreError> {
-    let db = fixture_db()?;
-    let players = vec![
-        player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            16,
-            (12, 2, 4, 60),
-            &[6697, 6692, 3158],
-            false,
-        ),
-        player(
-            ("Jinx", "CHAOS", "BOTTOM"),
-            16,
-            (10, 3, 4, 60),
-            &[3032, 3031, 3006],
-            false,
-        ),
-    ];
-    let game = make_in_game("Ahri", 1200, 250, 3, players);
-    let decision = evaluate_match(&game, GameMode::Aram, &db, meta);
-    Ok(decision
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect())
-}
-
 #[test]
-fn off_meta_counters_are_ignored_and_full_build_stops_advice() -> Result<(), CoreError> {
-    let mut meta = ahri_meta();
+fn off_meta_counters_ignored_and_core_paths_followed() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut gm = ahri_meta();
     let ghost = SlotItemStat {
         games: 1,
         pick_rate: 0.0003,
@@ -2600,115 +1098,107 @@ fn off_meta_counters_are_ignored_and_full_build_stops_advice() -> Result<(), Cor
         smoothed_win_rate: 0.52,
         ..stat(3075, 0.52, 0.0)
     };
-    meta.slot_priors
+    gm.slot_priors
         .entry(ItemSlot::Slot3)
         .or_default()
         .push(ghost);
-
-    let late = ahri_against_ad(&[3118, 3020, 3157], &meta)?;
+    let run = |items: &[u32], m: &MetaBuildData| {
+        let p = vec![
+            player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
+            parse_row("Zed|C|MID|16|12,2,4,60|6697,6692,3158"),
+            parse_row("Jinx|C|BOTTOM|16|10,3,4,60|3032,3031,3006"),
+        ];
+        rec_ids(&evaluate_match(
+            &make_in_game("Ahri", 1200, 250, 3, p),
+            GameMode::Aram,
+            &db,
+            m,
+        ))
+    };
+    let late = run(&[3118, 3020, 3157], &gm);
     assert_eq!(late.first(), Some(&4645));
     assert!(!late.contains(&3075));
+    assert_eq!(
+        run(&[3118, 4645, 3157, 3102, 3089, 3020], &gm),
+        Vec::<u32>::new()
+    );
 
-    let full = ahri_against_ad(&[3118, 4645, 3157, 3102, 3089, 3020], &meta)?;
-    assert_eq!(full, Vec::<u32>::new());
+    let pm = with_paths(
+        ahri_meta(),
+        &[
+            (&[3118, 4645, 3089], 6000, 3200),
+            (&[6655, 6653, 3157], 5000, 2600),
+        ],
+    );
+    assert_eq!(run(&[3118, 3020], &pm).first(), Some(&4645));
+    assert_eq!(run(&[6655, 3020], &pm).first(), Some(&6653));
     Ok(())
 }
 
 #[test]
-fn next_item_follows_paths_matching_owned_items() -> Result<(), CoreError> {
-    let mut meta = ahri_meta();
-    meta.core_paths = vec![
-        core_path(&[3118, 4645, 3089], 6000, 3200),
-        core_path(&[6655, 6653, 3157], 5000, 2600),
-    ];
-    let after_malignance = ahri_against_ad(&[3118, 3020], &meta)?;
-    let after_luden = ahri_against_ad(&[6655, 3020], &meta)?;
-    assert_eq!(after_malignance.first(), Some(&4645));
-    assert_eq!(after_luden.first(), Some(&6653));
-    Ok(())
-}
-
-fn ahri_with_augment(augment_id: &str) -> Result<Vec<ScoredItemRecommendation>, CoreError> {
+fn augments_pivot_item_pool_and_synergize_by_stats() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let players = vec![
-        player(("Ahri", "ORDER", "MID"), 9, (2, 2, 2, 40), &[3020], true),
-        player(("Zed", "CHAOS", "MID"), 9, (2, 2, 2, 40), &[3158], false),
-    ];
-    let mut game = make_in_game("Ahri", 600, 400, 5, players);
-    game.mayhem = Some(MayhemStateSnapshot {
-        picked_augments: vec![MayhemAugmentSnapshot {
-            id: String::from(augment_id),
-            name: String::from("Augment"),
-            tier: String::from("Prismatique"),
-            summary: String::new(),
-        }],
-        ..MayhemStateSnapshot::default()
-    });
-    Ok(
-        evaluate_match(&game, GameMode::AramMayhem, &db, &ahri_meta())
+    let run = |id: &str| -> Vec<ScoredItemRecommendation> {
+        let p = rows(&["Ahri|O|MID|9|2,2,2,40|3020|*", "Zed|C|MID|9|2,2,2,40|3158"]);
+        let mut g = make_in_game("Ahri", 600, 400, 5, p);
+        g.mayhem = Some(MayhemStateSnapshot {
+            picked_augments: vec![aug_snap(id, "Augment", "Prismatique", "")],
+            ..MayhemStateSnapshot::default()
+        });
+        evaluate_match(&g, GameMode::AramMayhem, &db, &ahri_meta())
             .itemization
-            .recommended_items,
-    )
-}
-
-#[test]
-fn transformative_augments_pivot_the_item_pool() -> Result<(), CoreError> {
-    let baseline = ahri_with_augment("ARAM_Deft")?;
+            .recommended_items
+    };
     assert!(
-        baseline
+        run("ARAM_Deft")
             .iter()
             .all(|r| r.item_id != 3084 && r.item_id != 3031)
     );
-
-    let heartsteel = ahri_with_augment("ARAM_Quest_SteelYourHeart")?;
-    let first = heartsteel
-        .first()
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(first.item_id, 3084);
-    assert_eq!(first.short_reason, "Pivot Augment");
-
-    let gauntlet = ahri_with_augment("ARAM_JeweledGauntlet")?;
-    assert!(gauntlet.iter().take(3).any(|r| r.item_id == 3031));
-
-    let db = fixture_db()?;
-    let physical = ahri_with_augment("ARAM_escAPADe")?;
-    let top = physical.first().and_then(|r| db.item(r.item_id));
-    assert!(top.is_some_and(|e| e.stats.ad > 0.0 && e.stats.ap < 1.0));
+    let hs = run("ARAM_Quest_SteelYourHeart");
+    let f = need(hs.first())?;
+    assert_eq!(
+        (f.item_id, f.short_reason.as_str()),
+        (3084, "Pivot Augment")
+    );
+    assert!(
+        run("ARAM_JeweledGauntlet")
+            .iter()
+            .take(3)
+            .any(|r| r.item_id == 3031)
+    );
+    assert!(
+        run("ARAM_escAPADe")
+            .first()
+            .and_then(|r| db.item(r.item_id))
+            .is_some_and(|e| e.stats.ad > 0.0 && e.stats.ap < 1.0)
+    );
+    let axes = augment_axes(&[aug_snap(
+        "dw",
+        "A",
+        "P",
+        "Vitesse d'attaque et effets à l'impact",
+    )]);
+    let speed = stat_axes(&NormalizedStats {
+        attack_speed: 0.45,
+        ..NormalizedStats::default()
+    });
+    let magic = stat_axes(&NormalizedStats {
+        ap: 100.0,
+        ..NormalizedStats::default()
+    });
+    assert!(augment_synergy(&axes, &speed) > augment_synergy(&axes, &magic));
     Ok(())
 }
 
 #[test]
-fn picked_augments_favor_items_sharing_their_stats() {
-    use crate::engine::evidence::{augment_axes, augment_synergy, stat_axes};
-
-    let picked = [MayhemAugmentSnapshot {
-        id: String::from("dual_wield"),
-        name: String::from("Ambidextrie"),
-        tier: String::from("Prismatique"),
-        summary: String::from("Vitesse d'attaque et effets à l'impact"),
-    }];
-    let axes = augment_axes(&picked);
-    let attack_speed = stat_axes(&build_stats(&[("as", 0.45)]));
-    let ability_power = stat_axes(&build_stats(&[("ap", 100.0)]));
-    assert!(augment_synergy(&axes, &attack_speed) > augment_synergy(&axes, &ability_power));
-}
-
-#[test]
-fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<(), CoreError> {
-    use crate::config::{ChampionPoolConfig, FlashKey};
-    use crate::data::builtin::builtin_fallback_db;
-    use crate::engine::{ChampSelectContext, build_champ_select_bundle};
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
-    use crate::meta::types::MetaQuery;
-    use crate::mock::MockEngine;
-    use crate::state::MockScenarioId;
-
+fn champ_select_bundle_resolves_counters_and_aram() -> Result<(), CoreError> {
     let db = builtin_fallback_db();
-    let cs = MockEngine::default()
-        .load_scenario(MockScenarioId::ChampSelectRanked)
-        .champ_select
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    let query = |id, key: &str, opp| MetaQuery {
+    let cs = need(
+        MockEngine::default()
+            .load_scenario(MockScenarioId::ChampSelectRanked)
+            .champ_select,
+    )?;
+    let q = |id, key: &str, opp| MetaQuery {
         patch: String::from("offline"),
         champion_id: id,
         champion_key: String::from(key),
@@ -2716,17 +1206,12 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
         elo: EloBracket::EmeraldPlus,
         opponent_id: opp,
     };
-    let local_meta = build_fallback_meta(
-        &query(103, "Ahri", Some(238)),
-        Some(&db),
-        &NoopLcuRuneProvider,
-    );
-    let opp_meta = build_fallback_meta(&query(238, "Zed", None), Some(&db), &NoopLcuRuneProvider);
+    let lm = build_fallback_meta(&q(103, "Ahri", Some(238)), Some(&db));
+    let om = build_fallback_meta(&q(238, "Zed", None), Some(&db));
     let pool = ChampionPoolConfig {
         mid: vec![String::from("Orianna")],
         ..ChampionPoolConfig::default()
     };
-
     let ctx = ChampSelectContext {
         db: &db,
         pool: &pool,
@@ -2734,8 +1219,7 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
         role_override: None,
         flash_key: FlashKey::D,
     };
-    let bundle =
-        build_champ_select_bundle(&cs, GameMode::RankedSolo, local_meta, Some(&opp_meta), ctx);
+    let bundle = build_champ_select_bundle(&cs, GameMode::RankedSolo, lm, Some(&om), ctx);
     assert!(bundle.opponent_overridden && bundle.opponent_name == "Zed");
     assert!(
         bundle
@@ -2744,289 +1228,222 @@ fn champ_select_bundle_prioritizes_pool_counters_and_aram_modifiers() -> Result<
             .as_ref()
             .is_some_and(|r| r.matchup_specific)
     );
-    assert_eq!(bundle.counters[0].champion_name, "Orianna");
-    assert!(bundle.counters[0].in_pool && bundle.aram_modifiers.is_none());
-
-    let aram_ctx = ChampSelectContext {
-        opponent_override: None,
-        ..ctx
-    };
-    let aram = build_champ_select_bundle(&cs, GameMode::AramMayhem, bundle.meta, None, aram_ctx);
+    assert!(
+        bundle.counters[0].champion_name == "Orianna"
+            && bundle.counters[0].in_pool
+            && bundle.aram_modifiers.is_none()
+    );
+    let aram = build_champ_select_bundle(
+        &cs,
+        GameMode::AramMayhem,
+        bundle.meta,
+        None,
+        ChampSelectContext {
+            opponent_override: None,
+            ..ctx
+        },
+    );
     assert!(aram.aram_modifiers.is_some());
     Ok(())
 }
 
 #[test]
 fn builtin_fallback_evaluates_all_mock_ingame_scenarios() -> Result<(), CoreError> {
-    use crate::data::builtin::builtin_fallback_db;
-    use crate::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
-    use crate::mock::MockEngine;
-    use crate::state::MockScenarioId;
-
     let db = builtin_fallback_db();
     let mut mock = MockEngine::default();
-    for scenario in [
+    for sc in [
         MockScenarioId::InGameRift,
         MockScenarioId::InGameAram,
         MockScenarioId::InGameMayhem,
     ] {
-        let snap = mock.load_scenario(scenario);
-        let mode = snap.game_mode.ok_or(CoreError::OfflineCacheUnavailable)?;
-        let ig = snap.in_game.ok_or(CoreError::OfflineCacheUnavailable)?;
-        let query = meta_query_for_match(&ig, mode, db.patch.clone(), EloBracket::EmeraldPlus, &db);
-        let meta = build_fallback_meta(&query, Some(&db), &NoopLcuRuneProvider);
-        let decision = evaluate_match(&ig, mode, &db, &meta);
-        assert_ne!(decision.itemization.recommended_items.len(), 0);
-        assert!(decision.back_basket.is_some());
-        assert_ne!(decision.enemy_summoners.len(), 0);
-        if scenario == MockScenarioId::InGameMayhem {
-            assert!(decision.mayhem_advice.is_some());
-        }
+        let snap = mock.load_scenario(sc);
+        let (mode, ig) = (need(snap.game_mode)?, need(snap.in_game)?);
+        let mq = meta_query_for_match(&ig, mode, db.patch.clone(), EloBracket::EmeraldPlus, &db);
+        let dec = evaluate_match(&ig, mode, &db, &build_fallback_meta(&mq, Some(&db)));
+        assert!(
+            !dec.itemization.recommended_items.is_empty()
+                && dec.back_basket.is_some()
+                && !dec.enemy_summoners.is_empty()
+        );
+        assert!(sc != MockScenarioId::InGameMayhem || dec.mayhem_advice.is_some());
     }
     Ok(())
 }
 
 #[test]
 fn role_resolution_infers_champion_role_without_blind_mid_fallback() {
-    use crate::config::ChampionPoolConfig;
-    use crate::engine::resolve_lane_role;
-
-    let gnar_profile = ChampionProfile {
+    let gnar = ChampionProfile {
         id: 150,
         key: String::from("Gnar"),
         name: String::from("Gnar"),
         archetypes: vec![ChampionArchetype::Fighter, ChampionArchetype::Tank],
-        primary_role: None,
-        damage_profile: DamageProfile::default(),
-        scaling: ScalingCurve::default(),
-        aram_modifiers: AramBalanceModifiers::default(),
-        base_stats: ChampionBaseStats::default(),
+        ..ChampionProfile::default()
     };
-    let (gnar_role, gnar_overridden) = resolve_lane_role(
-        GameMode::NormalDraft,
-        "FLEX",
-        None,
-        ("Gnar", Some(&gnar_profile), None),
-    );
-    assert_eq!(gnar_role, LaneRole::Top);
-    assert!(!gnar_overridden);
-
-    let (swapped_role, swapped_overridden) = resolve_lane_role(
-        GameMode::RankedSolo,
-        "TOP",
-        Some(LaneRole::Mid),
-        ("Gnar", Some(&gnar_profile), None),
-    );
-    assert_eq!(swapped_role, LaneRole::Mid);
-    assert!(swapped_overridden);
-
     let pool = ChampionPoolConfig {
         jungle: vec![String::from("Gnar")],
         ..ChampionPoolConfig::default()
     };
-    let (pool_role, _) = resolve_lane_role(
-        GameMode::NormalDraft,
-        "FLEX",
-        None,
-        ("Gnar", Some(&gnar_profile), Some(&pool)),
-    );
-    assert_eq!(pool_role, LaneRole::Jungle);
-
-    let meraki_support = ChampionProfile {
+    let meraki = ChampionProfile {
         id: 999,
         key: String::from("CustomMage"),
         name: String::from("CustomMage"),
         archetypes: vec![ChampionArchetype::Mage],
         primary_role: Some(LaneRole::Support),
-        damage_profile: DamageProfile::default(),
-        scaling: ScalingCurve::default(),
-        aram_modifiers: AramBalanceModifiers::default(),
-        base_stats: ChampionBaseStats::default(),
+        ..ChampionProfile::default()
     };
-    let (meraki_role, _) = resolve_lane_role(
-        GameMode::NormalDraft,
-        "",
-        None,
-        ("CustomMage", Some(&meraki_support), None),
+    let res = |m, r, ov, ch, pr, pl| resolve_lane_role(m, r, ov, (ch, Some(pr), pl));
+    assert_eq!(
+        res(GameMode::NormalDraft, "FLEX", None, "Gnar", &gnar, None),
+        (LaneRole::Top, false)
     );
-    assert_eq!(meraki_role, LaneRole::Support);
-}
-
-fn ahri_sale(items: &[u32], free_slots: u8, gold: u32) -> Result<Option<SellAdvice>, CoreError> {
-    ahri_sale_with(items, (free_slots, gold), None, &ahri_meta())
-}
-
-fn ahri_sale_with(
-    items: &[u32],
-    slots_gold: (u8, u32),
-    augment_name: Option<&str>,
-    meta: &MetaBuildData,
-) -> Result<Option<SellAdvice>, CoreError> {
-    let (free_slots, gold) = slots_gold;
-    let db = fixture_db()?;
-    let players = vec![
-        player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            16,
-            (12, 2, 4, 60),
-            &[6697, 6692, 3158],
-            false,
+    assert_eq!(
+        res(
+            GameMode::RankedSolo,
+            "TOP",
+            Some(LaneRole::Mid),
+            "Gnar",
+            &gnar,
+            None
         ),
+        (LaneRole::Mid, true)
+    );
+    assert_eq!(
+        res(
+            GameMode::NormalDraft,
+            "FLEX",
+            None,
+            "Gnar",
+            &gnar,
+            Some(&pool)
+        )
+        .0,
+        LaneRole::Jungle
+    );
+    assert_eq!(
+        res(GameMode::NormalDraft, "", None, "CustomMage", &meraki, None).0,
+        LaneRole::Support
+    );
+}
+
+fn ahri_sale(
+    db: &PatchDatabase,
+    items: &[u32],
+    sg: (u8, u32),
+    aug: Option<&str>,
+    m: &MetaBuildData,
+) -> Option<SellAdvice> {
+    let p = vec![
+        player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
+        parse_row("Zed|C|MID|16|12,2,4,60|6697,6692,3158"),
     ];
-    let mut game = make_in_game("Ahri", 1800, gold, free_slots, players);
-    game.mayhem = augment_name.map(|name| MayhemStateSnapshot {
-        picked_augments: vec![MayhemAugmentSnapshot {
-            id: String::from("upgrade"),
-            name: String::from(name),
-            tier: String::from("Or"),
-            summary: String::new(),
-        }],
-        offered_augments: Vec::new(),
-        rerolls_remaining: 0,
-        cards: Vec::new(),
-        detection_note: None,
+    let mut g = make_in_game("Ahri", 1800, sg.1, sg.0, p);
+    g.mayhem = aug.map(|name| MayhemStateSnapshot {
+        picked_augments: vec![aug_snap("u", name, "Or", "")],
+        ..MayhemStateSnapshot::default()
     });
-    Ok(evaluate_match(&game, GameMode::NormalDraft, &db, meta)
+    evaluate_match(&g, GameMode::NormalDraft, db, m)
         .itemization
-        .sell_advice)
+        .sell_advice
 }
 
 #[test]
-fn full_inventory_only_sells_items_that_hurt_the_build() -> Result<(), CoreError> {
-    let swap = ahri_sale(&[3118, 4645, 3089, 3157, 3075, 3020], 0, 5000)?
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    let target = swap.replacement.ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(swap.item_id, 3075);
-    assert_eq!(target.missing_gold, 0);
-    assert!(target.net_cost > 0);
+fn sell_advice_handles_bad_items_starters_and_upgrades() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let base = ahri_meta();
+    let sale = |it: &[u32], sg, a, m| ahri_sale(&db, it, sg, a, m);
+    let bad = [3118, 4645, 3089, 3157, 3075, 3020];
+    let swap = need(sale(&bad, (0, 5000), None, &base))?;
+    let tgt = need(swap.replacement)?;
+    assert_eq!((swap.item_id, tgt.missing_gold), (3075, 0));
+    assert!(tgt.net_cost > 0);
+    assert_eq!(
+        sale(&bad, (0, 5000), Some("Cotte épineuse améliorée"), &base),
+        None
+    );
 
-    let upgraded = ahri_sale_with(
-        &[3118, 4645, 3089, 3157, 3075, 3020],
-        (0, 5000),
-        Some("Cotte épineuse améliorée"),
-        &ahri_meta(),
-    )?;
-    assert_eq!(upgraded, None);
-
-    let mut meta = ahri_meta();
-    let slots = &mut meta.slot_priors;
-    slots
+    let mut lm = ahri_meta();
+    lm.slot_priors
         .entry(ItemSlot::Slot1)
         .or_default()
         .push(stat(6653, 0.60, 0.01));
-    slots
+    lm.slot_priors
         .entry(ItemSlot::Slot2)
         .or_default()
         .retain(|s| s.item_id != 6653);
-    for late in slots.entry(ItemSlot::Slot3).or_default() {
-        match late.item_id {
-            6653 => *late = stat(6653, 0.40, 0.035),
-            3135 => late.raw_win_rate = 0.62,
-            _ => {}
+    for s in lm.slot_priors.entry(ItemSlot::Slot3).or_default() {
+        if s.item_id == 6653 {
+            *s = stat(6653, 0.40, 0.035);
+        } else if s.item_id == 3135 {
+            s.raw_win_rate = 0.62;
         }
     }
-    let popular_late = ahri_sale_with(
-        &[3118, 4645, 3089, 3157, 6653, 3020],
-        (0, 5000),
-        None,
-        &meta,
-    )?;
-    assert_eq!(popular_late, None);
+    let coh = [3118, 4645, 3089, 3157, 6653, 3020];
+    assert_eq!(sale(&coh, (0, 5000), None, &lm), None);
+    assert_eq!(sale(&coh, (0, 5000), None, &base), None);
+    assert_eq!(
+        sale(
+            &[3075, 3071, 3053, 3156, 3089, 3020],
+            (0, 5000),
+            None,
+            &base
+        ),
+        None
+    );
 
-    let coherent = ahri_sale(&[3118, 4645, 3089, 3157, 6653, 3020], 0, 5000)?;
-    let off_meta = ahri_sale(&[3075, 3071, 3053, 3156, 3089, 3020], 0, 5000)?;
-    assert_eq!(coherent, None);
-    assert_eq!(off_meta, None);
-    Ok(())
-}
-
-#[test]
-fn starter_is_sold_only_when_its_slot_blocks_the_next_purchase() -> Result<(), CoreError> {
     let full = [3118, 4645, 3020, 1056, 1036, 1018];
-    let blocked = ahri_sale(&full, 0, 1300)?.ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!((blocked.item_id, blocked.replacement), (1056, None));
-    assert_eq!(ahri_sale(&full, 1, 1300)?, None);
-    assert_eq!(ahri_sale(&full, 0, 0)?, None);
+    let blk = need(sale(&full, (0, 1300), None, &base))?;
+    assert_eq!((blk.item_id, blk.replacement), (1056, None));
+    assert_eq!(sale(&full, (1, 1300), None, &base), None);
+    assert_eq!(sale(&full, (0, 0), None, &base), None);
     Ok(())
 }
 
 #[test]
-fn support_quest_slot_is_skipped_when_reading_first_item_stats() -> Result<(), CoreError> {
+fn support_quest_slot_and_page_starters_behave_cleanly() -> Result<(), CoreError> {
     let mut db = fixture_db()?;
-    let quest = db
-        .items
-        .get_mut(&3118)
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    quest.exclusivity.push(ExclusivityGroup::Support);
-    let meta = build_meta(
+    need(db.items.get_mut(&3118))?
+        .exclusivity
+        .push(ExclusivityGroup::Support);
+    let sup = parse_meta(
         103,
         LaneRole::Support,
-        vec![3157],
+        &[3157],
+        "1:3118=.5/.9,3089=.5/.1|2:3157=.5/.8,3089=.5/.2",
+    );
+    let ev = weigh_candidates(&sup, &db, &[3118], &[3157, 3089].into(), ItemSlot::Slot1);
+    assert!(ev[&3157].popularity > ev[&3089].popularity);
+
+    let mut aram = parse_meta(
+        54,
+        LaneRole::Aram,
+        &[3068, 3075, 3065],
+        "1:3068=.56/.38,3118=.49/.52|2:3075=.56/.35,4645=.50/.45|3:3065=.57/.30,3157=.51/.35",
+    );
+    aram = with_paths(
+        aram,
         &[
-            (
-                ItemSlot::Slot1,
-                vec![stat(3118, 0.5, 0.9), stat(3089, 0.5, 0.1)],
-            ),
-            (
-                ItemSlot::Slot2,
-                vec![stat(3157, 0.5, 0.8), stat(3089, 0.5, 0.2)],
-            ),
+            (&[3068, 3075, 3065], 1200, 680),
+            (&[3118, 4645, 3157], 2000, 980),
         ],
     );
-    let candidates = [3157, 3089].into();
-    let evidence = weigh_candidates(&meta, &db, &[3118], &candidates, ItemSlot::Slot1);
-    assert!(evidence[&3157].popularity > evidence[&3089].popularity);
+    aram.starter_items = vec![3802, 2003];
+    aram.starter_options = vec![vec![1028; 4], vec![3802, 2003], vec![2051, 2003]];
+    let sids = |ps: &[BuildPage], f: u32| -> Vec<u32> {
+        ps.iter()
+            .find(|p| p.items.first().is_some_and(|s| s.item.id == f))
+            .map_or_default(|p| p.starter_items.iter().map(|i| i.id).collect())
+    };
+    let ap = build_pages(&aram, &db, GameMap::HowlingAbyss);
+    assert_eq!(
+        (sids(&ap, 3068), sids(&ap, 3118)),
+        (vec![2051, 2003], vec![3802, 2003])
+    );
+    aram.starter_options.clear();
+    assert_eq!(
+        sids(&build_pages(&aram, &db, GameMap::HowlingAbyss), 3068),
+        [1028]
+    );
     Ok(())
-}
-
-fn core_path(items: &[u32], games: u32, wins: u32) -> CorePath {
-    CorePath {
-        items: items.to_vec(),
-        games,
-        wins,
-    }
-}
-
-fn corki_meta() -> MetaBuildData {
-    let mut meta = build_meta(
-        222,
-        LaneRole::Bottom,
-        vec![3078, 3004, 6676],
-        &[
-            (ItemSlot::Boots, vec![stat(3006, 0.53, 0.70)]),
-            (
-                ItemSlot::Slot1,
-                vec![stat(3031, 0.54, 0.55), stat(3078, 0.52, 0.25)],
-            ),
-            (
-                ItemSlot::Slot2,
-                vec![stat(3004, 0.53, 0.40), stat(6676, 0.54, 0.30)],
-            ),
-            (
-                ItemSlot::Slot3,
-                vec![
-                    stat(6673, 0.54, 0.30),
-                    stat(3036, 0.53, 0.20),
-                    stat(6692, 0.52, 0.20),
-                    stat(3053, 0.52, 0.15),
-                    stat(3156, 0.52, 0.15),
-                ],
-            ),
-        ],
-    );
-    meta.core_paths = vec![
-        core_path(&[3078, 3004, 6676], 3000, 1650),
-        core_path(&[3070, 3031, 6676, 3032], 2500, 1400),
-        core_path(&[3004, 3078, 6676], 1500, 800),
-        core_path(&[3078, 3042, 6676], 900, 480),
-        core_path(&[3031, 6676, 6673], 800, 420),
-    ];
-    meta
-}
-
-fn page_ids(page: &BuildPage) -> Vec<u32> {
-    page.items.iter().map(|slot| slot.item.id).collect()
 }
 
 #[test]
@@ -3044,496 +1461,269 @@ fn build_pages_collapse_permutations_and_name_distinct_families() -> Result<(), 
         crit.map(|p| (p.id.as_str(), p.games)),
         Some(("3031-6676-3032", 3300))
     );
-
     for page in &pages {
-        let ids = page_ids(page);
-        assert_eq!(ids.len(), 5);
-        assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), 5);
+        let ids: Vec<u32> = page.items.iter().map(|s| s.item.id).collect();
+        assert_eq!(
+            (ids.len(), ids.iter().collect::<BTreeSet<_>>().len()),
+            (5, 5)
+        );
         assert!(!ids.contains(&3070) && !ids.contains(&3042));
-        for (idx, id) in ids.iter().enumerate() {
+        for (i, id) in ids.iter().enumerate() {
             assert!(
-                db.can_purchase_item(*id, &ids[..idx], GameMap::SummonersRift)
+                db.can_purchase_item(*id, &ids[..i], GameMap::SummonersRift)
                     .is_ok()
             );
         }
-        let alternatives: Vec<u32> = page
+        let alts: Vec<u32> = page
             .items
             .iter()
-            .flat_map(|slot| slot.alternatives.iter().map(|alt| alt.item.id))
+            .flat_map(|s| s.alternatives.iter().map(|a| a.item.id))
             .collect();
-        assert_eq!(
-            alternatives.iter().collect::<BTreeSet<_>>().len(),
-            alternatives.len()
-        );
-        assert!(alternatives.iter().all(|id| !ids.contains(id)));
+        assert_eq!(alts.iter().collect::<BTreeSet<_>>().len(), alts.len());
+        assert!(alts.iter().all(|id| !ids.contains(id)));
     }
-    let crit_id = crit.map(|p| p.id.as_str());
+    let cid = crit.map(|p| p.id.as_str());
     assert_eq!(
         active_page(&pages, None, &[3031, 3032]).map(|p| p.page.id.as_str()),
-        crit_id
+        cid
     );
     assert_eq!(
         active_page(&pages, Some("inconnu"), &[3031]).map(|p| p.page.id.as_str()),
-        crit_id
+        cid
     );
     Ok(())
 }
 
-fn jinx_alone(items: &[u32]) -> InGameState {
-    let players = vec![
-        player(("Jinx", "ORDER", "BOTTOM"), 9, (1, 1, 1, 80), items, true),
-        player(("Ahri", "CHAOS", "MID"), 9, (1, 1, 1, 80), &[], false),
-    ];
-    make_in_game("Jinx", 600, 500, 4, players)
-}
-
 #[test]
-fn engine_follows_the_selected_page_even_when_another_item_is_more_popular() -> Result<(), CoreError>
-{
+fn engine_follows_selected_and_inferred_pages() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let meta = trinity_meta();
-    let game = jinx_alone(&[]);
-    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
-    let plain = recommend_items(
-        &ItemizationContext {
-            in_game: &game,
-            map: GameMap::SummonersRift,
-            threat: &threat,
-            allies: &AllyProfile::default(),
-            combat: None,
-            lane_diff: 0,
-            meta: &meta,
-            page: None,
-        },
-        &db,
-    );
-    assert_eq!(
-        plain.recommended_items.first().map(|r| r.item_id),
-        Some(3031)
-    );
-    let decision = evaluate_match_for_target(
-        &game,
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-        BuildSelection {
-            page_id: Some("3078-3004-6676"),
-            target_item_id: None,
-        },
-    );
-    let first = decision.itemization.recommended_items.first();
-    assert_eq!(first.map(|r| r.item_id), Some(3078));
-    assert_eq!(
-        first.map(|r| r.short_reason.as_str()),
-        Some("Suite du build SORTS AD")
-    );
-    assert_eq!(
-        decision
-            .itemization
-            .planned_item
-            .as_ref()
-            .map(|p| p.item_id),
-        Some(3078)
-    );
-    assert_eq!(decision.target_item_id, Some(3078));
-    assert_eq!(decision.active_page_id.as_deref(), Some("3078-3004-6676"));
-    Ok(())
-}
-
-fn trinity_meta() -> MetaBuildData {
-    let mut meta = corki_meta();
-    meta.core_paths = vec![
-        core_path(&[3031, 6676, 3032], 6000, 3300),
-        core_path(&[3078, 3004, 6676], 1500, 800),
-    ];
-    meta
-}
-
-#[test]
-fn inferred_page_ranks_by_engine_and_only_nudges_the_list() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = trinity_meta();
-    let game = jinx_alone(&[]);
-    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
-    let plain = recommend_items(
-        &ItemizationContext {
-            in_game: &game,
-            map: GameMap::SummonersRift,
-            threat: &threat,
-            allies: &AllyProfile::default(),
-            combat: None,
-            lane_diff: 0,
-            meta: &meta,
-            page: None,
-        },
-        &db,
-    );
-    let plain_first = plain.recommended_items.first().map(|r| r.item_id);
-    assert_eq!(plain_first, Some(3031));
-    let inferred = evaluate_match_for_target(
-        &game,
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-        BuildSelection::default(),
-    );
-    assert_eq!(
-        inferred.build_pages.first().map(|p| p.items[0].item.id),
-        plain_first
-    );
-    let drifting = evaluate_match_for_target(
-        &jinx_alone(&[3078]),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-        BuildSelection::default(),
-    );
-    assert_eq!(drifting.active_page_id.as_deref(), Some("3078-3004-6676"));
-    let owned_game = jinx_alone(&[3078]);
-    let owned_threat = compute_enemy_threat(&owned_game, &db, GameMap::SummonersRift);
-    let plain_owned = recommend_items(
-        &ItemizationContext {
-            in_game: &owned_game,
-            map: GameMap::SummonersRift,
-            threat: &owned_threat,
-            allies: &AllyProfile::default(),
-            combat: None,
-            lane_diff: 0,
-            meta: &meta,
-            page: None,
-        },
-        &db,
-    );
-    let first_id = |advice: &crate::engine::items::ItemizationAdvice| {
-        advice.recommended_items.first().map(|r| r.item_id)
+    let m = trinity_meta();
+    let g = jinx_alone(&[]);
+    let eval = |game: &InGameState, pick| {
+        evaluate_match_for_target(game, GameMode::RankedSolo, &db, &m, pick)
     };
-    assert_eq!(first_id(&drifting.itemization), first_id(&plain_owned));
-
-    Ok(())
-}
-
-#[test]
-fn strong_threat_can_still_beat_the_next_page_item_late() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut meta = jinx_meta();
-    meta.core_paths = vec![core_path(&[3032, 3031, 6673], 5000, 2600)];
-    let decision = evaluate_match_for_target(
-        &jinx_vs_healers_and_suppression(),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-        BuildSelection {
-            page_id: Some("3032-3031-6673"),
-            target_item_id: None,
-        },
-    );
-    assert_eq!(
-        decision
-            .itemization
-            .planned_item
-            .as_ref()
-            .map(|p| p.item_id),
-        Some(6673)
-    );
-    assert!(matches!(
-        decision
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3033 | 3036)
-    ));
-    Ok(())
-}
-
-#[test]
-fn shared_component_of_an_off_page_item_does_not_hijack_the_list() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut meta = corki_meta();
-    meta.source = MetaSource::LocalPreset;
-    meta.slot_priors.clear();
-    meta.core_paths = vec![core_path(&[6676, 3036, 6673], 4000, 2200)];
-    let pages = build_pages(&meta, &db, GameMap::SummonersRift);
-    let game = jinx_alone(&[3155]);
-    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
-    let advise = |page| {
-        recommend_items(
-            &ItemizationContext {
-                in_game: &game,
-                map: GameMap::SummonersRift,
-                threat: &threat,
-                allies: &AllyProfile::default(),
-                combat: None,
-                lane_diff: 0,
-                meta: &meta,
-                page,
-            },
-            &db,
-        )
+    let pf = plain_advice(&db, &m, &g, None)
         .recommended_items
         .first()
-        .map(|r| r.item_id)
-    };
-    assert_ne!(advise(None), Some(6676));
-    let explicit = pages.first().map(|page| ActivePage {
-        page,
-        explicit: true,
-    });
-    assert_eq!(advise(explicit), Some(6676));
+        .map(|r| r.item_id);
+    assert_eq!(pf, Some(3031));
+
+    let ch = eval(&g, sel("3078-3004-6676"));
+    let f = need(ch.itemization.recommended_items.first())?;
+    assert_eq!(
+        (f.item_id, f.short_reason.as_str()),
+        (3078, "Suite du build SORTS AD")
+    );
+    let pid = ch.itemization.planned_item.as_ref().map(|p| p.item_id);
+    assert_eq!(
+        (pid, ch.target_item_id, ch.active_page_id.as_deref()),
+        (Some(3078), Some(3078), Some("3078-3004-6676"))
+    );
+
+    let inf = eval(&g, BuildSelection::default());
+    assert_eq!(inf.build_pages.first().map(|p| p.items[0].item.id), pf);
+    let og = jinx_alone(&[3078]);
+    let dr = eval(&og, BuildSelection::default());
+    assert_eq!(dr.active_page_id.as_deref(), Some("3078-3004-6676"));
+    let plain_top = plain_advice(&db, &m, &og, None)
+        .recommended_items
+        .first()
+        .map(|r| r.item_id);
+    assert_eq!(top_rec(&dr), plain_top);
     Ok(())
 }
 
 #[test]
-fn page_survives_a_meta_refresh_and_a_bought_alternative_fills_its_slot() -> Result<(), CoreError> {
+fn late_threat_overrides_page_and_refresh_preserves_bought_alternative() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let meta = trinity_meta();
-    let mut pages = build_pages(&meta, &db, GameMap::SummonersRift);
+    let jm = with_paths(jinx_meta(), &[(&[3032, 3031, 6673], 5000, 2600)]);
+    let late = evaluate_match_for_target(
+        &jinx_vs_healers(),
+        GameMode::RankedSolo,
+        &db,
+        &jm,
+        sel("3032-3031-6673"),
+    );
     assert_eq!(
-        find_page(&pages, "3078-3004-3031").map(|page| page.id.as_str()),
+        late.itemization.planned_item.as_ref().map(|p| p.item_id),
+        Some(6673)
+    );
+    assert!(matches!(top_rec(&late), Some(3033 | 3036)));
+
+    let tm = trinity_meta();
+    let mut pages = build_pages(&tm, &db, GameMap::SummonersRift);
+    assert_eq!(
+        find_page(&pages, "3078-3004-3031").map(|p| p.id.as_str()),
         Some("3078-3004-6676")
     );
-    pages.retain(|page| page.id == "3078-3004-6676");
-    let Some(first) = pages.first_mut().and_then(|page| page.items.first_mut()) else {
-        return Err(CoreError::InvalidItemSet {
-            reason: String::from("page absente"),
-        });
-    };
-    first.alternatives = vec![PageAlternative {
+    pages.retain(|p| p.id == "3078-3004-6676");
+    let alt = PageAlternative {
         item: ResolvedItemRef {
             id: 3031,
             name: String::new(),
             total_gold: 0,
         },
         reason: String::new(),
-    }];
-    let game = jinx_alone(&[3031]);
-    let threat = compute_enemy_threat(&game, &db, GameMap::SummonersRift);
-    let advice = recommend_items(
-        &ItemizationContext {
-            in_game: &game,
-            map: GameMap::SummonersRift,
-            threat: &threat,
-            allies: &AllyProfile::default(),
-            combat: None,
-            lane_diff: 0,
-            meta: &meta,
-            page: pages.first().map(|page| ActivePage {
-                page,
-                explicit: true,
-            }),
-        },
-        &db,
-    );
-    assert_eq!(advice.planned_item.map(|p| p.item_id), Some(3004));
-    Ok(())
-}
-
-#[test]
-fn shop_import_writes_one_item_set_per_page_with_the_chosen_page_first() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = corki_meta();
-    let cs = ChampSelectState {
-        local_champion: String::from("Corki"),
-        local_champion_id: 42,
-        assigned_role: String::from("MID"),
-        detected_opponent: String::new(),
-        detected_opponent_id: None,
-        rune_page_name: String::new(),
-        runes_imported: false,
-        item_set_name: String::new(),
-        item_set_imported: false,
-        allies: Vec::new(),
-        enemies: Vec::new(),
-        bans: Vec::new(),
-        ..ChampSelectState::default()
     };
-    for (page_id, expected) in [
-        ("3078-3004-6676", ["Scio • SORTS AD", "Scio • CRITIQUE"]),
-        ("3031-6676-3032", ["Scio • CRITIQUE", "Scio • SORTS AD"]),
-    ] {
-        let sets = build_scio_item_sets(&ItemSetBuildInput {
-            cs: &cs,
-            mode: GameMode::RankedSolo,
-            meta: &meta,
-            page_id: Some(page_id),
-            db: &db,
-        })?;
-        let titles: Vec<&str> = sets.iter().map(|set| set.title.as_str()).collect();
-        assert_eq!(titles, expected);
-        assert_eq!(
-            sets.iter().map(|set| set.sortrank).collect::<Vec<_>>(),
-            [1, 0]
-        );
-        let uids: BTreeSet<&str> = sets.iter().map(|set| set.uid.as_str()).collect();
-        assert_eq!(uids.len(), 2);
-        let first_block: Vec<&str> = sets
-            .first()
-            .and_then(|set| {
-                set.blocks
-                    .iter()
-                    .find(|b| b.block_type.starts_with("Build complet"))
-            })
-            .map_or_default(|block| block.items.iter().map(|item| item.id.as_str()).collect());
-        let wanted: Vec<&str> = page_id.split('-').collect();
-        assert!(wanted.iter().all(|id| first_block.contains(id)));
-    }
-    Ok(())
-}
-
-#[test]
-fn page_starters_reject_off_build_components_and_match_each_build_family() -> Result<(), CoreError>
-{
-    let db = fixture_db()?;
-    let mut meta = build_meta(
-        54,
-        LaneRole::Aram,
-        vec![3068, 3075, 3065],
-        &[
-            (
-                ItemSlot::Slot1,
-                vec![stat(3068, 0.56, 0.38), stat(3118, 0.49, 0.52)],
-            ),
-            (
-                ItemSlot::Slot2,
-                vec![stat(3075, 0.56, 0.35), stat(4645, 0.50, 0.45)],
-            ),
-            (
-                ItemSlot::Slot3,
-                vec![stat(3065, 0.57, 0.30), stat(3157, 0.51, 0.35)],
-            ),
-        ],
-    );
-    meta.core_paths = vec![
-        CorePath {
-            items: vec![3068, 3075, 3065],
-            games: 1200,
-            wins: 680,
-        },
-        CorePath {
-            items: vec![3118, 4645, 3157],
-            games: 2000,
-            wins: 980,
-        },
-    ];
-    meta.starter_items = vec![3802, 2003];
-    meta.starter_options = vec![
-        vec![1028, 1028, 1028, 1028],
-        vec![3802, 2003],
-        vec![2051, 2003],
-    ];
-    let starter_ids = |pages: &[BuildPage], first: u32| -> Vec<u32> {
-        pages
-            .iter()
-            .find(|p| p.items.first().is_some_and(|s| s.item.id == first))
-            .map_or_default(|p| p.starter_items.iter().map(|i| i.id).collect())
-    };
-
-    let pages = build_pages(&meta, &db, GameMap::HowlingAbyss);
-    assert_eq!(starter_ids(&pages, 3068), vec![2051, 2003]);
-    assert_eq!(starter_ids(&pages, 3118), vec![3802, 2003]);
-
-    meta.starter_options.clear();
-    let fallback_pages = build_pages(&meta, &db, GameMap::HowlingAbyss);
-    assert_eq!(starter_ids(&fallback_pages, 3068), vec![1028]);
-    Ok(())
-}
-
-fn test_mr_item(id: u32, name: &str, tier: ItemTier, total: u32, from: &[u32]) -> ItemEntry {
-    ItemEntry {
-        id,
-        name: String::from(name),
-        tier,
-        gold: ItemGold {
-            base: total,
-            total,
-            sell: total * 7 / 10,
-            purchasable: true,
-        },
-        maps: MapMask {
-            summoners_rift: true,
-            howling_abyss: true,
-        },
-        from: from.to_vec(),
-        into: Vec::new(),
-        stats: NormalizedStats {
-            hp: if tier == ItemTier::Legendary {
-                400.0
-            } else {
-                0.0
-            },
-            mr: 60.0,
-            ..NormalizedStats::default()
-        },
-        exclusivity: Vec::new(),
-        tags: Vec::new(),
-        passive_summary: String::new(),
-        component_spike_score: 0.6,
-        sheet: ItemSheet::default(),
-    }
-}
-
-#[test]
-fn shared_epic_component_keeps_higher_scored_target_over_cheaper_sibling() -> Result<(), CoreError>
-{
-    let mut db = fixture_db()?;
-    let _ = db.items.insert(
-        1057,
-        test_mr_item(1057, "Négatron", ItemTier::Epic, 850, &[]),
-    );
-    let _ = db.items.insert(
-        2504,
-        test_mr_item(2504, "Rookern", ItemTier::Legendary, 2900, &[1057]),
-    );
-    let _ = db.items.insert(
-        4401,
-        test_mr_item(4401, "Force", ItemTier::Legendary, 2800, &[1057]),
-    );
-    let meta = build_meta(
-        54,
-        LaneRole::Aram,
-        vec![3068, 2504, 3075],
-        &[
-            (ItemSlot::Slot1, vec![stat(3068, 0.55, 0.50)]),
-            (
-                ItemSlot::Slot2,
-                vec![stat(2504, 0.56, 0.30), stat(4401, 0.51, 0.08)],
-            ),
-        ],
-    );
-    let players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            11,
-            (2, 1, 5, 30),
-            &[3068, 1057],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            11,
-            (5, 1, 3, 50),
-            &[6655, 4645],
-            false,
-        ),
-    ];
-    let decision = evaluate_match(
-        &make_in_game("Ahri", 800, 500, 3, players),
-        GameMode::Aram,
-        &db,
-        &meta,
-    );
+    need(pages.first_mut().and_then(|p| p.items.first_mut()))?.alternatives = vec![alt];
+    let ap = pages.first().map(|page| ActivePage {
+        page,
+        explicit: true,
+    });
     assert_eq!(
-        decision
-            .itemization
+        plain_advice(&db, &tm, &jinx_alone(&[3031]), ap)
+            .planned_item
+            .map(|p| p.item_id),
+        Some(3004)
+    );
+    Ok(())
+}
+
+#[test]
+fn shared_off_page_and_basic_components_never_hijack_target() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut pre = with_paths(corki_meta(), &[(&[6676, 3036, 6673], 4000, 2200)]);
+    pre.source = MetaSource::LocalPreset;
+    pre.slot_priors.clear();
+    let pages = build_pages(&pre, &db, GameMap::SummonersRift);
+    let game = jinx_alone(&[3155]);
+    assert_ne!(
+        plain_advice(&db, &pre, &game, None)
             .recommended_items
             .first()
             .map(|r| r.item_id),
+        Some(6676)
+    );
+    let exp = pages.first().map(|page| ActivePage {
+        page,
+        explicit: true,
+    });
+    assert_eq!(
+        plain_advice(&db, &pre, &game, exp)
+            .recommended_items
+            .first()
+            .map(|r| r.item_id),
+        Some(6676)
+    );
+
+    let rm = parse_meta(
+        58,
+        LaneRole::Top,
+        &[3071, 3053, 6692],
+        "B:3047=.52/.60|1:3071=.54/.60|2:3053=.55/.50,6692=.51/.15|3:3053=.55/.45,6692=.51/.15",
+    );
+    let rp = rows(&[
+        "Renekton|O|TOP|12|4,2,3,160|3047,3071,1037|*",
+        "Zed|C|MID|13|8,2,3,170|6697,6692,3158",
+    ]);
+    assert_eq!(
+        top_rec(&eval_solo(&db, &rm, (1200, 900, 3), rp)),
+        Some(3053)
+    );
+    Ok(())
+}
+
+#[test]
+fn shared_epic_component_keeps_higher_scored_target() -> Result<(), CoreError> {
+    let mut db = fixture_db()?;
+    let rookern = need(db.item(2504).cloned())?;
+    let _ = db.items.insert(
+        4401,
+        ItemEntry {
+            id: 4401,
+            name: String::from("Force"),
+            gold: ItemGold {
+                base: 2800,
+                total: 2800,
+                sell: 1960,
+                purchasable: true,
+            },
+            from: vec![1057],
+            ..rookern
+        },
+    );
+    need(db.items.get_mut(&2504))?.from = vec![1057];
+    let mm = parse_meta(
+        54,
+        LaneRole::Aram,
+        &[3068, 2504, 3075],
+        "1:3068=.55/.50|2:2504=.56/.30,4401=.51/.08",
+    );
+    let mp = rows(&[
+        "Ahri|O|MID|11|2,1,5,30|3068,1057|*",
+        "Syndra|C|MID|11|5,1,3,50|6655,4645",
+    ]);
+    assert_eq!(
+        top_rec(&evaluate_match(
+            &make_in_game("Ahri", 800, 500, 3, mp),
+            GameMode::Aram,
+            &db,
+            &mm
+        )),
         Some(2504)
     );
     Ok(())
 }
 
+#[test]
+fn shop_import_writes_one_item_set_per_page_with_chosen_page_first() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let m = corki_meta();
+    let cs = ChampSelectState {
+        local_champion: String::from("Corki"),
+        local_champion_id: 42,
+        assigned_role: String::from("MID"),
+        ..ChampSelectState::default()
+    };
+    for (pid, exp) in [
+        ("3078-3004-6676", ["Scio • SORTS AD", "Scio • CRITIQUE"]),
+        ("3031-6676-3032", ["Scio • CRITIQUE", "Scio • SORTS AD"]),
+    ] {
+        let inp = ItemSetBuildInput {
+            cs: &cs,
+            mode: GameMode::RankedSolo,
+            meta: &m,
+            page_id: Some(pid),
+            db: &db,
+        };
+        let sets = build_scio_item_sets(&inp)?;
+        assert_eq!(
+            sets.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(),
+            exp
+        );
+        assert_eq!(sets.iter().map(|s| s.sortrank).collect::<Vec<_>>(), [1, 0]);
+        assert_eq!(
+            sets.iter()
+                .map(|s| s.uid.as_str())
+                .collect::<BTreeSet<_>>()
+                .len(),
+            2
+        );
+        let blk: Vec<&str> = sets
+            .first()
+            .and_then(|s| {
+                s.blocks
+                    .iter()
+                    .find(|b| b.block_type.starts_with("Build complet"))
+            })
+            .map_or_default(|b| b.items.iter().map(|i| i.id.as_str()).collect());
+        assert!(pid.split('-').all(|id| blk.contains(&id)));
+    }
+    Ok(())
+}
+
 fn basket_of(items: &[(u32, PurchaseKind)]) -> BackBasket {
+    let items = items
+        .iter()
+        .map(|&(item_id, kind)| BasketItem {
+            item_id,
+            name: format!("O{item_id}"),
+            cost: 0,
+            kind,
+            slot_delta: 0,
+            reason: String::new(),
+        })
+        .collect();
     BackBasket {
         target_item_id: 3078,
         target_name: String::new(),
@@ -3542,235 +1732,161 @@ fn basket_of(items: &[(u32, PurchaseKind)]) -> BackBasket {
         remaining_gold: 0,
         free_slots_before: 3,
         free_slots_after: 3,
-        items: items
-            .iter()
-            .map(|&(item_id, kind)| BasketItem {
-                item_id,
-                name: format!("Objet {item_id}"),
-                cost: 0,
-                kind,
-                slot_delta: 0,
-                reason: String::new(),
-            })
-            .collect(),
+        items,
     }
 }
 
-fn tempo_game(seconds: u32) -> InGameState {
-    let mut game = jinx_alone(&[]);
-    game.at_fountain = false;
-    game.objectives = vec![
-        ObjectiveTimerSnapshot {
-            name: String::from("Baron Nashor"),
-            seconds_until_spawn: 0,
-            status: String::from("Disponible"),
-        },
-        ObjectiveTimerSnapshot {
-            name: String::from("Dragon infernal (1-0)"),
-            seconds_until_spawn: seconds,
-            status: String::from("Respawn"),
-        },
-    ];
-    game
-}
-
 #[test]
-fn back_window_needs_a_reachable_objective_and_something_to_buy() -> Result<(), CoreError> {
+fn back_window_requires_reachable_objective_and_real_purchase() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let rift = GameMap::SummonersRift;
-    let finished = basket_of(&[(3078, PurchaseKind::ItemCompletion)]);
-    let window = compute_back_window(&tempo_game(55), rift, Some(&finished), &db);
+    let tg = |sec: u32| {
+        let mut g = jinx_alone(&[]);
+        g.at_fountain = false;
+        g.objectives = vec![
+            obj("Baron Nashor", 0, "Disponible"),
+            obj("Dragon infernal (1-0)", sec, "Respawn"),
+        ];
+        g
+    };
+    let bw = |g: &InGameState, map, b: &BackBasket| compute_back_window(g, map, Some(b), &db);
+    let fin = basket_of(&[(3078, PurchaseKind::ItemCompletion)]);
     assert_eq!(
-        window.map(|w| (w.item_id, w.objective, w.seconds)),
+        bw(&tg(55), rift, &fin).map(|x| (x.item_id, x.objective, x.seconds)),
         Some((3078, String::from("Dragon infernal"), 55))
     );
-
-    let components = basket_of(&[
+    let cm = basket_of(&[
         (1026, PurchaseKind::BasicComponent),
         (1038, PurchaseKind::EpicComponent),
     ]);
-    let pick = compute_back_window(&tempo_game(40), rift, Some(&components), &db);
-    assert_eq!(pick.map(|w| w.item_id), Some(1038));
-
+    assert_eq!(bw(&tg(40), rift, &cm).map(|x| x.item_id), Some(1038));
     let weak = basket_of(&[(1026, PurchaseKind::BasicComponent)]);
-    assert!(compute_back_window(&tempo_game(55), rift, Some(&weak), &db).is_none());
-    assert!(compute_back_window(&tempo_game(55), rift, Some(&basket_of(&[])), &db).is_none());
-
-    for seconds in [29, 70] {
-        assert!(compute_back_window(&tempo_game(seconds), rift, Some(&finished), &db).is_none());
+    for (sec, map, bk) in [
+        (55, rift, &weak),
+        (55, rift, &basket_of(&[])),
+        (29, rift, &fin),
+        (70, rift, &fin),
+        (55, GameMap::HowlingAbyss, &fin),
+    ] {
+        assert!(bw(&tg(sec), map, bk).is_none());
     }
-    assert!(compute_back_window(&tempo_game(30), rift, Some(&finished), &db).is_some());
-
-    let mut at_fountain = tempo_game(55);
-    at_fountain.at_fountain = true;
-    let mut dead = tempo_game(55);
+    assert!(bw(&tg(30), rift, &fin).is_some());
+    let (mut fnt, mut dead) = (tg(55), tg(55));
+    fnt.at_fountain = true;
     dead.is_dead = true;
-    for game in [&at_fountain, &dead] {
-        assert!(compute_back_window(game, rift, Some(&finished), &db).is_none());
-    }
-    let aram = compute_back_window(&tempo_game(55), GameMap::HowlingAbyss, Some(&finished), &db);
-    assert!(aram.is_none());
+    assert!(bw(&fnt, rift, &fin).is_none() && bw(&dead, rift, &fin).is_none());
     Ok(())
 }
 
-fn skill_keys(raw: &str) -> Vec<SkillKey> {
-    raw.chars()
-        .filter_map(|c| SkillKey::parse(&c.to_string()))
-        .collect()
-}
-
-fn ranks(q: u8, w: u8, e: u8, r: u8) -> SkillRanks {
-    SkillRanks { q, w, e, r }
-}
-
 #[test]
-fn skill_badge_follows_order_deviation_and_free_ultimates() {
-    let order = skill_keys("QWEQQRQWQWRWWEEREE");
-    let pick = |champ: &str, level: u8, owned: SkillRanks| {
-        next_skill(champ, level, owned, &order, &skill_keys("QEW"))
+fn skill_badge_and_upcoming_skills_handle_deviations_and_priority_fallback() {
+    let keys = |s: &str| {
+        s.chars()
+            .filter_map(|c| SkillKey::parse(&c.to_string()))
+            .collect::<Vec<_>>()
     };
-    assert_eq!(pick("Ahri", 3, ranks(1, 1, 0, 0)), Some(SkillKey::E));
-    assert_eq!(pick("Ahri", 4, ranks(0, 2, 1, 0)), Some(SkillKey::Q));
-    assert_eq!(pick("Ahri", 3, ranks(1, 1, 1, 0)), None);
-    assert_eq!(pick("Aphelios", 3, ranks(1, 1, 0, 0)), None);
-    assert_eq!(pick("Ahri", 6, ranks(3, 1, 1, 1)), None);
-    assert_eq!(pick("Karma", 6, ranks(3, 1, 1, 1)), Some(SkillKey::R));
-    assert_eq!(pick("Karma", 5, ranks(2, 1, 1, 1)), Some(SkillKey::Q));
+    let r = |q, w, e, r| SkillRanks { q, w, e, r };
+    let (ord, prio, fif) = (
+        keys("QWEQQRQWQWRWWEEREE"),
+        keys("QEW"),
+        keys("QWEQQRQEQEREEWW"),
+    );
+    let chk = |c, lvl, ow, o: &[SkillKey], exp| assert_eq!(next_skill(c, lvl, ow, o, &prio), exp);
+    chk("Ahri", 3, r(1, 1, 0, 0), &ord, Some(SkillKey::E));
+    chk("Ahri", 4, r(0, 2, 1, 0), &ord, Some(SkillKey::Q));
+    chk("Ahri", 3, r(1, 1, 1, 0), &ord, None);
+    chk("Aphelios", 3, r(1, 1, 0, 0), &ord, None);
+    chk("Ahri", 6, r(3, 1, 1, 1), &ord, None);
+    chk("Karma", 6, r(3, 1, 1, 1), &ord, Some(SkillKey::R));
+    chk("Karma", 5, r(2, 1, 1, 1), &ord, Some(SkillKey::Q));
+    chk("Ahri", 3, r(1, 0, 1, 0), &[], Some(SkillKey::W));
+    chk("Ahri", 6, r(3, 1, 1, 0), &[], Some(SkillKey::R));
+    chk("Ahri", 16, r(5, 3, 5, 2), &fif, Some(SkillKey::R));
+    chk("Ahri", 20, r(5, 4, 5, 3), &fif, Some(SkillKey::W));
+    chk("Ahri", 20, r(5, 5, 5, 3), &fif, None);
+    chk("Jayce", 4, r(1, 1, 1, 1), &[], None);
+    chk("Udyr", 4, r(1, 1, 1, 0), &[], None);
+
+    let steps = upcoming_skills("Ahri", 11, r(5, 1, 2, 2), &keys("QWEQQRQEQER"), &prio);
+    assert_eq!(
+        steps.iter().map(|s| s.key).collect::<Vec<_>>(),
+        keys("EEEWWRW")
+    );
+    assert_eq!(
+        (
+            steps.first().map(|s| s.level),
+            steps.last().map(|s| s.level)
+        ),
+        (Some(11), Some(17))
+    );
 }
 
 #[test]
-fn upcoming_skills_follow_actual_ranks_then_priority() {
-    let steps = upcoming_skills(
-        "Ahri",
-        11,
-        ranks(5, 1, 2, 2),
-        &skill_keys("QWEQQRQEQER"),
-        &skill_keys("QEW"),
-    );
-    let keys: Vec<SkillKey> = steps.iter().map(|s| s.key).collect();
-    assert_eq!(keys, skill_keys("EEEWWRW"));
-    assert_eq!(steps.first().map(|s| s.level), Some(11));
-    assert_eq!(steps.last().map(|s| s.level), Some(17));
-}
-
-#[test]
-fn skill_badge_falls_back_to_priority_once_the_order_is_exhausted() {
-    let priority = skill_keys("QEW");
-    assert_eq!(
-        next_skill("Ahri", 3, ranks(1, 0, 1, 0), &[], &priority),
-        Some(SkillKey::W)
-    );
-    assert_eq!(
-        next_skill("Ahri", 6, ranks(3, 1, 1, 0), &[], &priority),
-        Some(SkillKey::R)
-    );
-    let fifteen_levels = skill_keys("QWEQQRQEQEREEWW");
-    assert_eq!(
-        next_skill("Ahri", 16, ranks(5, 3, 5, 2), &fifteen_levels, &priority),
-        Some(SkillKey::R)
-    );
-    assert_eq!(
-        next_skill("Ahri", 20, ranks(5, 4, 5, 3), &fifteen_levels, &priority),
-        Some(SkillKey::W)
-    );
-    assert_eq!(
-        next_skill("Ahri", 20, ranks(5, 5, 5, 3), &fifteen_levels, &priority),
-        None
-    );
-    assert_eq!(
-        next_skill("Jayce", 4, ranks(1, 1, 1, 1), &[], &priority),
-        None
-    );
-    assert_eq!(
-        next_skill("Udyr", 4, ranks(1, 1, 1, 0), &[], &priority),
-        None
-    );
-}
-
-fn live_stats() -> ChampionStatsSnapshot {
-    ChampionStatsSnapshot {
-        attack_damage: 180.0,
-        ability_power: 180.0,
-        attack_speed: 1.4,
-        crit_chance: 0.5,
-        crit_damage: 1.75,
-        ability_haste: 20.0,
-        max_health: 2000.0,
-        armor: 70.0,
-        magic_resist: 45.0,
-        lethality: 0.0,
-        armor_pen_pct: 0.0,
-        magic_pen_flat: 0.0,
-        magic_pen_pct: 0.0,
-    }
-}
-
-fn recommended_rank(decision: &MatchDecision, item_id: u32) -> Option<usize> {
-    decision
-        .itemization
-        .recommended_items
-        .iter()
-        .position(|r| r.item_id == item_id)
-}
-
-#[test]
-fn anti_heal_loses_priority_once_the_team_already_applies_it() -> Result<(), CoreError> {
+fn team_anti_heal_and_penetration_scoring_adapt() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let mut game = jinx_vs_healers_and_suppression();
-    let before = evaluate_match(&game, GameMode::RankedSolo, &db, &jinx_meta());
-    game.players.push(player(
-        ("Ahri", "ORDER", "MID"),
-        13,
-        (2, 2, 2, 150),
-        &[3916],
-        false,
-    ));
-    game.players.push(player(
-        ("Renekton", "ORDER", "TOP"),
-        13,
-        (2, 2, 2, 150),
-        &[3123],
-        false,
-    ));
-    let after = evaluate_match(&game, GameMode::RankedSolo, &db, &jinx_meta());
-    let sitting = |decision: &MatchDecision| {
-        decision
-            .itemization
+    let mut g = jinx_vs_healers();
+    let before = evaluate_match(&g, GameMode::RankedSolo, &db, &jinx_meta());
+    g.players.extend(rows(&[
+        "Ahri|O|MID|13|2,2,2,150|3916",
+        "Renekton|O|TOP|13|2,2,2,150|3123",
+    ]));
+    let after = evaluate_match(&g, GameMode::RankedSolo, &db, &jinx_meta());
+    let ah = |d: &MatchDecision| {
+        d.itemization
             .sitting_components
             .iter()
-            .find(|s| s.kind == SittingComponentKind::AntiHeal)
+            .find(|s| s.kind == Sck::AntiHeal)
             .map_or(0.0, |s| s.priority)
     };
+    assert_eq!(rec_rank(&before, 3033), Some(0));
+    assert!(rec_rank(&after, 3033).is_some_and(|r| r > 0));
+    assert!(ah(&before) >= 0.80 && ah(&after) < 0.60);
 
-    assert_eq!(recommended_rank(&before, 3033), Some(0));
-    assert!(recommended_rank(&after, 3033).is_some_and(|rank| rank > 0));
-    assert!(sitting(&before) >= 0.80);
-    assert!(sitting(&after) < 0.60);
+    let mut pm = parse_meta(
+        103,
+        LaneRole::Mid,
+        &[3118, 3135, 4645],
+        "3:3135=.53/.30,4645=.53/.30",
+    );
+    pm.source = MetaSource::LocalPreset;
+    let pen = |c: &str, items: &[u32]| {
+        let p = vec![
+            parse_row("Ahri|O|MID|14|3,3,3,180|3118,3157|*"),
+            player((c, "CHAOS", "TOP"), 14, (3, 3, 3, 180), items, false),
+        ];
+        let mut gm = make_in_game("Ahri", 1500, 3000, 3, p);
+        gm.champion_stats = Some(live_stats());
+        evaluate_match(&gm, GameMode::RankedSolo, &db, &pm)
+    };
+    let (vt, vs) = (pen("Dr. Mundo", &[3065, 4401]), pen("Jinx", &[]));
+    assert!(rec_rank(&vt, 3135) < rec_rank(&vt, 4645) && rec_rank(&vs, 4645) < rec_rank(&vs, 3135));
+    assert!(
+        vt.itemization
+            .combat_summary
+            .is_some_and(|s| s.contains("% DPS vs tanks"))
+    );
     Ok(())
 }
 
-fn support_advice(
+fn support_adv(
     db: &PatchDatabase,
     meta: &MetaBuildData,
     carry: Option<(&str, DamageProfile, bool)>,
     hard_cc: f32,
 ) -> Vec<(u32, String)> {
-    let game = make_in_game(
+    let sg = make_in_game(
         "Soraka",
         900,
         1000,
         4,
-        vec![
-            player(("Soraka", "ORDER", "UTILITY"), 9, (0, 1, 8, 20), &[], true),
-            player(("Ahri", "CHAOS", "MID"), 9, (1, 1, 1, 80), &[], false),
-        ],
+        rows(&["Soraka|O|UTILITY|9|0,1,8,20||*", "Ahri|C|MID|9|1,1,1,80|"]),
     );
     let allies = AllyProfile {
-        carry: carry.map(|(champion, damage_profile, is_auto_attacker)| AllyCarry {
-            champion: String::from(champion),
+        carry: carry.map(|(ch, dp, aa)| AllyCarry {
+            champion: String::from(ch),
             threat_score: 0.8,
-            damage_profile,
-            is_auto_attacker,
+            damage_profile: dp,
+            is_auto_attacker: aa,
         }),
         ..AllyProfile::default()
     };
@@ -3778,935 +1894,289 @@ fn support_advice(
         hard_cc,
         ..EnemyThreatProfile::default()
     };
-    recommend_items(
-        &ItemizationContext {
-            in_game: &game,
-            map: GameMap::SummonersRift,
-            threat: &threat,
-            allies: &allies,
-            combat: None,
-            lane_diff: 0,
-            meta,
-            page: None,
-        },
-        db,
-    )
-    .recommended_items
-    .into_iter()
-    .map(|r| (r.item_id, r.short_reason))
-    .collect()
-}
-
-const ATTACK_DAMAGE: DamageProfile = DamageProfile {
-    physical: 0.95,
-    magic: 0.05,
-    true_dmg: 0.0,
-};
-const MAGIC_DAMAGE: DamageProfile = DamageProfile {
-    physical: 0.05,
-    magic: 0.95,
-    true_dmg: 0.0,
-};
-
-fn support_db() -> Result<PatchDatabase, CoreError> {
-    let sem = ItemSemantics::embedded()?;
-    let mut db = fixture_db()?;
-    let template = db
-        .item(3165)
-        .cloned()
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    for id in [3504, 6616, 3222, 3109] {
-        let _ = db.items.insert(
-            id,
-            ItemEntry {
-                id,
-                from: Vec::new(),
-                tags: sem.tags_for(id),
-                exclusivity: Vec::new(),
-                ..template.clone()
-            },
-        );
-    }
-    Ok(db)
-}
-
-fn support_meta(ids: &[u32]) -> MetaBuildData {
-    build_meta(
-        16,
-        LaneRole::Support,
-        ids.to_vec(),
-        &[(
-            ItemSlot::Slot1,
-            ids.iter().map(|&id| stat(id, 0.5, 0.25)).collect(),
-        )],
-    )
+    let ctx = ItemizationContext {
+        in_game: &sg,
+        map: GameMap::SummonersRift,
+        threat: &threat,
+        allies: &allies,
+        combat: None,
+        lane_diff: 0,
+        meta,
+        page: None,
+    };
+    recommend_items(&ctx, db)
+        .recommended_items
+        .into_iter()
+        .map(|r| (r.item_id, r.short_reason))
+        .collect()
 }
 
 #[test]
 fn support_items_follow_the_fed_carry() -> Result<(), CoreError> {
-    let db = support_db()?;
-    let enchanter = support_meta(&[3504, 6616]);
-    let guardian = support_meta(&[3165, 3222, 3109]);
-    let jinx = Some(("Jinx", ATTACK_DAMAGE, true));
-    let ahri = Some(("Ahri", MAGIC_DAMAGE, false));
-    let first = |meta: &MetaBuildData, carry, hard_cc| {
-        support_advice(&db, meta, carry, hard_cc).into_iter().next()
-    };
-
-    for (meta, carry, hard_cc, expected) in [
-        (&enchanter, jinx, 0.0, (3504, "Renforce Jinx")),
-        (&enchanter, ahri, 0.0, (6616, "Renforce Ahri")),
-        (&guardian, jinx, 0.3, (3109, "Protège Jinx")),
-        (&guardian, jinx, 1.0, (3222, "Purge Jinx")),
-    ] {
-        assert_eq!(
-            first(meta, carry, hard_cc),
-            Some((expected.0, String::from(expected.1)))
-        );
+    let sem = ItemSemantics::embedded()?;
+    let mut db = fixture_db()?;
+    let tpl = need(db.item(3165).cloned())?;
+    for id in [3504, 6616, 3222, 3109] {
+        let entry = ItemEntry {
+            id,
+            from: Vec::new(),
+            tags: sem.tags_for(id),
+            exclusivity: Vec::new(),
+            ..tpl.clone()
+        };
+        let _ = db.items.insert(id, entry);
     }
-    assert!(
-        support_advice(&db, &guardian, None, 1.0)
-            .iter()
-            .all(|(_, reason)| !reason.contains("Protège") && !reason.contains("Purge"))
-    );
-    Ok(())
-}
-
-#[test]
-fn real_resistances_settle_close_penetration_choices() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut meta = build_meta(
-        103,
-        LaneRole::Mid,
-        vec![3118, 3135, 4645],
-        &[(
-            ItemSlot::Slot3,
-            vec![stat(3135, 0.53, 0.30), stat(4645, 0.53, 0.30)],
-        )],
-    );
-    meta.source = MetaSource::LocalPreset;
-    let decide = |enemy: (&str, &[u32])| {
-        let mut game = make_in_game(
-            "Ahri",
-            1500,
-            3000,
-            3,
-            vec![
-                player(
-                    ("Ahri", "ORDER", "MID"),
-                    14,
-                    (3, 3, 3, 180),
-                    &[3118, 3157],
-                    true,
-                ),
-                player(
-                    (enemy.0, "CHAOS", "TOP"),
-                    14,
-                    (3, 3, 3, 180),
-                    enemy.1,
-                    false,
-                ),
-            ],
-        );
-        game.champion_stats = Some(live_stats());
-        evaluate_match(&game, GameMode::RankedSolo, &db, &meta)
-    };
-    let against_tank = decide(("Dr. Mundo", &[3065, 4401]));
-    let against_squishy = decide(("Jinx", &[]));
-
-    assert!(recommended_rank(&against_tank, 3135) < recommended_rank(&against_tank, 4645));
-    assert!(recommended_rank(&against_squishy, 4645) < recommended_rank(&against_squishy, 3135));
-    assert!(
-        against_tank
-            .itemization
-            .combat_summary
-            .is_some_and(|s| s.contains("% DPS vs tanks"))
-    );
-    Ok(())
-}
-
-pub(super) fn kayle_aram_meta() -> MetaBuildData {
-    let late = vec![
-        stat(3089, 0.560, 0.25),
-        stat(2510, 0.545, 0.18),
-        stat(3157, 0.540, 0.16),
-        stat(6672, 0.525, 0.08),
-    ];
-    let mut meta = build_meta(
-        10,
-        LaneRole::AramMayhem,
-        vec![3115, 3089, 4645],
-        &[
-            (
-                ItemSlot::Boots,
-                vec![stat(3006, 0.525, 0.55), stat(3020, 0.530, 0.35)],
-            ),
-            (
+    let sm = |ids: &[u32]| {
+        build_meta(
+            16,
+            LaneRole::Support,
+            ids.to_vec(),
+            &[(
                 ItemSlot::Slot1,
-                vec![
-                    stat(3115, 0.540, 0.55),
-                    stat(3153, 0.525, 0.20),
-                    stat(6672, 0.520, 0.15),
-                ],
-            ),
-            (
-                ItemSlot::Slot2,
-                vec![
-                    stat(3089, 0.555, 0.35),
-                    stat(2510, 0.545, 0.25),
-                    stat(3124, 0.530, 0.20),
-                    stat(6672, 0.520, 0.12),
-                ],
-            ),
-            (
-                ItemSlot::Slot3,
-                vec![
-                    stat(4645, 0.550, 0.28),
-                    stat(3157, 0.540, 0.18),
-                    stat(2510, 0.540, 0.16),
-                    stat(3302, 0.535, 0.12),
-                    stat(3091, 0.530, 0.10),
-                ],
-            ),
-            (ItemSlot::Slot4, late.clone()),
-            (ItemSlot::Slot5, late),
-        ],
+                ids.iter().map(|&id| stat(id, 0.5, 0.25)).collect(),
+            )],
+        )
+    };
+    let (enc, grd) = (sm(&[3504, 6616]), sm(&[3165, 3222, 3109]));
+    let ad = DamageProfile {
+        physical: 0.95,
+        magic: 0.05,
+        true_dmg: 0.0,
+    };
+    let ap = DamageProfile {
+        physical: 0.05,
+        magic: 0.95,
+        true_dmg: 0.0,
+    };
+    let chk = |m, c, cc, id, r: &str| {
+        assert_eq!(
+            support_adv(&db, m, c, cc).into_iter().next(),
+            Some((id, String::from(r)))
+        );
+    };
+    chk(&enc, Some(("Jinx", ad, true)), 0.0, 3504, "Renforce Jinx");
+    chk(&enc, Some(("Ahri", ap, false)), 0.0, 6616, "Renforce Ahri");
+    chk(&grd, Some(("Jinx", ad, true)), 0.3, 3109, "Protège Jinx");
+    chk(&grd, Some(("Jinx", ad, true)), 1.0, 3222, "Purge Jinx");
+    assert!(
+        support_adv(&db, &grd, None, 1.0)
+            .iter()
+            .all(|(_, r)| !r.contains("Protège") && !r.contains("Purge"))
     );
-    meta.core_paths = vec![
-        core_path(&[3115, 3089, 4645], 6000, 3300),
-        core_path(&[3153, 3124, 3302], 1800, 960),
-    ];
-    meta
-}
-
-pub(super) fn kayle_crit_enemies() -> Vec<PlayerSnapshot> {
-    vec![
-        player(
-            ("Garen", "CHAOS", "NONE"),
-            21,
-            (22, 12, 9, 60),
-            &[3006, 3046, 6676, 3031, 3036, 1038],
-            false,
-        ),
-        player(
-            ("Jarvan IV", "CHAOS", "NONE"),
-            21,
-            (10, 11, 28, 55),
-            &[6697, 3068, 6692, 6676, 3031],
-            false,
-        ),
-        player(
-            ("Tryndamere", "CHAOS", "NONE"),
-            20,
-            (6, 8, 29, 50),
-            &[3006, 3153, 3031, 3033, 1037],
-            false,
-        ),
-        player(
-            ("Nilah", "CHAOS", "NONE"),
-            21,
-            (6, 10, 20, 50),
-            &[6676, 3006, 3031, 1037],
-            false,
-        ),
-        player(
-            ("Zoé", "CHAOS", "NONE"),
-            21,
-            (1, 9, 26, 45),
-            &[6655, 4645, 3020],
-            false,
-        ),
-    ]
+    Ok(())
 }
 
 #[test]
-fn slot5_onhit_kayle_pivots_to_randuin_and_jaksho_over_dusk_and_kraken_vs_crit_ad()
--> Result<(), CoreError> {
+fn slot5_kayle_pivots_vs_crit_and_explicit_overrides() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let meta = kayle_aram_meta();
-    let mut players = vec![player(
-        ("Kayle", "ORDER", "NONE"),
-        21,
-        (12, 8, 30, 80),
-        &[3006, 3153, 3124, 3091, 3302, 1028],
-        true,
-    )];
-    players.extend(kayle_crit_enemies());
-    let game = make_in_game("Kayle", 1100, 2400, 0, players.clone());
-    let decision = evaluate_match_for_target(
-        &game,
-        GameMode::AramMayhem,
-        &db,
-        &meta,
+    let (meta, crit) = (kayle_aram_meta(), kayle_crit_enemies());
+    let run = |row: &str, mode, tgs: (u32, u32, u8), pick| {
+        let mut roster = vec![parse_row(row)];
+        roster.extend_from_slice(&crit);
+        evaluate_match_for_target(
+            &make_in_game("Kayle", tgs.0, tgs.1, tgs.2, roster),
+            mode,
+            &db,
+            &meta,
+            pick,
+        )
+    };
+    let (none, pg, may) = (
         BuildSelection::default(),
-    );
-    let ids: Vec<u32> = decision
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect();
-    assert_eq!(ids.first(), Some(&3143));
-    let rank = |id: u32| ids.iter().position(|&item| item == id);
-    let jaksho = rank(6665).ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(rank(2510).is_none_or(|dusk| jaksho < dusk));
-    assert!(rank(6672).is_none_or(|kraken| jaksho < kraken));
-
-    let _ = players[0].items.pop();
-    players[0].items.push(ItemSnapshot {
-        id: 3143,
-        name: String::new(),
-        total_gold: 0,
-    });
-    let full = make_in_game("Kayle", 1200, 3500, 0, players);
-    let full_decision = evaluate_match(&full, GameMode::AramMayhem, &db, &meta);
-    assert_eq!(full_decision.itemization.sell_advice, None);
-    Ok(())
-}
-
-#[test]
-fn slot5_onhit_kayle_picks_jaksho_vs_mixed_burst_and_ap_kayle_keeps_zhonya() -> Result<(), CoreError>
-{
-    let db = fixture_db()?;
-    let meta = kayle_aram_meta();
-    let mixed = vec![
-        player(
-            ("Zed", "CHAOS", "MID"),
-            18,
-            (12, 3, 5, 220),
-            &[6697, 6692, 3158],
-            false,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            18,
-            (11, 3, 6, 210),
-            &[6655, 4645, 3089, 3020],
-            false,
-        ),
-        player(
-            ("Renekton", "CHAOS", "TOP"),
-            18,
-            (8, 4, 8, 200),
-            &[6692, 3071, 3053, 3047],
-            false,
-        ),
-    ];
-    let first_rec = |items: &[u32], free_slots: u8| {
-        let mut players = vec![player(
-            ("Kayle", "ORDER", "TOP"),
-            18,
-            (9, 4, 10, 240),
-            items,
-            true,
-        )];
-        players.extend(mixed.clone());
-        evaluate_match(
-            &make_in_game("Kayle", 1900, 2600, free_slots, players),
-            GameMode::RankedSolo,
-            &db,
-            &meta,
-        )
-        .itemization
-        .recommended_items
-        .first()
-        .map(|r| r.item_id)
-    };
-    assert_eq!(
-        first_rec(&[3006, 3153, 3124, 3091, 3302, 1028], 0),
-        Some(6665)
-    );
-    assert_eq!(first_rec(&[3020, 3115, 3089, 4645, 2510], 1), Some(3157));
-    Ok(())
-}
-
-#[test]
-fn slot5_build_coherence_keeps_onhit_offense_ahead_of_pure_ap() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = kayle_aram_meta();
-    let calm = vec![
-        player(
-            ("Kayle", "ORDER", "TOP"),
-            18,
-            (8, 2, 8, 250),
-            &[3006, 3153, 3124, 3091, 3302],
-            true,
-        ),
-        player(
-            ("Dr. Mundo", "CHAOS", "TOP"),
-            18,
-            (3, 5, 4, 210),
-            &[3084, 3083],
-            false,
-        ),
-    ];
-    let calm_ids: Vec<u32> = evaluate_match(
-        &make_in_game("Kayle", 1900, 2600, 1, calm),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-    )
-    .itemization
-    .recommended_items
-    .iter()
-    .map(|r| r.item_id)
-    .collect();
-    let kraken_pos = calm_ids
-        .iter()
-        .position(|&id| id == 6672)
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    let rabadon_pos = calm_ids
-        .iter()
-        .position(|&id| id == 3089)
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert!(kraken_pos < rabadon_pos);
-    Ok(())
-}
-
-#[test]
-fn slot5_carry_without_mr_injects_kaenic_against_heavy_ap() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut full_ap = vec![player(
-        ("Jinx", "ORDER", "BOTTOM"),
-        18,
-        (8, 4, 7, 260),
-        &[3006, 3032, 3031, 3036, 6676],
-        true,
-    )];
-    full_ap.extend(heavy_ap_enemies());
-    let vs_ap = evaluate_match(
-        &make_in_game("Jinx", 2000, 2900, 1, full_ap),
-        GameMode::RankedSolo,
-        &db,
-        &jinx_meta(),
-    );
-    let ids: Vec<u32> = vs_ap
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect();
-    assert!(ids.contains(&2504));
-    assert!(!ids.contains(&6665));
-    Ok(())
-}
-
-pub(super) fn heavy_ap_enemies() -> Vec<PlayerSnapshot> {
-    vec![
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            18,
-            (12, 2, 6, 220),
-            &[6655, 4645, 3089, 3020],
-            false,
-        ),
-        player(
-            ("Vladimir", "CHAOS", "TOP"),
-            18,
-            (10, 2, 5, 210),
-            &[4645, 3089, 3157, 3020],
-            false,
-        ),
-        player(
-            ("Ahri", "CHAOS", "UTILITY"),
-            17,
-            (8, 3, 12, 160),
-            &[3118, 4645, 3020],
-            false,
-        ),
-    ]
-}
-
-pub(super) fn zed_meta() -> MetaBuildData {
-    let late = vec![
-        stat(6694, 0.540, 0.24),
-        stat(3814, 0.535, 0.20),
-        stat(6333, 0.545, 0.16),
-        stat(3026, 0.540, 0.14),
-        stat(3156, 0.535, 0.12),
-    ];
-    build_meta(
-        238,
-        LaneRole::Mid,
-        vec![6697, 6692, 6694],
-        &[
-            (ItemSlot::Boots, vec![stat(3158, 0.530, 0.65)]),
-            (ItemSlot::Slot1, vec![stat(6697, 0.535, 0.50)]),
-            (ItemSlot::Slot2, vec![stat(6692, 0.535, 0.45)]),
-            (ItemSlot::Slot3, late.clone()),
-            (ItemSlot::Slot4, late.clone()),
-            (ItemSlot::Slot5, late),
-        ],
-    )
-}
-
-#[test]
-fn slot5_ap_mage_never_gets_pure_tank_items_over_zhonya_or_banshee() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = ahri_meta();
-    let rec_ids = |ahri_items: &[u32], enemies: Vec<PlayerSnapshot>| -> Vec<u32> {
-        let mut players = vec![player(
-            ("Ahri", "ORDER", "MID"),
-            18,
-            (9, 4, 10, 250),
-            ahri_items,
-            true,
-        )];
-        players.extend(enemies);
-        evaluate_match(
-            &make_in_game("Ahri", 2000, 3200, 1, players),
-            GameMode::RankedSolo,
-            &db,
-            &meta,
-        )
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect()
-    };
-
-    let vs_crit_no_zhonya = rec_ids(&[3020, 3118, 4645, 3089, 3135], kayle_crit_enemies());
-    assert_eq!(vs_crit_no_zhonya.first(), Some(&3157));
-    assert!(!vs_crit_no_zhonya.contains(&3143) && !vs_crit_no_zhonya.contains(&6665));
-
-    let vs_crit_with_zhonya = rec_ids(&[3020, 3118, 4645, 3089, 3157], kayle_crit_enemies());
-    assert!(!vs_crit_with_zhonya.contains(&3143) && !vs_crit_with_zhonya.contains(&6665));
-
-    let vs_ap = rec_ids(&[3020, 3118, 4645, 3089, 3135], heavy_ap_enemies());
-    assert_eq!(vs_ap.first(), Some(&3102));
-    assert!(!vs_ap.contains(&2504) && !vs_ap.contains(&6665));
-    Ok(())
-}
-
-#[test]
-fn slot5_ad_assassin_stays_on_fighter_defenses_never_pure_tank() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = zed_meta();
-    let rec_ids = |enemies: Vec<PlayerSnapshot>| -> Vec<u32> {
-        let mut players = vec![player(
-            ("Zed", "ORDER", "MID"),
-            18,
-            (11, 4, 6, 240),
-            &[3158, 6697, 6692, 6676, 6694],
-            true,
-        )];
-        players.extend(enemies);
-        evaluate_match(
-            &make_in_game("Zed", 2000, 3200, 1, players),
-            GameMode::RankedSolo,
-            &db,
-            &meta,
-        )
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect()
-    };
-
-    let vs_crit = rec_ids(kayle_crit_enemies());
-    assert!(matches!(vs_crit.first(), Some(6333 | 3026)));
-    assert!(!vs_crit.contains(&3143) && !vs_crit.contains(&6665));
-
-    let vs_ap = rec_ids(heavy_ap_enemies());
-    assert!(matches!(vs_ap.first(), Some(3156 | 3814)));
-    assert!(vs_ap.contains(&3156));
-    assert!(!vs_ap.contains(&2504) && !vs_ap.contains(&6665));
-    Ok(())
-}
-
-#[test]
-fn crit_adc_waits_for_slot5_and_lifeline_locked_bruiser_pivots_to_mr_tank() -> Result<(), CoreError>
-{
-    let db = fixture_db()?;
-    let mut jinx_players = vec![player(
-        ("Jinx", "ORDER", "BOTTOM"),
-        16,
-        (7, 3, 6, 230),
-        &[3006, 3032, 3031, 3036],
-        true,
-    )];
-    jinx_players.extend(kayle_crit_enemies());
-    let jinx_slot4: Vec<u32> = evaluate_match(
-        &make_in_game("Jinx", 1700, 3000, 2, jinx_players),
-        GameMode::RankedSolo,
-        &db,
-        &jinx_meta(),
-    )
-    .itemization
-    .recommended_items
-    .iter()
-    .map(|r| r.item_id)
-    .collect();
-    assert_eq!(jinx_slot4.first(), Some(&6673));
-    assert!(!jinx_slot4.contains(&3143) && !jinx_slot4.contains(&6665));
-
-    let mut renekton_players = vec![player(
-        ("Renekton", "ORDER", "TOP"),
-        16,
-        (6, 4, 6, 220),
-        &[3047, 6692, 3071, 3053],
-        true,
-    )];
-    renekton_players.extend(heavy_ap_enemies());
-    let renekton_slot4: Vec<u32> = evaluate_match(
-        &make_in_game("Renekton", 1800, 3000, 2, renekton_players),
-        GameMode::RankedSolo,
-        &db,
-        &bruiser_meta(),
-    )
-    .itemization
-    .recommended_items
-    .iter()
-    .map(|r| r.item_id)
-    .collect();
-    assert!(!renekton_slot4.contains(&3156));
-    assert!(matches!(renekton_slot4.first(), Some(2504 | 6665)));
-    Ok(())
-}
-
-#[test]
-fn hp_mage_with_liandry_morello_zhonya_never_turns_into_tank() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut players = vec![player(
-        ("Ahri", "ORDER", "MID"),
-        18,
-        (9, 4, 10, 250),
-        &[3020, 3118, 6653, 3165, 3157],
-        true,
-    )];
-    players.extend(kayle_crit_enemies());
-    let ids: Vec<u32> = evaluate_match(
-        &make_in_game("Ahri", 2100, 3600, 1, players),
-        GameMode::RankedSolo,
-        &db,
-        &ahri_meta(),
-    )
-    .itemization
-    .recommended_items
-    .iter()
-    .map(|r| r.item_id)
-    .collect();
-    assert!(!ids.contains(&3143) && !ids.contains(&6665));
-    assert!(matches!(ids.first(), Some(3089 | 4645 | 3135)));
-    Ok(())
-}
-
-#[test]
-fn explicit_slot5_yields_to_extreme_counter_and_covered_carry_resumes_offense()
--> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = kayle_aram_meta();
-    let mut explicit_players = vec![player(
-        ("Kayle", "ORDER", "NONE"),
-        21,
-        (12, 8, 30, 80),
-        &[3006, 3153, 3124, 3091, 3302, 1028],
-        true,
-    )];
-    explicit_players.extend(kayle_crit_enemies());
-    let explicit = evaluate_match_for_target(
-        &make_in_game("Kayle", 1100, 2400, 0, explicit_players),
+        sel("3153-3124-3302"),
         GameMode::AramMayhem,
-        &db,
-        &meta,
-        BuildSelection {
-            page_id: Some("3153-3124-3302"),
-            target_item_id: None,
-        },
     );
+    let row = "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3091,3302,1028|*";
+    let ids = rec_ids(&run(row, may, (1100, 2400, 0), none));
+    assert_eq!(ids.first(), Some(&3143));
+    let jk = need(ids.iter().position(|&id| id == 6665))?;
+    assert!(ids.iter().position(|&id| id == 2510).is_none_or(|d| jk < d));
+    assert!(ids.iter().position(|&id| id == 6672).is_none_or(|k| jk < k));
+    assert_eq!(top_rec(&run(row, may, (1100, 2400, 0), pg)), Some(3143));
+    let full = "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3091,3302,3143|*";
     assert_eq!(
-        explicit
+        run(full, may, (1200, 3500, 0), none)
             .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
+            .sell_advice,
+        None
+    );
+    let cov = "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3302,3143|*";
+    assert_ne!(top_rec(&run(cov, may, (1100, 2800, 1), none)), Some(6665));
+    let skip = "Kayle|O|TOP|18|10,4,12,240|3006,3153,3091,6672,3115|*";
+    assert_eq!(
+        top_rec(&run(skip, GameMode::RankedSolo, (1900, 2800, 1), pg)),
         Some(3143)
     );
+    Ok(())
+}
 
-    let mut covered_players = vec![player(
-        ("Kayle", "ORDER", "NONE"),
-        21,
-        (12, 8, 30, 80),
-        &[3006, 3153, 3124, 3302, 3143],
-        true,
-    )];
-    covered_players.extend(kayle_crit_enemies());
-    let covered = evaluate_match(
-        &make_in_game("Kayle", 1100, 2800, 1, covered_players),
-        GameMode::AramMayhem,
+#[test]
+fn slot5_kayle_mixed_burst_and_coherence_hold() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let m = kayle_aram_meta();
+    let mix = rows(&[
+        "Zed|C|MID|18|12,3,5,220|6697,6692,3158",
+        "Syndra|C|MID|18|11,3,6,210|6655,4645,3089,3020",
+        "Renekton|C|TOP|18|8,4,8,200|6692,3071,3053,3047",
+    ]);
+    let onhit = eval_vs(
         &db,
-        &meta,
+        &m,
+        (1900, 2600, 0),
+        "Kayle|O|TOP|18|9,4,10,240|3006,3153,3124,3091,3302,1028|*",
+        &mix,
     );
-    assert_ne!(
-        covered
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(6665)
+    let ap = eval_vs(
+        &db,
+        &m,
+        (1900, 2600, 1),
+        "Kayle|O|TOP|18|9,4,10,240|3020,3115,3089,4645,2510|*",
+        &mix,
+    );
+    assert_eq!((top_rec(&onhit), top_rec(&ap)), (Some(6665), Some(3157)));
+    let cp = rows(&[
+        "Kayle|O|TOP|18|8,2,8,250|3006,3153,3124,3091,3302|*",
+        "Dr. Mundo|C|TOP|18|3,5,4,210|3084,3083",
+    ]);
+    let calm = rec_ids(&eval_solo(&db, &m, (1900, 2600, 1), cp));
+    assert!(
+        need(calm.iter().position(|&id| id == 6672))?
+            < need(calm.iter().position(|&id| id == 3089))?
     );
     Ok(())
 }
 
 #[test]
-fn tank_stacks_second_mr_and_pure_crit_enemy_triggers_burst_ad() -> Result<(), CoreError> {
+fn slot5_mage_and_carry_class_boundaries_hold() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let tank_meta = build_meta(
-        36,
-        LaneRole::Top,
-        vec![3084, 3083, 3065],
-        &[
-            (ItemSlot::Boots, vec![stat(3047, 0.52, 0.60)]),
-            (ItemSlot::Slot1, vec![stat(3084, 0.53, 0.65)]),
-            (ItemSlot::Slot2, vec![stat(3083, 0.53, 0.55)]),
-            (
-                ItemSlot::Slot3,
-                vec![
-                    stat(3065, 0.53, 0.45),
-                    stat(3068, 0.52, 0.25),
-                    stat(3075, 0.52, 0.20),
-                ],
-            ),
-        ],
+    let (ap, crit, am) = (heavy_ap_enemies(), kayle_crit_enemies(), ahri_meta());
+    let ids = |m: &MetaBuildData, tgs, row, en: &[PlayerSnapshot]| vs_ids(&db, m, tgs, row, en);
+    let ja = ids(
+        &jinx_meta(),
+        (2000, 2900, 1),
+        "Jinx|O|BOTTOM|18|8,4,7,260|3006,3032,3031,3036,6676|*",
+        &ap,
     );
-    let mut mundo_players = vec![player(
-        ("Dr. Mundo", "ORDER", "TOP"),
-        17,
-        (4, 4, 8, 220),
-        &[3047, 3084, 3083, 3065],
-        true,
-    )];
-    mundo_players.extend(heavy_ap_enemies());
-    let mundo = evaluate_match(
-        &make_in_game("Dr. Mundo", 1900, 2900, 2, mundo_players),
-        GameMode::RankedSolo,
-        &db,
-        &tank_meta,
+    assert!(ja.contains(&2504) && !ja.contains(&6665));
+    let (r_pen, r_zh) = (
+        "Ahri|O|MID|18|9,4,10,250|3020,3118,4645,3089,3135|*",
+        "Ahri|O|MID|18|9,4,10,250|3020,3118,4645,3089,3157|*",
+    );
+    let ac = ids(&am, (2000, 3200, 1), r_pen, &crit);
+    assert!(ac.first() == Some(&3157) && !ac.contains(&3143) && !ac.contains(&6665));
+    let az = ids(&am, (2000, 3200, 1), r_zh, &crit);
+    assert!(!az.contains(&3143) && !az.contains(&6665));
+    let aa = ids(&am, (2000, 3200, 1), r_pen, &ap);
+    assert!(aa.first() == Some(&3102) && !aa.contains(&2504) && !aa.contains(&6665));
+    let hm = ids(
+        &am,
+        (2100, 3600, 1),
+        "Ahri|O|MID|18|9,4,10,250|3020,3118,6653,3165,3157|*",
+        &crit,
     );
     assert!(
-        mundo
-            .itemization
-            .recommended_items
-            .iter()
-            .any(|r| r.item_id == 2504)
+        !hm.contains(&3143)
+            && !hm.contains(&6665)
+            && matches!(hm.first(), Some(3089 | 4645 | 3135))
     );
-
-    let pure_crit = vec![
-        player(("Ahri", "ORDER", "MID"), 17, (5, 5, 5, 220), &[3118], true),
-        player(
-            ("Tryndamere", "CHAOS", "TOP"),
-            18,
-            (15, 2, 4, 260),
-            &[3006, 3046, 3031, 3036, 3032],
-            false,
-        ),
-    ];
-    let threat = compute_enemy_threat(
-        &make_in_game("Ahri", 1900, 2000, 3, pure_crit),
-        &db,
-        GameMap::SummonersRift,
-    );
-    assert!(threat.burst_ad >= 0.42);
     Ok(())
 }
 
 #[test]
-fn shared_basic_component_does_not_hijack_higher_scoring_target() -> Result<(), CoreError> {
+fn slot5_assassin_adc_slot4_and_lifeline_bruiser_adapt() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let meta = build_meta(
-        58,
+    let (ap, crit, zm) = (heavy_ap_enemies(), kayle_crit_enemies(), zed_meta());
+    let ids = |m: &MetaBuildData, tgs, row, en: &[PlayerSnapshot]| vs_ids(&db, m, tgs, row, en);
+    let zrow = "Zed|O|MID|18|11,4,6,240|3158,6697,6692,6676,6694|*";
+    let zc = ids(&zm, (2000, 3200, 1), zrow, &crit);
+    assert!(matches!(zc.first(), Some(6333 | 3026)) && !zc.contains(&3143) && !zc.contains(&6665));
+    let za = ids(&zm, (2000, 3200, 1), zrow, &ap);
+    assert!(
+        matches!(za.first(), Some(3156 | 3814))
+            && za.contains(&3156)
+            && !za.contains(&2504)
+            && !za.contains(&6665)
+    );
+    let js = ids(
+        &jinx_meta(),
+        (1700, 3000, 2),
+        "Jinx|O|BOTTOM|16|7,3,6,230|3006,3032,3031,3036|*",
+        &crit,
+    );
+    assert!(js.first() == Some(&6673) && !js.contains(&3143) && !js.contains(&6665));
+    let rs = ids(
+        &bruiser_meta(),
+        (1800, 3000, 2),
+        "Renekton|O|TOP|16|6,4,6,220|3047,6692,3071,3053|*",
+        &ap,
+    );
+    assert!(!rs.contains(&3156) && matches!(rs.first(), Some(2504 | 6665)));
+    Ok(())
+}
+
+#[test]
+fn tanks_bruisers_and_crit_burst_adapt() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let tm = parse_meta(
+        36,
         LaneRole::Top,
-        vec![3071, 3053, 6692],
-        &[
-            (ItemSlot::Boots, vec![stat(3047, 0.52, 0.60)]),
-            (ItemSlot::Slot1, vec![stat(3071, 0.54, 0.60)]),
-            (
-                ItemSlot::Slot2,
-                vec![stat(3053, 0.55, 0.50), stat(6692, 0.51, 0.15)],
-            ),
-            (
-                ItemSlot::Slot3,
-                vec![stat(3053, 0.55, 0.45), stat(6692, 0.51, 0.15)],
-            ),
-        ],
+        &[3084, 3083, 3065],
+        "B:3047=.52/.60|1:3084=.53/.65|2:3083=.53/.55|3:3065=.53/.45,3068=.52/.25,3075=.52/.20",
     );
-    let players = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            12,
-            (4, 2, 3, 160),
-            &[3047, 3071, 1037],
-            true,
-        ),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            13,
-            (8, 2, 3, 170),
-            &[6697, 6692, 3158],
-            false,
-        ),
-    ];
-    let decision = evaluate_match(
-        &make_in_game("Renekton", 1200, 900, 3, players),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
+    let mrow = "Dr. Mundo|O|TOP|17|4,4,8,220|3047,3084,3083,3065|*";
+    assert!(vs_ids(&db, &tm, (1900, 2900, 2), mrow, &heavy_ap_enemies()).contains(&2504));
+    let cp = rows(&[
+        "Ahri|O|MID|17|5,5,5,220|3118|*",
+        "Tryndamere|C|TOP|18|15,2,4,260|3006,3046,3031,3036,3032",
+    ]);
+    assert!(
+        compute_enemy_threat(
+            &make_in_game("Ahri", 1900, 2000, 3, cp),
+            &db,
+            GameMap::SummonersRift
+        )
+        .burst_ad
+            >= 0.42
     );
-    assert_eq!(
-        decision
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3053)
-    );
-    Ok(())
-}
-
-#[test]
-fn bruiser_with_chempunk_gets_executioners_sitting_against_healers() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut meta = bruiser_meta();
-    meta.slot_priors
+    let mut ch = bruiser_meta();
+    ch.slot_priors
         .entry(ItemSlot::Slot3)
         .or_default()
         .push(stat(6609, 0.535, 0.14));
-    let players = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            14,
-            (5, 3, 4, 190),
-            &[3047, 6692, 3071],
-            true,
-        ),
-        player(
-            ("Aatrox", "CHAOS", "TOP"),
-            14,
-            (7, 2, 3, 190),
-            &[6692, 3071],
-            false,
-        ),
-        player(
-            ("Soraka", "CHAOS", "UTILITY"),
-            12,
-            (1, 2, 14, 20),
-            &[6617, 3083],
-            false,
-        ),
-    ];
-    let dec = evaluate_match(
-        &make_in_game("Renekton", 1500, 1200, 3, players),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-    );
-    assert!(dec.itemization.sitting_components.iter().any(|s| {
-        s.kind == SittingComponentKind::AntiHeal
-            && s.item_id == 3123
-            && s.upgrades_into == Some(6609)
-    }));
-    Ok(())
-}
-
-#[test]
-fn slot5_skipped_page_later_items_never_override_counter() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = kayle_aram_meta();
-    let mut kayle_players = vec![player(
-        ("Kayle", "ORDER", "TOP"),
-        18,
-        (10, 4, 12, 240),
-        &[3006, 3153, 3091, 6672, 3115],
-        true,
-    )];
-    kayle_players.extend(kayle_crit_enemies());
-    let skipped = evaluate_match_for_target(
-        &make_in_game("Kayle", 1900, 2800, 1, kayle_players),
-        GameMode::RankedSolo,
-        &db,
-        &meta,
-        BuildSelection {
-            page_id: Some("3153-3124-3302"),
-            target_item_id: None,
-        },
-    );
-    assert_eq!(
-        skipped
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3143)
+    let bp = rows(&[
+        "Renekton|O|TOP|14|5,3,4,190|3047,6692,3071|*",
+        "Aatrox|C|TOP|14|7,2,3,190|6692,3071",
+        "Soraka|C|UTILITY|12|1,2,14,20|6617,3083",
+    ]);
+    let bd = eval_solo(&db, &ch, (1500, 1200, 3), bp);
+    assert!(
+        bd.itemization
+            .sitting_components
+            .iter()
+            .any(|s| s.kind == Sck::AntiHeal && s.item_id == 3123 && s.upgrades_into == Some(6609))
     );
     Ok(())
 }
 
 #[test]
-fn tank_support_with_primary_support_tag_gets_late_capstones() -> Result<(), CoreError> {
+fn tank_supports_and_defensive_boots_adapt_outside_narrow_pool() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let thresh_meta = build_meta(
+    let th = parse_meta(
         412,
         LaneRole::Support,
-        vec![3068, 3075, 3065],
-        &[
-            (ItemSlot::Boots, vec![stat(3047, 0.52, 0.55)]),
-            (ItemSlot::Slot1, vec![stat(3068, 0.53, 0.50)]),
-            (ItemSlot::Slot2, vec![stat(3075, 0.53, 0.45)]),
-            (
-                ItemSlot::Slot3,
-                vec![stat(3065, 0.53, 0.35), stat(3083, 0.52, 0.25)],
-            ),
-        ],
+        &[3068, 3075, 3065],
+        "B:3047=.52/.55|1:3068=.53/.50|2:3075=.53/.45|3:3065=.53/.35,3083=.52/.25",
     );
-    let mut thresh_players = vec![player(
-        ("Thresh", "ORDER", "UTILITY"),
-        16,
-        (1, 5, 22, 40),
-        &[3047, 3068, 3075, 3065],
-        true,
-    )];
-    thresh_players.extend(kayle_crit_enemies());
-    let thresh = evaluate_match(
-        &make_in_game("Thresh", 1800, 2700, 2, thresh_players),
-        GameMode::RankedSolo,
-        &db,
-        &thresh_meta,
-    );
-    assert!(
-        thresh
-            .itemization
-            .recommended_items
-            .iter()
-            .any(|r| r.item_id == 3143)
-    );
-    Ok(())
-}
-
-#[test]
-fn defensive_boots_adapt_outside_narrow_pool() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let mut jinx_players = vec![player(
-        ("Jinx", "ORDER", "BOTTOM"),
-        11,
-        (3, 3, 4, 130),
-        &[3032, 1001],
-        true,
-    )];
-    jinx_players.extend(heavy_ap_enemies());
-    jinx_players.push(player(
-        ("Nautilus", "CHAOS", "TOP"),
-        11,
-        (2, 2, 10, 60),
-        &[3068, 3111],
-        false,
-    ));
-    let dec = evaluate_match(
-        &make_in_game("Jinx", 1100, 1300, 4, jinx_players),
-        GameMode::RankedSolo,
+    let trow = "Thresh|O|UTILITY|16|1,5,22,40|3047,3068,3075,3065|*";
+    assert!(vs_ids(&db, &th, (1800, 2700, 2), trow, &kayle_crit_enemies()).contains(&3143));
+    let mut en = heavy_ap_enemies();
+    en.push(parse_row("Nautilus|C|TOP|11|2,2,10,60|3068,3111"));
+    let dec = eval_vs(
         &db,
         &jinx_meta(),
+        (1100, 1300, 4),
+        "Jinx|O|BOTTOM|11|3,3,4,130|3032,1001|*",
+        &en,
     );
     assert!(
         dec.itemization
@@ -4717,811 +2187,411 @@ fn defensive_boots_adapt_outside_narrow_pool() -> Result<(), CoreError> {
     Ok(())
 }
 
-fn yone_crit_meta() -> MetaBuildData {
-    let mut meta = build_meta(
-        777,
-        LaneRole::Top,
-        vec![3153, 6673, 3031],
-        &[
-            (ItemSlot::Boots, vec![stat(3006, 0.52, 0.88)]),
-            (ItemSlot::Slot1, vec![stat(3153, 0.52, 0.80)]),
-            (ItemSlot::Slot2, vec![stat(6673, 0.55, 0.65)]),
-            (ItemSlot::Slot3, vec![stat(3031, 0.58, 0.68)]),
-            (
-                ItemSlot::Slot4,
-                vec![
-                    stat(6333, 0.60, 0.19),
-                    stat(3026, 0.63, 0.07),
-                    stat(3036, 0.59, 0.05),
-                    stat(3072, 0.61, 0.04),
-                    stat(3091, 0.59, 0.03),
-                    stat(3139, 0.57, 0.02),
-                    stat(6665, 0.61, 0.03),
-                ],
-            ),
-            (
-                ItemSlot::Slot5,
-                vec![
-                    stat(3026, 0.63, 0.15),
-                    stat(6333, 0.61, 0.14),
-                    stat(6665, 0.62, 0.08),
-                    stat(3091, 0.60, 0.04),
-                    stat(3139, 0.58, 0.03),
-                    stat(3036, 0.59, 0.04),
-                ],
-            ),
-        ],
-    );
-    meta.core_paths = vec![core_path(&[3153, 6673, 3031], 15_000, 9_750)];
-    meta
-}
-
-fn ap_cc_enemies_with_zhonya() -> Vec<PlayerSnapshot> {
-    vec![
-        player(
-            ("Syndra", "CHAOS", "JUNGLE"),
-            14,
-            (10, 4, 5, 160),
-            &[6653, 4645, 3157, 3020],
-            false,
-        ),
-        player(
-            ("Ahri", "CHAOS", "MIDDLE"),
-            14,
-            (5, 6, 8, 190),
-            &[6655, 4645, 3020],
-            false,
-        ),
-        player(
-            ("Nautilus", "CHAOS", "UTILITY"),
-            12,
-            (2, 6, 11, 20),
-            &[3068, 3111],
-            false,
-        ),
-        player(
-            ("Jinx", "CHAOS", "BOTTOM"),
-            13,
-            (6, 8, 4, 140),
-            &[6672, 3124, 3006],
-            false,
-        ),
-        player(
-            ("Aatrox", "CHAOS", "TOP"),
-            14,
-            (0, 9, 0, 120),
-            &[3078, 3111],
-            false,
-        ),
-    ]
-}
-
-fn yone_decision(
+fn yone_dec(
     db: &PatchDatabase,
-    meta: &MetaBuildData,
+    m: &MetaBuildData,
     owned: &[u32],
-    enemies: Vec<PlayerSnapshot>,
-    page_id: Option<&str>,
+    enemies: &[PlayerSnapshot],
+    page: Option<&str>,
 ) -> MatchDecision {
-    let mut players = vec![player(
+    let mut p = vec![player(
         ("Yone", "ORDER", "TOP"),
         18,
         (10, 2, 4, 250),
         owned,
         true,
     )];
-    players.extend(enemies);
-    let mut game = make_in_game(
-        "Yone",
-        1650,
-        1200,
-        6_u8.saturating_sub(u8::try_from(owned.len()).unwrap_or(6)),
-        players,
-    );
-    game.champion_stats = Some(ChampionStatsSnapshot {
+    p.extend_from_slice(enemies);
+    let free = 6_u8.saturating_sub(u8::try_from(owned.len()).unwrap_or(6));
+    let mut g = make_in_game("Yone", 1650, 1200, free, p);
+    g.champion_stats = Some(ChampionStatsSnapshot {
         attack_damage: 270.0,
-        ability_power: 0.0,
         attack_speed: 1.75,
         crit_chance: 1.0,
         crit_damage: 2.05,
-        ability_haste: 0.0,
         max_health: 2450.0,
         armor: 105.0,
         magic_resist: 66.0,
-        lethality: 0.0,
-        armor_pen_pct: 0.0,
-        magic_pen_flat: 0.0,
-        magic_pen_pct: 0.0,
+        ..ChampionStatsSnapshot::default()
     });
     evaluate_match_for_target(
-        &game,
+        &g,
         GameMode::RankedSolo,
         db,
-        meta,
+        m,
         BuildSelection {
-            page_id,
+            page_id: page,
             target_item_id: None,
         },
     )
 }
 
 #[test]
-fn yone_adapts_slot4_and_slot5_to_ap_cc() -> Result<(), CoreError> {
+fn yone_and_assassin_adapt_slot4_slot5_and_in_progress_alternatives() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let meta = yone_crit_meta();
-    let into_magic = yone_decision(
-        &db,
-        &meta,
-        &[3006, 3153, 6673, 3031],
-        ap_cc_enemies_with_zhonya(),
-        Some("3153-6673-3031"),
-    );
-    assert!(into_magic.threat.armor_stacking < 0.42);
-    assert_eq!(
-        into_magic
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3091)
-    );
-    assert!(recommended_rank(&into_magic, 3139) < recommended_rank(&into_magic, 6333));
-    assert!(
-        into_magic
-            .itemization
-            .combat_summary
-            .as_deref()
-            .is_some_and(|summary| summary.contains("EHP") && !summary.contains("Dominik"))
-    );
-
-    let s5_after_wits = yone_decision(
-        &db,
-        &meta,
-        &[3006, 3153, 6673, 3031, 3091],
-        ap_cc_enemies_with_zhonya(),
-        Some("3153-6673-3031"),
-    );
-    let top_two: Vec<u32> = s5_after_wits
-        .itemization
-        .recommended_items
-        .iter()
-        .take(2)
-        .map(|r| r.item_id)
-        .collect();
-    assert_eq!(top_two, vec![3026, 6665]);
-    Ok(())
-}
-
-#[test]
-fn shieldbow_keeps_anti_ad_score_and_ad_assassin_rejects_wits_end() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let into_physical = yone_decision(
-        &db,
-        &yone_crit_meta(),
-        &[3006, 3153, 6673, 3031],
+    let (m, ap, crit, pg) = (
+        yone_crit_meta(),
+        ap_cc_enemies(),
         kayle_crit_enemies(),
         Some("3153-6673-3031"),
     );
-    let ad_top: Vec<u32> = into_physical
-        .itemization
-        .recommended_items
-        .iter()
-        .take(2)
-        .map(|r| r.item_id)
-        .collect();
-    assert!(ad_top.contains(&6333) && ad_top.contains(&3026));
-    assert!(!ad_top.contains(&3091));
+    let mg = yone_dec(&db, &m, &[3006, 3153, 6673, 3031], &ap, pg);
+    assert!(mg.threat.armor_stacking < 0.42 && top_rec(&mg) == Some(3091));
+    assert!(rec_rank(&mg, 3139) < rec_rank(&mg, 6333));
     assert!(
-        into_physical
-            .itemization
-            .recommended_items
-            .first()
-            .is_some_and(|top| top.threat_match_score >= 0.40)
+        mg.itemization
+            .combat_summary
+            .as_deref()
+            .is_some_and(|s| s.contains("EHP") && !s.contains("Dominik"))
+    );
+    let s5 = yone_dec(&db, &m, &[3006, 3153, 6673, 3031, 3091], &ap, pg);
+    assert_eq!(
+        rec_ids(&s5).into_iter().take(2).collect::<Vec<_>>(),
+        [3026, 6665]
     );
 
-    let mut zed_meta_with_wits = zed_meta();
-    zed_meta_with_wits
-        .slot_priors
+    let ph = yone_dec(&db, &m, &[3006, 3153, 6673, 3031], &crit, pg);
+    let top2: Vec<u32> = rec_ids(&ph).into_iter().take(2).collect();
+    assert!(top2.contains(&6333) && top2.contains(&3026) && !top2.contains(&3091));
+    assert!(
+        ph.itemization
+            .recommended_items
+            .first()
+            .is_some_and(|t| t.threat_match_score >= 0.40)
+    );
+
+    let mut zm = zed_meta();
+    zm.slot_priors
         .entry(ItemSlot::Slot4)
         .or_default()
         .push(stat(3091, 0.50, 0.02));
-    let mut zed_players = vec![player(
-        ("Zed", "ORDER", "MID"),
-        17,
-        (8, 3, 5, 220),
-        &[3158, 6697, 6692, 6694],
-        true,
-    )];
-    zed_players.extend(ap_cc_enemies_with_zhonya());
-    let zed_vs_ap = evaluate_match(
-        &make_in_game("Zed", 1650, 1200, 2, zed_players),
-        GameMode::RankedSolo,
+    let za = eval_vs(
         &db,
-        &zed_meta_with_wits,
+        &zm,
+        (1650, 1200, 2),
+        "Zed|O|MID|17|8,3,5,220|3158,6697,6692,6694|*",
+        &ap,
     );
-    assert!(
-        zed_vs_ap
-            .itemization
-            .recommended_items
+    assert!(rec_ids(&za).into_iter().take(3).all(|id| id != 3091));
+
+    let cm = yone_dec(&db, &m, &[3006, 3153, 6673, 3031, 1057, 1043], &ap, pg);
+    let f = need(cm.itemization.recommended_items.first())?;
+    assert_eq!(
+        (f.item_id, f.short_reason.as_str()),
+        (3091, "Item en cours")
+    );
+    assert_eq!(top_rec(&yone_dec(&db, &m, &[1057], &ap, pg)), Some(3153));
+    Ok(())
+}
+
+fn cue(widget: W, priority: P, key: &str, pairs: &[(&str, &str)], expires_at_sec: u32) -> FocusCue {
+    FocusCue {
+        widget,
+        priority,
+        text_key: key.to_owned(),
+        args: pairs
             .iter()
-            .take(3)
-            .all(|r| r.item_id != 3091)
+            .map(|&(a, b)| (String::from(a), String::from(b)))
+            .collect(),
+        expires_at_sec,
+    }
+}
+
+fn sample_basket() -> BackBasket {
+    let it = BasketItem {
+        item_id: 3802,
+        name: String::from("Chapitre perdu"),
+        cost: 1200,
+        kind: PurchaseKind::EpicComponent,
+        slot_delta: 1,
+        reason: String::new(),
+    };
+    BackBasket {
+        target_item_id: 3118,
+        target_name: String::from("Malignité"),
+        starting_gold: 1450,
+        spent_gold: 1200,
+        remaining_gold: 250,
+        free_slots_before: 2,
+        free_slots_after: 1,
+        items: vec![it],
+    }
+}
+
+fn chk_focus(
+    dec: &MatchDecision,
+    game: &InGameState,
+    widget: W,
+    prio: P,
+    key: &str,
+) -> Result<FocusCue, CoreError> {
+    let got = need(pick_focus(dec, game))?;
+    assert_eq!(
+        (got.widget, got.priority, got.text_key.as_str()),
+        (widget, prio, key)
+    );
+    Ok(got)
+}
+
+fn focus_arg<'a>(cue: &'a FocusCue, key: &str) -> Option<&'a str> {
+    cue.args.get(key).map(String::as_str)
+}
+
+#[test]
+fn focus_tiers_escalate_from_skill_to_immediate_danger() -> Result<(), CoreError> {
+    let mut g = make_in_game("Ahri", 900, 1450, 2, Vec::new());
+    g.at_fountain = false;
+    let mut d = MatchDecision::default();
+    assert_eq!(pick_focus(&d, &g), None);
+
+    d.skill_up = Some(SkillKey::W);
+    let _ = chk_focus(&d, &g, W::Items, P::Other, "focus.skillUp")?;
+    d.itemization
+        .sitting_components
+        .push(sitting_rec(Sck::AntiHeal, 3916, 800, 1.0, None));
+    let _ = chk_focus(&d, &g, W::Items, P::ItemThreat, "focus.antiHeal")?;
+    d.spike_ready = true;
+    d.back_basket = Some(sample_basket());
+    let _ = chk_focus(&d, &g, W::Items, P::SpikeOrBack, "focus.backSpike")?;
+    g.at_fountain = true;
+    let _ = chk_focus(&d, &g, W::Items, P::SpikeOrBack, "focus.buySpike")?;
+
+    d.back_window = Some(BackWindow {
+        item_id: 3802,
+        item_name: String::from("Chapitre perdu"),
+        objective: String::from("Baron Nashor"),
+        seconds: 50,
+    });
+    let ob = chk_focus(&d, &g, W::Items, P::ObjectiveWindow, "focus.backObjective")?;
+    assert_eq!(
+        (focus_arg(&ob, "objective"), focus_arg(&ob, "seconds")),
+        (Some("Baron"), Some("50"))
+    );
+
+    g.spike_alerts.push(EnemySpikeAlert {
+        champion: String::from("Syndra"),
+        spike: EnemySpike::Item {
+            item_id: 3157,
+            name: String::from("Sablier de Zhonya"),
+            effect: EnemySpikeEffect::Stasis,
+        },
+        expires_at_sec: 912,
+    });
+    let dan = chk_focus(
+        &d,
+        &g,
+        W::GoldDiff,
+        P::ImmediateDanger,
+        "focus.enemyItemSpike",
+    )?;
+    assert_eq!(dan.expires_at_sec, 900 + FOCUS_HOLD_SEC);
+    Ok(())
+}
+
+#[test]
+fn focus_covers_objectives_buffs_and_combat_threat() -> Result<(), CoreError> {
+    let mut g = make_in_game("Ahri", 1200, 500, 2, Vec::new());
+    g.objectives.push(obj("Dragon infernal", 45, "Respawn"));
+    let mut d = MatchDecision::default();
+    let _ = chk_focus(
+        &d,
+        &g,
+        W::Objectives,
+        P::ObjectiveWindow,
+        "focus.objectiveSoon",
+    )?;
+
+    g.active_timers.push(ActiveTimerSnapshot {
+        kind: ActiveTimerKind::Baron,
+        label: String::from("Baron"),
+        favors_ally: false,
+        seconds_remaining: 95,
+    });
+    let _ = chk_focus(&d, &g, W::Objectives, P::ImmediateDanger, "focus.enemyBuff")?;
+
+    g.active_timers.clear();
+    g.in_combat = true;
+    d.threat.primary_threat = Some(EnemyThreatSummary {
+        champion: String::from("Syndra"),
+        role: String::from("MID"),
+        level: 12,
+        kills: 6,
+        deaths: 1,
+        assists: 3,
+        equipped_gold: 7150,
+        threat_score: 0.78,
+        threat_weight: 0.45,
+        damage_profile: DamageProfile {
+            physical: 0.05,
+            magic: 0.90,
+            true_dmg: 0.05,
+        },
+        tags: vec![String::from("Burst AP")],
+    });
+    let _ = chk_focus(
+        &d,
+        &g,
+        W::GoldDiff,
+        P::ImmediateDanger,
+        "focus.combatThreat",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn focus_skips_wards_and_populates_via_evaluate_match() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let mut wg = make_in_game("Ahri", 900, 1275, 2, Vec::new());
+    wg.at_fountain = false;
+    let mut wd = MatchDecision {
+        skill_up: Some(SkillKey::Q),
+        ..MatchDecision::default()
+    };
+    wd.threat.healing = 0.85;
+    wd.threat.alerts.push(String::from("Anti-heal requis"));
+    let c1 = chk_focus(&wd, &wg, W::Items, P::Other, "focus.skillUp")?;
+    assert_eq!(focus_arg(&c1, "skill"), Some("Q"));
+    wd.spike_ready = true;
+    let mut bk = sample_basket();
+    let ward = BasketItem {
+        item_id: 2055,
+        name: String::from("Balise"),
+        cost: 75,
+        kind: PurchaseKind::ControlWard,
+        slot_delta: 1,
+        reason: String::new(),
+    };
+    bk.items.insert(0, ward);
+    wd.back_basket = Some(bk);
+    let c2 = chk_focus(&wd, &wg, W::Items, P::SpikeOrBack, "focus.backSpike")?;
+    assert_eq!(focus_arg(&c2, "item"), Some("Chapitre perdu"));
+
+    let mut game = make_in_game("Ahri", 860, 500, 2, Vec::new());
+    game.objectives
+        .push(obj("Héraut de la Faille", 40, "Respawn"));
+    let mode = GameMode::RankedSolo;
+    let q = meta_query_for_match(
+        &game,
+        mode,
+        String::from("15.1.1"),
+        EloBracket::EmeraldPlus,
+        &db,
+    );
+    let empty = MetaBuildData::empty_for(&q);
+    let f = need(evaluate_match(&game, mode, &db, &empty).focus)?;
+    assert_eq!(
+        (
+            f.widget,
+            f.priority,
+            f.text_key.as_str(),
+            focus_arg(&f, "objective")
+        ),
+        (
+            W::Objectives,
+            P::ObjectiveWindow,
+            "focus.objectiveSoon",
+            Some("Héraut")
+        )
     );
     Ok(())
 }
 
 #[test]
-fn explicit_page_alternative_commit_triggers_in_progress() -> Result<(), CoreError> {
-    let db = fixture_db()?;
-    let meta = yone_crit_meta();
-    let committed = yone_decision(
-        &db,
-        &meta,
-        &[3006, 3153, 6673, 3031, 1057, 1043],
-        ap_cc_enemies_with_zhonya(),
-        Some("3153-6673-3031"),
-    );
-    let first = committed
-        .itemization
-        .recommended_items
-        .first()
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-    assert_eq!(first.item_id, 3091);
-    assert_eq!(first.short_reason, "Item en cours");
-
-    let early_sitting = yone_decision(
-        &db,
-        &meta,
-        &[1057],
-        ap_cc_enemies_with_zhonya(),
-        Some("3153-6673-3031"),
-    );
-    assert_eq!(
-        early_sitting
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3153)
-    );
-    Ok(())
-}
-
-mod focus_tests {
-    use std::collections::BTreeMap;
-
-    use super::{
-        BackBasket, BasketItem, CoreError, EloBracket, EnemyThreatProfile, GameMode, InGameState,
-        ObjectiveTimerSnapshot, PurchaseKind, SittingComponentKind, SittingComponentRecommendation,
-        SkillKey, evaluate_match, fixture_db, make_in_game, meta_query_for_match,
+fn focus_picks_mayhem_augment_or_reroll() -> Result<(), CoreError> {
+    let mut mg = make_in_game("Jinx", 690, 400, 2, Vec::new());
+    mg.mayhem = Some(MayhemStateSnapshot {
+        offered_augments: vec![aug_snap("dw", "Ambidextrie", "Prismatique", "")],
+        ..MayhemStateSnapshot::default()
+    });
+    let ev = MayhemAugmentEvaluation {
+        id: String::from("dw"),
+        name: String::from("Ambidextrie"),
+        rarity: String::from("Prismatique"),
+        tier: String::from("S"),
+        score: 9.5,
+        rank: Some(1),
+        reason: String::new(),
     };
-    use crate::config::OverlayWidget;
-    use crate::data::types::DamageProfile;
-    use crate::engine::MatchDecision;
-    use crate::engine::focus::{
-        FOCUS_HOLD_SEC, FocusCue, FocusPriority, pick_focus, stabilize_focus,
-    };
-    use crate::engine::gold::TeamGoldSummary;
-    use crate::engine::items::ItemizationAdvice;
-    use crate::engine::tempo::BackWindow;
-    use crate::engine::threat::EnemyThreatSummary;
-    use crate::meta::types::{ItemSlot, MetaBuildData};
-    use crate::state::{
-        ActiveTimerKind, ActiveTimerSnapshot, EnemySpike, EnemySpikeAlert, EnemySpikeEffect,
-    };
-
-    fn empty_decision() -> MatchDecision {
-        MatchDecision {
-            gold: TeamGoldSummary {
-                allies_equipped_gold: 0,
-                enemies_equipped_gold: 0,
-                team_gold_diff: 0,
-                lane_diff: None,
-                players: Vec::new(),
-            },
-            threat: EnemyThreatProfile::default(),
-            itemization: ItemizationAdvice {
-                enemy_counters: Vec::new(),
-                target_slot: ItemSlot::Slot1,
-                planned_item: None,
-                recommended_items: Vec::new(),
-                boots_recommendation: None,
-                boots_candidates: Vec::new(),
-                boots_due: false,
-                sitting_components: Vec::new(),
-                sell_advice: None,
-                combat_summary: None,
-            },
-            component_order: None,
-            back_basket: None,
-            enemy_summoners: Vec::new(),
-            skill_priority: Vec::new(),
-            skill_order: Vec::new(),
-            mayhem_advice: None,
-            build_pages: Vec::new(),
-            active_page_id: None,
-            target_item_id: None,
-            back_window: None,
-            spike_ready: false,
-            skill_up: None,
-            upcoming_skills: Vec::new(),
-            lane_win_rate: None,
-            focus: None,
-        }
-    }
-
-    fn cue(
-        widget: OverlayWidget,
-        priority: FocusPriority,
-        text_key: &str,
-        expires_at_sec: u32,
-    ) -> FocusCue {
-        FocusCue {
-            widget,
-            priority,
-            text_key: text_key.to_owned(),
-            args: BTreeMap::new(),
-            expires_at_sec,
-        }
-    }
-
-    fn sample_basket() -> BackBasket {
-        BackBasket {
-            target_item_id: 3118,
-            target_name: String::from("Malignité"),
-            starting_gold: 1450,
-            spent_gold: 1200,
-            remaining_gold: 250,
-            free_slots_before: 2,
-            free_slots_after: 1,
-            items: vec![BasketItem {
-                item_id: 3802,
-                name: String::from("Chapitre perdu"),
-                cost: 1200,
-                kind: PurchaseKind::EpicComponent,
-                slot_delta: 1,
-                reason: String::new(),
-            }],
-        }
-    }
-
-    fn anti_heal_sitting() -> SittingComponentRecommendation {
-        SittingComponentRecommendation {
-            kind: SittingComponentKind::AntiHeal,
-            item_id: 3916,
-            name: String::from("Orbe de l'oubli"),
-            remaining_cost: 800,
-            priority: 1.0,
-            short_reason: String::new(),
-            upgrades_into: None,
-        }
-    }
-
-    fn assert_focus(
-        decision: &MatchDecision,
-        game: &InGameState,
-        expected: (OverlayWidget, FocusPriority, &str),
-    ) -> Result<FocusCue, CoreError> {
-        let got = pick_focus(decision, game).ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!((got.widget, got.priority, got.text_key.as_str()), expected);
-        Ok(got)
-    }
-
-    #[test]
-    fn focus_lower_tiers_escalate_to_spike() -> Result<(), CoreError> {
-        let mut game = make_in_game("Ahri", 900, 1450, 2, Vec::new());
-        game.at_fountain = false;
-        let mut decision = empty_decision();
-        assert_eq!(pick_focus(&decision, &game), None);
-
-        decision.skill_up = Some(SkillKey::W);
-        let _ = assert_focus(
-            &decision,
-            &game,
-            (OverlayWidget::Items, FocusPriority::Other, "focus.skillUp"),
-        )?;
-
-        decision
-            .itemization
-            .sitting_components
-            .push(anti_heal_sitting());
-        let _ = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Items,
-                FocusPriority::ItemThreat,
-                "focus.antiHeal",
-            ),
-        )?;
-
-        decision.spike_ready = true;
-        decision.back_basket = Some(sample_basket());
-        let _ = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Items,
-                FocusPriority::SpikeOrBack,
-                "focus.backSpike",
-            ),
-        )?;
-
-        game.at_fountain = true;
-        let _ = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Items,
-                FocusPriority::SpikeOrBack,
-                "focus.buySpike",
-            ),
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn focus_objective_and_danger_preempt_spike() -> Result<(), CoreError> {
-        let mut game = make_in_game("Ahri", 900, 1450, 2, Vec::new());
-        let mut decision = empty_decision();
-        decision.spike_ready = true;
-        decision.back_basket = Some(sample_basket());
-        decision.back_window = Some(BackWindow {
-            item_id: 3802,
-            item_name: String::from("Chapitre perdu"),
-            objective: String::from("Baron Nashor"),
-            seconds: 50,
-        });
-
-        let obj = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Items,
-                FocusPriority::ObjectiveWindow,
-                "focus.backObjective",
-            ),
-        )?;
-        assert_eq!(obj.args.get("objective").map(String::as_str), Some("Baron"));
-        assert_eq!(obj.args.get("seconds").map(String::as_str), Some("50"));
-
-        game.spike_alerts.push(EnemySpikeAlert {
-            champion: String::from("Syndra"),
-            spike: EnemySpike::Item {
-                item_id: 3157,
-                name: String::from("Sablier de Zhonya"),
-                effect: EnemySpikeEffect::Stasis,
-            },
-            expires_at_sec: 912,
-        });
-        let danger = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::GoldDiff,
-                FocusPriority::ImmediateDanger,
-                "focus.enemyItemSpike",
-            ),
-        )?;
-        assert_eq!(danger.expires_at_sec, 900 + FOCUS_HOLD_SEC);
-        Ok(())
-    }
-
-    #[test]
-    fn focus_immediate_danger_covers_enemy_buff_and_combat_threat() -> Result<(), CoreError> {
-        let mut game = make_in_game("Ahri", 1200, 500, 2, Vec::new());
-        game.objectives.push(ObjectiveTimerSnapshot {
-            name: String::from("Dragon infernal"),
-            seconds_until_spawn: 45,
-            status: String::from("Respawn"),
-        });
-        let mut decision = empty_decision();
-
-        let obj = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(obj.priority, FocusPriority::ObjectiveWindow);
-        assert_eq!(obj.widget, OverlayWidget::Objectives);
-        assert_eq!(obj.text_key, "focus.objectiveSoon");
-
-        game.active_timers.push(ActiveTimerSnapshot {
-            kind: ActiveTimerKind::Baron,
-            label: String::from("Baron"),
-            favors_ally: false,
-            seconds_remaining: 95,
-        });
-        let buff = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(buff.priority, FocusPriority::ImmediateDanger);
-        assert_eq!(buff.widget, OverlayWidget::Objectives);
-        assert_eq!(buff.text_key, "focus.enemyBuff");
-
-        game.active_timers.clear();
-        game.in_combat = true;
-        decision.threat.primary_threat = Some(EnemyThreatSummary {
-            champion: String::from("Syndra"),
-            role: String::from("MID"),
-            level: 12,
-            kills: 6,
-            deaths: 1,
-            assists: 3,
-            equipped_gold: 7150,
-            threat_score: 0.78,
-            threat_weight: 0.45,
-            damage_profile: DamageProfile {
-                physical: 0.05,
-                magic: 0.90,
-                true_dmg: 0.05,
-            },
-            tags: vec![String::from("Burst AP")],
-        });
-        let combat = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(combat.priority, FocusPriority::ImmediateDanger);
-        assert_eq!(combat.widget, OverlayWidget::GoldDiff);
-        assert_eq!(combat.text_key, "focus.combatThreat");
-        Ok(())
-    }
-
-    #[test]
-    fn focus_stabilize_prevents_flicker_and_allows_preemption() -> Result<(), CoreError> {
-        let active = cue(
-            OverlayWidget::Items,
-            FocusPriority::SpikeOrBack,
-            "focus.backSpike",
-            105,
-        );
-        let lower = cue(
-            OverlayWidget::Items,
-            FocusPriority::ItemThreat,
-            "focus.antiHeal",
-            107,
-        );
-        let same_prio_other = cue(
-            OverlayWidget::Items,
-            FocusPriority::SpikeOrBack,
-            "focus.buySpike",
-            107,
-        );
-        let higher = cue(
-            OverlayWidget::Objectives,
-            FocusPriority::ObjectiveWindow,
-            "focus.objectiveSoon",
-            107,
-        );
-
-        let held_lower = stabilize_focus(Some(&active), Some(lower.clone()), 102)
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(held_lower.text_key, "focus.backSpike");
-        assert_eq!(held_lower.expires_at_sec, 105);
-
-        let held_same = stabilize_focus(Some(&active), Some(same_prio_other), 103)
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(held_same.text_key, "focus.backSpike");
-
-        let held_none =
-            stabilize_focus(Some(&active), None, 104).ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(held_none.text_key, "focus.backSpike");
-
-        let preempted = stabilize_focus(Some(&active), Some(higher), 102)
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(preempted.priority, FocusPriority::ObjectiveWindow);
-        assert_eq!(preempted.text_key, "focus.objectiveSoon");
-
-        let expired = stabilize_focus(Some(&active), Some(lower), 105)
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(expired.text_key, "focus.antiHeal");
-        assert_eq!(expired.expires_at_sec, 107);
-
-        assert_eq!(stabilize_focus(Some(&active), None, 105), None);
-
-        let rewound = stabilize_focus(
-            Some(&active),
-            Some(cue(
-                OverlayWidget::Items,
-                FocusPriority::Other,
-                "focus.skillUp",
-                15,
-            )),
-            10,
-        )
-        .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(rewound.text_key, "focus.skillUp");
-        Ok(())
-    }
-
-    #[test]
-    fn evaluate_match_populates_focus_field() -> Result<(), CoreError> {
-        let db = fixture_db()?;
-        let mut game: InGameState = make_in_game("Ahri", 860, 500, 2, Vec::new());
-        game.objectives.push(ObjectiveTimerSnapshot {
-            name: String::from("Héraut de la Faille"),
-            seconds_until_spawn: 40,
-            status: String::from("Respawn"),
-        });
-        let query = meta_query_for_match(
-            &game,
-            GameMode::RankedSolo,
-            String::from("15.1.1"),
-            EloBracket::EmeraldPlus,
-            &db,
-        );
-        let decision = evaluate_match(
-            &game,
-            GameMode::RankedSolo,
-            &db,
-            &MetaBuildData::empty_for(&query),
-        );
-        let focus = decision.focus.ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(focus.widget, OverlayWidget::Objectives);
-        assert_eq!(focus.priority, FocusPriority::ObjectiveWindow);
-        assert_eq!(focus.text_key, "focus.objectiveSoon");
-        assert_eq!(
-            focus.args.get("objective").map(String::as_str),
-            Some("Héraut")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn focus_stabilize_distinguishes_same_vs_different_subject() -> Result<(), CoreError> {
-        let syndra = FocusCue {
-            widget: OverlayWidget::GoldDiff,
-            priority: FocusPriority::ImmediateDanger,
-            text_key: String::from("focus.enemyItemSpike"),
-            args: BTreeMap::from([
-                (String::from("champion"), String::from("Syndra")),
-                (String::from("item"), String::from("Sablier de Zhonya")),
-            ]),
-            expires_at_sec: 105,
-        };
-        let aatrox = FocusCue {
-            args: BTreeMap::from([
-                (String::from("champion"), String::from("Aatrox")),
-                (String::from("item"), String::from("Danse de la mort")),
-            ]),
-            expires_at_sec: 107,
-            ..syndra.clone()
-        };
-        let held = stabilize_focus(Some(&syndra), Some(aatrox), 102)
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(
-            held.args.get("champion").map(String::as_str),
-            Some("Syndra")
-        );
-        assert_eq!(held.expires_at_sec, 105);
-
-        let dragon_50 = FocusCue {
-            widget: OverlayWidget::Objectives,
-            priority: FocusPriority::ObjectiveWindow,
-            text_key: String::from("focus.objectiveSoon"),
-            args: BTreeMap::from([
-                (String::from("objective"), String::from("Dragon")),
-                (String::from("seconds"), String::from("50")),
-            ]),
-            expires_at_sec: 105,
-        };
-        let dragon_48 = FocusCue {
-            args: BTreeMap::from([
-                (String::from("objective"), String::from("Dragon")),
-                (String::from("seconds"), String::from("48")),
-            ]),
-            expires_at_sec: 107,
-            ..dragon_50.clone()
-        };
-        let updated = stabilize_focus(Some(&dragon_50), Some(dragon_48), 102)
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(updated.args.get("seconds").map(String::as_str), Some("48"));
-        assert_eq!(updated.expires_at_sec, 105);
-        Ok(())
-    }
-
-    #[test]
-    fn focus_skips_owned_anti_heal_and_picks_real_spike_over_ward() -> Result<(), CoreError> {
-        let mut game = make_in_game("Ahri", 900, 1275, 2, Vec::new());
-        game.at_fountain = false;
-        let mut decision = empty_decision();
-        decision.threat.healing = 0.85;
-        decision
-            .threat
-            .alerts
-            .push(String::from("Anti-heal requis"));
-        decision.skill_up = Some(SkillKey::Q);
-
-        let other = assert_focus(
-            &decision,
-            &game,
-            (OverlayWidget::Items, FocusPriority::Other, "focus.skillUp"),
-        )?;
-        assert_eq!(other.args.get("skill").map(String::as_str), Some("Q"));
-
-        decision.spike_ready = true;
-        let mut basket = sample_basket();
-        basket.items.insert(
-            0,
-            BasketItem {
-                item_id: 2055,
-                name: String::from("Balise de contrôle"),
-                cost: 75,
-                kind: PurchaseKind::ControlWard,
-                slot_delta: 1,
-                reason: String::new(),
-            },
-        );
-        decision.back_basket = Some(basket);
-        let spike = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Items,
-                FocusPriority::SpikeOrBack,
-                "focus.backSpike",
-            ),
-        )?;
-        assert_eq!(
-            spike.args.get("item").map(String::as_str),
-            Some("Chapitre perdu")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn focus_picks_mayhem_augment_or_reroll() -> Result<(), CoreError> {
-        use super::{MayhemAugmentSnapshot, MayhemStateSnapshot};
-        use crate::meta::mayhem::{MayhemAugmentEvaluation, MayhemPickAdvice};
-
-        let mut game = make_in_game("Jinx", 690, 400, 2, Vec::new());
-        game.mayhem = Some(MayhemStateSnapshot {
-            picked_augments: Vec::new(),
-            offered_augments: vec![MayhemAugmentSnapshot {
-                id: String::from("dual_wield"),
-                name: String::from("Ambidextrie"),
-                tier: String::from("Prismatique"),
-                summary: String::new(),
-            }],
-            rerolls_remaining: 1,
-            cards: Vec::new(),
-            detection_note: None,
-        });
-        let mut decision = empty_decision();
-        decision.mayhem_advice = Some(MayhemPickAdvice {
-            evaluations: vec![MayhemAugmentEvaluation {
-                id: String::from("dual_wield"),
-                name: String::from("Ambidextrie"),
-                rarity: String::from("Prismatique"),
-                tier: String::from("S"),
-                score: 9.5,
-                rank: Some(1),
-                reason: String::new(),
-            }],
+    let mut md = MatchDecision {
+        mayhem_advice: Some(MayhemPickAdvice {
+            evaluations: vec![ev],
             best_index: Some(0),
             should_reroll: false,
             reroll_indices: Vec::new(),
             reroll_reason: String::new(),
-        });
-
-        let pick = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Mayhem,
-                FocusPriority::Other,
-                "focus.mayhemPick",
-            ),
-        )?;
-        assert_eq!(
-            pick.args.get("name").map(String::as_str),
-            Some("Ambidextrie")
-        );
-
-        if let Some(advice) = decision.mayhem_advice.as_mut() {
-            advice.should_reroll = true;
-        }
-        let _ = assert_focus(
-            &decision,
-            &game,
-            (
-                OverlayWidget::Mayhem,
-                FocusPriority::Other,
-                "focus.mayhemReroll",
-            ),
-        )?;
-        Ok(())
+        }),
+        ..MatchDecision::default()
+    };
+    let pick = chk_focus(&md, &mg, W::Mayhem, P::Other, "focus.mayhemPick")?;
+    assert_eq!(focus_arg(&pick, "name"), Some("Ambidextrie"));
+    if let Some(a) = md.mayhem_advice.as_mut() {
+        a.should_reroll = true;
     }
+    let _ = chk_focus(&md, &mg, W::Mayhem, P::Other, "focus.mayhemReroll")?;
+    Ok(())
+}
+
+#[test]
+fn focus_stabilize_holds_preempts_and_tracks_subject() -> Result<(), CoreError> {
+    let act = cue(W::Items, P::SpikeOrBack, "focus.backSpike", &[], 105);
+    let low = cue(W::Items, P::ItemThreat, "focus.antiHeal", &[], 107);
+    let same = cue(W::Items, P::SpikeOrBack, "focus.buySpike", &[], 107);
+    let hi = cue(
+        W::Objectives,
+        P::ObjectiveWindow,
+        "focus.objectiveSoon",
+        &[],
+        107,
+    );
+    let rew = cue(W::Items, P::Other, "focus.skillUp", &[], 15);
+    let chk = |cand, now, ek, ee| -> Result<(), CoreError> {
+        let got = need(stabilize_focus(Some(&act), cand, now))?;
+        assert_eq!((got.text_key.as_str(), got.expires_at_sec), (ek, ee));
+        Ok(())
+    };
+    chk(Some(low.clone()), 102, "focus.backSpike", 105)?;
+    chk(Some(same), 103, "focus.backSpike", 105)?;
+    chk(None, 104, "focus.backSpike", 105)?;
+    chk(Some(hi), 102, "focus.objectiveSoon", 107)?;
+    chk(Some(low), 105, "focus.antiHeal", 107)?;
+    chk(Some(rew), 10, "focus.skillUp", 15)?;
+    assert_eq!(stabilize_focus(Some(&act), None, 105), None);
+
+    let sp = |ch, it, exp| {
+        cue(
+            W::GoldDiff,
+            P::ImmediateDanger,
+            "focus.enemyItemSpike",
+            &[("champion", ch), ("item", it)],
+            exp,
+        )
+    };
+    let held = need(stabilize_focus(
+        Some(&sp("Syndra", "Zhonya", 105)),
+        Some(sp("Aatrox", "DD", 107)),
+        102,
+    ))?;
+    assert_eq!(
+        (focus_arg(&held, "champion"), held.expires_at_sec),
+        (Some("Syndra"), 105)
+    );
+    let ob = |sec, exp| {
+        cue(
+            W::Objectives,
+            P::ObjectiveWindow,
+            "focus.objectiveSoon",
+            &[("objective", "Dragon"), ("seconds", sec)],
+            exp,
+        )
+    };
+    let upd = need(stabilize_focus(
+        Some(&ob("50", 105)),
+        Some(ob("48", 107)),
+        102,
+    ))?;
+    assert_eq!(
+        (focus_arg(&upd, "seconds"), upd.expires_at_sec),
+        (Some("48"), 105)
+    );
+    Ok(())
 }

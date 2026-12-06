@@ -55,7 +55,7 @@ use crate::meta::mayhem::{MayhemPickAdvice, evaluate_offered_augments};
 use crate::meta::types::{MetaBuildData, MetaQuery, SkillKey};
 use crate::state::{GameMode, InGameState};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchDecision {
     pub gold: TeamGoldSummary,

@@ -7,971 +7,187 @@ use crate::data::types::{
     MapMask, NormalizedStats, PatchDatabase, ScalingCurve, known_champion_primary_role,
 };
 
-struct BuiltinItem {
-    id: u32,
-    name: &'static str,
-    tier: ItemTier,
-    gold: (u32, u32),
-    maps: (bool, bool),
-    from: &'static [u32],
-    stats: &'static [(&'static str, f32)],
-}
+const ITEMS_TABLE: &str = "\
+1001|Bottes|B|300|300|*||ms=25.0
+2003|Potion de soin|C|50|50|*||
+2055|Balise de contrôle|C|75|75|R||
+1056|Anneau de Doran|S|400|400|R||ap=18.0,hp=90.0
+1055|Lame de Doran|S|450|450|R||ad=10.0,hp=80.0,ls=0.035
+1054|Bouclier de Doran|S|450|450|R||hp=110.0
+2051|Corne du gardien|S|950|950|A||hp=150.0
+1026|Baguette explosive|b|850|850|*||ap=45.0
+1027|Cristal de saphir|b|300|300|*||mana=300.0
+1028|Cristal de rubis|b|400|400|*||hp=150.0
+1031|Cotte de mailles|b|800|800|*||armor=40.0
+1033|Cape de néant|b|400|400|*||mr=20.0
+1057|Manteau de négatron|b|850|850|*|1033|mr=45.0
+1036|Épée longue|b|350|350|*||ad=10.0
+1037|Pioche|b|875|875|*||ad=25.0
+1038|BF Glaive|b|1300|1300|*||ad=40.0
+1018|Cape d'agilité|b|600|600|*||crit=0.15
+1052|Tome d'amplification|b|400|400|*||ap=20.0
+1058|Baguette trop grosse|b|1200|1200|*||ap=65.0
+2022|Particule brillante|b|250|250|*||ah=5.0
+3070|Larme de la déesse|b|400|400|*||mana=240.0
+3802|Chapitre perdu|E|250|1200|*|1052,1027,2022|ap=40.0,mana=300.0,ah=10.0
+3145|Alternateur Hextech|E|300|1100|*|1052,1052|ap=45.0
+4632|Barrière verdoyante|E|400|1600|*|1052,1052,1033|ap=40.0,mr=25.0
+2420|Protège-bras du savant|E|500|1600|*|1052,1052|ap=40.0,armor=25.0
+3155|Hexterminateur|E|200|1300|*|1036,1033,1036|ad=25.0,mr=25.0
+3133|Marteau de Caulfield|E|350|1050|*|1036,1036|ad=20.0,ah=10.0
+3044|Phage|E|350|1100|*|1028,1036|ad=15.0,hp=200.0
+3067|Gemme exaltante|E|150|800|*|1028,2022|hp=200.0,ah=10.0
+3916|Orbe de l'oubli|E|400|800|*|1052|ap=25.0
+3123|Marque du bourreau|E|450|800|*|1036|ad=15.0
+3076|Armure roncière|E|200|800|*||armor=30.0
+3140|Ceinture de mercure|E|900|1300|*|1033|mr=30.0
+3020|Chaussures de sorcier|B|800|1100|*|1001|mpen_flat=12.0,ms=45.0
+3111|Sandales de Mercure|B|950|1250|*|1001|mr=20.0,tenacity=0.30,ms=45.0
+3047|Coques en acier|B|900|1200|*|1001|armor=25.0,ms=45.0
+3006|Jambières du berzerker|B|800|1100|*|1001|as=0.25,ms=45.0
+3158|Bottes de lucidité|B|600|900|*|1001|ah=10.0,ms=45.0
+3009|Bottes de célérité|B|700|1000|*|1001|ms=55.0
+3118|Malignité|L|650|2700|*|3802,1026|ap=85.0,mana=600.0,ah=15.0
+6655|Compagnon de Luden|L|150|2850|*|3802,3145,1052|ap=100.0,mana=600.0,ah=10.0
+4645|Flamme-ombre|L|900|3200|*|1058,3145|ap=110.0,mpen_flat=15.0
+4628|Concentration lointaine|L|550|2700|*|3145,1026|ap=90.0,ah=25.0
+3157|Sablier de Zhonya|L|450|3250|*|2420,1058|ap=105.0,armor=50.0
+3102|Voile de la banshee|L|200|3000|*|4632,1058|ap=105.0,mr=40.0
+6653|Tourment de Liandry|L|950|3000|*|1026,1028|ap=70.0,hp=300.0
+3135|Bâton du vide|L|1300|3000|*|1026|ap=95.0,mpen_pct=0.40
+3165|Morellonomicon|L|800|2850|*|3916,1026,1028|ap=75.0,hp=350.0,ah=15.0
+3089|Coiffe de Rabadon|L|1200|3600|*|1058,1058|ap=130.0
+3115|Dent de Nashor|L|700|2900|*|1026|ap=80.0,as=0.50,ah=15.0
+3087|Poignard de Statikk|L|600|2700|*|1037|ad=50.0,as=0.35
+3031|Lame d'infini|L|625|3400|*|1038,1037,1018|ad=70.0,crit=0.25
+3032|Flèches sauvages de Yun Tal|L|800|3000|*|1038,1036|ad=55.0,as=0.35,crit=0.25
+3085|Ouragan de Runaan|L|850|2650|*|1018|as=0.40,crit=0.25
+3046|Danseur fantôme|L|850|2650|*|1018|as=0.60,crit=0.25
+6672|Tueur de krakens|L|700|3100|*|1037|ad=45.0,as=0.40
+3036|Salutations de Dominik|L|700|3100|*|1018,1036|ad=35.0,crit=0.25,apen=0.35
+3033|Rappel mortel|L|600|3300|*|3123,1018|ad=35.0,crit=0.25,apen=0.30
+3072|Soif-de-sang|L|625|3400|*|1038,1037|ad=80.0,ls=0.15
+3026|Ange gardien|L|1100|3200|*|1038,1031|ad=55.0,armor=45.0
+3071|Couperet noir|L|225|3000|*|3044,1037,3067|ad=40.0,hp=400.0,ah=20.0
+6610|Ciel éventré|L|750|3100|*|3133,1028|ad=40.0,hp=400.0,ah=10.0
+3156|Gueule de Malmortius|L|750|3100|*|3155,3133|ad=60.0,mr=40.0,ah=15.0
+3053|Gage de Sterak|L|800|3200|*|1037,1028|ad=45.0,hp=400.0,tenacity=0.20
+6673|Arc-bouclier immortel|L|700|3000|*|1037,1018|ad=55.0,crit=0.25
+6692|Éclipse|L|800|2900|*|3133,1037|ad=60.0,ah=15.0
+6697|Hubris|L|800|3000|*|3133|ad=60.0,leth=18.0,ah=15.0
+3084|Cœuracier|L|700|3000|*|1028|hp=900.0
+3083|Armure de Warmog|L|700|3100|*|1028|hp=1000.0
+3068|Égide solaire|L|700|2700|*|1028,1031|hp=350.0,armor=50.0
+3075|Cotte épineuse|L|700|2450|*|3076,1031|hp=150.0,armor=75.0
+3065|Visage spirituel|L|700|2700|*|3067,1057|hp=400.0,mr=50.0,ah=10.0
+3190|Médaillon de l'Iron Solari|L|600|2200|*|3067,1033|hp=200.0,armor=25.0,mr=25.0,ah=10.0
+3504|Encensoir ardent|L|600|2200|*|1052|ap=45.0,hsp=0.10
+6617|Régénérateur de pierre de lune|L|700|2200|*|3067|ap=25.0,hp=200.0,hsp=0.12";
 
-struct BuiltinChamp {
-    id: u32,
-    key: &'static str,
-    name: &'static str,
-    archetypes: &'static [ChampionArchetype],
-    damage: (f32, f32, f32),
-    scaling: (f32, f32, f32),
-    aram: (f32, f32, f32, i16),
-}
+const CHAMPS_TABLE: &str = "\
+103|Ahri|Ahri|MA|0.15,0.82,0.03|0.55,0.72,0.68|0.97,1.00,1.00,0
+134|Syndra|Syndra|M|0.10,0.88,0.02|0.55,0.78,0.76|1.00,1.00,1.00,15
+61|Orianna|Orianna|M|0.12,0.86,0.02|0.52,0.76,0.84|0.95,1.05,0.90,0
+105|Fizz|Fizz|AM|0.18,0.80,0.02|0.58,0.82,0.65|1.05,0.95,1.00,0
+517|Sylas|Sylas|MA|0.14,0.84,0.02|0.56,0.82,0.74|1.00,0.95,1.05,0
+112|Viktor|Viktor|M|0.08,0.90,0.02|0.42,0.76,0.92|0.95,1.05,1.00,0
+157|Yasuo|Yasuo|FA|0.86,0.12,0.02|0.60,0.78,0.82|1.00,1.00,1.00,0
+777|Yone|Yone|AF|0.72,0.25,0.03|0.50,0.80,0.88|1.05,0.95,1.00,0
+238|Zed|Zed|A|0.92,0.06,0.02|0.72,0.85,0.55|1.05,0.95,1.00,0
+99|Lux|Lux|MS|0.08,0.90,0.02|0.58,0.74,0.74|0.90,1.05,0.85,-10
+222|Jinx|Jinx|K|0.90,0.08,0.02|0.30,0.70,0.96|0.95,1.05,1.00,0
+145|Kaisa|Kai'Sa|K|0.68,0.30,0.02|0.42,0.76,0.90|1.00,1.00,1.00,0
+58|Renekton|Renekton|FT|0.86,0.08,0.06|0.92,0.68,0.40|1.05,0.95,1.00,0
+266|Aatrox|Aatrox|F|0.90,0.04,0.06|0.60,0.82,0.62|1.05,0.95,1.00,0
+254|Vi|Vi|F|0.90,0.06,0.04|0.62,0.76,0.58|1.05,0.95,1.00,0
+234|Viego|Viego|FA|0.88,0.08,0.04|0.55,0.78,0.82|1.05,0.95,1.00,0
+412|Thresh|Thresh|ST|0.35,0.63,0.02|0.64,0.72,0.64|1.00,1.00,1.00,0
+111|Nautilus|Nautilus|TS|0.30,0.68,0.02|0.65,0.68,0.55|0.95,1.08,1.00,0
+516|Ornn|Ornn|T|0.42,0.56,0.02|0.55,0.78,0.90|0.90,1.05,1.00,0
+16|Soraka|Soraka|SM|0.15,0.83,0.02|0.55,0.72,0.78|1.00,1.00,0.90,0
+36|DrMundo|Dr. Mundo|TF|0.65,0.32,0.03|0.45,0.70,0.85|0.95,1.05,1.00,0
+117|Lulu|Lulu|SM|0.20,0.78,0.02|0.52,0.76,0.82|1.00,1.00,1.05,0
+223|TahmKench|Tahm Kench|TS|0.35,0.62,0.03|0.60,0.70,0.68|1.00,1.00,1.00,0
+90|Malzahar|Malzahar|M|0.10,0.88,0.02|0.48,0.74,0.78|0.92,1.08,1.00,0";
 
-struct BuiltinAugment {
-    id: u32,
-    api_name: &'static str,
-    name: &'static str,
-    rarity: AugmentRarity,
-    description: &'static str,
-}
-
-const fn it(
-    meta: (u32, &'static str, ItemTier),
-    gold: (u32, u32),
-    maps: (bool, bool),
-    from: &'static [u32],
-    stats: &'static [(&'static str, f32)],
-) -> BuiltinItem {
-    BuiltinItem {
-        id: meta.0,
-        name: meta.1,
-        tier: meta.2,
-        gold,
-        maps,
-        from,
-        stats,
-    }
-}
-
-const fn ch(
-    meta: (u32, &'static str, &'static str),
-    archetypes: &'static [ChampionArchetype],
-    damage: (f32, f32, f32),
-    scaling: (f32, f32, f32),
-    aram: (f32, f32, f32, i16),
-) -> BuiltinChamp {
-    BuiltinChamp {
-        id: meta.0,
-        key: meta.1,
-        name: meta.2,
-        archetypes,
-        damage,
-        scaling,
-        aram,
-    }
-}
-
-const fn aug(
-    id: u32,
-    api_name: &'static str,
-    name: &'static str,
-    rarity: AugmentRarity,
-    description: &'static str,
-) -> BuiltinAugment {
-    BuiltinAugment {
-        id,
-        api_name,
-        name,
-        rarity,
-        description,
-    }
-}
-
-const BOTH: (bool, bool) = (true, true);
-const SR: (bool, bool) = (true, false);
-const HA: (bool, bool) = (false, true);
-
-const ITEMS: &[BuiltinItem] = &[
-    it(
-        (1001, "Bottes", ItemTier::Boots),
-        (300, 300),
-        BOTH,
-        &[],
-        &[("ms", 25.0)],
-    ),
-    it(
-        (2003, "Potion de soin", ItemTier::Consumable),
-        (50, 50),
-        BOTH,
-        &[],
-        &[],
-    ),
-    it(
-        (2055, "Balise de contrôle", ItemTier::Consumable),
-        (75, 75),
-        SR,
-        &[],
-        &[],
-    ),
-    it(
-        (1056, "Anneau de Doran", ItemTier::Starter),
-        (400, 400),
-        SR,
-        &[],
-        &[("ap", 18.0), ("hp", 90.0)],
-    ),
-    it(
-        (1055, "Lame de Doran", ItemTier::Starter),
-        (450, 450),
-        SR,
-        &[],
-        &[("ad", 10.0), ("hp", 80.0), ("ls", 0.035)],
-    ),
-    it(
-        (1054, "Bouclier de Doran", ItemTier::Starter),
-        (450, 450),
-        SR,
-        &[],
-        &[("hp", 110.0)],
-    ),
-    it(
-        (2051, "Corne du gardien", ItemTier::Starter),
-        (950, 950),
-        HA,
-        &[],
-        &[("hp", 150.0)],
-    ),
-    it(
-        (1026, "Baguette explosive", ItemTier::Basic),
-        (850, 850),
-        BOTH,
-        &[],
-        &[("ap", 45.0)],
-    ),
-    it(
-        (1027, "Cristal de saphir", ItemTier::Basic),
-        (300, 300),
-        BOTH,
-        &[],
-        &[("mana", 300.0)],
-    ),
-    it(
-        (1028, "Cristal de rubis", ItemTier::Basic),
-        (400, 400),
-        BOTH,
-        &[],
-        &[("hp", 150.0)],
-    ),
-    it(
-        (1031, "Cotte de mailles", ItemTier::Basic),
-        (800, 800),
-        BOTH,
-        &[],
-        &[("armor", 40.0)],
-    ),
-    it(
-        (1033, "Cape de néant", ItemTier::Basic),
-        (400, 400),
-        BOTH,
-        &[],
-        &[("mr", 20.0)],
-    ),
-    it(
-        (1057, "Manteau de négatron", ItemTier::Basic),
-        (850, 850),
-        BOTH,
-        &[1033],
-        &[("mr", 45.0)],
-    ),
-    it(
-        (1036, "Épée longue", ItemTier::Basic),
-        (350, 350),
-        BOTH,
-        &[],
-        &[("ad", 10.0)],
-    ),
-    it(
-        (1037, "Pioche", ItemTier::Basic),
-        (875, 875),
-        BOTH,
-        &[],
-        &[("ad", 25.0)],
-    ),
-    it(
-        (1038, "BF Glaive", ItemTier::Basic),
-        (1300, 1300),
-        BOTH,
-        &[],
-        &[("ad", 40.0)],
-    ),
-    it(
-        (1018, "Cape d'agilité", ItemTier::Basic),
-        (600, 600),
-        BOTH,
-        &[],
-        &[("crit", 0.15)],
-    ),
-    it(
-        (1052, "Tome d'amplification", ItemTier::Basic),
-        (400, 400),
-        BOTH,
-        &[],
-        &[("ap", 20.0)],
-    ),
-    it(
-        (1058, "Baguette trop grosse", ItemTier::Basic),
-        (1200, 1200),
-        BOTH,
-        &[],
-        &[("ap", 65.0)],
-    ),
-    it(
-        (2022, "Particule brillante", ItemTier::Basic),
-        (250, 250),
-        BOTH,
-        &[],
-        &[("ah", 5.0)],
-    ),
-    it(
-        (3070, "Larme de la déesse", ItemTier::Basic),
-        (400, 400),
-        BOTH,
-        &[],
-        &[("mana", 240.0)],
-    ),
-    it(
-        (3802, "Chapitre perdu", ItemTier::Epic),
-        (250, 1200),
-        BOTH,
-        &[1052, 1027, 2022],
-        &[("ap", 40.0), ("mana", 300.0), ("ah", 10.0)],
-    ),
-    it(
-        (3145, "Alternateur Hextech", ItemTier::Epic),
-        (300, 1100),
-        BOTH,
-        &[1052, 1052],
-        &[("ap", 45.0)],
-    ),
-    it(
-        (4632, "Barrière verdoyante", ItemTier::Epic),
-        (400, 1600),
-        BOTH,
-        &[1052, 1052, 1033],
-        &[("ap", 40.0), ("mr", 25.0)],
-    ),
-    it(
-        (2420, "Protège-bras du savant", ItemTier::Epic),
-        (500, 1600),
-        BOTH,
-        &[1052, 1052],
-        &[("ap", 40.0), ("armor", 25.0)],
-    ),
-    it(
-        (3155, "Hexterminateur", ItemTier::Epic),
-        (200, 1300),
-        BOTH,
-        &[1036, 1033, 1036],
-        &[("ad", 25.0), ("mr", 25.0)],
-    ),
-    it(
-        (3133, "Marteau de Caulfield", ItemTier::Epic),
-        (350, 1050),
-        BOTH,
-        &[1036, 1036],
-        &[("ad", 20.0), ("ah", 10.0)],
-    ),
-    it(
-        (3044, "Phage", ItemTier::Epic),
-        (350, 1100),
-        BOTH,
-        &[1028, 1036],
-        &[("ad", 15.0), ("hp", 200.0)],
-    ),
-    it(
-        (3067, "Gemme exaltante", ItemTier::Epic),
-        (150, 800),
-        BOTH,
-        &[1028, 2022],
-        &[("hp", 200.0), ("ah", 10.0)],
-    ),
-    it(
-        (3916, "Orbe de l'oubli", ItemTier::Epic),
-        (400, 800),
-        BOTH,
-        &[1052],
-        &[("ap", 25.0)],
-    ),
-    it(
-        (3123, "Marque du bourreau", ItemTier::Epic),
-        (450, 800),
-        BOTH,
-        &[1036],
-        &[("ad", 15.0)],
-    ),
-    it(
-        (3076, "Armure roncière", ItemTier::Epic),
-        (200, 800),
-        BOTH,
-        &[],
-        &[("armor", 30.0)],
-    ),
-    it(
-        (3140, "Ceinture de mercure", ItemTier::Epic),
-        (900, 1300),
-        BOTH,
-        &[1033],
-        &[("mr", 30.0)],
-    ),
-    it(
-        (3020, "Chaussures de sorcier", ItemTier::Boots),
-        (800, 1100),
-        BOTH,
-        &[1001],
-        &[("mpen_flat", 12.0), ("ms", 45.0)],
-    ),
-    it(
-        (3111, "Sandales de Mercure", ItemTier::Boots),
-        (950, 1250),
-        BOTH,
-        &[1001],
-        &[("mr", 20.0), ("tenacity", 0.30), ("ms", 45.0)],
-    ),
-    it(
-        (3047, "Coques en acier", ItemTier::Boots),
-        (900, 1200),
-        BOTH,
-        &[1001],
-        &[("armor", 25.0), ("ms", 45.0)],
-    ),
-    it(
-        (3006, "Jambières du berzerker", ItemTier::Boots),
-        (800, 1100),
-        BOTH,
-        &[1001],
-        &[("as", 0.25), ("ms", 45.0)],
-    ),
-    it(
-        (3158, "Bottes de lucidité", ItemTier::Boots),
-        (600, 900),
-        BOTH,
-        &[1001],
-        &[("ah", 10.0), ("ms", 45.0)],
-    ),
-    it(
-        (3009, "Bottes de célérité", ItemTier::Boots),
-        (700, 1000),
-        BOTH,
-        &[1001],
-        &[("ms", 55.0)],
-    ),
-    it(
-        (3118, "Malignité", ItemTier::Legendary),
-        (650, 2700),
-        BOTH,
-        &[3802, 1026],
-        &[("ap", 85.0), ("mana", 600.0), ("ah", 15.0)],
-    ),
-    it(
-        (6655, "Compagnon de Luden", ItemTier::Legendary),
-        (150, 2850),
-        BOTH,
-        &[3802, 3145, 1052],
-        &[("ap", 100.0), ("mana", 600.0), ("ah", 10.0)],
-    ),
-    it(
-        (4645, "Flamme-ombre", ItemTier::Legendary),
-        (900, 3200),
-        BOTH,
-        &[1058, 3145],
-        &[("ap", 110.0), ("mpen_flat", 15.0)],
-    ),
-    it(
-        (4628, "Concentration lointaine", ItemTier::Legendary),
-        (550, 2700),
-        BOTH,
-        &[3145, 1026],
-        &[("ap", 90.0), ("ah", 25.0)],
-    ),
-    it(
-        (3157, "Sablier de Zhonya", ItemTier::Legendary),
-        (450, 3250),
-        BOTH,
-        &[2420, 1058],
-        &[("ap", 105.0), ("armor", 50.0)],
-    ),
-    it(
-        (3102, "Voile de la banshee", ItemTier::Legendary),
-        (200, 3000),
-        BOTH,
-        &[4632, 1058],
-        &[("ap", 105.0), ("mr", 40.0)],
-    ),
-    it(
-        (6653, "Tourment de Liandry", ItemTier::Legendary),
-        (950, 3000),
-        BOTH,
-        &[1026, 1028],
-        &[("ap", 70.0), ("hp", 300.0)],
-    ),
-    it(
-        (3135, "Bâton du vide", ItemTier::Legendary),
-        (1300, 3000),
-        BOTH,
-        &[1026],
-        &[("ap", 95.0), ("mpen_pct", 0.40)],
-    ),
-    it(
-        (3165, "Morellonomicon", ItemTier::Legendary),
-        (800, 2850),
-        BOTH,
-        &[3916, 1026, 1028],
-        &[("ap", 75.0), ("hp", 350.0), ("ah", 15.0)],
-    ),
-    it(
-        (3089, "Coiffe de Rabadon", ItemTier::Legendary),
-        (1200, 3600),
-        BOTH,
-        &[1058, 1058],
-        &[("ap", 130.0)],
-    ),
-    it(
-        (3115, "Dent de Nashor", ItemTier::Legendary),
-        (700, 2900),
-        BOTH,
-        &[1026],
-        &[("ap", 80.0), ("as", 0.50), ("ah", 15.0)],
-    ),
-    it(
-        (3087, "Poignard de Statikk", ItemTier::Legendary),
-        (600, 2700),
-        BOTH,
-        &[1037],
-        &[("ad", 50.0), ("as", 0.35)],
-    ),
-    it(
-        (3031, "Lame d'infini", ItemTier::Legendary),
-        (625, 3400),
-        BOTH,
-        &[1038, 1037, 1018],
-        &[("ad", 70.0), ("crit", 0.25)],
-    ),
-    it(
-        (3032, "Flèches sauvages de Yun Tal", ItemTier::Legendary),
-        (800, 3000),
-        BOTH,
-        &[1038, 1036],
-        &[("ad", 55.0), ("as", 0.35), ("crit", 0.25)],
-    ),
-    it(
-        (3085, "Ouragan de Runaan", ItemTier::Legendary),
-        (850, 2650),
-        BOTH,
-        &[1018],
-        &[("as", 0.40), ("crit", 0.25)],
-    ),
-    it(
-        (3046, "Danseur fantôme", ItemTier::Legendary),
-        (850, 2650),
-        BOTH,
-        &[1018],
-        &[("as", 0.60), ("crit", 0.25)],
-    ),
-    it(
-        (6672, "Tueur de krakens", ItemTier::Legendary),
-        (700, 3100),
-        BOTH,
-        &[1037],
-        &[("ad", 45.0), ("as", 0.40)],
-    ),
-    it(
-        (3036, "Salutations de Dominik", ItemTier::Legendary),
-        (700, 3100),
-        BOTH,
-        &[1018, 1036],
-        &[("ad", 35.0), ("crit", 0.25), ("apen", 0.35)],
-    ),
-    it(
-        (3033, "Rappel mortel", ItemTier::Legendary),
-        (600, 3300),
-        BOTH,
-        &[3123, 1018],
-        &[("ad", 35.0), ("crit", 0.25), ("apen", 0.30)],
-    ),
-    it(
-        (3072, "Soif-de-sang", ItemTier::Legendary),
-        (625, 3400),
-        BOTH,
-        &[1038, 1037],
-        &[("ad", 80.0), ("ls", 0.15)],
-    ),
-    it(
-        (3026, "Ange gardien", ItemTier::Legendary),
-        (1100, 3200),
-        BOTH,
-        &[1038, 1031],
-        &[("ad", 55.0), ("armor", 45.0)],
-    ),
-    it(
-        (3071, "Couperet noir", ItemTier::Legendary),
-        (225, 3000),
-        BOTH,
-        &[3044, 1037, 3067],
-        &[("ad", 40.0), ("hp", 400.0), ("ah", 20.0)],
-    ),
-    it(
-        (6610, "Ciel éventré", ItemTier::Legendary),
-        (750, 3100),
-        BOTH,
-        &[3133, 1028],
-        &[("ad", 40.0), ("hp", 400.0), ("ah", 10.0)],
-    ),
-    it(
-        (3156, "Gueule de Malmortius", ItemTier::Legendary),
-        (750, 3100),
-        BOTH,
-        &[3155, 3133],
-        &[("ad", 60.0), ("mr", 40.0), ("ah", 15.0)],
-    ),
-    it(
-        (3053, "Gage de Sterak", ItemTier::Legendary),
-        (800, 3200),
-        BOTH,
-        &[1037, 1028],
-        &[("ad", 45.0), ("hp", 400.0), ("tenacity", 0.20)],
-    ),
-    it(
-        (6673, "Arc-bouclier immortel", ItemTier::Legendary),
-        (700, 3000),
-        BOTH,
-        &[1037, 1018],
-        &[("ad", 55.0), ("crit", 0.25)],
-    ),
-    it(
-        (6692, "Éclipse", ItemTier::Legendary),
-        (800, 2900),
-        BOTH,
-        &[3133, 1037],
-        &[("ad", 60.0), ("ah", 15.0)],
-    ),
-    it(
-        (6697, "Hubris", ItemTier::Legendary),
-        (800, 3000),
-        BOTH,
-        &[3133],
-        &[("ad", 60.0), ("leth", 18.0), ("ah", 15.0)],
-    ),
-    it(
-        (3084, "Cœuracier", ItemTier::Legendary),
-        (700, 3000),
-        BOTH,
-        &[1028],
-        &[("hp", 900.0)],
-    ),
-    it(
-        (3083, "Armure de Warmog", ItemTier::Legendary),
-        (700, 3100),
-        BOTH,
-        &[1028],
-        &[("hp", 1000.0)],
-    ),
-    it(
-        (3068, "Égide solaire", ItemTier::Legendary),
-        (700, 2700),
-        BOTH,
-        &[1028, 1031],
-        &[("hp", 350.0), ("armor", 50.0)],
-    ),
-    it(
-        (3075, "Cotte épineuse", ItemTier::Legendary),
-        (700, 2450),
-        BOTH,
-        &[3076, 1031],
-        &[("hp", 150.0), ("armor", 75.0)],
-    ),
-    it(
-        (3065, "Visage spirituel", ItemTier::Legendary),
-        (700, 2700),
-        BOTH,
-        &[3067, 1057],
-        &[("hp", 400.0), ("mr", 50.0), ("ah", 10.0)],
-    ),
-    it(
-        (3190, "Médaillon de l'Iron Solari", ItemTier::Legendary),
-        (600, 2200),
-        BOTH,
-        &[3067, 1033],
-        &[("hp", 200.0), ("armor", 25.0), ("mr", 25.0), ("ah", 10.0)],
-    ),
-    it(
-        (3504, "Encensoir ardent", ItemTier::Legendary),
-        (600, 2200),
-        BOTH,
-        &[1052],
-        &[("ap", 45.0), ("hsp", 0.10)],
-    ),
-    it(
-        (6617, "Régénérateur de pierre de lune", ItemTier::Legendary),
-        (700, 2200),
-        BOTH,
-        &[3067],
-        &[("ap", 25.0), ("hp", 200.0), ("hsp", 0.12)],
-    ),
-];
-
-const CHAMPS: &[BuiltinChamp] = &[
-    ch(
-        (103, "Ahri", "Ahri"),
-        &[ChampionArchetype::Mage, ChampionArchetype::Assassin],
-        (0.15, 0.82, 0.03),
-        (0.55, 0.72, 0.68),
-        (0.97, 1.00, 1.00, 0),
-    ),
-    ch(
-        (134, "Syndra", "Syndra"),
-        &[ChampionArchetype::Mage],
-        (0.10, 0.88, 0.02),
-        (0.55, 0.78, 0.76),
-        (1.00, 1.00, 1.00, 15),
-    ),
-    ch(
-        (61, "Orianna", "Orianna"),
-        &[ChampionArchetype::Mage],
-        (0.12, 0.86, 0.02),
-        (0.52, 0.76, 0.84),
-        (0.95, 1.05, 0.90, 0),
-    ),
-    ch(
-        (105, "Fizz", "Fizz"),
-        &[ChampionArchetype::Assassin, ChampionArchetype::Mage],
-        (0.18, 0.80, 0.02),
-        (0.58, 0.82, 0.65),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (517, "Sylas", "Sylas"),
-        &[ChampionArchetype::Mage, ChampionArchetype::Assassin],
-        (0.14, 0.84, 0.02),
-        (0.56, 0.82, 0.74),
-        (1.00, 0.95, 1.05, 0),
-    ),
-    ch(
-        (112, "Viktor", "Viktor"),
-        &[ChampionArchetype::Mage],
-        (0.08, 0.90, 0.02),
-        (0.42, 0.76, 0.92),
-        (0.95, 1.05, 1.00, 0),
-    ),
-    ch(
-        (157, "Yasuo", "Yasuo"),
-        &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
-        (0.86, 0.12, 0.02),
-        (0.60, 0.78, 0.82),
-        (1.00, 1.00, 1.00, 0),
-    ),
-    ch(
-        (777, "Yone", "Yone"),
-        &[ChampionArchetype::Assassin, ChampionArchetype::Fighter],
-        (0.72, 0.25, 0.03),
-        (0.50, 0.80, 0.88),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (238, "Zed", "Zed"),
-        &[ChampionArchetype::Assassin],
-        (0.92, 0.06, 0.02),
-        (0.72, 0.85, 0.55),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (99, "Lux", "Lux"),
-        &[ChampionArchetype::Mage, ChampionArchetype::Support],
-        (0.08, 0.90, 0.02),
-        (0.58, 0.74, 0.74),
-        (0.90, 1.05, 0.85, -10),
-    ),
-    ch(
-        (222, "Jinx", "Jinx"),
-        &[ChampionArchetype::Marksman],
-        (0.90, 0.08, 0.02),
-        (0.30, 0.70, 0.96),
-        (0.95, 1.05, 1.00, 0),
-    ),
-    ch(
-        (145, "Kaisa", "Kai'Sa"),
-        &[ChampionArchetype::Marksman],
-        (0.68, 0.30, 0.02),
-        (0.42, 0.76, 0.90),
-        (1.00, 1.00, 1.00, 0),
-    ),
-    ch(
-        (58, "Renekton", "Renekton"),
-        &[ChampionArchetype::Fighter, ChampionArchetype::Tank],
-        (0.86, 0.08, 0.06),
-        (0.92, 0.68, 0.40),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (266, "Aatrox", "Aatrox"),
-        &[ChampionArchetype::Fighter],
-        (0.90, 0.04, 0.06),
-        (0.60, 0.82, 0.62),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (254, "Vi", "Vi"),
-        &[ChampionArchetype::Fighter],
-        (0.90, 0.06, 0.04),
-        (0.62, 0.76, 0.58),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (234, "Viego", "Viego"),
-        &[ChampionArchetype::Fighter, ChampionArchetype::Assassin],
-        (0.88, 0.08, 0.04),
-        (0.55, 0.78, 0.82),
-        (1.05, 0.95, 1.00, 0),
-    ),
-    ch(
-        (412, "Thresh", "Thresh"),
-        &[ChampionArchetype::Support, ChampionArchetype::Tank],
-        (0.35, 0.63, 0.02),
-        (0.64, 0.72, 0.64),
-        (1.00, 1.00, 1.00, 0),
-    ),
-    ch(
-        (111, "Nautilus", "Nautilus"),
-        &[ChampionArchetype::Tank, ChampionArchetype::Support],
-        (0.30, 0.68, 0.02),
-        (0.65, 0.68, 0.55),
-        (0.95, 1.08, 1.00, 0),
-    ),
-    ch(
-        (516, "Ornn", "Ornn"),
-        &[ChampionArchetype::Tank],
-        (0.42, 0.56, 0.02),
-        (0.55, 0.78, 0.90),
-        (0.90, 1.05, 1.00, 0),
-    ),
-    ch(
-        (16, "Soraka", "Soraka"),
-        &[ChampionArchetype::Support, ChampionArchetype::Mage],
-        (0.15, 0.83, 0.02),
-        (0.55, 0.72, 0.78),
-        (1.00, 1.00, 0.90, 0),
-    ),
-    ch(
-        (36, "DrMundo", "Dr. Mundo"),
-        &[ChampionArchetype::Tank, ChampionArchetype::Fighter],
-        (0.65, 0.32, 0.03),
-        (0.45, 0.70, 0.85),
-        (0.95, 1.05, 1.00, 0),
-    ),
-    ch(
-        (117, "Lulu", "Lulu"),
-        &[ChampionArchetype::Support, ChampionArchetype::Mage],
-        (0.20, 0.78, 0.02),
-        (0.52, 0.76, 0.82),
-        (1.00, 1.00, 1.05, 0),
-    ),
-    ch(
-        (223, "TahmKench", "Tahm Kench"),
-        &[ChampionArchetype::Tank, ChampionArchetype::Support],
-        (0.35, 0.62, 0.03),
-        (0.60, 0.70, 0.68),
-        (1.00, 1.00, 1.00, 0),
-    ),
-    ch(
-        (90, "Malzahar", "Malzahar"),
-        &[ChampionArchetype::Mage],
-        (0.10, 0.88, 0.02),
-        (0.48, 0.74, 0.78),
-        (0.92, 1.08, 1.00, 0),
-    ),
-];
-
-const AUGMENTS: &[BuiltinAugment] = &[
-    aug(
-        1001,
-        "tap_dancer",
-        "Danseur de claquettes",
-        AugmentRarity::Prismatic,
-        "Vos attaques octroient vitesse de déplacement et vitesse d'attaque cumulables.",
-    ),
-    aug(
-        1002,
-        "scoped_weapons",
-        "Armes à lunette",
-        AugmentRarity::Gold,
-        "+75 portée d'attaque à distance et tempo carry.",
-    ),
-    aug(
-        1003,
-        "dual_wield",
-        "Ambidextrie",
-        AugmentRarity::Prismatic,
-        "Double attaque à l'impact avec vitesse d'attaque accrue.",
-    ),
-    aug(
-        1004,
-        "celestial_body",
-        "Corps céleste",
-        AugmentRarity::Gold,
-        "+1 000 PV max, mais -10 % dégâts infligés.",
-    ),
-    aug(
-        1005,
-        "symphony_of_war",
-        "Symphonie de la guerre",
-        AugmentRarity::Prismatic,
-        "Tempo mortel et Conquérant actifs simultanément sur vos attaques.",
-    ),
-    aug(
-        1006,
-        "vulnerability",
-        "Vulnérabilité",
-        AugmentRarity::Gold,
-        "Vos objets et dégâts sur la durée peuvent infliger des coups critiques.",
-    ),
-    aug(
-        1007,
-        "deft",
-        "Agile",
-        AugmentRarity::Silver,
-        "+60 % vitesse d'attaque bonus.",
-    ),
-    aug(
-        1008,
-        "jeweled_gauntlet",
-        "Gantelet précieux",
-        AugmentRarity::Prismatic,
-        "Vos compétences peuvent infliger des coups critiques avec la puissance.",
-    ),
-    aug(
-        1009,
-        "lightning_strikes",
-        "Frappes éclair",
-        AugmentRarity::Gold,
-        "Vitesse d'attaque bonus convertie en dégâts magiques à l'impact.",
-    ),
-    aug(
-        1010,
-        "witchful_thinking",
-        "Pensée magique",
-        AugmentRarity::Silver,
-        "+70 puissance.",
-    ),
-    aug(
-        1011,
-        "eureka",
-        "Eurêka",
-        AugmentRarity::Prismatic,
-        "Convertit votre puissance en accélération de compétence.",
-    ),
-    aug(
-        1012,
-        "adapt",
-        "Adaptation",
-        AugmentRarity::Silver,
-        "Convertit les dégâts d'attaque bonus en puissance.",
-    ),
-    aug(
-        1013,
-        "goliath",
-        "Goliath",
-        AugmentRarity::Prismatic,
-        "+35 % PV max et taille augmentée, plus dégâts adaptatifs.",
-    ),
-    aug(
-        1014,
-        "typhoon",
-        "Typhon",
-        AugmentRarity::Silver,
-        "Vos attaques lancent un projectile supplémentaire à l'impact.",
-    ),
-    aug(
-        1015,
-        "marksmage",
-        "Tireur mage",
-        AugmentRarity::Gold,
-        "Vos attaques infligent des dégâts magiques bonus basés sur votre puissance.",
-    ),
-    aug(
-        1016,
-        "first_aid_kit",
-        "Trousse de secours",
-        AugmentRarity::Silver,
-        "+25 % puissance des soins et boucliers sur un allié.",
-    ),
-    aug(
-        1017,
-        "infernal_conduit",
-        "Conduit infernal",
-        AugmentRarity::Prismatic,
-        "Vos compétences appliquent une brûlure cumulable qui réduit vos délais.",
-    ),
-    aug(
-        1018,
-        "scopiest_weapons",
-        "Armes à lunette ultime",
-        AugmentRarity::Prismatic,
-        "+150 portée d'attaque à distance pour dominer les teamfights.",
-    ),
-];
+const AUGMENTS_TABLE: &str = "\
+1001|tap_dancer|Danseur de claquettes|P|Vos attaques octroient vitesse de déplacement et vitesse d'attaque cumulables.
+1002|scoped_weapons|Armes à lunette|G|+75 portée d'attaque à distance et tempo carry.
+1003|dual_wield|Ambidextrie|P|Double attaque à l'impact avec vitesse d'attaque accrue.
+1004|celestial_body|Corps céleste|G|+1 000 PV max, mais -10 % dégâts infligés.
+1005|symphony_of_war|Symphonie de la guerre|P|Tempo mortel et Conquérant actifs simultanément sur vos attaques.
+1006|vulnerability|Vulnérabilité|G|Vos objets et dégâts sur la durée peuvent infliger des coups critiques.
+1007|deft|Agile|S|+60 % vitesse d'attaque bonus.
+1008|jeweled_gauntlet|Gantelet précieux|P|Vos compétences peuvent infliger des coups critiques avec la puissance.
+1009|lightning_strikes|Frappes éclair|G|Vitesse d'attaque bonus convertie en dégâts magiques à l'impact.
+1010|witchful_thinking|Pensée magique|S|+70 puissance.
+1011|eureka|Eurêka|P|Convertit votre puissance en accélération de compétence.
+1012|adapt|Adaptation|S|Convertit les dégâts d'attaque bonus en puissance.
+1013|goliath|Goliath|P|+35 % PV max et taille augmentée, plus dégâts adaptatifs.
+1014|typhoon|Typhon|S|Vos attaques lancent un projectile supplémentaire à l'impact.
+1015|marksmage|Tireur mage|G|Vos attaques infligent des dégâts magiques bonus basés sur votre puissance.
+1016|first_aid_kit|Trousse de secours|S|+25 % puissance des soins et boucliers sur un allié.
+1017|infernal_conduit|Conduit infernal|P|Vos compétences appliquent une brûlure cumulable qui réduit vos délais.
+1018|scopiest_weapons|Armes à lunette ultime|P|+150 portée d'attaque à distance pour dominer les teamfights.";
 
 #[must_use]
 pub fn builtin_fallback_db() -> PatchDatabase {
     let sem = ItemSemantics::embedded().unwrap_or_default();
-    let items: BTreeMap<u32, ItemEntry> = ITEMS
-        .iter()
-        .map(|spec| (spec.id, build_item(spec, &sem)))
-        .collect();
-    let champions: BTreeMap<u32, ChampionProfile> = CHAMPS
-        .iter()
-        .map(|spec| (spec.id, build_champion(spec)))
-        .collect();
-    let augments: BTreeMap<u32, AugmentEntry> = AUGMENTS
-        .iter()
-        .map(|spec| {
-            (
-                spec.id,
-                AugmentEntry {
-                    id: spec.id,
-                    api_name: String::from(spec.api_name),
-                    name: String::from(spec.name),
-                    rarity: spec.rarity,
-                    description: String::from(spec.description),
-                    tags: Vec::new(),
-                    is_aram_mayhem: true,
-                    icon: format!(
-                        "assets/ux/cherry/augments/icons/{}_small.png",
-                        spec.api_name.replace('_', "")
-                    ),
-                },
-            )
-        })
-        .collect();
-
     PatchDatabase {
         patch: String::from("offline"),
         locale: String::from("fr_FR"),
         complete: false,
-        items,
-        champions,
-        augments,
+        items: parse_compact_items(ITEMS_TABLE, &sem),
+        champions: parse_compact_champs(CHAMPS_TABLE),
+        augments: parse_compact_augments(AUGMENTS_TABLE),
     }
 }
 
-fn build_item(spec: &BuiltinItem, sem: &ItemSemantics) -> ItemEntry {
-    let stats = parse_stats(spec.stats);
-    let mut tags = sem.tags_for(spec.id);
+#[must_use]
+pub fn parse_compact_items(table: &str, sem: &ItemSemantics) -> BTreeMap<u32, ItemEntry> {
+    table
+        .lines()
+        .filter_map(|line| parse_item_row(line, sem).map(|entry| (entry.id, entry)))
+        .collect()
+}
+
+#[must_use]
+pub(crate) fn parse_compact_champs(table: &str) -> BTreeMap<u32, ChampionProfile> {
+    table
+        .lines()
+        .filter_map(|line| parse_champ_row(line).map(|profile| (profile.id, profile)))
+        .collect()
+}
+
+fn parse_item_row(line: &str, sem: &ItemSemantics) -> Option<ItemEntry> {
+    let mut parts = line.split('|');
+    let id: u32 = parts.next()?.parse().ok()?;
+    let name = parts.next()?;
+    let tier = match parts.next()? {
+        "B" => ItemTier::Boots,
+        "C" => ItemTier::Consumable,
+        "S" => ItemTier::Starter,
+        "b" => ItemTier::Basic,
+        "E" => ItemTier::Epic,
+        _ => ItemTier::Legendary,
+    };
+    let base: u32 = parts.next()?.parse().ok()?;
+    let total: u32 = parts.next()?.parse().ok()?;
+    let maps = match parts.next()? {
+        "R" => (true, false),
+        "A" => (false, true),
+        _ => (true, true),
+    };
+    let from = parse_u32_csv(parts.next()?);
+    let stats = parse_stats_csv(parts.next()?);
+    let mut tags = sem.tags_for(id);
     if stats.armor_pen_pct >= 0.15 && !tags.contains(&FunctionalTag::AntiArmor) {
         tags.push(FunctionalTag::AntiArmor);
     }
     if stats.magic_pen_pct >= 0.15 && !tags.contains(&FunctionalTag::AntiMr) {
         tags.push(FunctionalTag::AntiMr);
     }
-    let spike = sem.spike_score_for(spec.id).unwrap_or(match spec.tier {
+    let spike = sem.spike_score_for(id).unwrap_or(match tier {
         ItemTier::Legendary => 1.0,
         ItemTier::Boots => 0.70,
         ItemTier::Epic => 0.60,
@@ -979,64 +195,143 @@ fn build_item(spec: &BuiltinItem, sem: &ItemSemantics) -> ItemEntry {
         ItemTier::Basic => 0.35,
         ItemTier::Consumable => 0.25,
     });
-    ItemEntry {
-        id: spec.id,
-        name: String::from(spec.name),
-        tier: spec.tier,
+    Some(ItemEntry {
+        id,
+        name: String::from(name),
+        tier,
         gold: ItemGold {
-            base: spec.gold.0,
-            total: spec.gold.1,
-            sell: spec.gold.1.saturating_mul(70) / 100,
+            base,
+            total,
+            sell: total.saturating_mul(70) / 100,
             purchasable: true,
         },
         maps: MapMask {
-            summoners_rift: spec.maps.0,
-            howling_abyss: spec.maps.1,
+            summoners_rift: maps.0,
+            howling_abyss: maps.1,
         },
-        from: spec.from.to_vec(),
+        from,
         into: Vec::new(),
         stats,
-        exclusivity: sem.exclusivity_for(spec.id),
+        exclusivity: sem.exclusivity_for(id),
         tags,
         passive_summary: sem
-            .passive_override_for(spec.id)
+            .passive_override_for(id)
             .map_or_else(String::new, str::to_owned),
         component_spike_score: spike,
         sheet: ItemSheet::default(),
-    }
+    })
 }
 
-fn build_champion(spec: &BuiltinChamp) -> ChampionProfile {
-    ChampionProfile {
-        id: spec.id,
-        key: String::from(spec.key),
-        name: String::from(spec.name),
-        archetypes: spec.archetypes.to_vec(),
-        primary_role: known_champion_primary_role(spec.key),
+fn parse_champ_row(line: &str) -> Option<ChampionProfile> {
+    let mut parts = line.split('|');
+    let id: u32 = parts.next()?.parse().ok()?;
+    let key = parts.next()?;
+    let name = parts.next()?;
+    let archetypes: Vec<ChampionArchetype> = parts
+        .next()?
+        .chars()
+        .filter_map(|c| match c {
+            'M' => Some(ChampionArchetype::Mage),
+            'K' => Some(ChampionArchetype::Marksman),
+            'F' => Some(ChampionArchetype::Fighter),
+            'A' => Some(ChampionArchetype::Assassin),
+            'T' => Some(ChampionArchetype::Tank),
+            'S' => Some(ChampionArchetype::Support),
+            _ => None,
+        })
+        .collect();
+    let dmg = parse_f32_triple(parts.next()?)?;
+    let scl = parse_f32_triple(parts.next()?)?;
+    let mut aram = parts.next()?.split(',');
+    let aram_modifiers = AramBalanceModifiers {
+        dmg_dealt: aram.next()?.parse().ok()?,
+        dmg_taken: aram.next()?.parse().ok()?,
+        shielding: aram.next()?.parse().ok()?,
+        ability_haste: aram.next()?.parse().ok()?,
+        ..AramBalanceModifiers::default()
+    };
+    Some(ChampionProfile {
+        id,
+        key: String::from(key),
+        name: String::from(name),
+        archetypes,
+        primary_role: known_champion_primary_role(key),
         damage_profile: DamageProfile {
-            physical: spec.damage.0,
-            magic: spec.damage.1,
-            true_dmg: spec.damage.2,
+            physical: dmg.0,
+            magic: dmg.1,
+            true_dmg: dmg.2,
         },
         scaling: ScalingCurve {
-            early: spec.scaling.0,
-            mid: spec.scaling.1,
-            late: spec.scaling.2,
+            early: scl.0,
+            mid: scl.1,
+            late: scl.2,
         },
-        aram_modifiers: AramBalanceModifiers {
-            dmg_dealt: spec.aram.0,
-            dmg_taken: spec.aram.1,
-            shielding: spec.aram.2,
-            ability_haste: spec.aram.3,
-            ..AramBalanceModifiers::default()
-        },
+        aram_modifiers,
         base_stats: ChampionBaseStats::default(),
-    }
+    })
 }
 
-fn parse_stats(entries: &[(&str, f32)]) -> NormalizedStats {
+fn parse_compact_augments(table: &str) -> BTreeMap<u32, AugmentEntry> {
+    table
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('|');
+            let id: u32 = parts.next()?.parse().ok()?;
+            let api_name = parts.next()?;
+            let name = parts.next()?;
+            let rarity = match parts.next()? {
+                "S" => AugmentRarity::Silver,
+                "G" => AugmentRarity::Gold,
+                _ => AugmentRarity::Prismatic,
+            };
+            let description = parts.next()?;
+            Some((
+                id,
+                AugmentEntry {
+                    id,
+                    api_name: String::from(api_name),
+                    name: String::from(name),
+                    rarity,
+                    description: String::from(description),
+                    tags: Vec::new(),
+                    is_aram_mayhem: true,
+                    icon: format!(
+                        "assets/ux/cherry/augments/icons/{}_small.png",
+                        api_name.replace('_', "")
+                    ),
+                },
+            ))
+        })
+        .collect()
+}
+
+fn parse_u32_csv(raw: &str) -> Vec<u32> {
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    raw.split(',')
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+fn parse_f32_triple(raw: &str) -> Option<(f32, f32, f32)> {
+    let mut it = raw.split(',');
+    Some((
+        it.next()?.parse().ok()?,
+        it.next()?.parse().ok()?,
+        it.next()?.parse().ok()?,
+    ))
+}
+
+fn parse_stats_csv(raw: &str) -> NormalizedStats {
     let mut s = NormalizedStats::default();
-    for &(key, val) in entries {
+    for pair in raw.split(',').filter(|p| !p.is_empty()) {
+        let Some((key, val_str)) = pair.split_once('=') else {
+            continue;
+        };
+        let Ok(val) = val_str.parse::<f32>() else {
+            continue;
+        };
         match key {
             "ad" => s.ad = val,
             "ap" => s.ap = val,

@@ -279,91 +279,40 @@ mod tests {
     use crate::state::GameMode;
 
     #[test]
-    fn eog_block_yields_stats_with_float_values() -> Result<(), CoreError> {
-        let body = r#"{"gameId": 7312345678, "gameLength": 1710, "gameMode": "CLASSIC",
-            "gameType": "MATCHED_GAME", "queueType": "RANKED_SOLO_5x5",
-            "gameEndedInEarlySurrender": false,
-            "localPlayer": {"championId": 103, "stats": {"CHAMPIONS_KILLED": 7.0, "NUM_DEATHS": 2,
-                "ASSISTS": 11, "MINIONS_KILLED": 180, "NEUTRAL_MINIONS_KILLED": 12, "WIN": 1, "LOSE": 0}},
-            "teams": [{"isPlayerTeam": false, "isWinningTeam": false},
-                {"isPlayerTeam": true, "isWinningTeam": true}]}"#;
-        let stats = serde_json::from_str::<EogWire>(body)?.into_stats();
-        let stats = stats.ok_or_else(|| CoreError::LcuUnavailable {
-            reason: String::from("eog"),
-        })?;
-        assert_eq!(stats.game_id, 7_312_345_678);
-        assert_eq!(stats.champion_id, 103);
-        assert_eq!(stats.duration_sec, 1710);
-        assert_eq!(stats.outcome, MatchOutcome::Win);
-        assert_eq!((stats.kills, stats.deaths, stats.assists), (7, 2, 11));
-        assert_eq!(stats.creep_score, 192);
-        assert!(stats.counts);
-        assert_eq!(stats.scoreboard.len(), 0);
-        Ok(())
-    }
-
-    #[test]
-    fn eog_scoreboard_lists_both_teams_and_marks_the_local_player() -> Result<(), CoreError> {
-        let body = r#"{"gameId": 5, "localPlayer": {"championId": 103, "puuid": "me"},
-            "teams": [
-              {"isPlayerTeam": false, "players": [{"championId": 238, "championName": "Zed",
-                "riotIdGameName": "Rival", "items": [3142, 0, 6692],
-                "stats": {"CHAMPIONS_KILLED": 4, "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS": 18000.0}}]},
-              {"isPlayerTeam": true, "players": [
-                {"championId": 103, "championName": "Ahri", "puuid": "other", "summonerName": "Ami"},
-                {"championId": 103, "championName": "Ahri", "puuid": "me", "riotIdGameName": "Moi",
-                 "stats": {"MINIONS_KILLED": 150, "NEUTRAL_MINIONS_KILLED": 8, "VISION_SCORE": 21}}]}]}"#;
-        let board = serde_json::from_str::<EogWire>(body)?
-            .into_stats()
-            .map_or_default(|s| s.scoreboard);
-        assert_eq!(board.len(), 3);
+    fn eog_wire_parses_stats_and_filters_non_counted_games() -> Result<(), CoreError> {
+        let s = serde_json::from_str::<EogWire>(r#"{"gameId":7312345678,"gameLength":1710,"gameMode":"CLASSIC","gameType":"MATCHED_GAME","queueType":"RANKED_SOLO_5x5","gameEndedInEarlySurrender":false,"localPlayer":{"championId":103,"stats":{"CHAMPIONS_KILLED":7.0,"NUM_DEATHS":2,"ASSISTS":11,"MINIONS_KILLED":180,"NEUTRAL_MINIONS_KILLED":12,"WIN":1,"LOSE":0}},"teams":[{"isPlayerTeam":false,"isWinningTeam":false},{"isPlayerTeam":true,"isWinningTeam":true}]}"#)?
+            .into_stats().ok_or(CoreError::OfflineCacheUnavailable)?;
         assert_eq!(
-            (board[0].ally, board[0].kills, board[0].items.clone()),
-            (false, 4, vec![3142, 6692])
+            (s.game_id, s.champion_id, s.duration_sec, s.outcome),
+            (7_312_345_678, 103, 1710, MatchOutcome::Win)
         );
-        assert_eq!(board[0].damage_to_champions, 18_000);
-        assert_eq!((board[1].name.as_str(), board[1].local), ("Ami", false));
-        let me = &board[2];
-        assert_eq!((me.name.as_str(), me.local, me.ally), ("Moi", true, true));
-        assert_eq!((me.creep_score, me.vision_score), (158, 21));
-        Ok(())
-    }
-
-    #[test]
-    fn eog_tolerates_nulls_and_finds_me_by_champion_when_puuid_misses() -> Result<(), CoreError> {
-        let body = r#"{"gameId": 6, "localPlayer": {"championId": 103, "puuid": "me", "items": null},
-            "teams": [{"isPlayerTeam": true, "players": [
-                {"championId": 64, "puuid": null, "summonerName": null, "items": null},
-                {"championId": 103, "puuid": "anonymized", "riotIdGameName": "Moi"}]}]}"#;
-        let board = serde_json::from_str::<EogWire>(body)?
-            .into_stats()
-            .map_or_default(|s| s.scoreboard);
-        assert_eq!(board.len(), 2);
-        assert!(!board[0].local);
-        assert_eq!((board[1].name.as_str(), board[1].local), ("Moi", true));
-        Ok(())
-    }
-
-    #[test]
-    fn eog_of_custom_and_bot_games_does_not_count() -> Result<(), CoreError> {
-        for (game_type, queue) in [("CUSTOM_GAME", "NORMAL"), ("MATCHED_GAME", "BOT_5x5")] {
-            let body = format!(
-                r#"{{"gameId": 9, "gameMode": "CLASSIC", "gameType": "{game_type}", "queueType": "{queue}"}}"#
+        assert_eq!(
+            (
+                s.kills,
+                s.deaths,
+                s.assists,
+                s.creep_score,
+                s.counts,
+                s.scoreboard.len()
+            ),
+            (7, 2, 11, 192, true, 0)
+        );
+        for (gt, q) in [("CUSTOM_GAME", "NORMAL"), ("MATCHED_GAME", "BOT_5x5")] {
+            let raw = format!(
+                r#"{{"gameId":9,"gameMode":"CLASSIC","gameType":"{gt}","queueType":"{q}"}}"#
             );
-            let stats = serde_json::from_str::<EogWire>(&body)?.into_stats();
-            assert!(stats.is_some_and(|s| !s.counts));
+            assert!(
+                serde_json::from_str::<EogWire>(&raw)?
+                    .into_stats()
+                    .is_some_and(|x| !x.counts)
+            );
         }
-        Ok(())
-    }
-
-    #[test]
-    fn eog_early_surrender_does_not_count_and_falls_back_on_stats() -> Result<(), CoreError> {
-        let body = r#"{"gameId": 9, "gameLength": 200, "gameMode": "CLASSIC",
-            "gameType": "MATCHED_GAME", "gameEndedInEarlySurrender": true,
-            "localPlayer": {"championId": 1, "stats": {"LOSE": 1}}}"#;
-        let stats = serde_json::from_str::<EogWire>(body)?.into_stats();
-        assert!(stats.as_ref().is_some_and(|s| !s.counts));
-        assert_eq!(stats.map(|s| s.outcome), Some(MatchOutcome::Loss));
+        let early = serde_json::from_str::<EogWire>(r#"{"gameId":9,"gameLength":200,"gameMode":"CLASSIC","gameType":"MATCHED_GAME","gameEndedInEarlySurrender":true,"localPlayer":{"championId":1,"stats":{"LOSE":1}}}"#)?.into_stats();
+        assert!(
+            early
+                .as_ref()
+                .is_some_and(|x| !x.counts && x.outcome == MatchOutcome::Loss)
+        );
         assert!(
             serde_json::from_str::<EogWire>("{}")?
                 .into_stats()
@@ -373,30 +322,60 @@ mod tests {
     }
 
     #[test]
+    fn eog_scoreboard_marks_local_player_and_tolerates_nulls() -> Result<(), CoreError> {
+        let b1 = serde_json::from_str::<EogWire>(r#"{"gameId":5,"localPlayer":{"championId":103,"puuid":"me"},"teams":[{"isPlayerTeam":false,"players":[{"championId":238,"championName":"Zed","riotIdGameName":"Rival","items":[3142,0,6692],"stats":{"CHAMPIONS_KILLED":4,"TOTAL_DAMAGE_DEALT_TO_CHAMPIONS":18000.0}}]},{"isPlayerTeam":true,"players":[{"championId":103,"championName":"Ahri","puuid":"other","summonerName":"Ami"},{"championId":103,"championName":"Ahri","puuid":"me","riotIdGameName":"Moi","stats":{"MINIONS_KILLED":150,"NEUTRAL_MINIONS_KILLED":8,"VISION_SCORE":21}}]}]}"#)?
+            .into_stats().map_or_default(|x| x.scoreboard);
+        assert_eq!(
+            (
+                b1.len(),
+                b1[0].ally,
+                b1[0].kills,
+                b1[0].damage_to_champions,
+                b1[0].items.as_slice()
+            ),
+            (3, false, 4, 18_000, &[3142, 6692][..])
+        );
+        assert_eq!(
+            (
+                b1[1].name.as_str(),
+                b1[1].local,
+                b1[2].name.as_str(),
+                b1[2].local
+            ),
+            ("Ami", false, "Moi", true)
+        );
+        assert_eq!(
+            (b1[2].ally, b1[2].creep_score, b1[2].vision_score),
+            (true, 158, 21)
+        );
+
+        let b2 = serde_json::from_str::<EogWire>(r#"{"gameId":6,"localPlayer":{"championId":103,"puuid":"me","items":null},"teams":[{"isPlayerTeam":true,"players":[{"championId":64,"puuid":null,"summonerName":null,"items":null},{"championId":103,"puuid":"anonymized","riotIdGameName":"Moi"}]}]}"#)?
+            .into_stats().map_or_default(|x| x.scoreboard);
+        assert_eq!(
+            (b2.len(), b2[0].local, b2[1].name.as_str(), b2[1].local),
+            (2, false, "Moi", true)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn history_maps_roles_modes_and_skips_short_or_unknown_games() -> Result<(), CoreError> {
-        let body = r#"{"games": {"games": [
-            {"gameId": 1, "queueId": 420, "gameCreation": 1700000000000, "gameDuration": 1800,
-             "participants": [{"championId": 64, "spell1Id": 4, "spell2Id": 11,
-                "stats": {"win": true}, "timeline": {"lane": "NONE", "role": "NONE"}}]},
-            {"gameId": 2, "queueId": 420, "gameCreation": 1700000100000, "gameDuration": 1500,
-             "participants": [{"championId": 22, "spell1Id": 4, "spell2Id": 7,
-                "stats": {"win": false}, "timeline": {"lane": "BOTTOM", "role": "DUO_SUPPORT"}}]},
-            {"gameId": 3, "queueId": 450, "gameCreation": 1700000200000, "gameDuration": 900,
-             "participants": [{"championId": 22, "stats": {"win": true},
-                "timeline": {"lane": "MIDDLE", "role": "SOLO"}}]},
-            {"gameId": 4, "queueId": 420, "gameCreation": 1700000300000, "gameDuration": 200,
-             "participants": [{"championId": 22}]},
-            {"gameId": 5, "queueId": 9999, "gameCreation": 1700000400000, "gameDuration": 1500,
-             "participants": [{"championId": 22}]}]}}"#;
-        let games = serde_json::from_str::<HistoryWire>(body)?.into_games();
-        assert_eq!(games.len(), 3);
-        assert_eq!(games[0].role, Some(LaneRole::Jungle));
-        assert_eq!(games[0].ended_at_ms, 1_700_001_800_000);
-        assert_eq!(games[0].outcome, MatchOutcome::Win);
-        assert_eq!(games[1].role, Some(LaneRole::Support));
-        assert_eq!(games[1].outcome, MatchOutcome::Loss);
-        assert_eq!(games[2].mode, GameMode::Aram);
-        assert_eq!(games[2].role, None);
+        let body = r#"{"games":{"games":[{"gameId":1,"queueId":420,"gameCreation":1700000000000,"gameDuration":1800,"participants":[{"championId":64,"spell1Id":4,"spell2Id":11,"stats":{"win":true},"timeline":{"lane":"NONE","role":"NONE"}}]},{"gameId":2,"queueId":420,"gameCreation":1700000100000,"gameDuration":1500,"participants":[{"championId":22,"spell1Id":4,"spell2Id":7,"stats":{"win":false},"timeline":{"lane":"BOTTOM","role":"DUO_SUPPORT"}}]},{"gameId":3,"queueId":450,"gameCreation":1700000200000,"gameDuration":900,"participants":[{"championId":22,"stats":{"win":true},"timeline":{"lane":"MIDDLE","role":"SOLO"}}]},{"gameId":4,"queueId":420,"gameCreation":1700000300000,"gameDuration":200,"participants":[{"championId":22}]},{"gameId":5,"queueId":9999,"gameCreation":1700000400000,"gameDuration":1500,"participants":[{"championId":22}]}]}}"#;
+        let g = serde_json::from_str::<HistoryWire>(body)?.into_games();
+        assert_eq!(g.len(), 3);
+        assert_eq!(
+            (g[0].role, g[0].ended_at_ms, g[0].outcome),
+            (Some(LaneRole::Jungle), 1_700_001_800_000, MatchOutcome::Win)
+        );
+        assert_eq!(
+            (g[1].role, g[1].outcome, g[2].mode, g[2].role),
+            (
+                Some(LaneRole::Support),
+                MatchOutcome::Loss,
+                GameMode::Aram,
+                None
+            )
+        );
         Ok(())
     }
 }
