@@ -376,3 +376,96 @@ pub(crate) fn first_finding_lesson(debrief: &MatchDebrief) -> Result<String, Adv
     let finding = debrief.findings.first().ok_or(AdvisorError::NoCandidates)?;
     finalize_lesson(&finding.advice)
 }
+
+pub(crate) struct RemoteClient {
+    http: std::sync::Arc<dyn crate::http::JsonHttpClient>,
+    pub(crate) api_key: String,
+    pub(crate) model: String,
+    pub(crate) base_url: String,
+}
+
+impl RemoteClient {
+    pub(crate) fn new(
+        http: std::sync::Arc<dyn crate::http::JsonHttpClient>,
+        api_key: &str,
+        model: &str,
+        base_url: &str,
+        defaults: (&str, &str),
+    ) -> Result<Self, AdvisorError> {
+        let key = api_key.trim();
+        if key.is_empty() {
+            return Err(AdvisorError::NotConfigured);
+        }
+        let resolved_model = if model.trim().is_empty() {
+            defaults.0
+        } else {
+            validate_model_segment(model)?
+        };
+        let resolved_base = validate_provider_base_url(base_url, defaults.1)?;
+        Ok(Self {
+            http,
+            api_key: key.to_owned(),
+            model: resolved_model.to_owned(),
+            base_url: resolved_base,
+        })
+    }
+
+    pub(crate) fn debug_fmt(
+        &self,
+        name: &str,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
+        f.debug_struct(name)
+            .field("model", &self.model)
+            .field("base_url", &self.base_url)
+            .field("api_key", &"<redacted>")
+            .finish_non_exhaustive()
+    }
+
+    pub(crate) async fn post(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &Value,
+        provider: &str,
+    ) -> Result<String, AdvisorError> {
+        let serialized =
+            serde_json::to_string(body).map_err(|err| AdvisorError::Http(err.to_string()))?;
+        let resp = self
+            .http
+            .post_json(crate::http::JsonHttpRequest {
+                url,
+                headers,
+                body: &serialized,
+            })
+            .await
+            .map_err(|err| AdvisorError::Http(err.to_string()))?;
+        if !(200..300).contains(&resp.status) {
+            return Err(AdvisorError::Http(format!(
+                "{provider} HTTP {}",
+                resp.status
+            )));
+        }
+        Ok(resp.body)
+    }
+}
+
+pub(crate) fn parse_match_json(
+    raw: &str,
+    ctx: &MatchDecisionContext,
+    source: AdviceSource,
+) -> Result<MatchAdvice, AdvisorError> {
+    let wire: WireMatchResponse = serde_json::from_str(extract_json_slice(raw))
+        .map_err(|err| AdvisorError::InvalidResponse(err.to_string()))?;
+    validate_wire_match(&wire, ctx, source)
+}
+
+pub(crate) fn parse_augment_json(
+    raw: &str,
+    ctx: &AugmentDecisionContext,
+    source: AdviceSource,
+) -> Result<AugmentAdvice, AdvisorError> {
+    let wire: WireAugmentResponse = serde_json::from_str(extract_json_slice(raw))
+        .map_err(|err| AdvisorError::InvalidResponse(err.to_string()))?;
+    validate_wire_augments(&wire, ctx, source)
+}
