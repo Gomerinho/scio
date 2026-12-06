@@ -137,17 +137,51 @@ pub(super) fn player(
             .iter()
             .map(|&id| ItemSnapshot {
                 id,
-                name: String::new(),
-                total_gold: 0,
+                ..ItemSnapshot::default()
             })
             .collect(),
-        equipped_gold: 0,
         is_local_player: local,
-        keystone_rune: None,
-        secondary_rune_tree: None,
-        is_dead: false,
-        respawn_timer_sec: 0,
+        ..PlayerSnapshot::default()
     }
+}
+
+pub(super) fn parse_row(spec: &str) -> PlayerSnapshot {
+    let mut parts = spec.split('|');
+    let champ = parts.next().unwrap_or_default();
+    let team = match parts.next().unwrap_or("O") {
+        "C" => "CHAOS",
+        _ => "ORDER",
+    };
+    let role = parts.next().unwrap_or("MID");
+    let lvl: u8 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(11);
+    let mut k = parts.next().unwrap_or("0,0,0,0").split(',');
+    let n = |s: Option<&str>| s.and_then(|v| v.parse().ok()).unwrap_or(0);
+    let kda = (n(k.next()), n(k.next()), n(k.next()), n(k.next()));
+    let items: Vec<u32> = parts
+        .next()
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    let local = parts.next() == Some("*");
+    player((champ, team, role), lvl, kda, &items, local)
+}
+
+fn rec_ids(decision: &MatchDecision) -> Vec<u32> {
+    decision
+        .itemization
+        .recommended_items
+        .iter()
+        .map(|r| r.item_id)
+        .collect()
+}
+
+fn top_rec(decision: &MatchDecision) -> Option<u32> {
+    decision
+        .itemization
+        .recommended_items
+        .first()
+        .map(|r| r.item_id)
 }
 
 pub(super) fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
@@ -167,7 +201,6 @@ pub(super) fn build_meta(
     core_items: Vec<u32>,
     priors: &[(ItemSlot, Vec<SlotItemStat>)],
 ) -> MetaBuildData {
-    let slot_priors = priors.iter().cloned().collect();
     MetaBuildData {
         schema_version: 2,
         source: MetaSource::Composite,
@@ -175,22 +208,10 @@ pub(super) fn build_meta(
         champion_id,
         role,
         elo: EloBracket::EmeraldPlus,
-        opponent_id: None,
         baseline_win_rate: 0.515,
-        starter_items: Vec::new(),
-        starter_options: Vec::new(),
         core_items,
-        slot_priors,
-        rune_page: None,
-        rune_pages: Vec::new(),
-        build_variants: Vec::new(),
-        core_paths: Vec::new(),
-        skill_priority: Vec::new(),
-        skill_order: Vec::new(),
-        summoner_spells: None,
-        counters: Vec::new(),
-        augment_synergies: Vec::new(),
-        ranking: None,
+        slot_priors: priors.iter().cloned().collect(),
+        ..MetaBuildData::default()
     }
 }
 
@@ -283,25 +304,13 @@ pub(super) fn make_in_game(
     players: Vec<PlayerSnapshot>,
 ) -> InGameState {
     InGameState {
-        rune_perk_ids: Vec::new(),
         game_time_sec: time,
         active_champion: String::from(active),
         current_gold: gold,
         free_item_slots: free_slots,
         at_fountain: true,
-        in_combat: false,
-        is_dead: false,
-        team_gold_diff: 0,
         players,
-        objectives: Vec::new(),
-        events_summary: crate::state::MatchEventsSummary::default(),
-        aram_modifiers: None,
-        mayhem: None,
-        skill_ranks: None,
-        active_timers: Vec::new(),
-        spike_alerts: Vec::new(),
-        timeline: Vec::new(),
-        champion_stats: None,
+        ..InGameState::default()
     }
 }
 
@@ -343,27 +352,9 @@ fn basket_ids(basket: &BackBasket) -> Vec<u32> {
 fn team_gold_diff_lane_diff_and_unspent_alert_are_exact() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let players = vec![
-        player(
-            ("Ahri", "CHAOS", "MID"),
-            11,
-            (3, 2, 3, 130),
-            &[3118, 3020, 3340],
-            true,
-        ),
-        player(
-            ("Syndra", "ORDER", "MID"),
-            12,
-            (6, 1, 2, 145),
-            &[6655, 3020],
-            false,
-        ),
-        player(
-            ("Jinx", "ORDER", "BOTTOM"),
-            11,
-            (5, 0, 3, 160),
-            &[3032],
-            false,
-        ),
+        parse_row("Ahri|C|MID|11|3,2,3,130|3118,3020,3340|*"),
+        parse_row("Syndra|O|MID|12|6,1,2,145|6655,3020"),
+        parse_row("Jinx|O|BOTTOM|11|5,0,3,160|3032"),
     ];
     let game = make_in_game("Ahri", 960, 1420, 3, players);
     let summary = compute_team_gold(&game, &db, GameMap::SummonersRift);
@@ -396,27 +387,9 @@ fn team_gold_diff_lane_diff_and_unspent_alert_are_exact() -> Result<(), CoreErro
 fn hybrid_champion_damage_profile_adapts_to_real_items() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let magic_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            12,
-            (3, 2, 3, 140),
-            &[3118, 3020],
-            true,
-        ),
-        player(
-            ("Kai'Sa", "CHAOS", "BOTTOM"),
-            13,
-            (6, 1, 4, 160),
-            &[3087, 3115, 3157],
-            false,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            13,
-            (7, 1, 3, 155),
-            &[6655, 4645, 3020],
-            false,
-        ),
+        parse_row("Ahri|O|MID|12|3,2,3,140|3118,3020|*"),
+        parse_row("Kai'Sa|C|BOTTOM|13|6,1,4,160|3087,3115,3157"),
+        parse_row("Syndra|C|MID|13|7,1,3,155|6655,4645,3020"),
     ];
     let magic_game = make_in_game("Ahri", 1100, 1400, 3, magic_players);
     let magic_threat = compute_enemy_threat(&magic_game, &db, GameMap::SummonersRift);
@@ -429,20 +402,8 @@ fn hybrid_champion_damage_profile_adapts_to_real_items() -> Result<(), CoreError
     assert!(magic_threat.magic_share > 0.65);
 
     let phys_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            12,
-            (3, 2, 3, 140),
-            &[3118, 3020],
-            true,
-        ),
-        player(
-            ("Kai'Sa", "CHAOS", "BOTTOM"),
-            13,
-            (6, 1, 4, 160),
-            &[6672, 6676, 3031],
-            false,
-        ),
+        parse_row("Ahri|O|MID|12|3,2,3,140|3118,3020|*"),
+        parse_row("Kai'Sa|C|BOTTOM|13|6,1,4,160|6672,6676,3031"),
     ];
     let phys_game = make_in_game("Ahri", 1100, 1400, 3, phys_players);
     let phys_threat = compute_enemy_threat(&phys_game, &db, GameMap::SummonersRift);
@@ -458,44 +419,14 @@ fn hybrid_champion_damage_profile_adapts_to_real_items() -> Result<(), CoreError
 fn threat_scaling_shifts_from_early_bully_to_late_hypercarry() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let early_players = vec![
-        player(("Ahri", "ORDER", "MID"), 6, (1, 1, 0, 55), &[3802], true),
-        player(
-            ("Renekton", "CHAOS", "TOP"),
-            6,
-            (1, 1, 0, 55),
-            &[3044],
-            false,
-        ),
-        player(
-            ("Kayle", "CHAOS", "BOTTOM"),
-            6,
-            (1, 1, 0, 55),
-            &[3044],
-            false,
-        ),
+        parse_row("Ahri|O|MID|6|1,1,0,55|3802|*"),
+        parse_row("Renekton|C|TOP|6|1,1,0,55|3044"),
+        parse_row("Kayle|C|BOTTOM|6|1,1,0,55|3044"),
     ];
     let late_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            16,
-            (4, 4, 4, 220),
-            &[3118, 4645, 3089],
-            true,
-        ),
-        player(
-            ("Renekton", "CHAOS", "TOP"),
-            16,
-            (4, 4, 4, 220),
-            &[3071, 3053],
-            false,
-        ),
-        player(
-            ("Kayle", "CHAOS", "BOTTOM"),
-            16,
-            (4, 4, 4, 220),
-            &[3071, 3053],
-            false,
-        ),
+        parse_row("Ahri|O|MID|16|4,4,4,220|3118,4645,3089|*"),
+        parse_row("Renekton|C|TOP|16|4,4,4,220|3071,3053"),
+        parse_row("Kayle|C|BOTTOM|16|4,4,4,220|3071,3053"),
     ];
     let early = compute_enemy_threat(
         &make_in_game("Ahri", 420, 900, 4, early_players),
@@ -522,21 +453,9 @@ fn threat_scaling_shifts_from_early_bully_to_late_hypercarry() -> Result<(), Cor
 fn slot1_preserves_core_while_boots_adapt_to_enemy_threat() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let players = vec![
-        player(("Ahri", "ORDER", "MID"), 8, (1, 1, 1, 75), &[1001], true),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            9,
-            (5, 0, 2, 85),
-            &[6655, 3020],
-            false,
-        ),
-        player(
-            ("Nautilus", "CHAOS", "UTILITY"),
-            7,
-            (0, 1, 6, 15),
-            &[3111],
-            false,
-        ),
+        parse_row("Ahri|O|MID|8|1,1,1,75|1001|*"),
+        parse_row("Syndra|C|MID|9|5,0,2,85|6655,3020"),
+        parse_row("Nautilus|C|UTILITY|7|0,1,6,15|3111"),
     ];
     let dec = evaluate_match(
         &make_in_game("Ahri", 600, 1300, 4, players),
@@ -545,10 +464,7 @@ fn slot1_preserves_core_while_boots_adapt_to_enemy_threat() -> Result<(), CoreEr
         &ahri_meta(),
     );
     assert_eq!(dec.itemization.target_slot, ItemSlot::Slot1);
-    assert_eq!(
-        dec.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3118)
-    );
+    assert_eq!(top_rec(&dec), Some(3118));
     assert_eq!(
         dec.itemization
             .boots_recommendation
@@ -565,7 +481,7 @@ fn started_item_stays_target_and_boots_come_right_after_first_item() -> Result<(
     let evaluate = |ahri_items: &[u32]| {
         let players = vec![
             player(("Ahri", "ORDER", "MID"), 9, (2, 1, 1, 90), ahri_items, true),
-            player(("Syndra", "CHAOS", "MID"), 9, (1, 2, 1, 85), &[6655], false),
+            parse_row("Syndra|C|MID|9|1,2,1,85|6655"),
         ];
         evaluate_match(
             &make_in_game("Ahri", 700, 400, 4, players),
@@ -605,27 +521,9 @@ fn started_item_stays_target_and_boots_come_right_after_first_item() -> Result<(
 fn slot3_pivots_to_liandry_for_double_hp_tanks() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let tank_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            14,
-            (5, 2, 5, 190),
-            &[3118, 4645, 3020],
-            true,
-        ),
-        player(
-            ("Dr. Mundo", "CHAOS", "TOP"),
-            14,
-            (6, 2, 5, 180),
-            &[3084, 3083, 3065],
-            false,
-        ),
-        player(
-            ("Tahm Kench", "CHAOS", "UTILITY"),
-            13,
-            (2, 2, 12, 60),
-            &[3084, 3068],
-            false,
-        ),
+        parse_row("Ahri|O|MID|14|5,2,5,190|3118,4645,3020|*"),
+        parse_row("Dr. Mundo|C|TOP|14|6,2,5,180|3084,3083,3065"),
+        parse_row("Tahm Kench|C|UTILITY|13|2,2,12,60|3084,3068"),
     ];
     let tanks = evaluate_match(
         &make_in_game("Ahri", 1500, 1600, 3, tank_players),
@@ -634,14 +532,7 @@ fn slot3_pivots_to_liandry_for_double_hp_tanks() -> Result<(), CoreError> {
         &ahri_meta(),
     );
     assert_eq!(tanks.itemization.target_slot, ItemSlot::Slot3);
-    assert_eq!(
-        tanks
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(6653)
-    );
+    assert_eq!(top_rec(&tanks), Some(6653));
     assert!(tanks.threat.alerts.iter().any(|a| a == "Double Tank HP"));
     Ok(())
 }
@@ -650,20 +541,8 @@ fn slot3_pivots_to_liandry_for_double_hp_tanks() -> Result<(), CoreError> {
 fn slot3_pivots_to_zhonya_and_seekers_for_fed_ad_assassin() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let zed_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            13,
-            (3, 4, 4, 170),
-            &[3118, 4645, 3020],
-            true,
-        ),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            15,
-            (11, 1, 3, 185),
-            &[6697, 6692, 3158],
-            false,
-        ),
+        parse_row("Ahri|O|MID|13|3,4,4,170|3118,4645,3020|*"),
+        parse_row("Zed|C|MID|15|11,1,3,185|6697,6692,3158"),
     ];
     let zed = evaluate_match(
         &make_in_game("Ahri", 1400, 1650, 3, zed_players),
@@ -671,10 +550,7 @@ fn slot3_pivots_to_zhonya_and_seekers_for_fed_ad_assassin() -> Result<(), CoreEr
         &db,
         &ahri_meta(),
     );
-    assert_eq!(
-        zed.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3157)
-    );
+    assert_eq!(top_rec(&zed), Some(3157));
     assert!(
         zed.itemization
             .sitting_components
@@ -688,27 +564,9 @@ fn slot3_pivots_to_zhonya_and_seekers_for_fed_ad_assassin() -> Result<(), CoreEr
 fn bruiser_pivots_to_maw_and_hexdrinker_against_heavy_ap() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let vs_ap = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            13,
-            (3, 3, 3, 175),
-            &[6692, 3071, 3111],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            15,
-            (8, 1, 4, 195),
-            &[6655, 4645, 3020],
-            false,
-        ),
-        player(
-            ("Kai'Sa", "CHAOS", "BOTTOM"),
-            13,
-            (5, 2, 5, 170),
-            &[3087, 3115, 3157],
-            false,
-        ),
+        parse_row("Renekton|O|TOP|13|3,3,3,175|6692,3071,3111|*"),
+        parse_row("Syndra|C|MID|15|8,1,4,195|6655,4645,3020"),
+        parse_row("Kai'Sa|C|BOTTOM|13|5,2,5,170|3087,3115,3157"),
     ];
     let maw = evaluate_match(
         &make_in_game("Renekton", 1450, 1420, 3, vs_ap),
@@ -716,10 +574,7 @@ fn bruiser_pivots_to_maw_and_hexdrinker_against_heavy_ap() -> Result<(), CoreErr
         &db,
         &bruiser_meta(),
     );
-    assert_eq!(
-        maw.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3156)
-    );
+    assert_eq!(top_rec(&maw), Some(3156));
     assert!(
         maw.itemization
             .sitting_components
@@ -733,20 +588,8 @@ fn bruiser_pivots_to_maw_and_hexdrinker_against_heavy_ap() -> Result<(), CoreErr
 fn itemization_enforces_lifeline_and_map_exclusivity() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let with_sterak = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            15,
-            (4, 3, 4, 210),
-            &[6692, 3071, 3053, 3111],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            15,
-            (8, 1, 4, 195),
-            &[6655, 4645, 3020],
-            false,
-        ),
+        parse_row("Renekton|O|TOP|15|4,3,4,210|6692,3071,3053,3111|*"),
+        parse_row("Syndra|C|MID|15|8,1,4,195|6655,4645,3020"),
     ];
     let sterak = evaluate_match(
         &make_in_game("Renekton", 1750, 1420, 2, with_sterak),
@@ -773,34 +616,10 @@ fn itemization_enforces_lifeline_and_map_exclusivity() -> Result<(), CoreError> 
 
 fn jinx_vs_healers_and_suppression() -> InGameState {
     let players = vec![
-        player(
-            ("Jinx", "ORDER", "BOTTOM"),
-            13,
-            (5, 2, 4, 190),
-            &[3032, 3031, 3006],
-            true,
-        ),
-        player(
-            ("Aatrox", "CHAOS", "TOP"),
-            14,
-            (6, 2, 4, 180),
-            &[3068, 3075, 3047],
-            false,
-        ),
-        player(
-            ("Soraka", "CHAOS", "UTILITY"),
-            12,
-            (1, 1, 14, 20),
-            &[6617, 3083],
-            false,
-        ),
-        player(
-            ("Malzahar", "CHAOS", "MID"),
-            13,
-            (4, 2, 6, 170),
-            &[6653, 3020],
-            false,
-        ),
+        parse_row("Jinx|O|BOTTOM|13|5,2,4,190|3032,3031,3006|*"),
+        parse_row("Aatrox|C|TOP|14|6,2,4,180|3068,3075,3047"),
+        parse_row("Soraka|C|UTILITY|12|1,1,14,20|6617,3083"),
+        parse_row("Malzahar|C|MID|13|4,2,6,170|6653,3020"),
     ];
     make_in_game("Jinx", 1500, 1400, 3, players)
 }
@@ -829,10 +648,7 @@ fn itemization_detects_anti_heal_dual_synergy_and_qss() -> Result<(), CoreError>
         .slot_priors
         .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
     let dec = evaluate_match(&game, GameMode::RankedSolo, &db, &meta);
-    assert_eq!(
-        dec.itemization.recommended_items.first().map(|r| r.item_id),
-        Some(3033)
-    );
+    assert_eq!(top_rec(&dec), Some(3033));
     assert!(dec.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
     assert!(
         dec.itemization
@@ -1078,78 +894,19 @@ fn back_basket_prioritizes_sitting_component_and_map_fillers() -> Result<(), Cor
     Ok(())
 }
 
-struct PlayerRow {
-    id: (&'static str, &'static str, &'static str),
-    lvl: u8,
-    kda: (u16, u16, u16, u16),
-    items: &'static [u32],
-    local: bool,
-}
-
-const BENCH_ROSTER: &[PlayerRow] = &[
-    PlayerRow {
-        id: ("Renekton", "ORDER", "TOP"),
-        lvl: 12,
-        kda: (2, 2, 3, 130),
-        items: &[3071, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Ahri", "ORDER", "MID"),
-        lvl: 13,
-        kda: (4, 2, 4, 150),
-        items: &[3118, 4645, 3020],
-        local: true,
-    },
-    PlayerRow {
-        id: ("Jinx", "ORDER", "BOTTOM"),
-        lvl: 12,
-        kda: (3, 3, 2, 145),
-        items: &[3032, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Aatrox", "CHAOS", "TOP"),
-        lvl: 13,
-        kda: (4, 1, 2, 140),
-        items: &[6692, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Syndra", "CHAOS", "MID"),
-        lvl: 14,
-        kda: (6, 1, 3, 160),
-        items: &[6655, 4645, 3020],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Kai'Sa", "CHAOS", "BOTTOM"),
-        lvl: 12,
-        kda: (3, 2, 4, 150),
-        items: &[3087, 3115, 1052],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Dr. Mundo", "CHAOS", "JUNGLE"),
-        lvl: 12,
-        kda: (2, 2, 5, 120),
-        items: &[3084, 3065],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Nautilus", "CHAOS", "UTILITY"),
-        lvl: 10,
-        kda: (0, 4, 9, 24),
-        items: &[3111],
-        local: false,
-    },
+const BENCH_ROSTER: &[&str] = &[
+    "Renekton|O|TOP|12|2,2,3,130|3071,3047",
+    "Ahri|O|MID|13|4,2,4,150|3118,4645,3020|*",
+    "Jinx|O|BOTTOM|12|3,3,2,145|3032,3006",
+    "Aatrox|C|TOP|13|4,1,2,140|6692,3047",
+    "Syndra|C|MID|14|6,1,3,160|6655,4645,3020",
+    "Kai'Sa|C|BOTTOM|12|3,2,4,150|3087,3115,1052",
+    "Dr. Mundo|C|JUNGLE|12|2,2,5,120|3084,3065",
+    "Nautilus|C|UTILITY|10|0,4,9,24|3111",
 ];
 
 fn bench_players() -> Vec<PlayerSnapshot> {
-    BENCH_ROSTER
-        .iter()
-        .map(|row| player(row.id, row.lvl, row.kda, row.items, row.local))
-        .collect()
+    BENCH_ROSTER.iter().map(|row| parse_row(row)).collect()
 }
 
 #[test]
@@ -1187,86 +944,23 @@ fn full_engine_pipeline_completes_under_one_millisecond() -> Result<(), CoreErro
     Ok(())
 }
 
-const LATE_GAME_ROSTER: &[PlayerRow] = &[
-    PlayerRow {
-        id: ("Ahri", "ORDER", "MID"),
-        lvl: 17,
-        kda: (6, 4, 7, 260),
-        items: &[3118, 4645, 3089, 3157, 3020],
-        local: true,
-    },
-    PlayerRow {
-        id: ("Renekton", "ORDER", "TOP"),
-        lvl: 17,
-        kda: (5, 4, 6, 250),
-        items: &[6692, 3071, 3053, 3156, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Jinx", "ORDER", "BOTTOM"),
-        lvl: 17,
-        kda: (8, 4, 6, 290),
-        items: &[3032, 3031, 3036, 6673, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Kayle", "ORDER", "JUNGLE"),
-        lvl: 17,
-        kda: (5, 4, 7, 240),
-        items: &[3115, 3089, 3157, 3135, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Nautilus", "ORDER", "UTILITY"),
-        lvl: 15,
-        kda: (1, 5, 16, 40),
-        items: &[3084, 3068, 3075, 3111],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Syndra", "CHAOS", "MID"),
-        lvl: 18,
-        kda: (5, 4, 5, 290),
-        items: &[6655, 4645, 3089, 3157, 3135, 3020],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Malzahar", "CHAOS", "TOP"),
-        lvl: 18,
-        kda: (5, 4, 5, 220),
-        items: &[6653, 3157, 3020],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Kai'Sa", "CHAOS", "BOTTOM"),
-        lvl: 17,
-        kda: (5, 4, 6, 260),
-        items: &[3087, 3115, 3157, 3089, 3006],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Aatrox", "CHAOS", "JUNGLE"),
-        lvl: 17,
-        kda: (5, 4, 6, 250),
-        items: &[6692, 3071, 3053, 3047],
-        local: false,
-    },
-    PlayerRow {
-        id: ("Soraka", "CHAOS", "UTILITY"),
-        lvl: 15,
-        kda: (1, 5, 16, 30),
-        items: &[6617, 3083, 3065, 3111],
-        local: false,
-    },
+const LATE_GAME_ROSTER: &[&str] = &[
+    "Ahri|O|MID|17|6,4,7,260|3118,4645,3089,3157,3020|*",
+    "Renekton|O|TOP|17|5,4,6,250|6692,3071,3053,3156,3047",
+    "Jinx|O|BOTTOM|17|8,4,6,290|3032,3031,3036,6673,3006",
+    "Kayle|O|JUNGLE|17|5,4,7,240|3115,3089,3157,3135,3006",
+    "Nautilus|O|UTILITY|15|1,5,16,40|3084,3068,3075,3111",
+    "Syndra|C|MID|18|5,4,5,290|6655,4645,3089,3157,3135,3020",
+    "Malzahar|C|TOP|18|5,4,5,220|6653,3157,3020",
+    "Kai'Sa|C|BOTTOM|17|5,4,6,260|3087,3115,3157,3089,3006",
+    "Aatrox|C|JUNGLE|17|5,4,6,250|6692,3071,3053,3047",
+    "Soraka|C|UTILITY|15|1,5,16,30|6617,3083,3065,3111",
 ];
 
 #[test]
 fn threat_averages_do_not_overflow_u16_in_late_game() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let players: Vec<PlayerSnapshot> = LATE_GAME_ROSTER
-        .iter()
-        .map(|row| player(row.id, row.lvl, row.kda, row.items, row.local))
-        .collect();
+    let players: Vec<PlayerSnapshot> = LATE_GAME_ROSTER.iter().map(|row| parse_row(row)).collect();
     let game = make_in_game("Ahri", 2200, 1500, 1, players);
     let gold = compute_team_gold(&game, &db, GameMap::SummonersRift);
     assert!(gold.allies_equipped_gold + gold.enemies_equipped_gold > u32::from(u16::MAX));
@@ -1335,27 +1029,9 @@ fn tier3_boots_excluded_and_manaless_mage_gets_no_mana_sitting() -> Result<(), C
         ],
     );
     let players = vec![
-        player(
-            ("Vladimir", "ORDER", "MID"),
-            8,
-            (2, 1, 1, 78),
-            &[1001],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            9,
-            (5, 0, 2, 88),
-            &[6655, 3020],
-            false,
-        ),
-        player(
-            ("Nautilus", "CHAOS", "UTILITY"),
-            7,
-            (0, 1, 6, 18),
-            &[3111],
-            false,
-        ),
+        parse_row("Vladimir|O|MID|8|2,1,1,78|1001|*"),
+        parse_row("Syndra|C|MID|9|5,0,2,88|6655,3020"),
+        parse_row("Nautilus|C|UTILITY|7|0,1,6,18|3111"),
     ];
     let item = evaluate_match(
         &make_in_game("Vladimir", 600, 1300, 4, players),
@@ -1381,20 +1057,8 @@ fn tier3_boots_excluded_and_manaless_mage_gets_no_mana_sitting() -> Result<(), C
 fn illegal_target_override_is_rejected_without_dead_components() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let players = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            15,
-            (4, 3, 4, 210),
-            &[6692, 3071, 3053, 3111],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            15,
-            (8, 1, 4, 195),
-            &[6655, 4645, 3020],
-            false,
-        ),
+        parse_row("Renekton|O|TOP|15|4,3,4,210|6692,3071,3053,3111|*"),
+        parse_row("Syndra|C|MID|15|8,1,4,195|6655,4645,3020"),
     ];
     let game = make_in_game("Renekton", 1750, 1400, 2, players);
     let dec = evaluate_match_for_target(
@@ -1533,20 +1197,8 @@ fn slot_stat_fallback_prefers_highest_game_volume() -> Result<(), CoreError> {
         ],
     );
     let slot4_players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            15,
-            (5, 2, 5, 210),
-            &[3118, 4645, 3089, 3020],
-            true,
-        ),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            15,
-            (9, 2, 4, 200),
-            &[6697, 6692, 3158],
-            false,
-        ),
+        parse_row("Ahri|O|MID|15|5,2,5,210|3118,4645,3089,3020|*"),
+        parse_row("Zed|C|MID|15|9,2,4,200|6697,6692,3158"),
     ];
     let slot4 = evaluate_match(
         &make_in_game("Ahri", 1800, 1600, 2, slot4_players),
@@ -1568,20 +1220,8 @@ fn ahri_against_ad(items: &[u32], meta: &MetaBuildData) -> Result<Vec<u32>, Core
     let db = fixture_db()?;
     let players = vec![
         player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            16,
-            (12, 2, 4, 60),
-            &[6697, 6692, 3158],
-            false,
-        ),
-        player(
-            ("Jinx", "CHAOS", "BOTTOM"),
-            16,
-            (10, 3, 4, 60),
-            &[3032, 3031, 3006],
-            false,
-        ),
+        parse_row("Zed|C|MID|16|12,2,4,60|6697,6692,3158"),
+        parse_row("Jinx|C|BOTTOM|16|10,3,4,60|3032,3031,3006"),
     ];
     let game = make_in_game("Ahri", 1200, 250, 3, players);
     let decision = evaluate_match(&game, GameMode::Aram, &db, meta);
@@ -1634,8 +1274,8 @@ fn next_item_follows_paths_matching_owned_items() -> Result<(), CoreError> {
 fn ahri_with_augment(augment_id: &str) -> Result<Vec<ScoredItemRecommendation>, CoreError> {
     let db = fixture_db()?;
     let players = vec![
-        player(("Ahri", "ORDER", "MID"), 9, (2, 2, 2, 40), &[3020], true),
-        player(("Zed", "CHAOS", "MID"), 9, (2, 2, 2, 40), &[3158], false),
+        parse_row("Ahri|O|MID|9|2,2,2,40|3020|*"),
+        parse_row("Zed|C|MID|9|2,2,2,40|3158"),
     ];
     let mut game = make_in_game("Ahri", 600, 400, 5, players);
     game.mayhem = Some(MayhemStateSnapshot {
@@ -1871,13 +1511,7 @@ fn ahri_sale_with(
     let db = fixture_db()?;
     let players = vec![
         player(("Ahri", "ORDER", "MID"), 16, (5, 5, 5, 60), items, true),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            16,
-            (12, 2, 4, 60),
-            &[6697, 6692, 3158],
-            false,
-        ),
+        parse_row("Zed|C|MID|16|12,2,4,60|6697,6692,3158"),
     ];
     let mut game = make_in_game("Ahri", 1800, gold, free_slots, players);
     game.mayhem = augment_name.map(|name| MayhemStateSnapshot {
@@ -2087,7 +1721,7 @@ fn build_pages_collapse_permutations_and_name_distinct_families() -> Result<(), 
 fn jinx_alone(items: &[u32]) -> InGameState {
     let players = vec![
         player(("Jinx", "ORDER", "BOTTOM"), 9, (1, 1, 1, 80), items, true),
-        player(("Ahri", "CHAOS", "MID"), 9, (1, 1, 1, 80), &[], false),
+        parse_row("Ahri|C|MID|9|1,1,1,80|"),
     ];
     make_in_game("Jinx", 600, 500, 4, players)
 }
@@ -2240,14 +1874,7 @@ fn strong_threat_can_still_beat_the_next_page_item_late() -> Result<(), CoreErro
             .map(|p| p.item_id),
         Some(6673)
     );
-    assert!(matches!(
-        decision
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3033 | 3036)
-    ));
+    assert!(matches!(top_rec(&decision), Some(3033 | 3036)));
     Ok(())
 }
 
@@ -2506,20 +2133,8 @@ fn shared_epic_component_keeps_higher_scored_target_over_cheaper_sibling() -> Re
         ],
     );
     let players = vec![
-        player(
-            ("Ahri", "ORDER", "MID"),
-            11,
-            (2, 1, 5, 30),
-            &[3068, 1057],
-            true,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            11,
-            (5, 1, 3, 50),
-            &[6655, 4645],
-            false,
-        ),
+        parse_row("Ahri|O|MID|11|2,1,5,30|3068,1057|*"),
+        parse_row("Syndra|C|MID|11|5,1,3,50|6655,4645"),
     ];
     let decision = evaluate_match(
         &make_in_game("Ahri", 800, 500, 3, players),
@@ -2527,14 +2142,7 @@ fn shared_epic_component_keeps_higher_scored_target_over_cheaper_sibling() -> Re
         &db,
         &meta,
     );
-    assert_eq!(
-        decision
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(2504)
-    );
+    assert_eq!(top_rec(&decision), Some(2504));
     Ok(())
 }
 
@@ -2723,20 +2331,9 @@ fn anti_heal_loses_priority_once_the_team_already_applies_it() -> Result<(), Cor
     let db = fixture_db()?;
     let mut game = jinx_vs_healers_and_suppression();
     let before = evaluate_match(&game, GameMode::RankedSolo, &db, &jinx_meta());
-    game.players.push(player(
-        ("Ahri", "ORDER", "MID"),
-        13,
-        (2, 2, 2, 150),
-        &[3916],
-        false,
-    ));
-    game.players.push(player(
-        ("Renekton", "ORDER", "TOP"),
-        13,
-        (2, 2, 2, 150),
-        &[3123],
-        false,
-    ));
+    game.players.push(parse_row("Ahri|O|MID|13|2,2,2,150|3916"));
+    game.players
+        .push(parse_row("Renekton|O|TOP|13|2,2,2,150|3123"));
     let after = evaluate_match(&game, GameMode::RankedSolo, &db, &jinx_meta());
     let sitting = |decision: &MatchDecision| {
         decision
@@ -2766,8 +2363,8 @@ fn support_advice(
         1000,
         4,
         vec![
-            player(("Soraka", "ORDER", "UTILITY"), 9, (0, 1, 8, 20), &[], true),
-            player(("Ahri", "CHAOS", "MID"), 9, (1, 1, 1, 80), &[], false),
+            parse_row("Soraka|O|UTILITY|9|0,1,8,20||*"),
+            parse_row("Ahri|C|MID|9|1,1,1,80|"),
         ],
     );
     let allies = AllyProfile {
@@ -2897,13 +2494,7 @@ fn real_resistances_settle_close_penetration_choices() -> Result<(), CoreError> 
             3000,
             3,
             vec![
-                player(
-                    ("Ahri", "ORDER", "MID"),
-                    14,
-                    (3, 3, 3, 180),
-                    &[3118, 3157],
-                    true,
-                ),
+                parse_row("Ahri|O|MID|14|3,3,3,180|3118,3157|*"),
                 player(
                     (enemy.0, "CHAOS", "TOP"),
                     14,
@@ -2986,41 +2577,11 @@ pub(super) fn kayle_aram_meta() -> MetaBuildData {
 
 pub(super) fn kayle_crit_enemies() -> Vec<PlayerSnapshot> {
     vec![
-        player(
-            ("Garen", "CHAOS", "NONE"),
-            21,
-            (22, 12, 9, 60),
-            &[3006, 3046, 6676, 3031, 3036, 1038],
-            false,
-        ),
-        player(
-            ("Jarvan IV", "CHAOS", "NONE"),
-            21,
-            (10, 11, 28, 55),
-            &[6697, 3068, 6692, 6676, 3031],
-            false,
-        ),
-        player(
-            ("Tryndamere", "CHAOS", "NONE"),
-            20,
-            (6, 8, 29, 50),
-            &[3006, 3153, 3031, 3033, 1037],
-            false,
-        ),
-        player(
-            ("Nilah", "CHAOS", "NONE"),
-            21,
-            (6, 10, 20, 50),
-            &[6676, 3006, 3031, 1037],
-            false,
-        ),
-        player(
-            ("Zoé", "CHAOS", "NONE"),
-            21,
-            (1, 9, 26, 45),
-            &[6655, 4645, 3020],
-            false,
-        ),
+        parse_row("Garen|C|NONE|21|22,12,9,60|3006,3046,6676,3031,3036,1038"),
+        parse_row("Jarvan IV|C|NONE|21|10,11,28,55|6697,3068,6692,6676,3031"),
+        parse_row("Tryndamere|C|NONE|20|6,8,29,50|3006,3153,3031,3033,1037"),
+        parse_row("Nilah|C|NONE|21|6,10,20,50|6676,3006,3031,1037"),
+        parse_row("Zoé|C|NONE|21|1,9,26,45|6655,4645,3020"),
     ]
 }
 
@@ -3029,12 +2590,8 @@ fn slot5_onhit_kayle_pivots_to_randuin_and_jaksho_over_dusk_and_kraken_vs_crit_a
 -> Result<(), CoreError> {
     let db = fixture_db()?;
     let meta = kayle_aram_meta();
-    let mut players = vec![player(
-        ("Kayle", "ORDER", "NONE"),
-        21,
-        (12, 8, 30, 80),
-        &[3006, 3153, 3124, 3091, 3302, 1028],
-        true,
+    let mut players = vec![parse_row(
+        "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3091,3302,1028|*",
     )];
     players.extend(kayle_crit_enemies());
     let game = make_in_game("Kayle", 1100, 2400, 0, players.clone());
@@ -3045,12 +2602,7 @@ fn slot5_onhit_kayle_pivots_to_randuin_and_jaksho_over_dusk_and_kraken_vs_crit_a
         &meta,
         BuildSelection::default(),
     );
-    let ids: Vec<u32> = decision
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect();
+    let ids = rec_ids(&decision);
     assert_eq!(ids.first(), Some(&3143));
     let rank = |id: u32| ids.iter().position(|&item| item == id);
     let jaksho = rank(6665).ok_or(CoreError::OfflineCacheUnavailable)?;
@@ -3060,8 +2612,7 @@ fn slot5_onhit_kayle_pivots_to_randuin_and_jaksho_over_dusk_and_kraken_vs_crit_a
     let _ = players[0].items.pop();
     players[0].items.push(ItemSnapshot {
         id: 3143,
-        name: String::new(),
-        total_gold: 0,
+        ..ItemSnapshot::default()
     });
     let full = make_in_game("Kayle", 1200, 3500, 0, players);
     let full_decision = evaluate_match(&full, GameMode::AramMayhem, &db, &meta);
@@ -3075,27 +2626,9 @@ fn slot5_onhit_kayle_picks_jaksho_vs_mixed_burst_and_ap_kayle_keeps_zhonya() -> 
     let db = fixture_db()?;
     let meta = kayle_aram_meta();
     let mixed = vec![
-        player(
-            ("Zed", "CHAOS", "MID"),
-            18,
-            (12, 3, 5, 220),
-            &[6697, 6692, 3158],
-            false,
-        ),
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            18,
-            (11, 3, 6, 210),
-            &[6655, 4645, 3089, 3020],
-            false,
-        ),
-        player(
-            ("Renekton", "CHAOS", "TOP"),
-            18,
-            (8, 4, 8, 200),
-            &[6692, 3071, 3053, 3047],
-            false,
-        ),
+        parse_row("Zed|C|MID|18|12,3,5,220|6697,6692,3158"),
+        parse_row("Syndra|C|MID|18|11,3,6,210|6655,4645,3089,3020"),
+        parse_row("Renekton|C|TOP|18|8,4,8,200|6692,3071,3053,3047"),
     ];
     let first_rec = |items: &[u32], free_slots: u8| {
         let mut players = vec![player(
@@ -3130,20 +2663,8 @@ fn slot5_build_coherence_keeps_onhit_offense_ahead_of_pure_ap() -> Result<(), Co
     let db = fixture_db()?;
     let meta = kayle_aram_meta();
     let calm = vec![
-        player(
-            ("Kayle", "ORDER", "TOP"),
-            18,
-            (8, 2, 8, 250),
-            &[3006, 3153, 3124, 3091, 3302],
-            true,
-        ),
-        player(
-            ("Dr. Mundo", "CHAOS", "TOP"),
-            18,
-            (3, 5, 4, 210),
-            &[3084, 3083],
-            false,
-        ),
+        parse_row("Kayle|O|TOP|18|8,2,8,250|3006,3153,3124,3091,3302|*"),
+        parse_row("Dr. Mundo|C|TOP|18|3,5,4,210|3084,3083"),
     ];
     let calm_ids: Vec<u32> = evaluate_match(
         &make_in_game("Kayle", 1900, 2600, 1, calm),
@@ -3171,12 +2692,8 @@ fn slot5_build_coherence_keeps_onhit_offense_ahead_of_pure_ap() -> Result<(), Co
 #[test]
 fn slot5_carry_without_mr_injects_kaenic_against_heavy_ap() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let mut full_ap = vec![player(
-        ("Jinx", "ORDER", "BOTTOM"),
-        18,
-        (8, 4, 7, 260),
-        &[3006, 3032, 3031, 3036, 6676],
-        true,
+    let mut full_ap = vec![parse_row(
+        "Jinx|O|BOTTOM|18|8,4,7,260|3006,3032,3031,3036,6676|*",
     )];
     full_ap.extend(heavy_ap_enemies());
     let vs_ap = evaluate_match(
@@ -3185,12 +2702,7 @@ fn slot5_carry_without_mr_injects_kaenic_against_heavy_ap() -> Result<(), CoreEr
         &db,
         &jinx_meta(),
     );
-    let ids: Vec<u32> = vs_ap
-        .itemization
-        .recommended_items
-        .iter()
-        .map(|r| r.item_id)
-        .collect();
+    let ids = rec_ids(&vs_ap);
     assert!(ids.contains(&2504));
     assert!(!ids.contains(&6665));
     Ok(())
@@ -3198,27 +2710,9 @@ fn slot5_carry_without_mr_injects_kaenic_against_heavy_ap() -> Result<(), CoreEr
 
 pub(super) fn heavy_ap_enemies() -> Vec<PlayerSnapshot> {
     vec![
-        player(
-            ("Syndra", "CHAOS", "MID"),
-            18,
-            (12, 2, 6, 220),
-            &[6655, 4645, 3089, 3020],
-            false,
-        ),
-        player(
-            ("Vladimir", "CHAOS", "TOP"),
-            18,
-            (10, 2, 5, 210),
-            &[4645, 3089, 3157, 3020],
-            false,
-        ),
-        player(
-            ("Ahri", "CHAOS", "UTILITY"),
-            17,
-            (8, 3, 12, 160),
-            &[3118, 4645, 3020],
-            false,
-        ),
+        parse_row("Syndra|C|MID|18|12,2,6,220|6655,4645,3089,3020"),
+        parse_row("Vladimir|C|TOP|18|10,2,5,210|4645,3089,3157,3020"),
+        parse_row("Ahri|C|UTILITY|17|8,3,12,160|3118,4645,3020"),
     ]
 }
 
@@ -3289,12 +2783,8 @@ fn slot5_ad_assassin_stays_on_fighter_defenses_never_pure_tank() -> Result<(), C
     let db = fixture_db()?;
     let meta = zed_meta();
     let rec_ids = |enemies: Vec<PlayerSnapshot>| -> Vec<u32> {
-        let mut players = vec![player(
-            ("Zed", "ORDER", "MID"),
-            18,
-            (11, 4, 6, 240),
-            &[3158, 6697, 6692, 6676, 6694],
-            true,
+        let mut players = vec![parse_row(
+            "Zed|O|MID|18|11,4,6,240|3158,6697,6692,6676,6694|*",
         )];
         players.extend(enemies);
         evaluate_match(
@@ -3325,12 +2815,8 @@ fn slot5_ad_assassin_stays_on_fighter_defenses_never_pure_tank() -> Result<(), C
 fn crit_adc_waits_for_slot5_and_lifeline_locked_bruiser_pivots_to_mr_tank() -> Result<(), CoreError>
 {
     let db = fixture_db()?;
-    let mut jinx_players = vec![player(
-        ("Jinx", "ORDER", "BOTTOM"),
-        16,
-        (7, 3, 6, 230),
-        &[3006, 3032, 3031, 3036],
-        true,
+    let mut jinx_players = vec![parse_row(
+        "Jinx|O|BOTTOM|16|7,3,6,230|3006,3032,3031,3036|*",
     )];
     jinx_players.extend(kayle_crit_enemies());
     let jinx_slot4: Vec<u32> = evaluate_match(
@@ -3347,12 +2833,8 @@ fn crit_adc_waits_for_slot5_and_lifeline_locked_bruiser_pivots_to_mr_tank() -> R
     assert_eq!(jinx_slot4.first(), Some(&6673));
     assert!(!jinx_slot4.contains(&3143) && !jinx_slot4.contains(&6665));
 
-    let mut renekton_players = vec![player(
-        ("Renekton", "ORDER", "TOP"),
-        16,
-        (6, 4, 6, 220),
-        &[3047, 6692, 3071, 3053],
-        true,
+    let mut renekton_players = vec![parse_row(
+        "Renekton|O|TOP|16|6,4,6,220|3047,6692,3071,3053|*",
     )];
     renekton_players.extend(heavy_ap_enemies());
     let renekton_slot4: Vec<u32> = evaluate_match(
@@ -3374,12 +2856,8 @@ fn crit_adc_waits_for_slot5_and_lifeline_locked_bruiser_pivots_to_mr_tank() -> R
 #[test]
 fn hp_mage_with_liandry_morello_zhonya_never_turns_into_tank() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let mut players = vec![player(
-        ("Ahri", "ORDER", "MID"),
-        18,
-        (9, 4, 10, 250),
-        &[3020, 3118, 6653, 3165, 3157],
-        true,
+    let mut players = vec![parse_row(
+        "Ahri|O|MID|18|9,4,10,250|3020,3118,6653,3165,3157|*",
     )];
     players.extend(kayle_crit_enemies());
     let ids: Vec<u32> = evaluate_match(
@@ -3403,12 +2881,8 @@ fn explicit_slot5_yields_to_extreme_counter_and_covered_carry_resumes_offense()
 -> Result<(), CoreError> {
     let db = fixture_db()?;
     let meta = kayle_aram_meta();
-    let mut explicit_players = vec![player(
-        ("Kayle", "ORDER", "NONE"),
-        21,
-        (12, 8, 30, 80),
-        &[3006, 3153, 3124, 3091, 3302, 1028],
-        true,
+    let mut explicit_players = vec![parse_row(
+        "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3091,3302,1028|*",
     )];
     explicit_players.extend(kayle_crit_enemies());
     let explicit = evaluate_match_for_target(
@@ -3421,21 +2895,10 @@ fn explicit_slot5_yields_to_extreme_counter_and_covered_carry_resumes_offense()
             target_item_id: None,
         },
     );
-    assert_eq!(
-        explicit
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3143)
-    );
+    assert_eq!(top_rec(&explicit), Some(3143));
 
-    let mut covered_players = vec![player(
-        ("Kayle", "ORDER", "NONE"),
-        21,
-        (12, 8, 30, 80),
-        &[3006, 3153, 3124, 3302, 3143],
-        true,
+    let mut covered_players = vec![parse_row(
+        "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3302,3143|*",
     )];
     covered_players.extend(kayle_crit_enemies());
     let covered = evaluate_match(
@@ -3444,14 +2907,7 @@ fn explicit_slot5_yields_to_extreme_counter_and_covered_carry_resumes_offense()
         &db,
         &meta,
     );
-    assert_ne!(
-        covered
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(6665)
-    );
+    assert_ne!(top_rec(&covered), Some(6665));
     Ok(())
 }
 
@@ -3476,12 +2932,8 @@ fn tank_stacks_second_mr_and_pure_crit_enemy_triggers_burst_ad() -> Result<(), C
             ),
         ],
     );
-    let mut mundo_players = vec![player(
-        ("Dr. Mundo", "ORDER", "TOP"),
-        17,
-        (4, 4, 8, 220),
-        &[3047, 3084, 3083, 3065],
-        true,
+    let mut mundo_players = vec![parse_row(
+        "Dr. Mundo|O|TOP|17|4,4,8,220|3047,3084,3083,3065|*",
     )];
     mundo_players.extend(heavy_ap_enemies());
     let mundo = evaluate_match(
@@ -3499,14 +2951,8 @@ fn tank_stacks_second_mr_and_pure_crit_enemy_triggers_burst_ad() -> Result<(), C
     );
 
     let pure_crit = vec![
-        player(("Ahri", "ORDER", "MID"), 17, (5, 5, 5, 220), &[3118], true),
-        player(
-            ("Tryndamere", "CHAOS", "TOP"),
-            18,
-            (15, 2, 4, 260),
-            &[3006, 3046, 3031, 3036, 3032],
-            false,
-        ),
+        parse_row("Ahri|O|MID|17|5,5,5,220|3118|*"),
+        parse_row("Tryndamere|C|TOP|18|15,2,4,260|3006,3046,3031,3036,3032"),
     ];
     let threat = compute_enemy_threat(
         &make_in_game("Ahri", 1900, 2000, 3, pure_crit),
@@ -3538,20 +2984,8 @@ fn shared_basic_component_does_not_hijack_higher_scoring_target() -> Result<(), 
         ],
     );
     let players = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            12,
-            (4, 2, 3, 160),
-            &[3047, 3071, 1037],
-            true,
-        ),
-        player(
-            ("Zed", "CHAOS", "MID"),
-            13,
-            (8, 2, 3, 170),
-            &[6697, 6692, 3158],
-            false,
-        ),
+        parse_row("Renekton|O|TOP|12|4,2,3,160|3047,3071,1037|*"),
+        parse_row("Zed|C|MID|13|8,2,3,170|6697,6692,3158"),
     ];
     let decision = evaluate_match(
         &make_in_game("Renekton", 1200, 900, 3, players),
@@ -3559,14 +2993,7 @@ fn shared_basic_component_does_not_hijack_higher_scoring_target() -> Result<(), 
         &db,
         &meta,
     );
-    assert_eq!(
-        decision
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3053)
-    );
+    assert_eq!(top_rec(&decision), Some(3053));
     Ok(())
 }
 
@@ -3579,27 +3006,9 @@ fn bruiser_with_chempunk_gets_executioners_sitting_against_healers() -> Result<(
         .or_default()
         .push(stat(6609, 0.535, 0.14));
     let players = vec![
-        player(
-            ("Renekton", "ORDER", "TOP"),
-            14,
-            (5, 3, 4, 190),
-            &[3047, 6692, 3071],
-            true,
-        ),
-        player(
-            ("Aatrox", "CHAOS", "TOP"),
-            14,
-            (7, 2, 3, 190),
-            &[6692, 3071],
-            false,
-        ),
-        player(
-            ("Soraka", "CHAOS", "UTILITY"),
-            12,
-            (1, 2, 14, 20),
-            &[6617, 3083],
-            false,
-        ),
+        parse_row("Renekton|O|TOP|14|5,3,4,190|3047,6692,3071|*"),
+        parse_row("Aatrox|C|TOP|14|7,2,3,190|6692,3071"),
+        parse_row("Soraka|C|UTILITY|12|1,2,14,20|6617,3083"),
     ];
     let dec = evaluate_match(
         &make_in_game("Renekton", 1500, 1200, 3, players),
@@ -3619,12 +3028,8 @@ fn bruiser_with_chempunk_gets_executioners_sitting_against_healers() -> Result<(
 fn slot5_skipped_page_later_items_never_override_counter() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let meta = kayle_aram_meta();
-    let mut kayle_players = vec![player(
-        ("Kayle", "ORDER", "TOP"),
-        18,
-        (10, 4, 12, 240),
-        &[3006, 3153, 3091, 6672, 3115],
-        true,
+    let mut kayle_players = vec![parse_row(
+        "Kayle|O|TOP|18|10,4,12,240|3006,3153,3091,6672,3115|*",
     )];
     kayle_players.extend(kayle_crit_enemies());
     let skipped = evaluate_match_for_target(
@@ -3637,14 +3042,7 @@ fn slot5_skipped_page_later_items_never_override_counter() -> Result<(), CoreErr
             target_item_id: None,
         },
     );
-    assert_eq!(
-        skipped
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3143)
-    );
+    assert_eq!(top_rec(&skipped), Some(3143));
     Ok(())
 }
 
@@ -3665,12 +3063,8 @@ fn tank_support_with_primary_support_tag_gets_late_capstones() -> Result<(), Cor
             ),
         ],
     );
-    let mut thresh_players = vec![player(
-        ("Thresh", "ORDER", "UTILITY"),
-        16,
-        (1, 5, 22, 40),
-        &[3047, 3068, 3075, 3065],
-        true,
+    let mut thresh_players = vec![parse_row(
+        "Thresh|O|UTILITY|16|1,5,22,40|3047,3068,3075,3065|*",
     )];
     thresh_players.extend(kayle_crit_enemies());
     let thresh = evaluate_match(
@@ -3692,21 +3086,9 @@ fn tank_support_with_primary_support_tag_gets_late_capstones() -> Result<(), Cor
 #[test]
 fn defensive_boots_adapt_outside_narrow_pool() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let mut jinx_players = vec![player(
-        ("Jinx", "ORDER", "BOTTOM"),
-        11,
-        (3, 3, 4, 130),
-        &[3032, 1001],
-        true,
-    )];
+    let mut jinx_players = vec![parse_row("Jinx|O|BOTTOM|11|3,3,4,130|3032,1001|*")];
     jinx_players.extend(heavy_ap_enemies());
-    jinx_players.push(player(
-        ("Nautilus", "CHAOS", "TOP"),
-        11,
-        (2, 2, 10, 60),
-        &[3068, 3111],
-        false,
-    ));
+    jinx_players.push(parse_row("Nautilus|C|TOP|11|2,2,10,60|3068,3111"));
     let dec = evaluate_match(
         &make_in_game("Jinx", 1100, 1300, 4, jinx_players),
         GameMode::RankedSolo,
@@ -3763,41 +3145,11 @@ fn yone_crit_meta() -> MetaBuildData {
 
 fn ap_cc_enemies_with_zhonya() -> Vec<PlayerSnapshot> {
     vec![
-        player(
-            ("Syndra", "CHAOS", "JUNGLE"),
-            14,
-            (10, 4, 5, 160),
-            &[6653, 4645, 3157, 3020],
-            false,
-        ),
-        player(
-            ("Ahri", "CHAOS", "MIDDLE"),
-            14,
-            (5, 6, 8, 190),
-            &[6655, 4645, 3020],
-            false,
-        ),
-        player(
-            ("Nautilus", "CHAOS", "UTILITY"),
-            12,
-            (2, 6, 11, 20),
-            &[3068, 3111],
-            false,
-        ),
-        player(
-            ("Jinx", "CHAOS", "BOTTOM"),
-            13,
-            (6, 8, 4, 140),
-            &[6672, 3124, 3006],
-            false,
-        ),
-        player(
-            ("Aatrox", "CHAOS", "TOP"),
-            14,
-            (0, 9, 0, 120),
-            &[3078, 3111],
-            false,
-        ),
+        parse_row("Syndra|C|JUNGLE|14|10,4,5,160|6653,4645,3157,3020"),
+        parse_row("Ahri|C|MIDDLE|14|5,6,8,190|6655,4645,3020"),
+        parse_row("Nautilus|C|UTILITY|12|2,6,11,20|3068,3111"),
+        parse_row("Jinx|C|BOTTOM|13|6,8,4,140|6672,3124,3006"),
+        parse_row("Aatrox|C|TOP|14|0,9,0,120|3078,3111"),
     ]
 }
 
@@ -3862,14 +3214,7 @@ fn yone_adapts_slot4_and_slot5_to_ap_cc() -> Result<(), CoreError> {
         Some("3153-6673-3031"),
     );
     assert!(into_magic.threat.armor_stacking < 0.42);
-    assert_eq!(
-        into_magic
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3091)
-    );
+    assert_eq!(top_rec(&into_magic), Some(3091));
     assert!(recommended_rank(&into_magic, 3139) < recommended_rank(&into_magic, 6333));
     assert!(
         into_magic
@@ -3930,13 +3275,7 @@ fn shieldbow_keeps_anti_ad_score_and_ad_assassin_rejects_wits_end() -> Result<()
         .entry(ItemSlot::Slot4)
         .or_default()
         .push(stat(3091, 0.50, 0.02));
-    let mut zed_players = vec![player(
-        ("Zed", "ORDER", "MID"),
-        17,
-        (8, 3, 5, 220),
-        &[3158, 6697, 6692, 6694],
-        true,
-    )];
+    let mut zed_players = vec![parse_row("Zed|O|MID|17|8,3,5,220|3158,6697,6692,6694|*")];
     zed_players.extend(ap_cc_enemies_with_zhonya());
     let zed_vs_ap = evaluate_match(
         &make_in_game("Zed", 1650, 1200, 2, zed_players),
@@ -3981,14 +3320,7 @@ fn explicit_page_alternative_commit_triggers_in_progress() -> Result<(), CoreErr
         ap_cc_enemies_with_zhonya(),
         Some("3153-6673-3031"),
     );
-    assert_eq!(
-        early_sitting
-            .itemization
-            .recommended_items
-            .first()
-            .map(|r| r.item_id),
-        Some(3153)
-    );
+    assert_eq!(top_rec(&early_sitting), Some(3153));
     Ok(())
 }
 
@@ -3996,7 +3328,7 @@ mod focus_tests {
     use std::collections::BTreeMap;
 
     use super::{
-        BackBasket, BasketItem, CoreError, EloBracket, EnemyThreatProfile, GameMode, InGameState,
+        BackBasket, BasketItem, CoreError, EloBracket, GameMode, InGameState,
         ObjectiveTimerSnapshot, PurchaseKind, SittingComponentKind, SittingComponentRecommendation,
         SkillKey, evaluate_match, fixture_db, make_in_game, meta_query_for_match,
     };
@@ -4006,54 +3338,12 @@ mod focus_tests {
     use crate::engine::focus::{
         FOCUS_HOLD_SEC, FocusCue, FocusPriority, pick_focus, stabilize_focus,
     };
-    use crate::engine::gold::TeamGoldSummary;
-    use crate::engine::items::ItemizationAdvice;
     use crate::engine::tempo::BackWindow;
     use crate::engine::threat::EnemyThreatSummary;
-    use crate::meta::types::{ItemSlot, MetaBuildData};
+    use crate::meta::types::MetaBuildData;
     use crate::state::{
         ActiveTimerKind, ActiveTimerSnapshot, EnemySpike, EnemySpikeAlert, EnemySpikeEffect,
     };
-
-    fn empty_decision() -> MatchDecision {
-        MatchDecision {
-            gold: TeamGoldSummary {
-                allies_equipped_gold: 0,
-                enemies_equipped_gold: 0,
-                team_gold_diff: 0,
-                lane_diff: None,
-                players: Vec::new(),
-            },
-            threat: EnemyThreatProfile::default(),
-            itemization: ItemizationAdvice {
-                enemy_counters: Vec::new(),
-                target_slot: ItemSlot::Slot1,
-                planned_item: None,
-                recommended_items: Vec::new(),
-                boots_recommendation: None,
-                boots_candidates: Vec::new(),
-                boots_due: false,
-                sitting_components: Vec::new(),
-                sell_advice: None,
-                combat_summary: None,
-            },
-            component_order: None,
-            back_basket: None,
-            enemy_summoners: Vec::new(),
-            skill_priority: Vec::new(),
-            skill_order: Vec::new(),
-            mayhem_advice: None,
-            build_pages: Vec::new(),
-            active_page_id: None,
-            target_item_id: None,
-            back_window: None,
-            spike_ready: false,
-            skill_up: None,
-            upcoming_skills: Vec::new(),
-            lane_win_rate: None,
-            focus: None,
-        }
-    }
 
     fn cue(
         widget: OverlayWidget,
@@ -4116,7 +3406,7 @@ mod focus_tests {
     fn focus_lower_tiers_escalate_to_spike() -> Result<(), CoreError> {
         let mut game = make_in_game("Ahri", 900, 1450, 2, Vec::new());
         game.at_fountain = false;
-        let mut decision = empty_decision();
+        let mut decision = MatchDecision::default();
         assert_eq!(pick_focus(&decision, &game), None);
 
         decision.skill_up = Some(SkillKey::W);
@@ -4168,15 +3458,17 @@ mod focus_tests {
     #[test]
     fn focus_objective_and_danger_preempt_spike() -> Result<(), CoreError> {
         let mut game = make_in_game("Ahri", 900, 1450, 2, Vec::new());
-        let mut decision = empty_decision();
-        decision.spike_ready = true;
-        decision.back_basket = Some(sample_basket());
-        decision.back_window = Some(BackWindow {
-            item_id: 3802,
-            item_name: String::from("Chapitre perdu"),
-            objective: String::from("Baron Nashor"),
-            seconds: 50,
-        });
+        let decision = MatchDecision {
+            spike_ready: true,
+            back_basket: Some(sample_basket()),
+            back_window: Some(BackWindow {
+                item_id: 3802,
+                item_name: String::from("Chapitre perdu"),
+                objective: String::from("Baron Nashor"),
+                seconds: 50,
+            }),
+            ..MatchDecision::default()
+        };
 
         let obj = assert_focus(
             &decision,
@@ -4220,7 +3512,7 @@ mod focus_tests {
             seconds_until_spawn: 45,
             status: String::from("Respawn"),
         });
-        let mut decision = empty_decision();
+        let mut decision = MatchDecision::default();
 
         let obj = pick_focus(&decision, &game).ok_or(CoreError::OfflineCacheUnavailable)?;
         assert_eq!(obj.priority, FocusPriority::ObjectiveWindow);
@@ -4421,7 +3713,7 @@ mod focus_tests {
     fn focus_skips_owned_anti_heal_and_picks_real_spike_over_ward() -> Result<(), CoreError> {
         let mut game = make_in_game("Ahri", 900, 1275, 2, Vec::new());
         game.at_fountain = false;
-        let mut decision = empty_decision();
+        let mut decision = MatchDecision::default();
         decision.threat.healing = 0.85;
         decision
             .threat
@@ -4484,22 +3776,24 @@ mod focus_tests {
             cards: Vec::new(),
             detection_note: None,
         });
-        let mut decision = empty_decision();
-        decision.mayhem_advice = Some(MayhemPickAdvice {
-            evaluations: vec![MayhemAugmentEvaluation {
-                id: String::from("dual_wield"),
-                name: String::from("Ambidextrie"),
-                rarity: String::from("Prismatique"),
-                tier: String::from("S"),
-                score: 9.5,
-                rank: Some(1),
-                reason: String::new(),
-            }],
-            best_index: Some(0),
-            should_reroll: false,
-            reroll_indices: Vec::new(),
-            reroll_reason: String::new(),
-        });
+        let mut decision = MatchDecision {
+            mayhem_advice: Some(MayhemPickAdvice {
+                evaluations: vec![MayhemAugmentEvaluation {
+                    id: String::from("dual_wield"),
+                    name: String::from("Ambidextrie"),
+                    rarity: String::from("Prismatique"),
+                    tier: String::from("S"),
+                    score: 9.5,
+                    rank: Some(1),
+                    reason: String::new(),
+                }],
+                best_index: Some(0),
+                should_reroll: false,
+                reroll_indices: Vec::new(),
+                reroll_reason: String::new(),
+            }),
+            ..MatchDecision::default()
+        };
 
         let pick = assert_focus(
             &decision,

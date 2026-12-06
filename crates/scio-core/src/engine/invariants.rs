@@ -8,7 +8,7 @@ use crate::engine::components::{ComponentContext, PurchaseKind, prioritize_compo
 use crate::engine::items::SittingComponentKind;
 use crate::engine::tests::{
     ahri_meta, bruiser_meta, build_meta, fixture_db, heavy_ap_enemies, jinx_meta, kayle_aram_meta,
-    kayle_crit_enemies, make_in_game, player, stat, zed_meta,
+    kayle_crit_enemies, make_in_game, parse_row, player, stat, zed_meta,
 };
 use crate::engine::threat::compute_enemy_threat;
 use crate::engine::{
@@ -33,21 +33,6 @@ struct PlayerCase {
     forbids_pure_tank: bool,
     expects_anti_heal: bool,
     blocks_boots: bool,
-}
-
-struct CaseSpec {
-    id: (&'static str, &'static str, &'static str),
-    level: u8,
-    items: &'static [u32],
-    meta: fn() -> MetaBuildData,
-    flags: (bool, bool, bool),
-}
-
-struct EnemyRow {
-    id: (&'static str, &'static str),
-    lvl: u8,
-    kda: (u16, u16, u16, u16),
-    items: &'static [u32],
 }
 
 fn soraka_trusted_meta() -> MetaBuildData {
@@ -144,254 +129,148 @@ fn enriched_bruiser_meta() -> MetaBuildData {
     meta
 }
 
+type CaseSpec = (&'static str, u8, &'static [u32], fn() -> MetaBuildData, u8);
+
 const CASE_SPECS: &[CaseSpec] = &[
-    CaseSpec {
-        id: ("ahri_s3", "Ahri", "MID"),
-        level: 14,
-        items: &[3020, 3118, 4645],
-        meta: ahri_meta,
-        flags: (true, true, false),
-    },
-    CaseSpec {
-        id: ("ahri_s5_pure", "Ahri", "MID"),
-        level: 18,
-        items: &[3020, 3118, 4645, 3089, 3135],
-        meta: ahri_meta,
-        flags: (true, true, false),
-    },
-    CaseSpec {
-        id: ("ahri_s5_hp", "Ahri", "MID"),
-        level: 18,
-        items: &[3020, 3118, 6653, 3165, 3157],
-        meta: ahri_meta,
-        flags: (true, false, false),
-    },
-    CaseSpec {
-        id: ("cassio_s5", "Cassiopeia", "MID"),
-        level: 18,
-        items: &[3118, 4645, 3089, 6653],
-        meta: cassio_meta,
-        flags: (true, true, true),
-    },
-    CaseSpec {
-        id: ("zed_s5", "Zed", "MID"),
-        level: 18,
-        items: &[3158, 6697, 6692, 6676, 6694],
-        meta: zed_meta,
-        flags: (true, false, false),
-    },
-    CaseSpec {
-        id: ("jinx_s4_crit", "Jinx", "BOTTOM"),
-        level: 16,
-        items: &[3006, 3032, 3031, 3036],
-        meta: enriched_jinx_meta,
-        flags: (true, false, false),
-    },
-    CaseSpec {
-        id: ("jinx_s5_crit100", "Jinx", "BOTTOM"),
-        level: 18,
-        items: &[3006, 3032, 3031, 3036, 3046],
-        meta: enriched_jinx_meta,
-        flags: (false, false, false),
-    },
-    CaseSpec {
-        id: ("kayle_s5_onhit", "Kayle", "TOP"),
-        level: 18,
-        items: &[3006, 3153, 3124, 3091, 3302, 1028],
-        meta: kayle_aram_meta,
-        flags: (false, false, false),
-    },
-    CaseSpec {
-        id: ("kayle_s5_ap", "Kayle", "TOP"),
-        level: 18,
-        items: &[3020, 3115, 3089, 4645, 2510],
-        meta: kayle_aram_meta,
-        flags: (true, false, false),
-    },
-    CaseSpec {
-        id: ("renekton_s4_sterak", "Renekton", "TOP"),
-        level: 16,
-        items: &[3047, 6692, 3071, 3053],
-        meta: enriched_bruiser_meta,
-        flags: (false, true, false),
-    },
-    CaseSpec {
-        id: ("mundo_s4_tank", "Dr. Mundo", "TOP"),
-        level: 16,
-        items: &[3047, 3084, 3083, 3065],
-        meta: tank_trusted_meta,
-        flags: (false, true, false),
-    },
-    CaseSpec {
-        id: ("soraka_s5_enchanter", "Soraka", "UTILITY"),
-        level: 18,
-        items: &[3158, 6617, 3065, 3165, 3083],
-        meta: soraka_trusted_meta,
-        flags: (true, false, false),
-    },
-    CaseSpec {
-        id: ("yasuo_s4_crit100", "Yasuo", "MID"),
-        level: 16,
-        items: &[3006, 3153, 6673, 3031],
-        meta: yasuo_meta,
-        flags: (false, false, false),
-    },
+    ("ahri_s3|Ahri|MID", 14, &[3020, 3118, 4645], ahri_meta, 3),
+    (
+        "ahri_s5_pure|Ahri|MID",
+        18,
+        &[3020, 3118, 4645, 3089, 3135],
+        ahri_meta,
+        3,
+    ),
+    (
+        "ahri_s5_hp|Ahri|MID",
+        18,
+        &[3020, 3118, 6653, 3165, 3157],
+        ahri_meta,
+        1,
+    ),
+    (
+        "cassio_s5|Cassiopeia|MID",
+        18,
+        &[3118, 4645, 3089, 6653],
+        cassio_meta,
+        7,
+    ),
+    (
+        "zed_s5|Zed|MID",
+        18,
+        &[3158, 6697, 6692, 6676, 6694],
+        zed_meta,
+        1,
+    ),
+    (
+        "jinx_s4_crit|Jinx|BOTTOM",
+        16,
+        &[3006, 3032, 3031, 3036],
+        enriched_jinx_meta,
+        1,
+    ),
+    (
+        "jinx_s5_crit100|Jinx|BOTTOM",
+        18,
+        &[3006, 3032, 3031, 3036, 3046],
+        enriched_jinx_meta,
+        0,
+    ),
+    (
+        "kayle_s5_onhit|Kayle|TOP",
+        18,
+        &[3006, 3153, 3124, 3091, 3302, 1028],
+        kayle_aram_meta,
+        0,
+    ),
+    (
+        "kayle_s5_ap|Kayle|TOP",
+        18,
+        &[3020, 3115, 3089, 4645, 2510],
+        kayle_aram_meta,
+        1,
+    ),
+    (
+        "renekton_s4_sterak|Renekton|TOP",
+        16,
+        &[3047, 6692, 3071, 3053],
+        enriched_bruiser_meta,
+        2,
+    ),
+    (
+        "mundo_s4_tank|Dr. Mundo|TOP",
+        16,
+        &[3047, 3084, 3083, 3065],
+        tank_trusted_meta,
+        2,
+    ),
+    (
+        "soraka_s5_enchanter|Soraka|UTILITY",
+        18,
+        &[3158, 6617, 3065, 3165, 3083],
+        soraka_trusted_meta,
+        1,
+    ),
+    (
+        "yasuo_s4_crit100|Yasuo|MID",
+        16,
+        &[3006, 3153, 6673, 3031],
+        yasuo_meta,
+        0,
+    ),
 ];
 
-const ENEMY_GROUPS: &[(&str, &[EnemyRow])] = &[
+const ENEMY_GROUPS: &[(&str, &str)] = &[
     (
         "calm_balanced",
-        &[
-            EnemyRow {
-                id: ("Dr. Mundo", "TOP"),
-                lvl: 15,
-                kda: (3, 4, 4, 180),
-                items: &[3084, 3083],
-            },
-            EnemyRow {
-                id: ("Soraka", "UTILITY"),
-                lvl: 14,
-                kda: (1, 4, 10, 25),
-                items: &[6617],
-            },
-            EnemyRow {
-                id: ("Ahri", "MID"),
-                lvl: 15,
-                kda: (3, 4, 5, 180),
-                items: &[3118, 3020],
-            },
-        ],
+        "Dr. Mundo|C|TOP|15|3,4,4,180|3084,3083;Soraka|C|UTILITY|14|1,4,10,25|6617;Ahri|C|MID|15|3,4,5,180|3118,3020",
     ),
     (
         "heavy_physical_no_leth",
-        &[
-            EnemyRow {
-                id: ("Renekton", "TOP"),
-                lvl: 17,
-                kda: (7, 4, 6, 210),
-                items: &[3071, 3053, 3047],
-            },
-            EnemyRow {
-                id: ("Aatrox", "JUNGLE"),
-                lvl: 17,
-                kda: (8, 4, 6, 200),
-                items: &[3071, 3053, 3047],
-            },
-            EnemyRow {
-                id: ("Garen", "MID"),
-                lvl: 17,
-                kda: (6, 4, 6, 200),
-                items: &[3071, 3053, 3047],
-            },
-        ],
+        "Renekton|C|TOP|17|7,4,6,210|3071,3053,3047;Aatrox|C|JUNGLE|17|8,4,6,200|3071,3053,3047;Garen|C|MID|17|6,4,6,200|3071,3053,3047",
     ),
     (
         "mixed_burst",
-        &[
-            EnemyRow {
-                id: ("Zed", "MID"),
-                lvl: 18,
-                kda: (12, 3, 5, 220),
-                items: &[6697, 6692, 3158],
-            },
-            EnemyRow {
-                id: ("Syndra", "BOTTOM"),
-                lvl: 18,
-                kda: (11, 3, 6, 210),
-                items: &[6655, 4645, 3089, 3020],
-            },
-            EnemyRow {
-                id: ("Renekton", "TOP"),
-                lvl: 18,
-                kda: (8, 4, 8, 200),
-                items: &[6692, 3071, 3053, 3047],
-            },
-        ],
+        "Zed|C|MID|18|12,3,5,220|6697,6692,3158;Syndra|C|BOTTOM|18|11,3,6,210|6655,4645,3089,3020;Renekton|C|TOP|18|8,4,8,200|6692,3071,3053,3047",
     ),
     (
         "heavy_healing",
-        &[
-            EnemyRow {
-                id: ("Aatrox", "TOP"),
-                lvl: 16,
-                kda: (8, 2, 4, 210),
-                items: &[6692, 3071],
-            },
-            EnemyRow {
-                id: ("Soraka", "UTILITY"),
-                lvl: 15,
-                kda: (1, 1, 18, 20),
-                items: &[6617, 3083],
-            },
-            EnemyRow {
-                id: ("Vladimir", "MID"),
-                lvl: 16,
-                kda: (7, 2, 5, 200),
-                items: &[4645, 3089, 3020],
-            },
-        ],
+        "Aatrox|C|TOP|16|8,2,4,210|6692,3071;Soraka|C|UTILITY|15|1,1,18,20|6617,3083;Vladimir|C|MID|16|7,2,5,200|4645,3089,3020",
     ),
     (
         "double_armor_hp_tank",
-        &[
-            EnemyRow {
-                id: ("Dr. Mundo", "TOP"),
-                lvl: 17,
-                kda: (6, 2, 6, 210),
-                items: &[3084, 3083, 3068, 3075],
-            },
-            EnemyRow {
-                id: ("Tahm Kench", "UTILITY"),
-                lvl: 16,
-                kda: (3, 2, 14, 70),
-                items: &[3084, 3068, 3075],
-            },
-        ],
+        "Dr. Mundo|C|TOP|17|6,2,6,210|3084,3083,3068,3075;Tahm Kench|C|UTILITY|16|3,2,14,70|3084,3068,3075",
     ),
     (
         "heavy_cc_suppression",
-        &[
-            EnemyRow {
-                id: ("Malzahar", "MID"),
-                lvl: 16,
-                kda: (6, 2, 8, 200),
-                items: &[6653, 3020],
-            },
-            EnemyRow {
-                id: ("Nautilus", "UTILITY"),
-                lvl: 15,
-                kda: (1, 3, 18, 45),
-                items: &[3068, 3111],
-            },
-            EnemyRow {
-                id: ("Syndra", "TOP"),
-                lvl: 16,
-                kda: (7, 3, 7, 200),
-                items: &[6655, 4645, 3020],
-            },
-        ],
+        "Malzahar|C|MID|16|6,2,8,200|6653,3020;Nautilus|C|UTILITY|15|1,3,18,45|3068,3111;Syndra|C|TOP|16|7,3,7,200|6655,4645,3020",
     ),
 ];
 
 fn player_cases(db: &PatchDatabase) -> Vec<PlayerCase> {
     CASE_SPECS
         .iter()
-        .map(|spec| {
-            let meta = (spec.meta)();
+        .map(|&(id, level, items, meta_fn, flags)| {
+            let mut p = id.split('|');
+            let (label, champion, rift_role) = (
+                p.next().unwrap_or_default(),
+                p.next().unwrap_or_default(),
+                p.next().unwrap_or_default(),
+            );
+            let meta = meta_fn();
             let rift_pages = build_pages(&meta, db, GameMap::SummonersRift);
             let aram_pages = build_pages(&meta, db, GameMap::HowlingAbyss);
             PlayerCase {
-                label: spec.id.0,
-                champion: spec.id.1,
-                rift_role: spec.id.2,
-                level: spec.level,
-                items: spec.items,
+                label,
+                champion,
+                rift_role,
+                level,
+                items,
                 meta,
                 rift_pages,
                 aram_pages,
-                forbids_pure_tank: spec.flags.0,
-                expects_anti_heal: spec.flags.1,
-                blocks_boots: spec.flags.2,
+                forbids_pure_tank: flags & 1 != 0,
+                expects_anti_heal: flags & 2 != 0,
+                blocks_boots: flags & 4 != 0,
             }
         })
         .collect()
@@ -400,11 +279,8 @@ fn player_cases(db: &PatchDatabase) -> Vec<PlayerCase> {
 fn enemy_comps() -> Vec<(&'static str, Vec<PlayerSnapshot>)> {
     let mut comps: Vec<(&'static str, Vec<PlayerSnapshot>)> = ENEMY_GROUPS
         .iter()
-        .map(|&(name, rows)| {
-            let list = rows
-                .iter()
-                .map(|r| player((r.id.0, "CHAOS", r.id.1), r.lvl, r.kda, r.items, false))
-                .collect();
+        .map(|&(name, spec)| {
+            let list = spec.split(';').map(parse_row).collect();
             (name, list)
         })
         .collect();

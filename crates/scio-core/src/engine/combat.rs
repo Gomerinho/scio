@@ -477,34 +477,16 @@ pub fn combat_summary<'a>(
 mod tests {
     use super::*;
     use crate::data::builtin::builtin_fallback_db;
-    use crate::state::{ItemSnapshot, MatchEventsSummary};
+    use crate::state::ItemSnapshot;
 
     const BASE_ITEM: u32 = 3135;
 
     fn custom_item(db: &mut PatchDatabase, id: u32, stats: NormalizedStats, from: Vec<u32>) {
-        let mut entry = db.items.get(&BASE_ITEM).cloned().unwrap_or_else(blank_item);
+        let mut entry = db.items.get(&BASE_ITEM).cloned().unwrap_or_default();
         entry.id = id;
         entry.stats = stats;
         entry.from = from;
         let _ = db.items.insert(id, entry);
-    }
-
-    fn blank_item() -> ItemEntry {
-        ItemEntry {
-            id: 0,
-            name: String::new(),
-            tier: crate::data::types::ItemTier::Legendary,
-            gold: crate::data::types::ItemGold::default(),
-            maps: crate::data::types::MapMask::default(),
-            from: Vec::new(),
-            into: Vec::new(),
-            stats: NormalizedStats::default(),
-            exclusivity: Vec::new(),
-            tags: Vec::new(),
-            passive_summary: String::new(),
-            component_spike_score: 0.0,
-            sheet: crate::data::types::ItemSheet::default(),
-        }
     }
 
     fn named(db: &mut PatchDatabase, id: u32, name: &str, stats: NormalizedStats) {
@@ -520,25 +502,15 @@ mod tests {
             team: String::from(team),
             role: String::from("MIDDLE"),
             level: 11,
-            kills: 0,
-            deaths: 0,
-            assists: 0,
-            creep_score: 0,
-            summoners: [String::new(), String::new()],
             items: items
                 .iter()
                 .map(|&id| ItemSnapshot {
                     id,
-                    name: String::new(),
-                    total_gold: 0,
+                    ..ItemSnapshot::default()
                 })
                 .collect(),
-            equipped_gold: 0,
             is_local_player: local,
-            keystone_rune: None,
-            secondary_rune_tree: None,
-            is_dead: false,
-            respawn_timer_sec: 0,
+            ..PlayerSnapshot::default()
         }
     }
 
@@ -547,16 +519,11 @@ mod tests {
             attack_damage: 100.0,
             ability_power: 100.0,
             attack_speed: 1.0,
-            crit_chance: 0.0,
             crit_damage: 1.75,
-            ability_haste: 0.0,
             max_health: 2000.0,
             armor: 100.0,
             magic_resist: 100.0,
-            lethality: 0.0,
-            armor_pen_pct: 0.0,
-            magic_pen_flat: 0.0,
-            magic_pen_pct: 0.0,
+            ..ChampionStatsSnapshot::default()
         }
     }
 
@@ -572,25 +539,12 @@ mod tests {
                 .map(|&(champion, items)| player(champion, "CHAOS", false, items)),
         );
         InGameState {
-            rune_perk_ids: Vec::new(),
             game_time_sec: 900,
             active_champion: String::from(local.0),
-            current_gold: 0,
             free_item_slots: 3,
-            at_fountain: false,
-            in_combat: false,
-            is_dead: false,
-            team_gold_diff: 0,
             players,
-            objectives: Vec::new(),
-            events_summary: MatchEventsSummary::default(),
-            aram_modifiers: None,
-            mayhem: None,
-            skill_ranks: None,
-            active_timers: Vec::new(),
-            spike_alerts: Vec::new(),
-            timeline: Vec::new(),
             champion_stats: stats,
+            ..InGameState::default()
         }
     }
 
@@ -598,13 +552,12 @@ mod tests {
         EnemyThreatProfile {
             physical_share: physical,
             magic_share: magic,
-            true_share: 0.0,
             ..EnemyThreatProfile::default()
         }
     }
 
     fn entry(db: &PatchDatabase, id: u32) -> ItemEntry {
-        db.item(id).cloned().unwrap_or_else(blank_item)
+        db.item(id).cloned().unwrap_or_default()
     }
 
     fn near(actual: f32, expected: f32) {
@@ -616,35 +569,11 @@ mod tests {
 
     fn db_with_items() -> PatchDatabase {
         let mut db = builtin_fallback_db();
-        named(
-            &mut db,
-            9001,
-            "Armure",
-            NormalizedStats {
-                armor: 50.0,
-                ..NormalizedStats::default()
-            },
-        );
-        named(
-            &mut db,
-            9002,
-            "Vie",
-            NormalizedStats {
-                hp: 200.0,
-                ..NormalizedStats::default()
-            },
-        );
-        named(
-            &mut db,
-            9100,
-            "Mur",
-            NormalizedStats {
-                hp: 1000.0,
-                armor: 100.0,
-                mr: 120.0,
-                ..NormalizedStats::default()
-            },
-        );
+        let sem = crate::data::semantics::ItemSemantics::default();
+        db.items.extend(crate::data::builtin::parse_compact_items(
+            "9001|Armure|L|0|0|*||armor=50\n9002|Vie|L|0|0|*||hp=200\n9100|Mur|L|0|0|*||hp=1000,armor=100,mr=120",
+            &sem,
+        ));
         db
     }
 

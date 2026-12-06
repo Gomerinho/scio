@@ -8,9 +8,10 @@ use crate::data::types::normalize_lookup;
 use crate::error::CoreError;
 use crate::meta::types::LaneRole;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EloBracket {
+    #[default]
     EmeraldPlus,
     Gold,
     AllRanks,

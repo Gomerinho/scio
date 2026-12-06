@@ -139,7 +139,7 @@ pub struct ChampSelectState {
     pub imported_runes: Option<ImportedRunes>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemSnapshot {
     pub id: u32,
@@ -147,7 +147,7 @@ pub struct ItemSnapshot {
     pub total_gold: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerSnapshot {
     pub champion: String,
@@ -262,7 +262,7 @@ impl MayhemStateSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillRanks {
     pub q: u8,
@@ -322,7 +322,7 @@ pub struct EnemySpikeAlert {
     pub expires_at_sec: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChampionStatsSnapshot {
     pub attack_damage: f32,
@@ -340,7 +340,7 @@ pub struct ChampionStatsSnapshot {
     pub magic_pen_pct: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InGameState {
     pub game_time_sec: u32,

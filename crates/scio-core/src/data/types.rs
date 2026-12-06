@@ -46,10 +46,11 @@ impl MapMask {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ItemTier {
     Starter,
+    #[default]
     Basic,
     Epic,
     Legendary,
@@ -137,7 +138,7 @@ pub enum FunctionalTag {
     CarryCleanse,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemEntry {
     pub id: u32,
@@ -400,7 +401,7 @@ pub enum PurchaseRejection {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PatchDatabase {
     pub patch: String,
