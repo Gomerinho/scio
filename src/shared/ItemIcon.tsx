@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { createResource, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { GameIcon } from "./GameIcon";
@@ -10,6 +10,7 @@ import type { ItemCard } from "./meta-types";
 
 const CARD_WIDTH = 272;
 const GAP = 8;
+const HOVER_DELAY_MS = 250;
 
 interface Anchor {
   readonly top: number;
@@ -48,7 +49,19 @@ function cardPosition(anchor: Anchor): JSX.CSSProperties {
 }
 
 function ItemCardPopup(props: { readonly domId: string; readonly itemId: number; readonly name: string; readonly anchor: Anchor }): JSX.Element {
-  const [card] = createResource(() => props.itemId, loadCard);
+  const [card, setCard] = createSignal<ItemCard | null>(null);
+  createEffect(() => {
+    let live = true;
+    setCard(null);
+    void loadCard(props.itemId).then((loaded) => {
+      if (live) {
+        setCard(loaded);
+      }
+    });
+    onCleanup(() => {
+      live = false;
+    });
+  });
   const name = (): string => card()?.name ?? props.name;
   return (
     <Show when={name().length > 0}>
@@ -123,9 +136,16 @@ export function ItemIcon(props: {
     const rect = trigger?.getBoundingClientRect();
     setAnchor(rect === undefined ? null : { top: rect.top, bottom: rect.bottom, left: rect.left });
   };
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  const openLater = (): void => {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(open, HOVER_DELAY_MS);
+  };
   const close = (): void => {
+    clearTimeout(hoverTimer);
     setAnchor(null);
   };
+  onCleanup(() => { clearTimeout(hoverTimer); });
   return (
     <span
       ref={(el) => { trigger = el; }}
@@ -133,7 +153,7 @@ export function ItemIcon(props: {
       tabIndex={props.focusable === false ? undefined : 0}
       aria-label={props.focusable === false ? undefined : label()}
       aria-describedby={anchor() === null ? undefined : domId}
-      onMouseEnter={open}
+      onMouseEnter={openLater}
       onMouseLeave={close}
       onFocus={open}
       onBlur={close}
