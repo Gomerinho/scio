@@ -1,7 +1,7 @@
 import { createResource, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
-import { listNotedOpponents } from "../shared/ipc-memory";
+import { listNotedOpponents } from "../shared/ipc";
 import type { BuildPage } from "../shared/meta-types";
 import { AugmentCard } from "./AugmentCard";
 import { BuildLine } from "./BuildLine";

@@ -3,7 +3,7 @@ import { For, Show, type JSX } from "solid-js";
 import type { ModeLayout, OverlayConfig } from "../shared/config-types";
 import { Icon } from "../shared/Icon";
 import { t } from "../shared/i18n";
-import { DEFAULT_MODE_LAYOUT } from "../shared/ipc-defaults";
+import { DEFAULT_MODE_LAYOUT } from "../shared/ipc";
 
 interface Step {
   readonly title: string;

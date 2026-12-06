@@ -7,7 +7,7 @@ import {
   type ProviderHealth,
   type ProviderStatus,
   type ResolutionSource,
-} from "../shared/ipc-meta-health";
+} from "../shared/ipc";
 
 const STATUS_LABEL: Readonly<Record<ProviderStatus, string>> = {
   ok: "Opérationnel",

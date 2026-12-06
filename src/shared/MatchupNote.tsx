@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 
 import { t } from "./i18n";
-import { fetchMatchupNote, saveMatchupNote } from "./ipc-memory";
+import { fetchMatchupNote, saveMatchupNote } from "./ipc";
 import { errorMessage } from "./store-effects";
 import type { InGameState, MatchDecision } from "./types";
 

@@ -11,7 +11,7 @@ import {
   importMatchHistory,
   subscribeDebrief,
   summarizeDebrief,
-} from "./ipc-memory";
+} from "./ipc";
 import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion, WinRate } from "./memory-types";
 import { errorMessage } from "./store-effects";
 import type { AppPhase } from "./types";

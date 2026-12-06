@@ -2,7 +2,7 @@ import { createResource, createSignal, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
-import { fetchMatchupNote } from "../shared/ipc-memory";
+import { fetchMatchupNote } from "../shared/ipc";
 import { findWinRate } from "../shared/memory";
 import type { StatGroup } from "../shared/memory-types";
 import { MatchupNoteEditor } from "../shared/MatchupNote";

@@ -20,10 +20,10 @@ import {
   syncPatchData,
   toggleOverlayWindow,
 } from "./ipc";
-import { toggleMockCombat } from "./ipc-overlay";
-import { saveBuildChoice } from "./ipc-build";
-import { importSummonerSpells } from "./ipc-draft";
-import { DEFAULT_BUILD_CHOICE } from "./ipc-defaults";
+import { toggleMockCombat } from "./ipc";
+import { saveBuildChoice } from "./ipc";
+import { importSummonerSpells } from "./ipc";
+import { DEFAULT_BUILD_CHOICE } from "./ipc";
 import {
   attachDerivedEffects,
   attachInitialSubscriptions,

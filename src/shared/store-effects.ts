@@ -6,8 +6,8 @@ import {
   fetchOverlayStatus, fetchPatchStatus, fetchSecretStatus, fetchSnapshot,
   subscribeConfig, subscribeOverlayStatus, subscribeState,
 } from "./ipc";
-import { fetchBuildChoice, subscribeBuildChoice } from "./ipc-build";
-import { fetchAiMatchAdvice } from "./ipc-ai";
+import { fetchBuildChoice, subscribeBuildChoice } from "./ipc";
+import { fetchAiMatchAdvice } from "./ipc";
 import { attachDraftEffect } from "./draft-effect";
 import type {
   AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSyncStatus, DraftCoach,

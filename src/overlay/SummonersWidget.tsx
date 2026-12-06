@@ -4,7 +4,7 @@ import { playObjectiveReminderTone } from "../shared/audio";
 import { formatCooldown } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl, itemIconUrl, summonerIconByName } from "../shared/icons";
-import { copyText, subscribeFlashTimer } from "../shared/ipc-overlay";
+import { copyText, subscribeFlashTimer } from "../shared/ipc";
 import { runeIconUrl } from "../shared/runes";
 import type {
   EnemySummonerCooldowns,

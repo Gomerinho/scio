@@ -1,6 +1,6 @@
 import { createEffect, createMemo, type Accessor, type Setter } from "solid-js";
 
-import { fetchDraftCoach } from "./ipc-draft";
+import { fetchDraftCoach } from "./ipc";
 import type { AppConfig, AppSnapshot, DraftCoach, PoolRoleKey } from "./types";
 
 export interface DraftEffectSignals {
