@@ -211,6 +211,7 @@ const EN: Readonly<Record<string, string>> = {
   "Sorts et objets": "Abilities and items",
   "Source des données": "Data source",
   "Synchroniser": "Sync",
+  "Tes parties, débriefs et statistiques": "Your games, debriefs and stats",
   "Timers Flash au clavier": "Keyboard Flash timers",
   "Tous les rangs": "All ranks",
   "Tout est déplié, comme avec {key}. Repasse en Normal pour déplacer.": "Everything is expanded, like with {key}. Switch back to Normal to move.",
