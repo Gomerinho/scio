@@ -3,7 +3,7 @@ import "./styles/app.css";
 import { createEffect, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 
-import { overlayAiProps } from "./in-game/InGameTab";
+import { overlayAiProps } from "./in-game/InGameView";
 import { OverlayView } from "./overlay/OverlayView";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { setLanguage } from "./shared/i18n";

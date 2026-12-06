@@ -7,7 +7,7 @@ import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { ModeSwitch, SegmentedControl, type Segment } from "../shared/SegmentedControl";
 import type { OverlayWidget, WidgetLayout } from "../shared/types";
-import { type HudZone, positionWords, widgetHint } from "./studio-hud";
+import { type HudZone, positionWords, widgetHint } from "./frame-bounds";
 import type { StudioLayout, StudioMode } from "./studio-preview";
 
 const STUDIO_MODES: readonly Segment<StudioMode>[] = [

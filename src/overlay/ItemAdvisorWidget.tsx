@@ -1,10 +1,9 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatGold, formatWinRate, localOwnedIds } from "../shared/format";
+import { activePage, formatGold, formatWinRate, localOwnedIds, pageSlots } from "../shared/format";
 import { ItemIcon } from "../shared/ItemIcon";
-import type { InGameState, MatchDecision, ScoredItemRecommendation } from "../shared/types";
+import type { BuildPage, InGameState, MatchDecision, ScoredItemRecommendation } from "../shared/types";
 import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
-import { PageName, PageProgress } from "./ItemAdvisorPage";
 import { BackBasketRow, compactGold, ComponentChain, SellRow, SittingHint } from "./ItemAdvisorRows";
 import { HoverPanel } from "./OverlayLayoutChrome";
 
@@ -37,6 +36,58 @@ function resolveTarget(decision: MatchDecision, activeId: number | null): Target
   }
   const order = decision.componentOrder;
   return order === null ? null : { itemId: order.targetItemId, name: order.targetName, remaining: order.totalRemainingCost, total: null, reason: null };
+}
+
+function progressRing(highlighted: boolean, owned: boolean): string {
+  if (highlighted) { return "ring-1 ring-primary"; }
+  return owned ? "opacity-40 ring-1 ring-frame" : "ring-1 ring-frame";
+}
+
+function PageProgress(props: {
+  readonly pages: readonly BuildPage[];
+  readonly activeId: string | null;
+  readonly owned: ReadonlySet<number>;
+  readonly targetId: number | null;
+  readonly onSelectPage: (pageId: string) => void;
+  readonly onSelectTarget: (itemId: number) => void;
+}): JSX.Element {
+  return (
+    <Show when={activePage(props.pages, props.activeId)}>
+      {(page) => (
+        <div class="space-y-1">
+          <div class="flex items-center gap-1">
+            <For each={pageSlots(page())}>
+              {(slot) => (
+                <Show when={slot}>
+                  {(filled) => (
+                    <button type="button" title={`${filled().item.name} (clic : viser cet item)`} onClick={() => { props.onSelectTarget(filled().item.id); }}>
+                      <ItemIcon focusable={false} id={filled().item.id} name={filled().item.name} size={22} class={progressRing(filled().item.id === props.targetId, props.owned.has(filled().item.id))} />
+                    </button>
+                  )}
+                </Show>
+              )}
+            </For>
+          </div>
+          <Show when={props.pages.length > 1}>
+            <div class="flex flex-wrap gap-1" role="tablist">
+              <For each={props.pages}>
+                {(candidate) => (
+                  <button
+                    type="button" role="tab" aria-selected={candidate.id === page().id}
+                    class="rounded-sm px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+                    classList={{ "bg-accent/25 text-accent": candidate.id === page().id, "bg-base-content/10 text-base-content/70": candidate.id !== page().id }}
+                    onClick={() => { props.onSelectPage(candidate.id); }}
+                  >
+                    {candidate.name}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+      )}
+    </Show>
+  );
 }
 
 function TargetRow(props: { readonly target: TargetInfo }): JSX.Element {
@@ -82,7 +133,9 @@ function DecisionBody(props: {
   const pickTarget = (itemId: number): void => { props.onSelectTarget(itemId); props.onQuickAction(); };
   return (
     <div class="space-y-1.5">
-      <PageName pages={props.decision.buildPages} activeId={props.decision.activePageId} />
+      <Show when={activePage(props.decision.buildPages, props.decision.activePageId)}>
+        {(page) => <span class="block truncate text-[10px] font-semibold uppercase tracking-wider text-accent">{page().name}</span>}
+      </Show>
       <Show when={resolveTarget(props.decision, props.decision.targetItemId)}>{(target) => <TargetRow target={target()} />}</Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
       <Show when={props.showDetails || props.highlightedBack || props.decision.backWindow !== null ? props.decision.backBasket : null}>

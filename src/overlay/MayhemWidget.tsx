@@ -1,9 +1,9 @@
 import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
+import { Icon } from "../shared/Icon";
 import { evaluateMayhemAugments, searchAugments } from "../shared/ipc";
-import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecision, MayhemAugmentSnapshot, MayhemPickAdvice } from "../shared/types";
-import { AugmentCardBadges } from "./AugmentCardBadges";
+import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecision, MayhemAugmentSnapshot, MayhemPickAdvice, OfferedCard } from "../shared/types";
 import { AugmentRankingPanel, createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
 export { AugmentRankingPanel, createAugmentRanking };
 import { createMayhemAiController } from "./mayhem-ai";
@@ -19,6 +19,53 @@ interface MayhemWidgetProps {
   readonly expanded: boolean;
   readonly showTopAugments: boolean;
   readonly onRerollAugments: () => void;
+}
+
+const BADGE_BOTTOM_VH = 16;
+const REROLL_CHIP_TOP_VH = 72.5;
+const cardAnchor = (card: OfferedCard): JSX.CSSProperties => ({ left: `${String(card.centerPermille / 10)}%`, "max-width": `${String(card.widthPermille / 10)}%` });
+
+function AugmentCardBadges(props: { readonly cards: readonly OfferedCard[]; readonly advice: MayhemPickAdvice | null; readonly aiPick: number | null }): JSX.Element {
+  return (
+    <Show when={props.advice}>
+      {(advice) => (
+        <div class="pointer-events-none fixed inset-0">
+          <For each={props.cards}>
+            {(card, idx) => (
+              <>
+                <Show when={advice().evaluations[idx()]}>
+                  {(ev) => (
+                    <Show when={ev().id.length > 0}>
+                      {(() => {
+                        const best = (): boolean => advice().bestIndex === idx() && !advice().shouldReroll;
+                        return (
+                          <div
+                            class="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center gap-0.5 rounded-md border px-2 py-1 text-center font-semibold"
+                            classList={{ "border-gold bg-black/85 text-gold": best(), "border-white/20 bg-black/75 text-white/90": !best() }}
+                            style={{ ...cardAnchor(card), top: `${String(BADGE_BOTTOM_VH)}vh` }}
+                          >
+                            <Show when={best()}><span class="text-xs font-bold uppercase leading-none tracking-[0.08em]">Meilleur</span></Show>
+                            <span class="tabular-nums leading-none" classList={{ "text-base": best(), "text-xs": !best() }}>{ev().tier} {ev().score.toFixed(1)}</span>
+                            <Show when={props.aiPick === idx()}><span class="rounded-sm bg-secondary px-1 text-[10px] font-bold leading-4 text-secondary-content">Choix IA</span></Show>
+                            <span class="line-clamp-2 w-full text-[10px] font-normal leading-tight text-white/70">{ev().reason}</span>
+                          </div>
+                        );
+                      })()}
+                    </Show>
+                  )}
+                </Show>
+                <Show when={advice().rerollIndices.includes(idx())}>
+                  <span class="absolute inline-flex -translate-x-1/2 items-center gap-1 rounded-md border border-warning/80 bg-black/80 px-2 py-0.5 text-xs font-bold text-warning" style={{ ...cardAnchor(card), top: `${String(REROLL_CHIP_TOP_VH)}vh` }}>
+                    <Icon name="reroll" size={12} />Relance
+                  </span>
+                </Show>
+              </>
+            )}
+          </For>
+        </div>
+      )}
+    </Show>
+  );
 }
 
 function replaceAugmentSlot(offered: readonly MayhemAugmentSnapshot[], slot: number, entry: AugmentEntry): readonly MayhemAugmentSnapshot[] {

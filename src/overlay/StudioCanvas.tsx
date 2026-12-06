@@ -3,9 +3,8 @@ import { createSignal, For, onCleanup, onMount, Show, type Accessor, type JSX } 
 import { formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import type { InGameState, OverlayWidget, WidgetLayout } from "../shared/types";
-import { type Box, type DragRequest, type FrameSize, measureFrame, observeContent, observeFrame, type PointerOrigin } from "./frame-bounds";
+import { type Box, type DragRequest, type FrameSize, HUD_ZONES, type HudZone, measureFrame, observeContent, observeFrame, type PointerOrigin } from "./frame-bounds";
 import { ScaledStage, STAGE_WIDTH } from "./OverlayLayoutChrome";
-import { HUD_ZONES, type HudZone } from "./studio-hud";
 import { type OverlayViewProps, WidgetContent } from "./WidgetContent";
 
 interface StudioCanvasProps {

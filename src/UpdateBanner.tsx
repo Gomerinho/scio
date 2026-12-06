@@ -3,7 +3,7 @@ import { Show, type JSX } from "solid-js";
 import { formatPercent } from "./shared/format";
 import { Icon, type IconName } from "./shared/Icon";
 import type { UpdateProgress } from "./shared/types";
-import type { Updater } from "./shared/updater";
+import type { Updater } from "./shared/store";
 
 type BannerTone = "warning" | "error" | "info";
 const BORDERS: Readonly<Record<BannerTone, string>> = { warning: "border-l-warning", error: "border-l-error", info: "border-l-info" };

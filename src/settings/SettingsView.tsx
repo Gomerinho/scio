@@ -2,7 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
-import type { Updater } from "../shared/updater";
+import type { Updater } from "../shared/store";
 import { AdvancedCard, MetaCard } from "./DataCard";
 import { FieldRow, Section, ToggleRow } from "./ToggleRow";
 

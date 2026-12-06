@@ -1,12 +1,12 @@
 import { createSignal, For, Index, Show, type JSX } from "solid-js";
 
-import type { ItemAdvisorAiProps } from "../overlay/ItemAdvisorAi";
 import { AugmentRankingPanel, createAugmentRanking, MayhemWidget } from "../overlay/MayhemWidget";
+import { OverlayView, type ItemAdvisorAiProps } from "../overlay/OverlayView";
 import { SegmentedControl } from "../shared/SegmentedControl";
+import type { ScioStore } from "../shared/store";
 import type { InGameState, MatchDecision, SkillKey, SkillRanks, SkillStep, WinRate } from "../shared/types";
 import { BuildList } from "./BuildList";
-import { ChampionColumn } from "./ChampionColumn";
-import { EnemyBand } from "./EnemyBand";
+import { ChampionColumn, EnemyBand } from "./EnemyBand";
 import { LaneOpponent } from "./LaneOpponent";
 
 interface InGameViewProps {
@@ -23,6 +23,16 @@ const KEYS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 const PIPS = 5;
 const ULT_PIPS = 3;
 
+export function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
+  return {
+    provider: store.config().ai.provider,
+    prefsKey: store.aiPrefsKey(),
+    envelope: store.aiMatchAdvice(),
+    loading: store.aiLoading(),
+    onRequest: () => { void store.requestAiMatchAdvice(); },
+  };
+}
+
 function ranksFromOrder(order: readonly SkillKey[], level: number): SkillRanks {
   const taken = order.slice(0, level);
   const count = (key: SkillKey): number => taken.filter((skill) => skill === key).length;
@@ -34,12 +44,7 @@ function rankOf(ranks: SkillRanks, key: SkillKey): number {
   return byKey[key];
 }
 
-function SkillsBlock(props: {
-  readonly ranks: SkillRanks | null;
-  readonly order: readonly SkillKey[];
-  readonly level: number;
-  readonly upcoming: readonly SkillStep[];
-}): JSX.Element {
+function SkillsBlock(props: { readonly ranks: SkillRanks | null; readonly order: readonly SkillKey[]; readonly level: number; readonly upcoming: readonly SkillStep[] }): JSX.Element {
   const ranks = (): SkillRanks => props.ranks ?? ranksFromOrder(props.order, props.level);
   return (
     <div>
@@ -50,14 +55,7 @@ function SkillsBlock(props: {
             <div class="flex gap-1">
               <Index each={Array.from({ length: PIPS })}>
                 {(_, idx) => (
-                  <i
-                    class="h-1.5 flex-1 rounded-[2px]"
-                    classList={{
-                      invisible: key === "R" && idx >= ULT_PIPS,
-                      "bg-base-content": idx < rankOf(ranks(), key),
-                      "bg-base-300": idx >= rankOf(ranks(), key),
-                    }}
-                  />
+                  <i class="h-1.5 flex-1 rounded-[2px]" classList={{ invisible: key === "R" && idx >= ULT_PIPS, "bg-base-content": idx < rankOf(ranks(), key), "bg-base-300": idx >= rankOf(ranks(), key) }} />
                 )}
               </Index>
             </div>
@@ -68,10 +66,7 @@ function SkillsBlock(props: {
         <div class="mt-2.5 grid grid-cols-7 gap-1">
           <Index each={props.upcoming}>
             {(step, idx) => (
-              <div
-                class="flex flex-col items-center gap-1 rounded-lg border py-[7px]"
-                classList={{ "border-base-content bg-base-content text-base-100": idx === 0, "border-line bg-panel": idx > 0 }}
-              >
+              <div class="flex flex-col items-center gap-1 rounded-lg border py-[7px]" classList={{ "border-base-content bg-base-content text-base-100": idx === 0, "border-line bg-panel": idx > 0 }}>
                 <small class="text-[10px] tabular-nums" classList={{ "text-base-100/60": idx === 0, "text-muted": idx > 0 }}>{step().level}</small>
                 <b class="font-display text-[15px] font-bold" classList={{ "text-gold": step().key === "R" && idx > 0 }}>{step().key}</b>
               </div>
@@ -103,7 +98,7 @@ function GamePane(props: { readonly view: InGameViewProps; readonly decision: Ma
   );
 }
 
-export function InGameView(props: InGameViewProps): JSX.Element {
+function InGameView(props: InGameViewProps): JSX.Element {
   const [pane, setPane] = createSignal<"game" | "augments">("game");
   const showAugments = (): boolean => props.game.mayhem !== null && pane() === "augments";
   const ranking = createAugmentRanking(() => props.game);
@@ -112,29 +107,14 @@ export function InGameView(props: InGameViewProps): JSX.Element {
       <ChampionColumn game={props.game} />
       <div class="min-h-0 min-w-0 space-y-3.5 overflow-y-auto pt-5 pr-5 pb-4 pl-[22px]">
         <Show when={props.game.mayhem !== null}>
-          <SegmentedControl
-            ariaLabel="Vue de la partie"
-            segments={[{ id: "game", label: "Partie" }, { id: "augments", label: "Augments" }]}
-            value={pane()}
-            onChange={(id) => { setPane(id); }}
-          />
+          <SegmentedControl ariaLabel="Vue de la partie" segments={[{ id: "game", label: "Partie" }, { id: "augments", label: "Augments" }]} value={pane()} onChange={(id) => { setPane(id); }} />
         </Show>
         <Show
           when={!showAugments()}
           fallback={
             <>
               <Show when={props.game.aramModifiers !== null}>
-                <MayhemWidget
-                  game={props.game}
-                  decision={props.decision}
-                  aiProvider={props.ai.provider}
-                  aiPrefsKey={props.ai.prefsKey}
-                  interactive
-                  badges={false}
-                  expanded
-                  showTopAugments={false}
-                  onRerollAugments={props.onRerollAugments}
-                />
+                <MayhemWidget game={props.game} decision={props.decision} aiProvider={props.ai.provider} aiPrefsKey={props.ai.prefsKey} interactive badges={false} expanded showTopAugments={false} onRerollAugments={props.onRerollAugments} />
               </Show>
               <Show when={props.game.mayhem !== null && ranking().length > 0}>
                 <AugmentRankingPanel champion={props.game.activeChampion} synergies={ranking()} />
@@ -147,6 +127,37 @@ export function InGameView(props: InGameViewProps): JSX.Element {
           </Show>
         </Show>
       </div>
+    </div>
+  );
+}
+
+export function InGameTab(props: { readonly store: ScioStore; readonly matchups: readonly WinRate[] }): JSX.Element {
+  const editing = (): boolean => props.store.overlayMode() === "edit";
+  return (
+    <div class="h-full">
+      <Show
+        when={editing() ? null : props.store.snapshot().inGame}
+        fallback={
+          <OverlayView
+            state={props.store.snapshot().inGame} decision={props.store.decision()} ai={overlayAiProps(props.store)}
+            config={props.store.config().overlay} mode={props.store.overlayMode()} hoveredWidget={null} isStandaloneWindow={false}
+            onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
+            onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
+            onRerollAugments={() => void props.store.rerollAugments()}
+            onUpdateOverlayConfig={(overlay) => { void props.store.updateConfig({ ...props.store.config(), overlay }); }}
+            onSetMode={(mode) => void props.store.setOverlayMode(mode)}
+          />
+        }
+      >
+        {(game) => (
+          <InGameView
+            game={game()} decision={props.store.decision()} matchups={props.matchups} ai={overlayAiProps(props.store)}
+            onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
+            onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
+            onRerollAugments={() => void props.store.rerollAugments()}
+          />
+        )}
+      </Show>
     </div>
   );
 }
