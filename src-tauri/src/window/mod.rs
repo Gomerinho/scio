@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use scio_core::config::DataSourceMode;
-use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayStatus, OverlayVisibilityState};
+use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayStatus};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
@@ -399,14 +399,7 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
     let touches_game = next == AppPhase::InGame || prev == AppPhase::InGame;
     if touches_game && let Some(controller) = app.try_state::<AppController>() {
         let _ = controller.with_runtime(|rt| {
-            if next == AppPhase::InGame {
-                rt.overlay.user_hidden = false;
-            }
-            rt.overlay.preview_visible = false;
-            rt.overlay.mode = OverlayInteractionMode::Locked;
-            rt.overlay.had_focus = false;
-            rt.overlay.applied_style = None;
-            rt.overlay.visibility = OverlayVisibilityState::Hidden;
+            crate::reset_overlay_runtime(rt, next == AppPhase::InGame);
             Ok(())
         });
     }

@@ -283,24 +283,19 @@ pub fn run_hotkey_action(app: &AppHandle, act: HotkeyAction) {
                 warn!(%err, "bascule overlay via raccourci impossible");
             }
         }
-        HotkeyAction::ToggleEdit => {
-            let next = if current_mode == OverlayInteractionMode::Edit {
-                OverlayInteractionMode::Locked
-            } else {
+        HotkeyAction::ToggleEdit | HotkeyAction::ToggleInteractive => {
+            let target = if act == HotkeyAction::ToggleEdit {
                 OverlayInteractionMode::Edit
-            };
-            if let Err(err) = set_overlay_interaction_mode(app, next, allow_preview) {
-                warn!(%err, "bascule mode édition via raccourci impossible");
-            }
-        }
-        HotkeyAction::ToggleInteractive => {
-            let next = if current_mode == OverlayInteractionMode::Interactive {
-                OverlayInteractionMode::Locked
             } else {
                 OverlayInteractionMode::Interactive
             };
+            let next = if current_mode == target {
+                OverlayInteractionMode::Locked
+            } else {
+                target
+            };
             if let Err(err) = set_overlay_interaction_mode(app, next, allow_preview) {
-                warn!(%err, "bascule mode interactif via raccourci impossible");
+                warn!(%err, ?target, "bascule mode overlay via raccourci impossible");
             }
         }
     }
@@ -339,35 +334,33 @@ mod tests {
     };
 
     #[test]
-    fn normalizes_valid_shortcuts_and_rejects_malformed_specs() {
-        assert_eq!(normalize_shortcut_spec("F8").as_deref(), Ok("F8"));
-        assert_eq!(
-            normalize_shortcut_spec("Alt+Shift+E").as_deref(),
-            Ok("Alt+Shift+E")
-        );
-        assert_eq!(
-            normalize_shortcut_spec("Ctrl+Meta+C").as_deref(),
-            Ok("Control+Super+C")
-        );
-
+    fn normalizes_parses_and_maps_shortcuts() {
+        for (raw, want) in [
+            ("F8", "F8"),
+            ("Alt+Shift+E", "Alt+Shift+E"),
+            ("Ctrl+Meta+C", "Control+Super+C"),
+        ] {
+            assert_eq!(normalize_shortcut_spec(raw).as_deref(), Ok(want));
+        }
         for spec in ["F8", "Alt+Shift+E", "Alt+Shift+C", "Ctrl+Meta+K"] {
             assert!(parse_shortcut_spec(spec).is_ok(), "{spec}");
         }
         for invalid in ["", "Ctrl+Shift", "Ctrl+Alt+C+D", "Alt++"] {
             assert!(parse_shortcut_spec(invalid).is_err(), "{invalid}");
         }
-    }
-
-    #[test]
-    fn maps_shortcuts_to_windows_virtual_keys() {
         let chord = |spec: &str| parse_key_chord(spec).map(|c| (c.modifiers, c.virtual_key));
-        assert_eq!(chord("F8"), Some((0, 0x77)));
-        assert_eq!(chord("F24"), Some((0, 0x87)));
-        assert_eq!(chord("Alt+Shift+c"), Some((CHORD_ALT | CHORD_SHIFT, 0x43)));
-        assert_eq!(chord("Ctrl+Meta+7"), Some((CHORD_CTRL | CHORD_SUPER, 0x37)));
-        assert_eq!(chord("Shift+Space"), Some((CHORD_SHIFT, 0x20)));
-        for unsupported in ["F25", "ArrowUp", "Ctrl+Shift", ""] {
-            assert_eq!(chord(unsupported), None, "{unsupported}");
+        for (spec, want) in [
+            ("F8", Some((0, 0x77))),
+            ("F24", Some((0, 0x87))),
+            ("Alt+Shift+c", Some((CHORD_ALT | CHORD_SHIFT, 0x43))),
+            ("Ctrl+Meta+7", Some((CHORD_CTRL | CHORD_SUPER, 0x37))),
+            ("Shift+Space", Some((CHORD_SHIFT, 0x20))),
+            ("F25", None),
+            ("ArrowUp", None),
+            ("Ctrl+Shift", None),
+            ("", None),
+        ] {
+            assert_eq!(chord(spec), want, "{spec}");
         }
     }
 }
