@@ -21,17 +21,17 @@ use scio_core::http::ReqwestHttpClient;
 use scio_core::state::{AppPhase, GameMode, OfferedCard};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager};
+use tokio::sync::Notify;
 use tracing::{info, warn};
 
 use crate::connectors::merge_detected_augments;
 use crate::ocr::TitleReader;
 use crate::window::win32::{CapturedFrame, capture_game_region, game_client_size, game_cursor};
-use crate::{AppController, emit_snapshot};
+use crate::{AppController, builtin_db, emit_snapshot};
 
 const IDLE_TICK: Duration = Duration::from_millis(400);
 const OPEN_TICK: Duration = Duration::from_millis(250);
 const RETRY_DELAY: Duration = Duration::from_mins(1);
-const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_READ_ATTEMPTS: u8 = 3;
 const UNREADABLE_NOTE: &str =
     "Cartes repérées mais titres illisibles : choisis les augments à la main";
@@ -105,7 +105,7 @@ fn read_context(controller: &AppController) -> Option<MayhemContext> {
             Ok(Some(MayhemContext {
                 pool,
                 in_game: snap.phase == AppPhase::InGame && game.is_some_and(|g| g.mayhem.is_some()),
-                db: Arc::clone(rt.patch_db.as_ref().unwrap_or(&rt.builtin_db)),
+                db: rt.patch_db.as_ref().map_or_else(builtin_db, Arc::clone),
             }))
         })
         .ok()
@@ -423,23 +423,15 @@ impl WatcherState {
     }
 }
 
-pub(crate) fn spawn(app: AppHandle, cache_dir: PathBuf) {
+pub(crate) fn spawn(
+    app: AppHandle,
+    cache_dir: PathBuf,
+    http: ReqwestHttpClient,
+    notify: Arc<Notify>,
+) {
     drop(tauri::async_runtime::spawn(async move {
-        let http = match ReqwestHttpClient::new(HTTP_TIMEOUT) {
-            Ok(http) => http,
-            Err(err) => {
-                warn!(%err, "détection des augments Mayhem désactivée");
-                return;
-            }
-        };
         let mut state = WatcherState::new();
         loop {
-            tokio::time::sleep(if state.watch.is_open() {
-                OPEN_TICK
-            } else {
-                IDLE_TICK
-            })
-            .await;
             let controller = app.state::<AppController>();
             let context = read_context(&controller);
             if let Some(ctx) = &context {
@@ -447,9 +439,24 @@ pub(crate) fn spawn(app: AppHandle, cache_dir: PathBuf) {
                     .ensure_lexicon(&ctx.db, ctx.pool, &cache_dir, &http)
                     .await;
             }
-            match context.filter(|ctx| ctx.in_game) {
-                Some(ctx) => state.step(&app, &controller, &ctx.db).await,
-                None => state.end_game(&app, &controller),
+            if let Some(ctx) = context.filter(|ctx| ctx.in_game) {
+                state.step(&app, &controller, &ctx.db).await;
+                tokio::time::sleep(if state.watch.is_open() {
+                    OPEN_TICK
+                } else {
+                    IDLE_TICK
+                })
+                .await;
+            } else {
+                state.end_game(&app, &controller);
+                if state.names_task.is_some() {
+                    tokio::select! {
+                        () = notify.notified() => {}
+                        () = tokio::time::sleep(IDLE_TICK) => {}
+                    }
+                } else {
+                    notify.notified().await;
+                }
             }
         }
     }));

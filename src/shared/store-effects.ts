@@ -85,11 +85,7 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
     return `${ai.provider}:${ai.model}:${ai.baseUrl}:${String(ai.maxCallsPerGame)}:${String(sec.geminiConfigured)}:${String(sec.openAiConfigured)}:${String(sec.jevConfigured)}`;
   });
   const triggerKey = createMemo(() => buildAiTriggerKey(s, aiPrefsKey()));
-  const cancelAi = (): void => {
-    aiSeq += 1;
-    s.setAiMatchAdvice(null);
-    s.setAiLoading(false);
-  };
+  const cancelAi = (): void => { aiSeq += 1; s.setAiMatchAdvice(null); s.setAiLoading(false); };
 
   const runFetch = async (force: boolean): Promise<void> => {
     const key = aiPrefsKey();
@@ -188,7 +184,7 @@ function attachChampSelectEffect(s: StoreSignals): void {
   });
 }
 
-export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
+export function attachDerivedEffects(s: StoreSignals, overlayOnly: boolean): DerivedEffectHandles {
   let decisionSeq = 0;
   const eloBracket = createMemo(() => s.config().eloBracket);
   const iconRefreshKey = createMemo(() => `${s.snapshot().phase}:${s.patchStatus()?.patch ?? ""}`);
@@ -229,12 +225,14 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
       });
   });
 
-  attachChampSelectEffect(s);
-  attachDraftEffect(s);
+  if (!overlayOnly) {
+    attachChampSelectEffect(s);
+    attachDraftEffect(s);
+  }
   return attachAiMatchEffect(s);
 }
 
-export function attachInitialSubscriptions(s: StoreSignals): void {
+export function attachInitialSubscriptions(s: StoreSignals, overlayOnly: boolean): void {
   const onError = (err: unknown): void => {
     s.setError(errorMessage(err));
   };
@@ -244,13 +242,7 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     const unlisteners: (() => void)[] = [];
 
     const hydrate = <T>(promise: Promise<T>, apply: (value: T) => void): void => {
-      void promise
-        .then((value) => {
-          if (active) {
-            apply(value);
-          }
-        })
-        .catch(onError);
+      void promise.then((value) => { if (active) { apply(value); } }).catch(onError);
     };
 
     const syncChannel = <T>(
@@ -285,7 +277,9 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     syncChannel(subscribeBuildChoice, fetchBuildChoice(), (choice) => { s.setBuildChoice(choice); });
     syncChannel(subscribeConfig, fetchConfig(), (cfg) => { s.setConfig(cfg); });
     syncChannel(subscribeOverlayStatus, fetchOverlayStatus(), (status) => { s.setOverlayStatus(status); });
-    hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });
+    if (!overlayOnly) {
+      hydrate(fetchChampionNames(), (names) => { s.setChampionNames(names); });
+    }
     hydrate(fetchSecretStatus(), (secrets) => { s.setSecretStatus(secrets); });
     hydrate(fetchPatchStatus(), (patch) => { s.setPatchStatus(patch); });
 

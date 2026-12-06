@@ -1,11 +1,12 @@
-import { createEffect, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, lazy, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 
-import { overlayAiProps } from "./in-game/InGameTab";
-import { OverlayView } from "./overlay/OverlayView";
+import { overlayAiProps } from "./overlay/overlay-view-props";
 import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
 import { setLanguage } from "./shared/i18n";
 import { createScioStore, type ScioStore } from "./shared/store";
-import { MainShell } from "./shell/MainShell";
+
+const MainShell = lazy(() => import("./shell/MainShell").then((m) => ({ default: m.MainShell })));
+const OverlayView = lazy(() => import("./overlay/OverlayView").then((m) => ({ default: m.OverlayView })));
 
 export function isOverlayWindow(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -65,9 +66,9 @@ function useScioHotkeys(store: ScioStore): void {
 }
 
 export function App(): JSX.Element {
-  const store = createScioStore();
-  useScioHotkeys(store);
   const overlayOnly = isOverlayWindow();
+  const store = createScioStore(overlayOnly);
+  useScioHotkeys(store);
   createEffect(() => {
     const language = store.config().language;
     setLanguage(language);
@@ -79,23 +80,25 @@ export function App(): JSX.Element {
   }
 
   return (
-    <Show when={overlayOnly} fallback={<MainShell store={store} />}>
-      <main class="min-h-screen p-2">
-        <OverlayView
-          state={store.snapshot().inGame}
-          decision={store.decision()}
-          ai={overlayAiProps(store)}
-          config={store.config().overlay}
-          mode={store.overlayMode()}
-          hoveredWidget={store.overlayStatus().hoveredWidget}
-          isStandaloneWindow
-          onSelectTargetItem={(id) => { store.selectTargetItem(id); }}
-          onSelectBuildPage={(pageId) => { store.selectBuildPage(store.championId(), pageId); }}
-          onRerollAugments={() => { void store.rerollAugments(); }}
-          onUpdateOverlayConfig={(overlay) => { void store.updateConfig({ ...store.config(), overlay }); }}
-          onSetMode={(mode) => { void store.setOverlayMode(mode); }}
-        />
-      </main>
-    </Show>
+    <Suspense fallback={null}>
+      <Show when={overlayOnly} fallback={<MainShell store={store} />}>
+        <main class="min-h-screen p-2">
+          <OverlayView
+            state={store.snapshot().inGame}
+            decision={store.decision()}
+            ai={overlayAiProps(store)}
+            config={store.config().overlay}
+            mode={store.overlayMode()}
+            hoveredWidget={store.overlayStatus().hoveredWidget}
+            isStandaloneWindow
+            onSelectTargetItem={(id) => { store.selectTargetItem(id); }}
+            onSelectBuildPage={(pageId) => { store.selectBuildPage(store.championId(), pageId); }}
+            onRerollAugments={() => { void store.rerollAugments(); }}
+            onUpdateOverlayConfig={(overlay) => { void store.updateConfig({ ...store.config(), overlay }); }}
+            onSetMode={(mode) => { void store.setOverlayMode(mode); }}
+          />
+        </main>
+      </Show>
+    </Suspense>
   );
 }

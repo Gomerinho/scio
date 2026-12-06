@@ -37,18 +37,48 @@ export function publishHitRegions(): () => void {
       timer = window.setTimeout(publish, Math.max(0, MIN_MEASURE_INTERVAL_MS - (performance.now() - lastRun)));
     }
   };
-  const observer = new MutationObserver(schedule);
+  const observed = new Set<Element>();
+  const resizeObserver = new ResizeObserver(schedule);
+  const syncObserved = (): void => {
+    const current = new Set(document.querySelectorAll("[data-widget] .scio-surface"));
+    for (const el of observed) {
+      if (!current.has(el)) {
+        resizeObserver.unobserve(el);
+        observed.delete(el);
+      }
+    }
+    for (const el of current) {
+      if (!observed.has(el)) {
+        resizeObserver.observe(el);
+        observed.add(el);
+      }
+    }
+  };
+  const observer = new MutationObserver((records) => {
+    const childChanged = records.some((record) => record.type === "childList");
+    if (childChanged) {
+      syncObserved();
+    }
+    if (
+      childChanged
+      || records.some((record) => record.target instanceof HTMLElement && record.target.dataset["widget"] !== undefined)
+    ) {
+      schedule();
+    }
+  });
   observer.observe(document.body, {
     subtree: true,
     childList: true,
-    characterData: true,
     attributes: true,
-    attributeFilter: ["style", "class"],
+    attributeFilter: ["style"],
   });
+  syncObserved();
   window.addEventListener("resize", schedule);
   schedule();
   return () => {
     observer.disconnect();
+    resizeObserver.disconnect();
+    observed.clear();
     window.removeEventListener("resize", schedule);
     window.clearTimeout(timer);
     void setOverlayHitRegions([]);

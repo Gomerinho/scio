@@ -206,7 +206,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
   };
 }
 
-export function createScioStore(): ScioStore {
+export function createScioStore(overlayOnly = false): ScioStore {
   const [snapshot, setSnapshot] = createSignal<AppSnapshot>(DEFAULT_SNAPSHOT);
   const [config, setConfig] = createSignal<AppConfig>(DEFAULT_CONFIG);
   const [overlayStatus, setOverlayStatus] = createSignal<OverlayStatus>(DEFAULT_OVERLAY_STATUS);
@@ -261,7 +261,7 @@ export function createScioStore(): ScioStore {
     error,
     setError,
   };
-  const aiHandles = attachDerivedEffects(signals);
-  attachInitialSubscriptions(signals);
+  const aiHandles = attachDerivedEffects(signals, overlayOnly);
+  attachInitialSubscriptions(signals, overlayOnly);
   return buildStoreActions(signals, aiHandles);
 }

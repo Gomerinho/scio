@@ -2,6 +2,12 @@
 members = ["crates/scio-core", "src-tauri"]
 resolver = "3"
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
 [workspace.lints.rust]
 dead_code = "deny"
 missing_debug_implementations = "deny"

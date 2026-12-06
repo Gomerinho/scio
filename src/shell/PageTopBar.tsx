@@ -1,14 +1,19 @@
 import { Show, type JSX } from "solid-js";
 
 import { champSelectSegments, visibleTab, type ChampSelectTab } from "../champ-select/tabs";
-import { HISTORY_TABS, type HistoryTab } from "../post-game/HistoryView";
+import type { HistoryTab } from "../post-game/HistoryView";
 import { formatEloLabel, formatModeLabel, formatPhaseLabel } from "../shared/format";
 import { t } from "../shared/i18n";
-import { SegmentedControl } from "../shared/SegmentedControl";
+import { SegmentedControl, type Segment } from "../shared/SegmentedControl";
 import type { ScioStore } from "../shared/store";
 import type { ChampSelectBundle } from "../shared/types";
 import type { Page } from "./Rail";
 import { TopBar } from "./TopBar";
+
+const HISTORY_TABS: readonly Segment<HistoryTab>[] = [
+  { id: "games", label: "Parties" },
+  { id: "progress", label: "Progression" },
+];
 
 const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, readonly [string, string]>> = {
   champions: ["Champions", "Builds, counters et ton pool"],

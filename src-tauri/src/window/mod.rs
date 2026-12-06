@@ -11,7 +11,8 @@ use scio_core::state::{AppPhase, OverlayInteractionMode, OverlayStatus, OverlayV
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
-use tokio::time::{MissedTickBehavior, interval, sleep};
+use tokio::time::sleep;
+use tracing::warn;
 
 use crate::window::hover::HoverTracker;
 use crate::window::policy::{
@@ -19,33 +20,31 @@ use crate::window::policy::{
     should_auto_hide_main,
 };
 use crate::window::win32::{OverlayDisplayOptions, OverlayFocusAction};
-use crate::{AppController, OverlayInputStyle, emit_overlay_status};
+use crate::{AppController, OverlayInputStyle, WindowCloseState, emit_overlay_status};
 
 const OVERLAY_CLICK_EVENT: &str = "scio://overlay-click";
 
 const OVERLAY_ANCHOR_TICK: Duration = Duration::from_millis(250);
 const HOVER_TICK: Duration = Duration::from_millis(50);
 
-pub fn spawn_overlay_watcher(app: AppHandle) {
-    let notify = Arc::new(Notify::new());
-    win32::spawn_focus_watcher(Arc::clone(&notify));
+pub fn spawn_overlay_watcher(
+    app: AppHandle,
+    overlay_notify: Arc<Notify>,
+    hover_notify: Arc<Notify>,
+) {
+    win32::spawn_focus_watcher(Arc::clone(&overlay_notify));
     win32::spawn_keyboard_hook(app.clone());
-    spawn_hover_watcher(app.clone());
+    spawn_hover_watcher(app.clone(), hover_notify);
     drop(tauri::async_runtime::spawn(async move {
-        let mut ticker = interval(OVERLAY_ANCHOR_TICK);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
+            if !should_poll_overlay_anchor(&app) {
+                overlay_notify.notified().await;
+                continue;
+            }
+            sync_overlay_window(&app);
             tokio::select! {
-                () = notify.notified() => {
-                    if should_poll_overlay_anchor(&app) {
-                        sync_overlay_window(&app);
-                    }
-                }
-                _ = ticker.tick() => {
-                    if should_poll_overlay_anchor(&app) {
-                        sync_overlay_window(&app);
-                    }
-                }
+                () = overlay_notify.notified() => {}
+                () = sleep(OVERLAY_ANCHOR_TICK) => {}
             }
         }
     }));
@@ -57,16 +56,14 @@ struct ClickPoint {
     y: f64,
 }
 
-fn spawn_hover_watcher(app: AppHandle) {
+fn spawn_hover_watcher(app: AppHandle, hover_notify: Arc<Notify>) {
     drop(tauri::async_runtime::spawn(async move {
         loop {
-            let tracking = track_hover(&app);
-            sleep(if tracking {
-                HOVER_TICK
+            if track_hover(&app) {
+                sleep(HOVER_TICK).await;
             } else {
-                OVERLAY_ANCHOR_TICK
-            })
-            .await;
+                hover_notify.notified().await;
+            }
         }
     }));
 }
@@ -154,16 +151,37 @@ pub fn emit_current_overlay_status(app: &AppHandle) {
     }
 }
 
+pub fn on_overlay_destroyed(app: &AppHandle) {
+    win32::clear_overlay_hwnd();
+    let Some(controller) = app.try_state::<AppController>() else {
+        return;
+    };
+    let reopen = controller
+        .with_runtime(|rt| {
+            rt.overlay.applied_style = None;
+            rt.overlay.hover = HoverTracker::default();
+            rt.overlay.hit_regions.clear();
+            let prev = std::mem::replace(&mut rt.windows.overlay, WindowCloseState::Idle);
+            Ok(prev == WindowCloseState::ReopenPending)
+        })
+        .unwrap_or(false);
+    if reopen {
+        controller.overlay_notify.notify_one();
+        let handle = app.clone();
+        drop(tauri::async_runtime::spawn(async move {
+            sync_overlay_window(&handle);
+        }));
+    }
+}
+
 pub fn sync_overlay_window(app: &AppHandle) {
     let _ = sync_overlay_window_with_options(app, false, false, None);
 }
 
 fn query_live_game_window(app: &AppHandle) -> GameWindowState {
-    let Some(overlay_win) = app.get_webview_window("overlay") else {
-        return GameWindowState::NotFound;
-    };
+    let overlay_win = app.get_webview_window("overlay");
     let main_win = app.get_webview_window("main");
-    win32::query_game_window(&overlay_win, main_win.as_ref())
+    win32::query_game_window(overlay_win.as_ref(), main_win.as_ref())
 }
 
 fn read_policy_input(
@@ -187,36 +205,115 @@ fn read_policy_input(
         .ok()
 }
 
+fn show_overlay_window(
+    app: &AppHandle,
+    controller: &AppController,
+    opts: OverlayDisplayOptions,
+    tracks_hover: bool,
+) {
+    let destroying = controller
+        .with_runtime(|rt| {
+            if rt.windows.overlay != WindowCloseState::Idle {
+                rt.windows.overlay = WindowCloseState::ReopenPending;
+                return Ok(true);
+            }
+            Ok(false)
+        })
+        .unwrap_or(false);
+    if destroying {
+        return;
+    }
+    let existing = app.get_webview_window("overlay");
+    let was_created = existing.is_none();
+    let window = match existing {
+        Some(win) => win,
+        None => match crate::ensure_window(app, "overlay") {
+            Ok(win) => win,
+            Err(err) => {
+                warn!(%err, "impossible de créer la fenêtre overlay");
+                return;
+            }
+        },
+    };
+    win32::anchor_and_show(
+        &window,
+        OverlayDisplayOptions {
+            style_changed: opts.style_changed || was_created,
+            ..opts
+        },
+    );
+    if tracks_hover {
+        controller.hover_notify.notify_one();
+    }
+}
+
+fn destroy_overlay_window(controller: &AppController, window: &tauri::WebviewWindow) {
+    let should_destroy = controller
+        .with_runtime(|rt| {
+            let first = rt.windows.overlay == WindowCloseState::Idle;
+            rt.windows.overlay = WindowCloseState::Destroying;
+            Ok(first)
+        })
+        .unwrap_or(false);
+    if !should_destroy {
+        return;
+    }
+    win32::clear_overlay_hwnd();
+    if window.destroy().is_err() {
+        let _ = controller.with_runtime(|rt| {
+            rt.windows.overlay = WindowCloseState::Idle;
+            Ok(())
+        });
+    }
+}
+
+fn apply_overlay_visibility(
+    app: &AppHandle,
+    controller: &AppController,
+    action: policy::OverlayAction,
+    opts: OverlayDisplayOptions,
+    tracks_hover: bool,
+) {
+    if action.should_show {
+        show_overlay_window(app, controller, opts, tracks_hover);
+        return;
+    }
+    if let Some(window) = app.get_webview_window("overlay") {
+        if action.visibility == OverlayVisibilityState::WaitingForGameFocus {
+            win32::hide_native(&window);
+        } else {
+            destroy_overlay_window(controller, &window);
+        }
+    }
+    if opts.focus == OverlayFocusAction::RestoreGame {
+        win32::focus_game_window();
+    }
+}
+
 fn sync_overlay_window_with_options(
     app: &AppHandle,
     request_focus: bool,
     restore_game_focus: bool,
     pre_queried_game: Option<GameWindowState>,
 ) -> OverlayStatus {
-    let Some(window) = app.get_webview_window("overlay") else {
-        return OverlayStatus::default();
-    };
     let Some(controller) = app.try_state::<AppController>() else {
         return OverlayStatus::default();
     };
     let Some((mut input, applied_style)) = read_policy_input(&controller) else {
         return OverlayStatus::default();
     };
-
     let need_game_query = input.data_source == DataSourceMode::Live
         && (input.phase == AppPhase::InGame || input.preview_visible)
         && (!input.user_hidden || input.preview_visible);
     if need_game_query {
         input.game_window = pre_queried_game.unwrap_or_else(|| query_live_game_window(app));
     }
-
     let action = evaluate_overlay_policy(input);
     let style = OverlayInputStyle {
         click_through: action.click_through,
         focusable: action.focusable(),
     };
-    let style_changed = applied_style != Some(style);
-    let status = controller
+    let (status, tracks_hover) = controller
         .with_runtime(|rt| {
             rt.overlay.mode = action.next_mode;
             rt.overlay.had_focus = action.next_overlay_had_focus;
@@ -225,10 +322,9 @@ fn sync_overlay_window_with_options(
             if !rt.overlay.tracks_hover() {
                 rt.overlay.hover = HoverTracker::default();
             }
-            Ok(rt.overlay.status())
+            Ok((rt.overlay.status(), rt.overlay.tracks_hover()))
         })
-        .unwrap_or_default();
-
+        .unwrap_or_else(|_| (OverlayStatus::default(), false));
     let focus = if request_focus && style.focusable {
         OverlayFocusAction::FocusOverlay
     } else if restore_game_focus || action.returns_focus_to_game(input.game_window) {
@@ -236,24 +332,19 @@ fn sync_overlay_window_with_options(
     } else {
         OverlayFocusAction::None
     };
-
-    if action.should_show {
-        win32::anchor_and_show(
-            &window,
-            OverlayDisplayOptions {
-                rect: action.anchor_rect,
-                click_through: style.click_through,
-                focusable: style.focusable,
-                style_changed,
-                focus,
-            },
-        );
-    } else {
-        win32::hide_native(&window);
-        if restore_game_focus {
-            win32::focus_game_window();
-        }
-    }
+    apply_overlay_visibility(
+        app,
+        &controller,
+        action,
+        OverlayDisplayOptions {
+            rect: action.anchor_rect,
+            click_through: style.click_through,
+            focusable: style.focusable,
+            style_changed: applied_style != Some(style),
+            focus,
+        },
+        tracks_hover,
+    );
     emit_current_overlay_status(app);
     status
 }
@@ -300,6 +391,7 @@ pub fn toggle_overlay_visibility(
         })
         .map_err(|err| err.to_string())?;
 
+    controller.overlay_notify.notify_one();
     if outcome.refocus_game {
         win32::focus_game_window();
         return Ok(sync_overlay_window_with_options(app, false, false, None));
@@ -371,6 +463,7 @@ pub fn set_overlay_interaction_mode(
         })
         .map_err(|err| err.to_string())?;
 
+    controller.overlay_notify.notify_one();
     Ok(sync_overlay_window_with_options(
         app,
         mode != OverlayInteractionMode::Locked,
@@ -391,10 +484,8 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
                 .ok()
         })
         .unwrap_or(false);
-    if should_auto_hide_main(auto_hide, prev, next)
-        && let Some(main_win) = app.get_webview_window("main")
-    {
-        let _ = main_win.hide();
+    if should_auto_hide_main(auto_hide, prev, next) {
+        crate::destroy_main_window(app);
     }
     let touches_game = next == AppPhase::InGame || prev == AppPhase::InGame;
     if touches_game && let Some(controller) = app.try_state::<AppController>() {
@@ -409,6 +500,7 @@ pub fn on_live_phase_changed(app: &AppHandle, prev: AppPhase, next: AppPhase) {
             rt.overlay.visibility = OverlayVisibilityState::Hidden;
             Ok(())
         });
+        controller.overlay_notify.notify_one();
     }
     sync_overlay_window(app);
 }

@@ -24,15 +24,34 @@ pub struct OverlayDisplayOptions {
 }
 
 #[cfg(windows)]
+pub const WEBVIEW2_BROWSER_ARGS: &str = concat!(
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,",
+    "Translate,OptimizationHints,MediaRouter,",
+    "InterestFeedContentSuggestions,AutofillServerCommunication ",
+    "--disable-crash-reporter ",
+    "--disable-background-networking ",
+    "--disable-component-update ",
+    "--disable-domain-reliability ",
+    "--disable-sync ",
+    "--disable-default-apps ",
+    "--disable-extensions ",
+    "--no-first-run ",
+    "--renderer-process-limit=1 ",
+    "--js-flags=--max-old-space-size=96"
+);
+
+#[cfg(windows)]
 mod imp {
     use std::mem::size_of;
     use std::ptr;
-    use std::sync::atomic::{AtomicU16, Ordering};
+    use std::sync::atomic::{AtomicU16, AtomicU64, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
     use tauri::{AppHandle, WebviewWindow};
     use tokio::sync::Notify;
     use tracing::warn;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
@@ -42,9 +61,9 @@ mod imp {
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThread, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SetThreadPriority,
-        THREAD_PRIORITY_HIGHEST,
+        AttachThreadInput, GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, OpenProcess,
+        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        SetProcessWorkingSetSize, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
     };
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -63,7 +82,7 @@ mod imp {
         WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TRANSPARENT,
     };
-    use windows::core::{BOOL, PCWSTR, PWSTR, w};
+    use windows::core::{BOOL, Interface, PCWSTR, PWSTR, w};
 
     use super::{CapturedFrame, OverlayDisplayOptions, OverlayFocusAction};
     use crate::window::hotkeys::{
@@ -75,7 +94,14 @@ mod imp {
     static FOCUS_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
     static HOOK_APP: OnceLock<AppHandle> = OnceLock::new();
     static HOOK_BINDINGS: Mutex<Vec<(KeyChord, HotkeyAction)>> = Mutex::new(Vec::new());
-    static OVERLAY_HWND: OnceLock<usize> = OnceLock::new();
+    static BOUND_VK_MASK: [AtomicU64; 4] = [
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+    ];
+    static OVERLAY_HWND: AtomicUsize = AtomicUsize::new(0);
+    static LEAGUE_HWND: AtomicUsize = AtomicUsize::new(0);
     static HELD_HOTKEY: AtomicU16 = AtomicU16::new(0);
 
     #[derive(Default)]
@@ -126,22 +152,20 @@ mod imp {
         if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
             return false;
         }
-        let mut pid = 0_u32;
-        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
-        let Some(path) = process_image_path(pid) else {
-            return false;
-        };
-        if !is_league_game_executable(&path) {
-            return false;
-        }
         let mut class_buf = [0_u16; 64];
         let len = unsafe { GetClassNameW(hwnd, &mut class_buf) };
         let class_name = usize::try_from(len)
             .ok()
             .and_then(|n| class_buf.get(..n))
             .map_or_default(String::from_utf16_lossy);
-        class_name == "RiotWindowClass"
-            || client_rect_in_screen(hwnd).is_some_and(WindowRect::is_usable)
+        if class_name != "RiotWindowClass"
+            && !client_rect_in_screen(hwnd).is_some_and(WindowRect::is_usable)
+        {
+            return false;
+        }
+        let mut pid = 0_u32;
+        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+        process_image_path(pid).is_some_and(|path| is_league_game_executable(&path))
     }
 
     unsafe extern "system" fn enum_league_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -156,16 +180,33 @@ mod imp {
     }
 
     fn find_league_window() -> Option<HWND> {
+        let cached = LEAGUE_HWND.load(Ordering::Acquire);
+        if cached != 0 {
+            let hwnd = HWND(ptr::with_exposed_provenance_mut(cached));
+            if is_league_window(hwnd) {
+                return Some(hwnd);
+            }
+            LEAGUE_HWND.store(0, Ordering::Release);
+        }
         if let Ok(hwnd) =
             unsafe { FindWindowW(w!("RiotWindowClass"), w!("League of Legends (TM) Client")) }
             && is_league_window(hwnd)
         {
+            LEAGUE_HWND.store(hwnd.0.expose_provenance(), Ordering::Release);
             return Some(hwnd);
         }
         let mut search = EnumSearch::default();
         let addr = ptr::from_mut(&mut search).expose_provenance().cast_signed();
         let _ = unsafe { EnumWindows(Some(enum_league_window), LPARAM(addr)) };
+        if let Some(hwnd) = search.found {
+            LEAGUE_HWND.store(hwnd.0.expose_provenance(), Ordering::Release);
+        }
         search.found
+    }
+
+    #[must_use]
+    pub fn may_have_live_game() -> bool {
+        unsafe { FindWindowW(w!("RiotWindowClass"), PCWSTR::null()) }.is_ok()
     }
 
     fn client_rect_in_screen(hwnd: HWND) -> Option<WindowRect> {
@@ -239,7 +280,7 @@ mod imp {
 
     #[must_use]
     pub fn query_game_window(
-        overlay: &WebviewWindow,
+        overlay: Option<&WebviewWindow>,
         main: Option<&WebviewWindow>,
     ) -> GameWindowState {
         let Some(game_hwnd) = find_league_window() else {
@@ -252,7 +293,7 @@ mod imp {
             return GameWindowState::NotFound;
         };
         let foreground = unsafe { GetForegroundWindow() };
-        let overlay_hwnd = tauri_hwnd(overlay);
+        let overlay_hwnd = overlay.and_then(tauri_hwnd);
         let main_hwnd = main.and_then(tauri_hwnd);
         GameWindowState::Visible {
             rect,
@@ -345,6 +386,50 @@ mod imp {
         }
     }
 
+    pub fn suspend_webview(window: &WebviewWindow) {
+        let _ = window.with_webview(|platform| {
+            let controller = platform.controller();
+            let mut visible = BOOL(1);
+            if unsafe { controller.IsVisible(&raw mut visible) }.is_ok() && visible.as_bool() {
+                let _ = unsafe { controller.SetIsVisible(false) };
+            }
+            let Ok(webview) = (unsafe { controller.CoreWebView2() }) else {
+                return;
+            };
+            if let Ok(wv3) = webview.cast::<ICoreWebView2_3>() {
+                let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = unsafe { wv3.TrySuspend(&handler) };
+            }
+        });
+    }
+
+    pub fn resume_webview(window: &WebviewWindow) {
+        let _ = window.with_webview(|platform| {
+            let controller = platform.controller();
+            let mut visible = BOOL(0);
+            if unsafe { controller.IsVisible(&raw mut visible) }.is_err() || !visible.as_bool() {
+                let _ = unsafe { controller.SetIsVisible(true) };
+            }
+            let Ok(webview) = (unsafe { controller.CoreWebView2() }) else {
+                return;
+            };
+            if let Ok(wv3) = webview.cast::<ICoreWebView2_3>() {
+                let mut suspended = BOOL(0);
+                if unsafe { wv3.IsSuspended(&raw mut suspended) }.is_ok() && suspended.as_bool() {
+                    let _ = unsafe { wv3.Resume() };
+                }
+            }
+        });
+    }
+
+    pub fn trim_process_working_set() {
+        let _ = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+    }
+
+    pub fn clear_overlay_hwnd() {
+        OVERLAY_HWND.store(0, Ordering::Release);
+    }
+
     fn apply_overlay_on_main_thread(win: &WebviewWindow, opts: OverlayDisplayOptions) {
         let was_visible = win.is_visible().unwrap_or(false);
         let focus_overlay = opts.focus == OverlayFocusAction::FocusOverlay && opts.focusable;
@@ -355,9 +440,11 @@ mod imp {
             let _ = win.set_ignore_cursor_events(opts.click_through);
         }
         if let Some(hwnd) = tauri_hwnd(win) {
+            OVERLAY_HWND.store(hwnd.0.expose_provenance(), Ordering::Release);
             apply_win32_ex_style(hwnd, opts.click_through, opts.focusable);
         }
         if !was_visible {
+            resume_webview(win);
             let _ = win.show();
         }
         if let Some(hwnd) = tauri_hwnd(win) {
@@ -398,6 +485,7 @@ mod imp {
             if win_clone.is_visible().unwrap_or(false) {
                 let _ = win_clone.hide();
             }
+            suspend_webview(&win_clone);
         });
     }
 
@@ -448,10 +536,10 @@ mod imp {
 
     fn game_or_overlay_foreground(game: HWND) -> bool {
         let foreground = unsafe { GetForegroundWindow() };
+        let addr = OVERLAY_HWND.load(Ordering::Acquire);
         is_same_or_descendant(game, foreground)
-            || OVERLAY_HWND.get().is_some_and(|addr| {
-                is_same_or_descendant(HWND(ptr::with_exposed_provenance_mut(*addr)), foreground)
-            })
+            || (addr != 0
+                && is_same_or_descendant(HWND(ptr::with_exposed_provenance_mut(addr)), foreground))
     }
 
     #[must_use]
@@ -571,9 +659,26 @@ mod imp {
     }
 
     pub fn set_keyboard_hook_bindings(bindings: Vec<(KeyChord, HotkeyAction)>) {
+        let mut mask = [0_u64; 4];
+        for (chord, _) in &bindings {
+            if let Some(slot) = mask.get_mut(usize::from(chord.virtual_key >> 6)) {
+                *slot |= 1_u64 << u32::from(chord.virtual_key & 63);
+            }
+        }
         if let Ok(mut current) = HOOK_BINDINGS.lock() {
             *current = bindings;
         }
+        for (slot, bits) in BOUND_VK_MASK.iter().zip(mask) {
+            slot.store(bits, Ordering::Release);
+        }
+    }
+
+    fn is_vk_bound(virtual_key: u16) -> bool {
+        BOUND_VK_MASK
+            .get(usize::from(virtual_key >> 6))
+            .is_some_and(|slot| {
+                slot.load(Ordering::Relaxed) & (1_u64 << u32::from(virtual_key & 63)) != 0
+            })
     }
 
     fn is_key_down(key: VIRTUAL_KEY) -> bool {
@@ -595,11 +700,12 @@ mod imp {
     }
 
     fn cached_overlay_hwnd(overlay: &WebviewWindow) -> Option<HWND> {
-        if let Some(addr) = OVERLAY_HWND.get() {
-            return Some(HWND(ptr::with_exposed_provenance_mut(*addr)));
+        let addr = OVERLAY_HWND.load(Ordering::Acquire);
+        if addr != 0 {
+            return Some(HWND(ptr::with_exposed_provenance_mut(addr)));
         }
         let hwnd = tauri_hwnd(overlay)?;
-        let _ = OVERLAY_HWND.set(hwnd.0.expose_provenance());
+        OVERLAY_HWND.store(hwnd.0.expose_provenance(), Ordering::Release);
         Some(hwnd)
     }
 
@@ -653,6 +759,9 @@ mod imp {
 
     fn intercept_key(message: u32, virtual_key: u16) -> bool {
         if message == WM_KEYUP || message == WM_SYSKEYUP {
+            if HELD_HOTKEY.load(Ordering::Relaxed) != virtual_key {
+                return false;
+            }
             return HELD_HOTKEY
                 .compare_exchange(virtual_key, 0, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok();
@@ -663,13 +772,18 @@ mod imp {
         if HELD_HOTKEY.load(Ordering::Acquire) == virtual_key {
             return true;
         }
+        if !is_vk_bound(virtual_key) {
+            return false;
+        }
         let Some(action) = bound_action(virtual_key) else {
             return false;
         };
         HELD_HOTKEY.store(virtual_key, Ordering::Release);
         if let Some(app) = HOOK_APP.get() {
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || run_hotkey_action(&handle, action));
+            drop(tauri::async_runtime::spawn(async move {
+                run_hotkey_action(&handle, action);
+            }));
         }
         true
     }
@@ -766,11 +880,24 @@ mod imp {
 
     #[must_use]
     pub const fn query_game_window(
-        _overlay: &WebviewWindow,
+        _overlay: Option<&WebviewWindow>,
         _main: Option<&WebviewWindow>,
     ) -> GameWindowState {
         GameWindowState::UnsupportedPlatform
     }
+
+    #[must_use]
+    pub const fn may_have_live_game() -> bool {
+        true
+    }
+
+    pub const fn suspend_webview(_window: &WebviewWindow) {}
+
+    pub const fn resume_webview(_window: &WebviewWindow) {}
+
+    pub const fn trim_process_working_set() {}
+
+    pub const fn clear_overlay_hwnd() {}
 
     pub fn anchor_and_show(window: &WebviewWindow, opts: OverlayDisplayOptions) {
         let was_visible = window.is_visible().unwrap_or(false);
@@ -820,7 +947,8 @@ mod imp {
 #[cfg(windows)]
 pub use imp::set_keyboard_hook_bindings;
 pub use imp::{
-    anchor_and_show, capture_game_region, cursor_in_overlay, focus_game_window, game_client_size,
-    game_cursor, hide_native, is_window_focused, mouse_state, query_game_window,
-    spawn_focus_watcher, spawn_keyboard_hook,
+    anchor_and_show, capture_game_region, clear_overlay_hwnd, cursor_in_overlay, focus_game_window,
+    game_client_size, game_cursor, hide_native, is_window_focused, may_have_live_game, mouse_state,
+    query_game_window, resume_webview, spawn_focus_watcher, spawn_keyboard_hook, suspend_webview,
+    trim_process_working_set,
 };
