@@ -435,26 +435,20 @@ mod tests {
     use super::{MatchRecorder, active_page};
     use crate::config::EloBracket;
     use crate::data::builtin::builtin_fallback_db;
-    use crate::data::types::{
-        AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-        PatchDatabase, ScalingCurve,
-    };
     use crate::engine::gold::{LaneGoldDiff, TeamGoldSummary};
     use crate::engine::items::{
         ItemizationAdvice, SittingComponentKind, SittingComponentRecommendation,
     };
-    use crate::engine::threat::EnemyThreatProfile;
     use crate::engine::{
         BuildSelection, MatchDecision, evaluate_match_for_target, meta_query_for_match,
     };
     use crate::error::CoreError;
     use crate::memory::{EogStats, MatchOutcome, MatchRecord, PostGame};
     use crate::meta::fallback::build_fallback_meta;
-    use crate::meta::types::ItemSlot;
     use crate::mock::MockEngine;
     use crate::state::{
-        GameMode, InGameState, ItemSnapshot, MatchEventsSummary, MockScenarioId, PlayerSnapshot,
-        TimelineEvent, TimelineEventKind,
+        GameMode, InGameState, ItemSnapshot, MockScenarioId, PlayerSnapshot, TimelineEvent,
+        TimelineEventKind,
     };
 
     const SHEEN: u32 = 3057;
@@ -472,14 +466,10 @@ mod tests {
 
     fn game(time: u32, gold: u32, diff: i32, items: Vec<ItemSnapshot>) -> InGameState {
         InGameState {
-            rune_perk_ids: Vec::new(),
             game_time_sec: time,
             active_champion: String::from("Ahri"),
             current_gold: gold,
             free_item_slots: 2,
-            at_fountain: false,
-            in_combat: false,
-            is_dead: false,
             team_gold_diff: diff,
             players: vec![PlayerSnapshot {
                 champion: String::from("Ahri"),
@@ -492,36 +482,22 @@ mod tests {
                 creep_score: 88,
                 summoners: [String::from("Saut éclair"), String::from("Embrasement")],
                 items,
-                equipped_gold: 0,
                 is_local_player: true,
-                keystone_rune: None,
-                secondary_rune_tree: None,
-                is_dead: false,
-                respawn_timer_sec: 0,
+                ..PlayerSnapshot::default()
             }],
-            objectives: Vec::new(),
-            events_summary: MatchEventsSummary::default(),
-            aram_modifiers: None,
-            mayhem: None,
-            champion_stats: None,
-            skill_ranks: None,
-            active_timers: Vec::new(),
-            spike_alerts: Vec::new(),
             timeline: vec![TimelineEvent {
                 sec: time,
                 kind: TimelineEventKind::Kill,
                 label: String::from("Zed"),
                 ally: true,
             }],
+            ..InGameState::default()
         }
     }
 
     fn decision() -> MatchDecision {
         MatchDecision {
             gold: TeamGoldSummary {
-                allies_equipped_gold: 0,
-                enemies_equipped_gold: 0,
-                team_gold_diff: 0,
                 lane_diff: Some(LaneGoldDiff {
                     local_champion: String::from("Ahri"),
                     opponent_champion: String::from("Zed"),
@@ -530,17 +506,9 @@ mod tests {
                     opponent_equipped_gold: 0,
                     diff: 0,
                 }),
-                players: Vec::new(),
+                ..TeamGoldSummary::default()
             },
-            threat: EnemyThreatProfile::default(),
             itemization: ItemizationAdvice {
-                enemy_counters: Vec::new(),
-                target_slot: ItemSlot::Slot1,
-                planned_item: None,
-                recommended_items: Vec::new(),
-                boots_recommendation: None,
-                boots_candidates: Vec::new(),
-                boots_due: false,
                 sitting_components: vec![SittingComponentRecommendation {
                     kind: SittingComponentKind::AntiHeal,
                     item_id: ANTI_HEAL,
@@ -550,24 +518,10 @@ mod tests {
                     short_reason: String::new(),
                     upgrades_into: None,
                 }],
-                sell_advice: None,
-                combat_summary: None,
+                ..ItemizationAdvice::default()
             },
-            component_order: None,
-            back_basket: None,
-            enemy_summoners: Vec::new(),
-            skill_priority: Vec::new(),
-            skill_order: Vec::new(),
-            mayhem_advice: None,
-            build_pages: Vec::new(),
-            active_page_id: None,
             target_item_id: Some(TRIFORCE),
-            back_window: None,
-            spike_ready: false,
-            skill_up: None,
-            upcoming_skills: Vec::new(),
-            lane_win_rate: None,
-            focus: None,
+            ..MatchDecision::default()
         }
     }
 
@@ -584,25 +538,6 @@ mod tests {
             counts,
             scoreboard: Vec::new(),
         })
-    }
-
-    fn ahri_db() -> PatchDatabase {
-        let mut db = builtin_fallback_db();
-        let _ = db.champions.insert(
-            103,
-            ChampionProfile {
-                id: 103,
-                key: String::from("Ahri"),
-                name: String::from("Ahri"),
-                archetypes: vec![ChampionArchetype::Mage],
-                primary_role: None,
-                damage_profile: DamageProfile::default(),
-                scaling: ScalingCurve::default(),
-                aram_modifiers: AramBalanceModifiers::default(),
-                base_stats: ChampionBaseStats::default(),
-            },
-        );
-        db
     }
 
     fn finish(recorder: &mut MatchRecorder) -> Result<MatchRecord, CoreError> {
@@ -787,7 +722,7 @@ mod tests {
 
     #[test]
     fn end_block_of_another_game_is_ignored() {
-        let db = ahri_db();
+        let db = builtin_fallback_db();
         let mut recorder = MatchRecorder::default();
         recorder.observe(GameMode::RankedSolo, &game(900, 100, 0, vec![]));
         let other = recorder.settle(&eog(238, 900, true), MatchOutcome::Win, Some(&db), 1);

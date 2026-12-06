@@ -418,16 +418,12 @@ fn load_meta_cache(path: &Path, ttl: Duration) -> CachedMeta {
 mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{MetaService, can_disk_cache_query};
     use crate::config::EloBracket;
-    use crate::data::types::{
-        AramBalanceModifiers, AugmentEntry, AugmentRarity, ChampionArchetype, ChampionBaseStats,
-        ChampionProfile, DamageProfile, PatchDatabase, ScalingCurve,
-    };
+    use crate::data::types::{AugmentEntry, AugmentRarity, PatchDatabase};
     use crate::error::CoreError;
-    use crate::http::{BoxFuture, HttpClient};
+    use crate::http::{HttpClient, StubHttp};
     use crate::meta::health::{HealthStatus, ResolutionSource};
     use crate::meta::lolalytics::LolalyticsProvider;
     use crate::meta::mayhem::synergies_for;
@@ -442,76 +438,6 @@ mod tests {
         bayesian_smooth_win_rate,
     };
     use crate::meta::ugg::UggProvider;
-
-    #[derive(Debug)]
-    struct CountingStubHttp {
-        routes: BTreeMap<String, String>,
-        bytes_routes: BTreeMap<String, Vec<u8>>,
-        delay: std::time::Duration,
-        calls: AtomicUsize,
-    }
-
-    impl CountingStubHttp {
-        fn new(routes: BTreeMap<String, String>) -> Self {
-            Self {
-                routes,
-                bytes_routes: BTreeMap::new(),
-                delay: std::time::Duration::ZERO,
-                calls: AtomicUsize::new(0),
-            }
-        }
-
-        fn with_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self {
-            let _ = self.bytes_routes.insert(url.to_owned(), bytes);
-            self
-        }
-
-        const fn with_delay(mut self, delay: std::time::Duration) -> Self {
-            self.delay = delay;
-            self
-        }
-    }
-
-    impl HttpClient for CountingStubHttp {
-        fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
-            let _ = self.calls.fetch_add(1, Ordering::Relaxed);
-            let delay = self.delay;
-            let reply = self
-                .routes
-                .get(url)
-                .cloned()
-                .ok_or_else(|| CoreError::Http {
-                    url: url.to_owned(),
-                    message: String::from("erreur réseau simulée"),
-                });
-            Box::pin(async move {
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
-                }
-                reply
-            })
-        }
-
-        fn get_bytes<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
-            let _ = self.calls.fetch_add(1, Ordering::Relaxed);
-            let delay = self.delay;
-            let reply = self
-                .bytes_routes
-                .get(url)
-                .cloned()
-                .or_else(|| self.routes.get(url).map(|text| text.as_bytes().to_vec()))
-                .ok_or_else(|| CoreError::Http {
-                    url: url.to_owned(),
-                    message: String::from("erreur réseau simulée"),
-                });
-            Box::pin(async move {
-                if !delay.is_zero() {
-                    tokio::time::sleep(delay).await;
-                }
-                reply
-            })
-        }
-    }
 
     fn sample_query(role: LaneRole, opponent_id: Option<u32>) -> MetaQuery {
         MetaQuery {
@@ -581,100 +507,58 @@ mod tests {
         )
     }
 
-    fn champ_fix(
-        id: u32,
-        key: &str,
-        archetype: ChampionArchetype,
-        physical: f32,
-        magic: f32,
-    ) -> ChampionProfile {
-        ChampionProfile {
-            id,
-            key: String::from(key),
-            name: String::from(key),
-            archetypes: vec![archetype],
-            primary_role: None,
-            damage_profile: DamageProfile {
-                physical,
-                magic,
-                true_dmg: 0.02,
-            },
-            scaling: ScalingCurve::default(),
-            aram_modifiers: AramBalanceModifiers::default(),
-            base_stats: ChampionBaseStats::default(),
-        }
-    }
-
-    fn aug_fix(
-        id: u32,
-        api_name: &str,
-        name: &str,
-        rarity: AugmentRarity,
-        desc: &str,
-    ) -> AugmentEntry {
-        AugmentEntry {
-            id,
-            api_name: String::from(api_name),
-            name: String::from(name),
-            rarity,
-            description: String::from(desc),
-            tags: Vec::new(),
-            is_aram_mayhem: true,
-            icon: String::new(),
-        }
-    }
-
     fn sample_mayhem_db() -> PatchDatabase {
-        let champions = BTreeMap::from([
-            (
-                222,
-                champ_fix(222, "Jinx", ChampionArchetype::Marksman, 0.88, 0.10),
-            ),
-            (
-                103,
-                champ_fix(103, "Ahri", ChampionArchetype::Mage, 0.15, 0.83),
-            ),
-        ]);
-        let augments = BTreeMap::from([
+        let mut db = crate::data::builtin::builtin_fallback_db();
+        db.patch = String::from("16.23.1");
+        db.complete = true;
+        db.augments = BTreeMap::from([
             (
                 1,
-                aug_fix(
-                    1,
-                    "ARAM_JeweledGauntlet",
-                    "Gantelet précieux",
-                    AugmentRarity::Prismatic,
-                    "Vos compétences peuvent infliger des coups critiques. +25% chances de coup critique.",
-                ),
+                AugmentEntry {
+                    id: 1,
+                    api_name: String::from("ARAM_JeweledGauntlet"),
+                    name: String::from("Gantelet précieux"),
+                    rarity: AugmentRarity::Prismatic,
+                    description: String::from(
+                        "Vos compétences peuvent infliger des coups critiques. +25% chances de coup critique.",
+                    ),
+                    tags: Vec::new(),
+                    is_aram_mayhem: true,
+                    icon: String::new(),
+                },
             ),
             (
                 2,
-                aug_fix(
-                    2,
-                    "ARAM_TapDancer",
-                    "Danse effrénée",
-                    AugmentRarity::Prismatic,
-                    "Vos attaques vous octroient vitesse de déplacement et vitesse d'attaque.",
-                ),
+                AugmentEntry {
+                    id: 2,
+                    api_name: String::from("ARAM_TapDancer"),
+                    name: String::from("Danse effrénée"),
+                    rarity: AugmentRarity::Prismatic,
+                    description: String::from(
+                        "Vos attaques vous octroient vitesse de déplacement et vitesse d'attaque.",
+                    ),
+                    tags: Vec::new(),
+                    is_aram_mayhem: true,
+                    icon: String::new(),
+                },
             ),
             (
                 3,
-                aug_fix(
-                    3,
-                    "ARAM_ADAPt",
-                    "Adaptation",
-                    AugmentRarity::Silver,
-                    "Convertit les dégâts d'attaque bonus en puissance bonus.",
-                ),
+                AugmentEntry {
+                    id: 3,
+                    api_name: String::from("ARAM_ADAPt"),
+                    name: String::from("Adaptation"),
+                    rarity: AugmentRarity::Silver,
+                    description: String::from(
+                        "Convertit les dégâts d'attaque bonus en puissance bonus.",
+                    ),
+                    tags: Vec::new(),
+                    is_aram_mayhem: true,
+                    icon: String::new(),
+                },
             ),
         ]);
-        PatchDatabase {
-            patch: String::from("16.23.1"),
-            locale: String::from("fr_FR"),
-            complete: true,
-            items: BTreeMap::new(),
-            champions,
-            augments,
-        }
+        db
     }
 
     #[test]
@@ -764,8 +648,8 @@ mod tests {
             sample_lolalytics_html(),
         );
 
-        let http = Arc::new(CountingStubHttp::new(routes));
-        let http_dyn: Arc<dyn HttpClient> = Arc::<CountingStubHttp>::clone(&http);
+        let http = Arc::new(StubHttp::new(routes));
+        let http_dyn: Arc<dyn HttpClient> = Arc::<StubHttp>::clone(&http);
         let service = MetaService::new(dir.path().to_path_buf(), http_dyn);
 
         let meta = service.resolve_meta(&query, None).await;
@@ -786,10 +670,10 @@ mod tests {
         assert_eq!(slot1[0].item_id, 3118);
         assert!(slot1[0].smoothed_win_rate > slot1[1].smoothed_win_rate);
 
-        let calls_after_first = http.calls.load(Ordering::Relaxed);
+        let calls_after_first = http.call_count();
         let cached = service.resolve_meta(&query, None).await;
         assert_eq!(cached.core_items, meta.core_items);
-        assert_eq!(http.calls.load(Ordering::Relaxed), calls_after_first);
+        assert_eq!(http.call_count(), calls_after_first);
         Ok(())
     }
 
@@ -802,7 +686,7 @@ mod tests {
         let service = |routes: &BTreeMap<String, String>| {
             MetaService::new(
                 dir.path().to_path_buf(),
-                Arc::new(CountingStubHttp::new(routes.clone())),
+                Arc::new(StubHttp::new(routes.clone())),
             )
             .with_cache_ttl(std::time::Duration::ZERO)
         };
@@ -847,7 +731,7 @@ mod tests {
             LolalyticsProvider::build_url(&query),
             sample_lolalytics_html(),
         );
-        let http = Arc::new(CountingStubHttp::new(routes));
+        let http = Arc::new(StubHttp::new(routes));
         let service = MetaService::new(dir.path().to_path_buf(), http);
 
         let partial = service.resolve_meta(&query, None).await;
@@ -872,7 +756,7 @@ mod tests {
     #[tokio::test]
     async fn fallback_uses_presets_when_external_providers_fail() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let http = Arc::new(CountingStubHttp::new(BTreeMap::new()));
+        let http = Arc::new(StubHttp::new(BTreeMap::new()));
         let service = MetaService::new(dir.path().to_path_buf(), http);
 
         let query = sample_query(LaneRole::AramMayhem, None);
@@ -896,24 +780,24 @@ mod tests {
             LolalyticsProvider::build_url(&query),
             sample_lolalytics_html(),
         );
-        let online_http = Arc::new(CountingStubHttp::new(routes));
+        let online_http = Arc::new(StubHttp::new(routes));
         let online = MetaService::new(
             dir.path().to_path_buf(),
-            Arc::<CountingStubHttp>::clone(&online_http),
+            Arc::<StubHttp>::clone(&online_http),
         )
         .with_cache_ttl(std::time::Duration::ZERO);
 
         let first = online.resolve_meta(&query, None).await;
         assert_eq!(first.source, MetaSource::Composite);
-        let after_first = online_http.calls.load(Ordering::Relaxed);
+        let after_first = online_http.call_count();
 
         let refreshed = online.resolve_meta(&query, None).await;
         assert_eq!(refreshed.source, MetaSource::Composite);
-        assert!(online_http.calls.load(Ordering::Relaxed) > after_first);
+        assert!(online_http.call_count() > after_first);
 
         let offline = MetaService::new(
             dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(BTreeMap::new())),
+            Arc::new(StubHttp::new(BTreeMap::new())),
         )
         .with_cache_ttl(std::time::Duration::ZERO);
         let stale = offline.resolve_meta(&query, None).await;
@@ -927,7 +811,7 @@ mod tests {
         );
         let partial = MetaService::new(
             dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(lola_only_routes)),
+            Arc::new(StubHttp::new(lola_only_routes)),
         )
         .with_cache_ttl(std::time::Duration::ZERO);
         let merged = partial.resolve_meta(&query, None).await;
@@ -1066,7 +950,7 @@ mod tests {
         let query = sample_query(LaneRole::AramMayhem, None);
         let offline = MetaService::new(
             dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(BTreeMap::new())),
+            Arc::new(StubHttp::new(BTreeMap::new())),
         );
         let cache_path = offline.cache_path_for(&query);
         let v1_json = r#"{
@@ -1111,10 +995,7 @@ mod tests {
             LolalyticsProvider::build_url(&query),
             sample_lolalytics_html(),
         );
-        let online = MetaService::new(
-            dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(routes)),
-        );
+        let online = MetaService::new(dir.path().to_path_buf(), Arc::new(StubHttp::new(routes)));
         let refreshed = online.resolve_meta(&query, Some(&db)).await;
         assert_eq!(refreshed.schema_version, META_CACHE_SCHEMA_VERSION);
         assert_eq!(refreshed.source, MetaSource::Composite);
@@ -1146,7 +1027,7 @@ mod tests {
         let _ = routes.insert(UggProvider::build_url(&query)?, sample_ugg_json());
         let service = MetaService::new(
             dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(routes.clone())),
+            Arc::new(StubHttp::new(routes.clone())),
         );
         let only_ugg = service.resolve_meta(&query, None).await;
         assert_eq!(only_ugg.source, MetaSource::Ugg);
@@ -1161,10 +1042,8 @@ mod tests {
             LolalyticsProvider::build_url(&query),
             sample_lolalytics_html(),
         );
-        let merged_service = MetaService::new(
-            dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(routes)),
-        );
+        let merged_service =
+            MetaService::new(dir.path().to_path_buf(), Arc::new(StubHttp::new(routes)));
         let merged = merged_service.resolve_meta(&query, None).await;
         assert_eq!(merged.source, MetaSource::Ugg);
         assert!(!merged_service.cache_path_for(&query).exists());
@@ -1177,10 +1056,7 @@ mod tests {
         let query = sample_query(LaneRole::Mid, None);
         let mut routes = BTreeMap::new();
         let _ = routes.insert(OpGgProvider::build_url(&query), sample_opgg_json());
-        let service = MetaService::new(
-            dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(routes)),
-        );
+        let service = MetaService::new(dir.path().to_path_buf(), Arc::new(StubHttp::new(routes)));
         let _ = service.resolve_meta(&query, None).await;
         assert!(
             service
@@ -1228,13 +1104,9 @@ mod tests {
     async fn snapshot_serves_champ_select_without_scraping_any_provider() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let snap = sample_snapshot_fixture("16.23.1", 120)?;
-        let http = Arc::new(
-            CountingStubHttp::new(BTreeMap::new()).with_bytes(SNAPSHOT_URL, encode_gzip(&snap)?),
-        );
-        let service = MetaService::new(
-            dir.path().to_path_buf(),
-            Arc::<CountingStubHttp>::clone(&http),
-        );
+        let http =
+            Arc::new(StubHttp::new(BTreeMap::new()).with_bytes(SNAPSHOT_URL, encode_gzip(&snap)?));
+        let service = MetaService::new(dir.path().to_path_buf(), Arc::<StubHttp>::clone(&http));
 
         let resolved = service
             .resolve_meta(&sample_query(LaneRole::Mid, Some(517)), None)
@@ -1258,7 +1130,7 @@ mod tests {
         );
         let aram_wr = service.fetch_aram_win_rates().await?;
         assert_eq!(aram_wr.get(&103).map(|stat| stat.games), Some(4000));
-        assert_eq!(http.calls.load(Ordering::Relaxed), 1);
+        assert_eq!(http.call_count(), 1);
         Ok(())
     }
 
@@ -1285,9 +1157,8 @@ mod tests {
                 sample_lolalytics_html(),
             ),
         ]);
-        let http = Arc::new(
-            CountingStubHttp::new(routes).with_bytes(SNAPSHOT_URL, encode_gzip(&stale_snap)?),
-        );
+        let http =
+            Arc::new(StubHttp::new(routes).with_bytes(SNAPSHOT_URL, encode_gzip(&stale_snap)?));
         let service = MetaService::new(dir.path().to_path_buf(), http);
 
         let resolved = service.resolve_meta(&query, None).await;
@@ -1329,20 +1200,17 @@ mod tests {
             aram_win_rates: BTreeMap::new(),
         };
         let http = Arc::new(
-            CountingStubHttp::new(BTreeMap::new())
+            StubHttp::new(BTreeMap::new())
                 .with_bytes(SNAPSHOT_URL, encode_gzip(&snap)?)
                 .with_delay(std::time::Duration::from_millis(40)),
         );
-        let service = MetaService::new(
-            dir.path().to_path_buf(),
-            Arc::<CountingStubHttp>::clone(&http),
-        );
+        let service = MetaService::new(dir.path().to_path_buf(), Arc::<StubHttp>::clone(&http));
 
         let (m1, m2) = tokio::join!(
             service.resolve_meta(&q1, None),
             service.resolve_meta(&q2, None)
         );
-        assert_eq!(http.calls.load(Ordering::Relaxed), 1);
+        assert_eq!(http.call_count(), 1);
         assert_eq!(m1.core_items, vec![3118, 4645, 3157]);
         assert_ne!(m2.starter_items.len(), 0);
         assert!(m2.summoner_spells.is_some());
@@ -1383,7 +1251,7 @@ mod tests {
 
         let offline = MetaService::new(
             dir.path().to_path_buf(),
-            Arc::new(CountingStubHttp::new(BTreeMap::new())),
+            Arc::new(StubHttp::new(BTreeMap::new())),
         )
         .with_cache_ttl(std::time::Duration::ZERO);
         let from_disk = offline.resolve_meta(&query, None).await;
@@ -1407,7 +1275,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let query = sample_query(LaneRole::Mid, None);
         let http = Arc::new(
-            CountingStubHttp::new(BTreeMap::from([
+            StubHttp::new(BTreeMap::from([
                 (OpGgProvider::build_url(&query), sample_opgg_json()),
                 (
                     LolalyticsProvider::build_url(&query),

@@ -1,14 +1,11 @@
 use std::sync::Arc;
 
 use crate::config::EloBracket;
-use crate::data::builtin::builtin_fallback_db;
-use crate::data::types::{
-    AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-    PatchDatabase, ScalingCurve,
-};
+use crate::data::builtin::{builtin_fallback_db, parse_compact_champs};
+use crate::data::types::PatchDatabase;
 use crate::engine::{evaluate_match, meta_query_for_match};
 use crate::error::CoreError;
-use crate::http::{BoxFuture, LocalApiClient, LocalRequest, LocalResponse};
+use crate::http::FakeLocalApi;
 use crate::live_client::types::{
     LiveActivePlayer, LiveAllGameData, LiveChampionStats, LiveEvent, LiveEventsEnvelope,
     LiveGameData, LiveItem, LivePlayer,
@@ -20,61 +17,32 @@ use crate::state::{
     TimelineEventKind,
 };
 
-#[derive(Debug)]
-struct NoopLocalApi;
-
-impl LocalApiClient for NoopLocalApi {
-    fn send<'a>(
-        &'a self,
-        req: LocalRequest<'a>,
-    ) -> BoxFuture<'a, Result<LocalResponse, CoreError>> {
-        let url = req.url.to_owned();
-        Box::pin(async move {
-            Err(CoreError::Http {
-                url,
-                message: String::from("unused"),
-            })
-        })
-    }
-}
-
-fn champ_profile(id: u32, key: &str, name: &str, arch: ChampionArchetype) -> ChampionProfile {
-    ChampionProfile {
-        id,
-        key: String::from(key),
-        name: String::from(name),
-        archetypes: vec![arch],
-        primary_role: None,
-        damage_profile: DamageProfile::default(),
-        scaling: ScalingCurve::default(),
-        aram_modifiers: AramBalanceModifiers::default(),
-        base_stats: ChampionBaseStats::default(),
-    }
-}
+const TRANSFORM_CHAMPS: &str = "\
+150|Gnar|Gnar|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0
+240|Kled|Kled|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0
+60|Elise|Elise|A|0.2,0.78,0.02|0.5,0.5,0.5|1,1,1,0
+76|Nidalee|Nidalee|A|0.2,0.78,0.02|0.5,0.5,0.5|1,1,1,0
+102|Shyvana|Shyvana|F|0.5,0.48,0.02|0.5,0.5,0.5|1,1,1,0
+141|Kayn|Kayn|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0
+518|Neeko|Neeko|M|0.1,0.88,0.02|0.5,0.5,0.5|1,1,1,0
+34|Anivia|Anivia|M|0.1,0.88,0.02|0.5,0.5,0.5|1,1,1,0
+126|Jayce|Jayce|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0
+133|Quinn|Quinn|K|0.9,0.08,0.02|0.5,0.5,0.5|1,1,1,0
+50|Swain|Swain|M|0.1,0.88,0.02|0.5,0.5,0.5|1,1,1,0
+421|RekSai|Rek'Sai|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0
+897|KSante|K'Sante|T|0.7,0.28,0.02|0.5,0.5,0.5|1,1,1,0
+20|Nunu|Nunu et Willump|T|0.2,0.78,0.02|0.5,0.5,0.5|1,1,1,0
+62|MonkeyKing|Wukong|F|0.8,0.18,0.02|0.5,0.5,0.5|1,1,1,0";
 
 fn transform_db() -> PatchDatabase {
     let mut db = builtin_fallback_db();
     db.complete = true;
-    for (id, key, name, arch) in [
-        (150, "Gnar", "Gnar", ChampionArchetype::Fighter),
-        (240, "Kled", "Kled", ChampionArchetype::Fighter),
-        (60, "Elise", "Elise", ChampionArchetype::Assassin),
-        (76, "Nidalee", "Nidalee", ChampionArchetype::Assassin),
-        (102, "Shyvana", "Shyvana", ChampionArchetype::Fighter),
-        (141, "Kayn", "Kayn", ChampionArchetype::Fighter),
-        (518, "Neeko", "Neeko", ChampionArchetype::Mage),
-        (34, "Anivia", "Anivia", ChampionArchetype::Mage),
-        (126, "Jayce", "Jayce", ChampionArchetype::Fighter),
-        (133, "Quinn", "Quinn", ChampionArchetype::Marksman),
-        (50, "Swain", "Swain", ChampionArchetype::Mage),
-        (421, "RekSai", "Rek'Sai", ChampionArchetype::Fighter),
-        (897, "KSante", "K'Sante", ChampionArchetype::Tank),
-        (20, "Nunu", "Nunu et Willump", ChampionArchetype::Tank),
-        (62, "MonkeyKing", "Wukong", ChampionArchetype::Fighter),
-    ] {
-        let _ = db.champions.insert(id, champ_profile(id, key, name, arch));
-    }
+    db.champions.extend(parse_compact_champs(TRANSFORM_CHAMPS));
     db
+}
+
+fn noop_conn() -> LiveClientConnector {
+    LiveClientConnector::new(Arc::new(FakeLocalApi::default()), None)
 }
 
 fn live_player(
@@ -203,7 +171,7 @@ fn viego_tick(
 #[test]
 fn gnar_mega_gnar_sequence_keeps_champion_id_and_build_identical() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut connector = noop_conn();
     let tick = |time: f64, champ: &str, raw: &str| {
         live_payload(
             "Gomerinho#EUW",
@@ -250,7 +218,7 @@ fn gnar_mega_gnar_sequence_keeps_champion_id_and_build_identical() -> Result<(),
         assert_eq!(recommended_item_ids(state, &db), expected_build);
     }
 
-    let mut fresh = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut fresh = noop_conn();
     let mid_game_mega = normalize_state(
         &mut fresh,
         &tick(500.0, "Méga Gnar", "game_character_displayname_GnarBig"),
@@ -264,7 +232,7 @@ fn gnar_mega_gnar_sequence_keeps_champion_id_and_build_identical() -> Result<(),
 #[test]
 fn viego_possession_and_neeko_disguise_keep_locked_champions() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut connector = noop_conn();
 
     let base = normalize_state(
         &mut connector,
@@ -311,7 +279,7 @@ fn viego_possession_and_neeko_disguise_keep_locked_champions() -> Result<(), Cor
 #[test]
 fn game_end_resets_locked_champions_for_next_match() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut connector = noop_conn();
     let viego = live_player(
         "Gomerinho#EUW",
         "ORDER",
@@ -422,7 +390,7 @@ fn known_transform_aliases_resolve_with_and_without_database() -> Result<(), Cor
             db.champion_by_name(raw).map(|c| c.name.as_str()),
             Some(expected)
         );
-        let mut offline_conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+        let mut offline_conn = noop_conn();
         let payload = live_payload(
             "Gomerinho#EUW",
             300.0,
@@ -451,7 +419,7 @@ fn run_with_hint(
     players: Vec<LivePlayer>,
     db: &PatchDatabase,
 ) -> Result<String, CoreError> {
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     conn.set_champ_select_champion(Some(String::from(hint)));
     let payload = live_payload("Gomerinho#EUW", time, players, Vec::new());
     Ok(normalize_state(&mut conn, &payload, Some(db))?.active_champion)
@@ -495,7 +463,7 @@ fn champ_select_hint_protects_first_poll_without_blocking_last_second_trade()
 #[test]
 fn unknown_entity_on_first_tick_waits_for_real_champion_before_locking() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     let tick = |time: f64, champ: &str, raw: &str| {
         live_payload(
             "Gomerinho#EUW",
@@ -572,7 +540,7 @@ fn spike_effects(spikes: Vec<EnemySpike>) -> Vec<(Option<u32>, Option<EnemySpike
 #[test]
 fn enemy_spikes_alert_once_then_expire_and_ignore_allies() -> Result<(), CoreError> {
     let db = builtin_fallback_db();
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     assert_eq!(spikes_at(&mut conn, &db, (100.0, 5, &[]))?.len(), 0);
     assert_eq!(
         spike_effects(spikes_at(&mut conn, &db, (101.0, 6, &[]))?),
@@ -594,7 +562,7 @@ fn enemy_spikes_alert_once_then_expire_and_ignore_allies() -> Result<(), CoreErr
 #[test]
 fn enemy_item_spikes_distinguish_utility_from_plain_legendaries() -> Result<(), CoreError> {
     let db = builtin_fallback_db();
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     assert_eq!(spikes_at(&mut conn, &db, (200.0, 9, &[]))?.len(), 0);
     assert_eq!(
         spike_effects(spikes_at(&mut conn, &db, (201.0, 9, &[3031]))?),
@@ -622,7 +590,7 @@ fn enemy_item_spikes_distinguish_utility_from_plain_legendaries() -> Result<(), 
 #[test]
 fn enemy_spikes_restart_from_a_baseline_when_a_new_game_begins() -> Result<(), CoreError> {
     let db = builtin_fallback_db();
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     let _ = spikes_at(&mut conn, &db, (500.0, 5, &[]))?;
     assert_eq!(spikes_at(&mut conn, &db, (501.0, 6, &[]))?.len(), 1);
     assert_eq!(spikes_at(&mut conn, &db, (10.0, 6, &[]))?.len(), 0);
@@ -658,7 +626,7 @@ fn timers_at(
         live_player("Foe#EUW", "CHAOS", "MIDDLE", "Zed", "Zed"),
     ];
     let payload = live_payload("Gomerinho#EUW", time, players, timer_events(events));
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     Ok(normalize_state(&mut conn, &payload, None)?
         .active_timers
         .into_iter()
@@ -740,7 +708,7 @@ fn skill_ranks_need_all_four_abilities_in_the_live_payload() -> Result<(), CoreE
     let ranks_of = |abilities: &str| -> Result<Option<SkillRanks>, CoreError> {
         let raw = serde_json::from_str::<LiveAllGameData>(&payload(abilities))
             .map_err(|_| CoreError::OfflineCacheUnavailable)?;
-        let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+        let mut conn = noop_conn();
         Ok(normalize_state(&mut conn, &raw, None)?.skill_ranks)
     };
     let full = r#"{"Passive":{"id":"p"},"Q":{"abilityLevel":2},"W":{"abilityLevel":1},"E":{"abilityLevel":1},"R":{"abilityLevel":0}}"#;
@@ -760,7 +728,7 @@ fn skill_ranks_need_all_four_abilities_in_the_live_payload() -> Result<(), CoreE
 #[test]
 fn events_feed_the_timeline_with_resolved_sides_only() -> Result<(), CoreError> {
     let db = transform_db();
-    let mut connector = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut connector = noop_conn();
     let players = vec![
         live_player("Gomerinho#EUW", "ORDER", "MIDDLE", "Ahri", "Ahri"),
         live_player("Rival#EUW", "CHAOS", "MIDDLE", "Zed", "Zed"),
@@ -801,7 +769,7 @@ fn events_feed_the_timeline_with_resolved_sides_only() -> Result<(), CoreError> 
 }
 
 fn stats_state(stats: LiveChampionStats) -> Result<InGameState, CoreError> {
-    let mut conn = LiveClientConnector::new(Arc::new(NoopLocalApi), None);
+    let mut conn = noop_conn();
     let mut payload = viego_tick(
         120.0,
         ("Viego", "game_character_displayname_Viego"),

@@ -501,10 +501,7 @@ mod tests {
 
     use super::{MemoryStore, pool_suggestions};
     use crate::data::builtin::builtin_fallback_db;
-    use crate::data::types::{
-        AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-        PatchDatabase, ScalingCurve,
-    };
+    use crate::data::types::{ChampionArchetype, ChampionProfile, PatchDatabase};
     use crate::error::CoreError;
     use crate::memory::{
         GoldPoint, HistoryGame, MatchOutcome, MatchRecord, MatchTimeline, PlanStats, Purchase,
@@ -514,22 +511,16 @@ mod tests {
 
     fn db() -> PatchDatabase {
         let mut db = builtin_fallback_db();
-        for (id, name) in [(103, "Ahri"), (64, "Lee Sin")] {
-            let _ = db.champions.insert(
-                id,
-                ChampionProfile {
-                    id,
-                    key: String::from(name),
-                    name: String::from(name),
-                    archetypes: vec![ChampionArchetype::Mage],
-                    primary_role: None,
-                    damage_profile: DamageProfile::default(),
-                    scaling: ScalingCurve::default(),
-                    aram_modifiers: AramBalanceModifiers::default(),
-                    base_stats: ChampionBaseStats::default(),
-                },
-            );
-        }
+        let _ = db.champions.insert(
+            64,
+            ChampionProfile {
+                id: 64,
+                key: String::from("Lee Sin"),
+                name: String::from("Lee Sin"),
+                archetypes: vec![ChampionArchetype::Mage],
+                ..ChampionProfile::default()
+            },
+        );
         db
     }
 

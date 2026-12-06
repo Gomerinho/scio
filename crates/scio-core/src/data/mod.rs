@@ -353,26 +353,7 @@ mod tests {
         PatchDatabase, PurchaseRejection,
     };
     use crate::error::CoreError;
-    use crate::http::{BoxFuture, HttpClient};
-
-    #[derive(Debug)]
-    struct StubHttp {
-        routes: BTreeMap<String, String>,
-    }
-
-    impl HttpClient for StubHttp {
-        fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
-            let reply = self
-                .routes
-                .get(url)
-                .cloned()
-                .ok_or_else(|| CoreError::Http {
-                    url: url.to_owned(),
-                    message: String::from("hors-ligne"),
-                });
-            Box::pin(async move { reply })
-        }
-    }
+    use crate::http::StubHttp;
 
     fn sample_routes() -> BTreeMap<String, String> {
         let mut routes = BTreeMap::new();
@@ -442,9 +423,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let online = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: sample_routes(),
-            }),
+            Arc::new(StubHttp::new(sample_routes())),
         )?;
 
         let (db, status) = online.sync(None).await?;
@@ -512,9 +491,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let service = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: sample_routes(),
-            }),
+            Arc::new(StubHttp::new(sample_routes())),
         )?;
         let mayhem_ids = |db: &PatchDatabase| -> Vec<u32> {
             db.augments
@@ -548,9 +525,7 @@ mod tests {
             .remove("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json");
         let partial_svc = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: partial_routes,
-            }),
+            Arc::new(StubHttp::new(partial_routes)),
         )?;
 
         let (_, partial_status) = partial_svc.sync(None).await?;
@@ -558,9 +533,7 @@ mod tests {
 
         let full_svc = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: sample_routes(),
-            }),
+            Arc::new(StubHttp::new(sample_routes())),
         )?;
         let (upgraded, upgraded_status) = full_svc.sync(None).await?;
         assert_eq!(upgraded_status.source, SyncSource::RemoteSynced);
@@ -587,9 +560,7 @@ mod tests {
         fs::write(dir.path().join("item_db_99.9.1.json"), "{corrupt")?;
         let offline = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: BTreeMap::new(),
-            }),
+            Arc::new(StubHttp::new(BTreeMap::new())),
         )?;
         let (offline_db, offline_status) = offline.sync(None).await?;
         assert_eq!(offline_status.source, SyncSource::OfflineCacheFallback);
@@ -602,9 +573,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let svc = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: sample_routes(),
-            }),
+            Arc::new(StubHttp::new(sample_routes())),
         )?;
 
         assert!(matches!(
@@ -635,9 +604,7 @@ mod tests {
 
         let online = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: sample_routes(),
-            }),
+            Arc::new(StubHttp::new(sample_routes())),
         )?
         .with_cache_ttl(std::time::Duration::ZERO);
 
@@ -657,9 +624,7 @@ mod tests {
         );
         let degraded = DataSyncService::new(
             dir.path().to_path_buf(),
-            Arc::new(StubHttp {
-                routes: degraded_routes,
-            }),
+            Arc::new(StubHttp::new(degraded_routes)),
         )?
         .with_cache_ttl(std::time::Duration::ZERO);
         let (kept_db, kept_status) = degraded.sync(None).await?;

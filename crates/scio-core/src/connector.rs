@@ -292,154 +292,21 @@ fn format_client_phase_note(raw_phase: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use crate::connector::{LiveConnectorCoordinator, apply_live_snapshot};
-    use crate::data::types::{
-        AramBalanceModifiers, ChampionArchetype, ChampionBaseStats, ChampionProfile, DamageProfile,
-        ItemEntry, ItemGold, ItemSheet, ItemTier, MapMask, NormalizedStats, PatchDatabase,
-        ScalingCurve,
-    };
+    use crate::data::builtin::builtin_fallback_db;
+    use crate::data::types::PatchDatabase;
     use crate::error::CoreError;
-    use crate::http::{BoxFuture, HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
+    use crate::http::FakeLocalApi;
     use crate::meta::types::RunePageRecommendation;
     use crate::state::{AppPhase, GameMode, StateMachine};
 
-    #[derive(Debug, Default, Clone)]
-    struct RecordedCall {
-        method: String,
-        url: String,
-        auth: Option<(String, String)>,
-        body: Option<String>,
-    }
-
-    #[derive(Debug, Default)]
-    struct FakeLocalApi {
-        routes: Mutex<BTreeMap<(String, String), LocalResponse>>,
-        calls: Mutex<Vec<RecordedCall>>,
-    }
-
-    impl FakeLocalApi {
-        fn set(&self, method: &str, url: &str, status: u16, body: &str) {
-            if let Ok(mut map) = self.routes.lock() {
-                let _ = map.insert(
-                    (method.to_owned(), url.to_owned()),
-                    LocalResponse {
-                        status,
-                        body: body.to_owned(),
-                    },
-                );
-            }
-        }
-
-        fn remove(&self, method: &str, url: &str) {
-            if let Ok(mut map) = self.routes.lock() {
-                let _ = map.remove(&(method.to_owned(), url.to_owned()));
-            }
-        }
-
-        fn calls(&self) -> Vec<RecordedCall> {
-            self.calls.lock().map_or_default(|guard| guard.clone())
-        }
-    }
-
-    impl LocalApiClient for FakeLocalApi {
-        fn send<'a>(
-            &'a self,
-            req: LocalRequest<'a>,
-        ) -> BoxFuture<'a, Result<LocalResponse, CoreError>> {
-            let method = match req.method {
-                HttpMethod::Get => "GET",
-                HttpMethod::Post => "POST",
-                HttpMethod::Put => "PUT",
-                HttpMethod::Patch => "PATCH",
-                HttpMethod::Delete => "DELETE",
-            }
-            .to_owned();
-            let url = req.url.to_owned();
-            let auth = req.basic_auth.map(|(u, p)| (u.to_owned(), p.to_owned()));
-            let body = req.json_body.map(str::to_owned);
-
-            if let Ok(mut log) = self.calls.lock() {
-                log.push(RecordedCall {
-                    method: method.clone(),
-                    url: url.clone(),
-                    auth,
-                    body,
-                });
-            }
-
-            let found = self
-                .routes
-                .lock()
-                .ok()
-                .and_then(|map| map.get(&(method, url.clone())).cloned());
-            Box::pin(async move {
-                found.ok_or_else(|| CoreError::Http {
-                    url,
-                    message: String::from("connexion refusée"),
-                })
-            })
-        }
-    }
-
-    fn make_item(id: u32, name: &str, total: u32) -> ItemEntry {
-        ItemEntry {
-            id,
-            name: String::from(name),
-            tier: ItemTier::Legendary,
-            gold: ItemGold {
-                base: 700,
-                total,
-                sell: total.saturating_mul(7) / 10,
-                purchasable: true,
-            },
-            maps: MapMask {
-                summoners_rift: true,
-                howling_abyss: true,
-            },
-            from: Vec::new(),
-            into: Vec::new(),
-            stats: NormalizedStats::default(),
-            exclusivity: Vec::new(),
-            tags: Vec::new(),
-            passive_summary: String::new(),
-            component_spike_score: 0.0,
-            sheet: ItemSheet::default(),
-        }
-    }
-
     fn mini_db() -> PatchDatabase {
-        let mut items = BTreeMap::new();
-        let _ = items.insert(3118, make_item(3118, "Malignité", 2700));
-        let _ = items.insert(6655, make_item(6655, "Compagnon de Luden", 2850));
-
-        let mut champions = BTreeMap::new();
-        for (id, key) in [(103, "Ahri"), (134, "Syndra"), (234, "Viego"), (238, "Zed")] {
-            let _ = champions.insert(
-                id,
-                ChampionProfile {
-                    id,
-                    key: String::from(key),
-                    name: String::from(key),
-                    archetypes: vec![ChampionArchetype::Mage],
-                    primary_role: None,
-                    damage_profile: DamageProfile::default(),
-                    scaling: ScalingCurve::default(),
-                    aram_modifiers: AramBalanceModifiers::default(),
-                    base_stats: ChampionBaseStats::default(),
-                },
-            );
-        }
-        PatchDatabase {
-            patch: String::from("16.23.1"),
-            locale: String::from("fr_FR"),
-            complete: true,
-            items,
-            champions,
-            augments: BTreeMap::new(),
-        }
+        let mut db = builtin_fallback_db();
+        db.patch = String::from("16.23.1");
+        db.complete = true;
+        db
     }
 
     fn sample_rune_page() -> RunePageRecommendation {
@@ -854,10 +721,7 @@ mod tests {
 
     #[tokio::test]
     async fn same_name_different_riot_tags_and_stacked_wards_stay_exact() -> Result<(), CoreError> {
-        let mut db = mini_db();
-        let _ = db
-            .items
-            .insert(2055, make_item(2055, "Balise de contrôle", 75));
+        let db = mini_db();
         let payload = concat!(
             r#"{"activePlayer":{"championStats":{"currentHealth":900.0,"maxHealth":1000.0},"currentGold":200.0,"level":9,"riotId":"Faker#KR1","riotIdGameName":"Faker","summonerName":"Faker#KR1"},"#,
             r#""allPlayers":[{"championName":"Syndra","team":"ORDER","position":"MIDDLE","level":9,"riotId":"Faker#EUW","riotIdGameName":"Faker","summonerName":"Faker#EUW","items":[{"itemID":6655,"displayName":"Luden","count":1,"price":2850,"slot":0}]},{"championName":"Ahri","team":"CHAOS","position":"MIDDLE","level":9,"riotId":"Faker#KR1","riotIdGameName":"Faker","summonerName":"Faker#KR1","items":[{"itemID":2055,"displayName":"Control Ward","count":2,"price":75,"slot":4}]}],"#,
