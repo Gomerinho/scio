@@ -109,27 +109,20 @@ impl DevRuntime {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ScenarioPayload {
-    scenario: MockScenarioId,
+fn err_400(err: impl std::fmt::Display) -> (u16, String) {
+    (400, format!(r#"{{"error":"{err}"}}"#))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AdvancePayload {
-    delta_sec: u32,
+fn parse_body<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, (u16, String)> {
+    serde_json::from_str(body).map_err(err_400)
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BackPayload {
-    gold: u32,
-}
-
-#[derive(Deserialize)]
-struct SpellsPayload {
-    spells: [u32; 2],
+fn field<T: serde::de::DeserializeOwned>(body: &str, key: &str) -> Result<T, (u16, String)> {
+    let mut map: serde_json::Map<String, serde_json::Value> = parse_body(body)?;
+    let val = map
+        .remove(key)
+        .ok_or_else(|| err_400(format!("champ manquant: {key}")))?;
+    serde_json::from_value(val).map_err(err_400)
 }
 
 #[derive(Default, Deserialize)]
@@ -143,51 +136,12 @@ struct ChampSelectPayload {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AugmentSearchPayload {
-    query: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct MayhemEvalPayload {
     offered: Vec<MayhemAugmentSnapshot>,
     picked: Vec<MayhemAugmentSnapshot>,
     rerolls_remaining: u8,
     #[serde(default)]
     reroll_available: Vec<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretSetPayload {
-    provider: AiProvider,
-    api_key: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretClearPayload {
-    provider: AiProvider,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AiMatchPayload {
-    #[serde(default)]
-    force: bool,
-}
-
-#[derive(Deserialize)]
-struct OverlayPreviewPayload {
-    aram: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AiAugmentsPayload {
-    offered: Vec<MayhemAugmentSnapshot>,
-    picked: Vec<MayhemAugmentSnapshot>,
-    rerolls_remaining: u8,
     #[serde(default)]
     force: bool,
 }
@@ -214,13 +168,9 @@ fn apply_snapshot(rt: &mut DevRuntime, next: AppSnapshot) -> (u16, String) {
 }
 
 fn handle_overlay_preview(rt: &DevRuntime, body: &str) -> (u16, String) {
-    match serde_json::from_str::<OverlayPreviewPayload>(body) {
-        Ok(payload) => json_ok(&overlay_preview(
-            payload.aram,
-            &rt.db,
-            rt.config.elo_bracket,
-        )),
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+    match field::<bool>(body, "aram") {
+        Ok(aram) => json_ok(&overlay_preview(aram, &rt.db, rt.config.elo_bracket)),
+        Err(resp) => resp,
     }
 }
 
@@ -257,8 +207,7 @@ fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
 }
 
 fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    let payload: AiMatchPayload =
-        serde_json::from_str(body).unwrap_or(AiMatchPayload { force: false });
+    let force = field::<bool>(body, "force").unwrap_or(false);
     let snap = rt.machine.snapshot();
     let Some(in_game) = snap.in_game.as_ref() else {
         return json_ok(&Option::<()>::None);
@@ -276,21 +225,19 @@ fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
     let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
     let ctx = build_match_context(in_game, mode, &decision, &rt.db);
     let advisor = build_dev_advisor(rt);
-    match rt.tokio_rt.block_on(rt.ai.advise_match(
-        &ctx,
-        &rt.config.ai,
-        advisor.as_deref(),
-        payload.force,
-    )) {
+    match rt.tokio_rt.block_on(
+        rt.ai
+            .advise_match(&ctx, &rt.config.ai, advisor.as_deref(), force),
+    ) {
         Ok(envelope) => json_ok(&envelope),
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(err) => err_400(err),
     }
 }
 
 fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    let payload: AiAugmentsPayload = match serde_json::from_str(body) {
+    let payload: MayhemEvalPayload = match parse_body(body) {
         Ok(parsed) => parsed,
-        Err(err) => return (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(resp) => return resp,
     };
     let snap = rt.machine.snapshot();
     let in_game = snap.in_game.as_ref();
@@ -440,38 +387,27 @@ fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
 }
 
 fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
-    match path {
-        "/mock/scenario" => Some(match serde_json::from_str::<ScenarioPayload>(body) {
-            Ok(payload) => {
+    let next = match path {
+        "/mock/scenario" => match field::<MockScenarioId>(body, "scenario") {
+            Ok(scenario) => {
                 rt.ai.reset();
                 rt.build_choice = BuildChoice::default();
-                let next = rt.mock.load_scenario(payload.scenario);
-                apply_snapshot(rt, next)
+                rt.mock.load_scenario(scenario)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/mock/advance" => Some(match serde_json::from_str::<AdvancePayload>(body) {
-            Ok(payload) => {
-                let next = rt.mock.advance_time(payload.delta_sec);
-                apply_snapshot(rt, next)
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/mock/back" => Some(match serde_json::from_str::<BackPayload>(body) {
-            Ok(payload) => {
-                let next = rt.mock.simulate_back(payload.gold);
-                apply_snapshot(rt, next)
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/mock/combat" => {
-            let next = rt.mock.toggle_combat();
-            Some(apply_snapshot(rt, next))
-        }
+            Err(resp) => return Some(resp),
+        },
+        "/mock/advance" => match field(body, "deltaSec") {
+            Ok(delta) => rt.mock.advance_time(delta),
+            Err(resp) => return Some(resp),
+        },
+        "/mock/back" => match field(body, "gold") {
+            Ok(gold) => rt.mock.simulate_back(gold),
+            Err(resp) => return Some(resp),
+        },
+        "/mock/combat" => rt.mock.toggle_combat(),
         "/mock/import-runes" => {
             let parsed: ImportRunesRequest = serde_json::from_str(body).unwrap_or_default();
-            let next = rt.mock.simulate_rune_import(parsed.page.as_ref());
-            Some(apply_snapshot(rt, next))
+            rt.mock.simulate_rune_import(parsed.page.as_ref())
         }
         "/mock/import-item-set" => {
             let title = rt
@@ -480,60 +416,50 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
                 .champ_select
                 .as_ref()
                 .map(|cs| format!("Scio • {}", cs.local_champion));
-            let next = rt.mock.simulate_item_set_import(title.as_deref());
-            Some(apply_snapshot(rt, next))
+            rt.mock.simulate_item_set_import(title.as_deref())
         }
-        "/mock/import-spells" => {
-            let payload: SpellsPayload = match serde_json::from_str(body) {
-                Ok(payload) => payload,
-                Err(err) => return Some((400, format!(r#"{{"error":"{err}"}}"#))),
-            };
-            let next = rt.mock.simulate_summoner_spells_import(payload.spells);
-            Some(apply_snapshot(rt, next))
-        }
-        "/mock/reroll-augments" => {
-            let next = rt.mock.simulate_mayhem_reroll();
-            Some(apply_snapshot(rt, next))
-        }
-        _ => None,
-    }
+        "/mock/import-spells" => match field(body, "spells") {
+            Ok(spells) => rt.mock.simulate_summoner_spells_import(spells),
+            Err(resp) => return Some(resp),
+        },
+        "/mock/reroll-augments" => rt.mock.simulate_mayhem_reroll(),
+        _ => return None,
+    };
+    Some(apply_snapshot(rt, next))
 }
 
 fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
-    match path {
-        "/secrets/set" => Some(match serde_json::from_str::<SecretSetPayload>(body) {
-            Ok(payload) => {
-                if let Some(slot) = provider_secret_key(payload.provider) {
-                    let _ = rt
-                        .secrets
-                        .insert(String::from(slot), payload.api_key.trim().to_owned());
-                }
-                rt.ai.invalidate_cache();
-                json_ok(&status_from_map(&rt.secrets))
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/secrets/clear" => Some(match serde_json::from_str::<SecretClearPayload>(body) {
-            Ok(payload) => {
-                if let Some(slot) = provider_secret_key(payload.provider) {
-                    let _ = rt.secrets.remove(slot);
-                }
-                rt.ai.invalidate_cache();
-                json_ok(&status_from_map(&rt.secrets))
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        _ => None,
+    let setting = match path {
+        "/secrets/set" => true,
+        "/secrets/clear" => false,
+        _ => return None,
+    };
+    let provider: AiProvider = match field(body, "provider") {
+        Ok(p) => p,
+        Err(resp) => return Some(resp),
+    };
+    if setting {
+        let key: String = match field(body, "apiKey") {
+            Ok(k) => k,
+            Err(resp) => return Some(resp),
+        };
+        if let Some(slot) = provider_secret_key(provider) {
+            let _ = rt.secrets.insert(String::from(slot), key.trim().to_owned());
+        }
+    } else if let Some(slot) = provider_secret_key(provider) {
+        let _ = rt.secrets.remove(slot);
     }
+    rt.ai.invalidate_cache();
+    Some(json_ok(&status_from_map(&rt.secrets)))
 }
 
 fn handle_build_choice(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    match serde_json::from_str::<BuildChoice>(body) {
+    match parse_body::<BuildChoice>(body) {
         Ok(choice) => {
             rt.build_choice = choice.for_match(rt.machine.snapshot(), &rt.db);
             json_ok(&rt.build_choice)
         }
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(resp) => resp,
     }
 }
 
@@ -542,16 +468,16 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         return resp;
     }
     match path {
-        "/config" => match serde_json::from_str::<AppConfig>(body) {
+        "/config" => match parse_body::<AppConfig>(body) {
             Ok(mut next) => {
                 next.sanitize();
                 if let Err(err) = next.validate() {
-                    return (400, format!(r#"{{"error":"{err}"}}"#));
+                    return err_400(err);
                 }
                 rt.config = next;
                 json_ok(&rt.config)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+            Err(resp) => resp,
         },
         "/build-choice" => handle_build_choice(rt, body),
         "/decision" => handle_decision(rt),
@@ -560,21 +486,21 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         "/ai/augments" => handle_ai_augments(rt, body),
         "/champ-select/bundle" => handle_champ_select_bundle(rt, body),
         "/draft-coach" => handle_draft_coach(rt, body),
-        "/augments/search" => match serde_json::from_str::<AugmentSearchPayload>(body) {
-            Ok(payload) => {
+        "/augments/search" => match field::<String>(body, "query") {
+            Ok(query) => {
                 let hits: Vec<_> = rt
                     .db
-                    .search_augments(&payload.query, Some(AugmentPool::Mayhem))
+                    .search_augments(&query, Some(AugmentPool::Mayhem))
                     .into_iter()
                     .take(12)
                     .cloned()
                     .collect();
                 json_ok(&hits)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+            Err(resp) => resp,
         },
         "/augments/ranking" => handle_augment_ranking(rt),
-        "/mayhem/evaluate" => match serde_json::from_str::<MayhemEvalPayload>(body) {
+        "/mayhem/evaluate" => match parse_body::<MayhemEvalPayload>(body) {
             Ok(payload) => {
                 let champ = rt
                     .machine
@@ -591,7 +517,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
                 );
                 json_ok(&advice)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+            Err(resp) => resp,
         },
         _ => (404, String::from(r#"{"error":"route inconnue"}"#)),
     }

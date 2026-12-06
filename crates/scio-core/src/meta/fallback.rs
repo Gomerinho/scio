@@ -12,138 +12,106 @@ struct ArchetypePreset {
     boots: &'static [u32],
     core: &'static [u32],
     situational: &'static [u32],
-    primary_style: u32,
-    sub_style: u32,
+    styles: (u32, u32),
     perks: &'static [u32],
     shards: &'static [u32],
-    skill_priority: &'static [SkillKey],
-    skill_order: &'static [SkillKey],
+    skills: (&'static [SkillKey], &'static [SkillKey]),
     rift_summoners: [u32; 2],
 }
+
+const QWE: &[SkillKey] = &[SkillKey::Q, SkillKey::W, SkillKey::E];
+const QEW: &[SkillKey] = &[SkillKey::Q, SkillKey::E, SkillKey::W];
+const ORD_QWE: &[SkillKey] = &[
+    SkillKey::Q,
+    SkillKey::W,
+    SkillKey::E,
+    SkillKey::Q,
+    SkillKey::Q,
+    SkillKey::R,
+];
+const ORD_QEW: &[SkillKey] = &[
+    SkillKey::Q,
+    SkillKey::E,
+    SkillKey::W,
+    SkillKey::Q,
+    SkillKey::Q,
+    SkillKey::R,
+];
+const ORD_WQE: &[SkillKey] = &[
+    SkillKey::W,
+    SkillKey::Q,
+    SkillKey::E,
+    SkillKey::Q,
+    SkillKey::Q,
+    SkillKey::R,
+];
+const SHARDS_STD: &[u32] = &[5005, 5008, 5001];
+const SHARDS_TANK: &[u32] = &[5007, 5001, 5001];
 
 const MAGE_PRESET: ArchetypePreset = ArchetypePreset {
     starters: &[1056, 2003],
     boots: &[3020, 3158, 3111],
     core: &[3118, 4645, 3157],
     situational: &[3089, 3135, 3102, 3165, 6653],
-    primary_style: 8100,
-    sub_style: 8200,
+    styles: (8100, 8200),
     perks: &[8112, 8139, 8138, 8106, 8226, 8210],
-    shards: &[5005, 5008, 5001],
-    skill_priority: &[SkillKey::Q, SkillKey::W, SkillKey::E],
-    skill_order: &[
-        SkillKey::W,
-        SkillKey::Q,
-        SkillKey::E,
-        SkillKey::Q,
-        SkillKey::Q,
-        SkillKey::R,
-    ],
+    shards: SHARDS_STD,
+    skills: (QWE, ORD_WQE),
     rift_summoners: [4, 14],
 };
-
 const MARKSMAN_PRESET: ArchetypePreset = ArchetypePreset {
     starters: &[1055, 2003],
     boots: &[3006, 3047, 3111],
     core: &[3032, 3031, 3046],
     situational: &[3036, 3033, 3072, 6673, 3026],
-    primary_style: 8000,
-    sub_style: 8300,
+    styles: (8000, 8300),
     perks: &[8008, 8009, 9104, 8014, 8304, 8345],
-    shards: &[5005, 5008, 5001],
-    skill_priority: &[SkillKey::Q, SkillKey::W, SkillKey::E],
-    skill_order: &[
-        SkillKey::Q,
-        SkillKey::W,
-        SkillKey::E,
-        SkillKey::Q,
-        SkillKey::Q,
-        SkillKey::R,
-    ],
+    shards: SHARDS_STD,
+    skills: (QWE, ORD_QWE),
     rift_summoners: [4, 21],
 };
-
 const FIGHTER_PRESET: ArchetypePreset = ArchetypePreset {
     starters: &[1055, 2003],
     boots: &[3047, 3111, 3158],
     core: &[6610, 3071, 3053],
     situational: &[6333, 3156, 3026, 6609, 3065],
-    primary_style: 8000,
-    sub_style: 8400,
+    styles: (8000, 8400),
     perks: &[8010, 9111, 9104, 8299, 8473, 8451],
-    shards: &[5005, 5008, 5001],
-    skill_priority: &[SkillKey::Q, SkillKey::E, SkillKey::W],
-    skill_order: &[
-        SkillKey::Q,
-        SkillKey::E,
-        SkillKey::W,
-        SkillKey::Q,
-        SkillKey::Q,
-        SkillKey::R,
-    ],
+    shards: SHARDS_STD,
+    skills: (QEW, ORD_QEW),
     rift_summoners: [4, 12],
 };
-
 const ASSASSIN_PRESET: ArchetypePreset = ArchetypePreset {
     starters: &[1036, 2031],
     boots: &[3158, 3047, 3111],
     core: &[3142, 6692, 6694],
     situational: &[3814, 6695, 3156, 3026, 6609],
-    primary_style: 8100,
-    sub_style: 8000,
+    styles: (8100, 8000),
     perks: &[8112, 8143, 8138, 8106, 9111, 8014],
     shards: &[5008, 5008, 5001],
-    skill_priority: &[SkillKey::Q, SkillKey::E, SkillKey::W],
-    skill_order: &[
-        SkillKey::Q,
-        SkillKey::W,
-        SkillKey::E,
-        SkillKey::Q,
-        SkillKey::Q,
-        SkillKey::R,
-    ],
+    skills: (QEW, ORD_QWE),
     rift_summoners: [4, 14],
 };
-
 const TANK_PRESET: ArchetypePreset = ArchetypePreset {
     starters: &[1054, 2003],
     boots: &[3047, 3111, 3009],
     core: &[3068, 3075, 2504],
     situational: &[3143, 3110, 6665, 3065, 3083],
-    primary_style: 8400,
-    sub_style: 8300,
+    styles: (8400, 8300),
     perks: &[8437, 8446, 8429, 8451, 8345, 8347],
-    shards: &[5007, 5001, 5001],
-    skill_priority: &[SkillKey::Q, SkillKey::W, SkillKey::E],
-    skill_order: &[
-        SkillKey::Q,
-        SkillKey::W,
-        SkillKey::E,
-        SkillKey::Q,
-        SkillKey::Q,
-        SkillKey::R,
-    ],
+    shards: SHARDS_TANK,
+    skills: (QWE, ORD_QWE),
     rift_summoners: [4, 12],
 };
-
 const SUPPORT_PRESET: ArchetypePreset = ArchetypePreset {
     starters: &[3865, 2003],
     boots: &[3158, 3009, 3111],
     core: &[3190, 3107, 3109],
     situational: &[3222, 6617, 3504, 2065, 3050],
-    primary_style: 8400,
-    sub_style: 8300,
+    styles: (8400, 8300),
     perks: &[8439, 8463, 8473, 8451, 8345, 8347],
-    shards: &[5007, 5001, 5001],
-    skill_priority: &[SkillKey::Q, SkillKey::E, SkillKey::W],
-    skill_order: &[
-        SkillKey::Q,
-        SkillKey::E,
-        SkillKey::W,
-        SkillKey::Q,
-        SkillKey::Q,
-        SkillKey::R,
-    ],
+    shards: SHARDS_TANK,
+    skills: (QEW, ORD_QEW),
     rift_summoners: [4, 14],
 };
 
@@ -194,19 +162,16 @@ pub fn build_fallback_meta(query: &MetaQuery, db: Option<&PatchDatabase>) -> Met
         opponent_id: query.opponent_id,
         baseline_win_rate: 0.50,
         starter_items: starters,
-        starter_options: Vec::new(),
         core_items: core,
         slot_priors,
         rune_page,
         rune_pages,
         build_variants,
-        core_paths: Vec::new(),
-        skill_priority: preset.skill_priority.to_vec(),
-        skill_order: preset.skill_order.to_vec(),
+        skill_priority: preset.skills.0.to_vec(),
+        skill_order: preset.skills.1.to_vec(),
         summoner_spells: Some(summoners),
         counters,
-        augment_synergies: Vec::new(),
-        ranking: None,
+        ..MetaBuildData::default()
     }
 }
 
@@ -363,7 +328,7 @@ fn default_rune_page(
     db: Option<&PatchDatabase>,
 ) -> RunePageRecommendation {
     let role_slug = query.role.cache_slug();
-    let mut sub_style_id = preset.sub_style;
+    let mut sub_style_id = preset.styles.1;
     let mut selected_perk_ids = preset.perks.to_vec();
     let mut stat_shard_ids = preset.shards.to_vec();
     let mut matchup_specific = false;
@@ -377,7 +342,7 @@ fn default_rune_page(
         if let Some(opp) = opp_profile
             && opp.archetypes.contains(&ChampionArchetype::Assassin)
         {
-            if preset.primary_style != 8400 {
+            if preset.styles.0 != 8400 {
                 sub_style_id = 8400;
                 selected_perk_ids.truncate(4);
                 selected_perk_ids.extend_from_slice(&[8473, 8451]);
@@ -390,7 +355,7 @@ fn default_rune_page(
 
     RunePageRecommendation {
         name,
-        primary_style_id: preset.primary_style,
+        primary_style_id: preset.styles.0,
         sub_style_id,
         selected_perk_ids,
         stat_shard_ids,
