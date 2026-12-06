@@ -49,7 +49,10 @@ use crate::state::{
 };
 
 const EXTRA_TEST_ITEMS: &str = "\
-3078|Force de la trinité|L|333|3333|*||ad=45.0,ah=20.0,hp=300.0
+3078|Force de la trinité|L|133|3333|*|3057,3044,3051|ad=36.0,ah=15.0,hp=333.0
+1042|Dague|b|250|250|*||as=0.10
+3057|Brillance|E|650|900|*|2022|ah=10.0
+3051|Hache d'Âtrinsèque|E|250|1200|*|1036,1042,1036|ad=20.0,as=0.20
 3004|Manamune|L|400|2900|*|3070|ad=35.0,ah=25.0,mana=500.0
 3042|Muramana|L|0|2900|*|3004|ad=35.0,ah=25.0,mana=860.0
 3173|Broyeurs enchaînés|B|750|2000|*|3111|mr=30.0,tenacity=0.30,ms=50.0
@@ -101,7 +104,8 @@ const EXTRA_TEST_CHAMPS: &str = "\
 59|Jarvan IV|Jarvan IV|FT|0.85,0.13,0.02|0.75,0.70,0.50|1.0,1.0,1.0,0
 142|Zoé|Zoé|M|0.08,0.88,0.04|0.65,0.82,0.62|1.0,1.0,1.0,0
 157|Yasuo|Yasuo|FA|0.86,0.12,0.02|0.45,0.80,0.85|1.0,1.0,1.0,0
-69|Cassiopeia|Cassiopeia|M|0.05,0.93,0.02|0.50,0.82,0.95|1.0,1.0,1.0,0";
+69|Cassiopeia|Cassiopeia|M|0.05,0.93,0.02|0.50,0.82,0.95|1.0,1.0,1.0,0
+42|Corki|Corki|KM|0.76,0.22,0.02|0.55,0.78,0.85|1.0,1.0,1.0,0";
 
 const BENCH_ROSTER: &[&str] = &[
     "Renekton|O|TOP|12|2,2,3,130|3071,3047",
@@ -2593,5 +2597,118 @@ fn focus_stabilize_holds_preempts_and_tracks_subject() -> Result<(), CoreError> 
         (focus_arg(&upd, "seconds"), upd.expires_at_sec),
         (Some("48"), 105)
     );
+    Ok(())
+}
+
+fn corki_trinity_meta() -> MetaBuildData {
+    let s = "B:3111=.50/.35|1:3078=.505/.46,6676=.495/.25|2:3004=.51/.44,6676=.50/.20|3:6676=.505/.22,3031=.52/.22|4:3031=.505/.15,3036=.50/.15,3156=.53/.015|5:3036=.505/.12,3156=.545/.012";
+    with_paths(
+        parse_meta(42, LaneRole::AramMayhem, &[3078, 3004, 6676], s),
+        &[
+            (&[3078, 3004, 6676], 4000, 2040),
+            (&[3078, 3031, 3036], 1000, 505),
+        ],
+    )
+}
+
+fn eval_corki(
+    meta: &MetaBuildData,
+    tgs: (u32, u32, u8),
+    items: &[u32],
+    enemies: &[&str],
+    page: BuildSelection<'_>,
+) -> Result<MatchDecision, CoreError> {
+    let mut players = vec![player(
+        ("Corki", "CHAOS", ""),
+        16,
+        (16, 4, 10, 40),
+        items,
+        true,
+    )];
+    players.extend(rows(enemies));
+    Ok(evaluate_match_for_target(
+        &make_in_game("Corki", tgs.0, tgs.1, tgs.2, players),
+        GameMode::AramMayhem,
+        &fixture_db()?,
+        meta,
+        page,
+    ))
+}
+
+#[test]
+fn slot2_tear_build_buys_tear_and_sheen_before_phage() -> Result<(), CoreError> {
+    let meta = corki_trinity_meta();
+    let start = |page| eval_corki(&meta, (30, 1400, 6), &[], &["Syndra|O|MID|3"], sel(page));
+    let tear = start("3078-3004-6676")?;
+    assert!(tear.itemization.sitting_components.iter().any(|s| {
+        s.kind == Sck::EarlyMana && s.item_id == 3070 && s.upgrades_into == Some(3004)
+    }));
+    let order = need(tear.component_order.as_ref())?;
+    assert_eq!(order.steps.first().map(|s| s.item_id), Some(3057));
+    assert_eq!(basket_ids(need(tear.back_basket.as_ref())?), [3070, 3057]);
+
+    let no_tear = start("3078-3031-3036")?;
+    assert_eq!(no_tear.active_page_id.as_deref(), Some("3078-3031-3036"));
+    assert!(!has_sit(&no_tear, Sck::EarlyMana, 3070));
+    assert_eq!(
+        basket_ids(need(no_tear.back_basket.as_ref())?),
+        [3057, 1036]
+    );
+    Ok(())
+}
+
+#[test]
+fn late_defensive_sitting_skips_slot4_full_build_and_full_inventory() -> Result<(), CoreError> {
+    let meta = corki_trinity_meta();
+    let ap = [
+        "Syndra|O|MID|16|13,4,8,120|6655,4645,3020,3089",
+        "Soraka|O|UTILITY|15|1,5,22,20|6617,3083",
+    ];
+    let late = |items: &[u32], gold, free| {
+        eval_corki(
+            &meta,
+            (867, gold, free),
+            items,
+            &ap,
+            BuildSelection::default(),
+        )
+    };
+    let slot4 = late(&[3078, 3111, 3042, 6676, 1037], 2400, 1)?;
+    assert!(!has_sit(&slot4, Sck::Hexdrinker, 3155));
+    assert_eq!(basket_ids(need(slot4.back_basket.as_ref())?), [1038]);
+    let full_inv = late(&[3078, 3111, 1037, 1038, 1018, 2022], 1500, 0)?;
+    assert!(!has_sit(&full_inv, Sck::Hexdrinker, 3155));
+    let mergeable = late(&[3078, 3111, 1036, 1033, 1037, 1018], 1500, 0)?;
+    assert!(has_sit(&mergeable, Sck::Hexdrinker, 3155));
+    let full_build = late(&[3078, 3111, 3042, 6676, 3031, 3036], 1700, 0)?;
+    assert_eq!(full_build.itemization.sitting_components.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn external_sitting_component_never_steals_last_free_slot_from_target() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let sitting = [sitting_rec(Sck::Hexdrinker, 3155, 1300, 0.80, Some(3156))];
+    let basket = |free_item_slots| {
+        solve_back_basket(
+            &BackBasketContext {
+                target_item_id: 3031,
+                sitting_components: &sitting,
+                current_gold: 2400,
+                free_item_slots,
+                map: GameMap::HowlingAbyss,
+                component_ctx: ComponentContext {
+                    owned_ids: &[3078, 3111, 3042, 6676, 1037],
+                    champion: db.champion_by_name("Corki"),
+                    threat: &EnemyThreatProfile::default(),
+                    lane_diff: 0,
+                    game_time_sec: 867,
+                },
+            },
+            &db,
+        )
+    };
+    assert_eq!(basket_ids(&basket(1)), [1038]);
+    assert_eq!(basket_ids(&basket(2)), [3155, 1018]);
     Ok(())
 }
