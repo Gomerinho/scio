@@ -454,7 +454,6 @@ mod tests {
     const SHEEN: u32 = 3057;
     const TRIFORCE: u32 = 3078;
     const BOOTS: u32 = 3020;
-    const ANTI_HEAL: u32 = 3165;
 
     fn item(id: u32, total_gold: u32) -> ItemSnapshot {
         ItemSnapshot {
@@ -464,7 +463,7 @@ mod tests {
         }
     }
 
-    fn game(time: u32, gold: u32, diff: i32, items: Vec<ItemSnapshot>) -> InGameState {
+    fn game(time: u32, gold: u32, diff: i32, items: &[(u32, u32)]) -> InGameState {
         InGameState {
             game_time_sec: time,
             active_champion: String::from("Ahri"),
@@ -481,7 +480,7 @@ mod tests {
                 assists: 2,
                 creep_score: 88,
                 summoners: [String::from("Saut éclair"), String::from("Embrasement")],
-                items,
+                items: items.iter().map(|&(id, g)| item(id, g)).collect(),
                 is_local_player: true,
                 ..PlayerSnapshot::default()
             }],
@@ -492,36 +491,6 @@ mod tests {
                 ally: true,
             }],
             ..InGameState::default()
-        }
-    }
-
-    fn decision() -> MatchDecision {
-        MatchDecision {
-            gold: TeamGoldSummary {
-                lane_diff: Some(LaneGoldDiff {
-                    local_champion: String::from("Ahri"),
-                    opponent_champion: String::from("Zed"),
-                    role: String::from("MIDDLE"),
-                    local_equipped_gold: 0,
-                    opponent_equipped_gold: 0,
-                    diff: 0,
-                }),
-                ..TeamGoldSummary::default()
-            },
-            itemization: ItemizationAdvice {
-                sitting_components: vec![SittingComponentRecommendation {
-                    kind: SittingComponentKind::AntiHeal,
-                    item_id: ANTI_HEAL,
-                    name: String::from("Anti-soin"),
-                    remaining_cost: 800,
-                    priority: 1.0,
-                    short_reason: String::new(),
-                    upgrades_into: None,
-                }],
-                ..ItemizationAdvice::default()
-            },
-            target_item_id: Some(TRIFORCE),
-            ..MatchDecision::default()
         }
     }
 
@@ -540,201 +509,243 @@ mod tests {
         })
     }
 
-    fn finish(recorder: &mut MatchRecorder) -> Result<MatchRecord, CoreError> {
-        recorder
-            .settle(&eog(103, 1500, true), MatchOutcome::Unknown, None, 5)
-            .ok_or_else(|| CoreError::LcuUnavailable {
-                reason: String::from("aucune partie enregistrée"),
-            })
+    fn finish(rec: &mut MatchRecorder) -> Result<MatchRecord, CoreError> {
+        rec.settle(&eog(103, 1500, true), MatchOutcome::Unknown, None, 5)
+            .ok_or(CoreError::OfflineCacheUnavailable)
+    }
+
+    fn sample_dec() -> MatchDecision {
+        MatchDecision {
+            gold: TeamGoldSummary {
+                lane_diff: Some(LaneGoldDiff {
+                    local_champion: String::from("Ahri"),
+                    opponent_champion: String::from("Zed"),
+                    role: String::from("MIDDLE"),
+                    local_equipped_gold: 0,
+                    opponent_equipped_gold: 0,
+                    diff: 0,
+                }),
+                ..TeamGoldSummary::default()
+            },
+            itemization: ItemizationAdvice {
+                sitting_components: vec![SittingComponentRecommendation {
+                    kind: SittingComponentKind::AntiHeal,
+                    item_id: 3165,
+                    name: String::from("Anti-soin"),
+                    remaining_cost: 800,
+                    priority: 1.0,
+                    short_reason: String::new(),
+                    upgrades_into: None,
+                }],
+                ..ItemizationAdvice::default()
+            },
+            target_item_id: Some(TRIFORCE),
+            ..MatchDecision::default()
+        }
     }
 
     #[test]
     fn records_minute_gold_idle_span_and_real_purchases() -> Result<(), CoreError> {
-        let mut recorder = MatchRecorder::default();
+        let mut rec = MatchRecorder::default();
         let mode = GameMode::RankedSolo;
-        recorder.observe(mode, &game(60, 1600, 100, vec![]));
-        recorder.observe(mode, &game(65, 1700, 150, vec![]));
-        recorder.observe(mode, &game(70, 300, 160, vec![item(SHEEN, 700)]));
-        recorder.observe(mode, &game(75, 300, 170, vec![item(TRIFORCE, 3333)]));
-        recorder.note_decision(&decision());
-        recorder.observe(mode, &game(125, 900, 300, vec![item(TRIFORCE, 3333)]));
-        recorder.observe(
+        rec.observe(mode, &game(60, 1600, 100, &[]));
+        rec.observe(mode, &game(65, 1700, 150, &[]));
+        rec.observe(mode, &game(70, 300, 160, &[(SHEEN, 700)]));
+        rec.observe(mode, &game(75, 300, 170, &[(TRIFORCE, 3333)]));
+        rec.note_decision(&sample_dec());
+        rec.observe(mode, &game(125, 900, 300, &[(TRIFORCE, 3333)]));
+        rec.observe(
             mode,
-            &game(130, 100, 320, vec![item(TRIFORCE, 3333), item(BOOTS, 300)]),
+            &game(130, 100, 320, &[(TRIFORCE, 3333), (BOOTS, 300)]),
         );
-        recorder.observe(
+        rec.observe(
             mode,
             &game(
                 135,
                 0,
                 330,
-                vec![item(TRIFORCE, 3333), item(BOOTS, 300), item(TRIFORCE, 3333)],
+                &[(TRIFORCE, 3333), (BOOTS, 300), (TRIFORCE, 3333)],
             ),
         );
-        let record = finish(&mut recorder)?;
-        let timeline = record.timeline;
-        let gold_secs: Vec<u32> = timeline.gold.iter().map(|p| p.sec).collect();
-        assert_eq!(gold_secs, vec![60, 125, 135]);
-        assert_eq!(timeline.idle_gold.len(), 1);
-        assert_eq!(timeline.idle_gold[0].end_sec, 65);
-        assert_eq!(timeline.idle_gold[0].peak_gold, 1700);
-        let bought: Vec<(u32, Option<bool>)> = timeline
-            .purchases
-            .iter()
-            .map(|p| (p.item_id, p.recommended))
-            .collect();
+        let r = finish(&mut rec)?;
+        let tl = &r.timeline;
         assert_eq!(
-            bought,
-            vec![(SHEEN, None), (BOOTS, Some(false)), (TRIFORCE, Some(true))]
+            tl.gold.iter().map(|p| p.sec).collect::<Vec<_>>(),
+            [60, 125, 135]
         );
-        assert_eq!(record.opponent.as_deref(), Some("Zed"));
-        assert_eq!(timeline.events.len(), 1);
-        assert_eq!(timeline.buffers.len(), 1);
-        assert_eq!(timeline.buffers[0].outstanding_sec, 15);
-        assert_eq!((record.kills, record.creep_score), (9, 200));
+        assert_eq!(
+            (
+                tl.idle_gold.len(),
+                tl.idle_gold[0].end_sec,
+                tl.idle_gold[0].peak_gold
+            ),
+            (1, 65, 1700)
+        );
+        assert_eq!(
+            tl.purchases
+                .iter()
+                .map(|p| (p.item_id, p.recommended))
+                .collect::<Vec<_>>(),
+            [(SHEEN, None), (BOOTS, Some(false)), (TRIFORCE, Some(true))]
+        );
+        assert_eq!(
+            (
+                r.opponent.as_deref(),
+                tl.events.len(),
+                tl.buffers.len(),
+                tl.buffers[0].outstanding_sec,
+                r.kills,
+                r.creep_score
+            ),
+            (Some("Zed"), 1, 1, 15, 9, 200)
+        );
         Ok(())
     }
 
     #[test]
     fn page_starters_count_as_recommended() -> Result<(), CoreError> {
         let db = builtin_fallback_db();
-        let mut engine = MockEngine::default();
-        let mut in_game = engine
+        let mode = GameMode::RankedSolo;
+        let mut ig = MockEngine::default()
             .load_scenario(MockScenarioId::InGameRift)
             .in_game
             .ok_or(CoreError::OfflineCacheUnavailable)?;
-        let mode = GameMode::RankedSolo;
-        let query = meta_query_for_match(
-            &in_game,
+        let q = meta_query_for_match(&ig, mode, db.patch.clone(), EloBracket::EmeraldPlus, &db);
+        let d2 = evaluate_match_for_target(
+            &ig,
             mode,
-            db.patch.clone(),
-            EloBracket::EmeraldPlus,
             &db,
+            &build_fallback_meta(&q, Some(&db)),
+            BuildSelection::default(),
         );
-        let meta = build_fallback_meta(&query, Some(&db));
-        let decision =
-            evaluate_match_for_target(&in_game, mode, &db, &meta, BuildSelection::default());
-        let starter = active_page(&decision)
-            .and_then(|page| page.starter_items.iter().find(|s| s.total_gold >= 200))
+        let st = active_page(&d2)
+            .and_then(|p| p.starter_items.iter().find(|s| s.total_gold >= 200))
             .ok_or(CoreError::OfflineCacheUnavailable)?
             .clone();
-
-        let mut recorder = MatchRecorder::default();
-        in_game.current_gold = 500;
-        recorder.observe(mode, &in_game);
-        recorder.note_decision(&decision);
-        in_game.current_gold = 50;
-        for player in in_game.players.iter_mut().filter(|p| p.is_local_player) {
-            player.items.push(item(starter.id, starter.total_gold));
+        let mut r2 = MatchRecorder::default();
+        ig.current_gold = 500;
+        r2.observe(mode, &ig);
+        r2.note_decision(&d2);
+        ig.current_gold = 50;
+        for pl in ig.players.iter_mut().filter(|p| p.is_local_player) {
+            pl.items.push(item(st.id, st.total_gold));
         }
-        recorder.observe(mode, &in_game);
-        let bought = finish(&mut recorder)?.timeline.purchases;
+        r2.observe(mode, &ig);
         assert_eq!(
-            bought
+            finish(&mut r2)?
+                .timeline
+                .purchases
                 .iter()
                 .map(|p| (p.item_id, p.recommended))
                 .collect::<Vec<_>>(),
-            vec![(starter.id, Some(true))]
+            [(st.id, Some(true))]
         );
         Ok(())
     }
 
     #[test]
-    fn records_deaths_with_gold_on_hand_and_lane_cs_at_ten() -> Result<(), CoreError> {
-        let mut recorder = MatchRecorder::default();
-        let mode = GameMode::RankedSolo;
-        let tick = |time: u32, gold: u32, dead: bool| {
-            let mut state = game(time, gold, 0, vec![]);
-            state.players[0].is_dead = dead;
-            let mut rival = state.players[0].clone();
+    fn records_deaths_lane_cs_and_resets_on_rewind() -> Result<(), CoreError> {
+        let mut rec = MatchRecorder::default();
+        let tick = |t: u32, g: u32, dead: bool| {
+            let mut s = game(t, g, 0, &[]);
+            s.players[0].is_dead = dead;
+            let mut rival = s.players[0].clone();
             rival.team = String::from("CHAOS");
             rival.is_local_player = false;
             rival.creep_score = 95;
-            state.players.push(rival);
-            state
+            s.players.push(rival);
+            s
         };
-        recorder.observe(mode, &tick(300, 1800, false));
-        recorder.observe(mode, &tick(305, 1800, true));
-        recorder.observe(mode, &tick(310, 1800, true));
-        recorder.observe(mode, &tick(605, 400, false));
-        recorder.observe(mode, &tick(610, 400, true));
-        let timeline = finish(&mut recorder)?.timeline;
-        let deaths: Vec<(u32, u32)> = timeline.deaths.iter().map(|d| (d.sec, d.gold)).collect();
-        assert_eq!(deaths, vec![(305, 1800), (610, 400)]);
-        let lane = timeline.lane_cs.map(|l| (l.sec, l.mine, l.theirs));
-        assert_eq!(lane, Some((605, 88, 95)));
+        for (t, g, d) in [
+            (300, 1800, false),
+            (305, 1800, true),
+            (310, 1800, true),
+            (605, 400, false),
+            (610, 400, true),
+        ] {
+            rec.observe(GameMode::RankedSolo, &tick(t, g, d));
+        }
+        let tl = finish(&mut rec)?.timeline;
+        assert_eq!(
+            tl.deaths
+                .iter()
+                .map(|d| (d.sec, d.gold))
+                .collect::<Vec<_>>(),
+            [(305, 1800), (610, 400)]
+        );
+        assert_eq!(
+            tl.lane_cs.map(|l| (l.sec, l.mine, l.theirs)),
+            Some((605, 88, 95))
+        );
+
+        let mut r2 = MatchRecorder::default();
+        r2.observe(GameMode::Aram, &game(900, 100, 0, &[]));
+        r2.observe(GameMode::Aram, &game(10, 100, 0, &[]));
+        assert_eq!(
+            (
+                finish(&mut r2)?.timeline.gold.first().map(|p| p.sec),
+                r2.is_pending()
+            ),
+            (Some(10), false)
+        );
         Ok(())
     }
 
     #[test]
-    fn rewinding_game_time_starts_a_fresh_draft() -> Result<(), CoreError> {
-        let mut recorder = MatchRecorder::default();
-        recorder.observe(GameMode::Aram, &game(900, 100, 0, vec![]));
-        recorder.observe(GameMode::Aram, &game(10, 100, 0, vec![]));
-        let record = finish(&mut recorder)?;
-        assert_eq!(record.timeline.gold.first().map(|p| p.sec), Some(10));
-        assert!(!recorder.is_pending());
-        Ok(())
-    }
-
-    #[test]
-    fn pending_settles_after_sixty_ticks_with_live_outcome() {
-        let mut recorder = MatchRecorder::default();
-        recorder.observe(GameMode::Aram, &game(900, 100, 0, vec![]));
+    fn settle_handles_pending_timeouts_remakes_and_foreign_blocks() {
+        let mut rec = MatchRecorder::default();
+        rec.observe(GameMode::Aram, &game(900, 100, 0, &[]));
         assert!(
-            recorder
-                .settle(&PostGame::Playing, MatchOutcome::Win, None, 1)
+            rec.settle(&PostGame::Playing, MatchOutcome::Win, None, 1)
                 .is_none()
         );
-        for _ in 0..59 {
+        assert!((0..59).all(|_| {
+            rec.settle(&PostGame::Pending, MatchOutcome::Win, None, 1)
+                .is_none()
+        }));
+        let done = rec.settle(&PostGame::Pending, MatchOutcome::Win, None, 7);
+        assert_eq!(
+            done.map(|r| (r.outcome, r.game_id, r.duration_sec, r.ended_at_ms)),
+            Some((MatchOutcome::Win, None, 900, 7))
+        );
+        assert!(!rec.is_pending());
+
+        rec.observe(GameMode::Aram, &game(900, 100, 0, &[]));
+        assert!(
+            (0..60).all(|_| rec
+                .settle(&PostGame::Pending, MatchOutcome::Unknown, None, 1)
+                .is_none())
+                && !rec.is_pending()
+        );
+
+        for (dur, counts) in [(900, false), (200, true)] {
+            let mut r = MatchRecorder::default();
+            r.observe(GameMode::RankedSolo, &game(dur, 100, 0, &[]));
             assert!(
-                recorder
-                    .settle(&PostGame::Pending, MatchOutcome::Win, None, 1)
+                r.settle(&eog(103, dur, counts), MatchOutcome::Win, None, 1)
                     .is_none()
+                    && !r.is_pending()
             );
         }
-        let record = recorder.settle(&PostGame::Pending, MatchOutcome::Win, None, 7);
-        assert_eq!(record.as_ref().map(|r| r.outcome), Some(MatchOutcome::Win));
-        assert_eq!(record.as_ref().map(|r| r.game_id), Some(None));
-        assert_eq!(
-            record.map(|r| (r.duration_sec, r.ended_at_ms)),
-            Some((900, 7))
-        );
-        assert!(!recorder.is_pending());
 
-        recorder.observe(GameMode::Aram, &game(900, 100, 0, vec![]));
-        for _ in 0..60 {
-            let abandoned = recorder.settle(&PostGame::Pending, MatchOutcome::Unknown, None, 1);
-            assert!(abandoned.is_none());
-        }
-        assert!(!recorder.is_pending());
-    }
-
-    #[test]
-    fn uncounted_and_remade_games_are_dropped() {
-        for (duration, counts) in [(900, false), (200, true)] {
-            let mut recorder = MatchRecorder::default();
-            recorder.observe(GameMode::RankedSolo, &game(duration, 100, 0, vec![]));
-            let dropped = recorder.settle(&eog(103, duration, counts), MatchOutcome::Win, None, 1);
-            assert!(dropped.is_none() && !recorder.is_pending());
-        }
-    }
-
-    #[test]
-    fn end_block_of_another_game_is_ignored() {
         let db = builtin_fallback_db();
-        let mut recorder = MatchRecorder::default();
-        recorder.observe(GameMode::RankedSolo, &game(900, 100, 0, vec![]));
-        let other = recorder.settle(&eog(238, 900, true), MatchOutcome::Win, Some(&db), 1);
-        assert!(other.is_none() && recorder.is_pending());
-        let mine = recorder.settle(&eog(103, 900, true), MatchOutcome::Win, Some(&db), 1);
+        let mut r = MatchRecorder::default();
+        r.observe(GameMode::RankedSolo, &game(900, 100, 0, &[]));
+        assert!(
+            r.settle(&eog(238, 900, true), MatchOutcome::Win, Some(&db), 1)
+                .is_none()
+                && r.is_pending()
+        );
         assert_eq!(
-            mine.map(|r| (r.game_id, r.champion_id)),
+            r.settle(&eog(103, 900, true), MatchOutcome::Win, Some(&db), 1)
+                .map(|m| (m.game_id, m.champion_id)),
             Some((Some(42), 103))
         );
-
-        recorder.observe(GameMode::RankedSolo, &game(800, 100, 0, vec![]));
-        let stale = recorder.settle(&eog(103, 900, true), MatchOutcome::Win, Some(&db), 1);
-        assert!(stale.is_none() && recorder.is_pending());
+        r.observe(GameMode::RankedSolo, &game(800, 100, 0, &[]));
+        assert!(
+            r.settle(&eog(103, 900, true), MatchOutcome::Win, Some(&db), 1)
+                .is_none()
+                && r.is_pending()
+        );
     }
 }

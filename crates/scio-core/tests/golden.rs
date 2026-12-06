@@ -1,18 +1,17 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use scio_core::config::EloBracket;
-use scio_core::data::builtin::builtin_fallback_db;
+use scio_core::data::builtin::{builtin_fallback_db, parse_compact_items};
 use scio_core::data::semantics::ItemSemantics;
 use scio_core::data::types::{GameMap, PatchDatabase};
 use scio_core::engine::items::ScoredItemRecommendation;
 use scio_core::engine::{evaluate_match, meta_query_for_match};
 use scio_core::meta::fallback::build_fallback_meta;
 use scio_core::state::{
-    GameMode, InGameState, ItemSnapshot, MatchEventsSummary, MayhemAugmentSnapshot,
-    MayhemStateSnapshot, PlayerSnapshot,
+    GameMode, InGameState, ItemSnapshot, MayhemAugmentSnapshot, MayhemStateSnapshot, PlayerSnapshot,
 };
 use serde::Deserialize;
 
@@ -114,52 +113,35 @@ const EXTRA_ITEMS: &str = "\
 fn golden_db() -> TestResult<PatchDatabase> {
     let mut db = builtin_fallback_db();
     let sem = ItemSemantics::embedded()?;
-    for (id, entry) in scio_core::data::builtin::parse_compact_items(EXTRA_ITEMS, &sem) {
+    for (id, entry) in parse_compact_items(EXTRA_ITEMS, &sem) {
         let _ = db.items.entry(id).or_insert(entry);
     }
     Ok(db)
 }
 
-fn golden_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("golden")
-}
-
-fn load_threshold(dir: &Path) -> TestResult<ThresholdFile> {
-    let raw = fs::read_to_string(dir.join("threshold.toml"))?;
-    Ok(toml::from_str(&raw)?)
-}
-
 fn load_cases(dir: &Path) -> TestResult<Vec<(String, GoldenCase)>> {
-    let mut paths = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        let is_toml = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"));
-        let is_threshold = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == "threshold.toml");
-        if is_toml && !is_threshold {
-            paths.push(path);
-        }
-    }
+    let mut paths: Vec<_> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|d| d.path()))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("toml"))
+                && p.file_name().and_then(|n| n.to_str()) != Some("threshold.toml")
+        })
+        .collect();
     paths.sort();
-    let mut cases = Vec::with_capacity(paths.len());
-    for path in paths {
-        let id = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .unwrap_or("unknown")
-            .to_owned();
-        let raw = fs::read_to_string(&path)?;
-        let case: GoldenCase =
-            toml::from_str(&raw).map_err(|err| format!("{}: {err}", path.display()))?;
-        cases.push((id, case));
-    }
-    Ok(cases)
+    paths
+        .into_iter()
+        .map(|path| {
+            let id = path
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .unwrap_or("unknown")
+                .to_owned();
+            let case = toml::from_str(&fs::read_to_string(&path)?)
+                .map_err(|err| format!("{}: {err}", path.display()))?;
+            Ok((id, case))
+        })
+        .collect()
 }
 
 fn to_player_snapshot(
@@ -174,14 +156,14 @@ fn to_player_snapshot(
     let mut items = Vec::with_capacity(spec.items.len());
     let mut equipped_gold = 0_u32;
     for &id in &spec.items {
-        let entry = db
+        let e = db
             .item(id)
             .ok_or_else(|| format!("item inconnu {id} sur {}", spec.champion))?;
-        equipped_gold = equipped_gold.saturating_add(entry.gold.total);
+        equipped_gold = equipped_gold.saturating_add(e.gold.total);
         items.push(ItemSnapshot {
             id,
-            name: entry.name.clone(),
-            total_gold: entry.gold.total,
+            name: e.name.clone(),
+            total_gold: e.gold.total,
         });
     }
     Ok(PlayerSnapshot {
@@ -197,89 +179,63 @@ fn to_player_snapshot(
         items,
         equipped_gold,
         is_local_player: is_local,
-        keystone_rune: None,
-        secondary_rune_tree: None,
-        is_dead: false,
-        respawn_timer_sec: 0,
-    })
-}
-
-fn build_mayhem(case: &GoldenCase, db: &PatchDatabase) -> Option<MayhemStateSnapshot> {
-    if case.mode != GameMode::AramMayhem && case.picked_augments.is_empty() {
-        return None;
-    }
-    let picked_augments = case
-        .picked_augments
-        .iter()
-        .map(|api| {
-            db.augments
-                .values()
-                .find(|aug| aug.api_name.eq_ignore_ascii_case(api))
-                .map_or_else(
-                    || MayhemAugmentSnapshot {
-                        id: api.clone(),
-                        name: api.clone(),
-                        tier: String::from("Prismatic"),
-                        summary: String::new(),
-                    },
-                    |aug| MayhemAugmentSnapshot {
-                        id: aug.api_name.clone(),
-                        name: aug.name.clone(),
-                        tier: format!("{:?}", aug.rarity),
-                        summary: aug.description.clone(),
-                    },
-                )
-        })
-        .collect();
-    Some(MayhemStateSnapshot {
-        picked_augments,
-        ..MayhemStateSnapshot::default()
+        ..PlayerSnapshot::default()
     })
 }
 
 fn build_in_game(case: &GoldenCase, db: &PatchDatabase) -> TestResult<InGameState> {
-    let mut players = Vec::with_capacity(1 + case.allies.len() + case.enemies.len());
-    players.push(to_player_snapshot(&case.player, "ORDER", true, db)?);
+    let mut players = vec![to_player_snapshot(&case.player, "ORDER", true, db)?];
     for ally in &case.allies {
         players.push(to_player_snapshot(ally, "ORDER", false, db)?);
     }
     for enemy in &case.enemies {
         players.push(to_player_snapshot(enemy, "CHAOS", false, db)?);
     }
-    let free_item_slots =
-        u8::try_from(6_usize.saturating_sub(case.player.items.len())).unwrap_or(0);
+    let mayhem =
+        (case.mode == GameMode::AramMayhem || !case.picked_augments.is_empty()).then(|| {
+            let picked_augments = case
+                .picked_augments
+                .iter()
+                .map(|api| {
+                    db.augments
+                        .values()
+                        .find(|a| a.api_name.eq_ignore_ascii_case(api))
+                        .map_or_else(
+                            || MayhemAugmentSnapshot {
+                                id: api.clone(),
+                                name: api.clone(),
+                                tier: String::from("Prismatic"),
+                                summary: String::new(),
+                            },
+                            |a| MayhemAugmentSnapshot {
+                                id: a.api_name.clone(),
+                                name: a.name.clone(),
+                                tier: format!("{:?}", a.rarity),
+                                summary: a.description.clone(),
+                            },
+                        )
+                })
+                .collect();
+            MayhemStateSnapshot {
+                picked_augments,
+                ..MayhemStateSnapshot::default()
+            }
+        });
     Ok(InGameState {
-        rune_perk_ids: Vec::new(),
         game_time_sec: case.minute.saturating_mul(60),
         active_champion: case.player.champion.clone(),
         current_gold: case.gold,
-        free_item_slots,
+        free_item_slots: u8::try_from(6_usize.saturating_sub(case.player.items.len())).unwrap_or(0),
         at_fountain: true,
-        in_combat: false,
-        is_dead: false,
-        team_gold_diff: 0,
         players,
-        objectives: Vec::new(),
-        events_summary: MatchEventsSummary::default(),
-        aram_modifiers: None,
-        mayhem: build_mayhem(case, db),
-        skill_ranks: None,
-        active_timers: Vec::new(),
-        spike_alerts: Vec::new(),
-        timeline: Vec::new(),
-        champion_stats: None,
+        mayhem,
+        ..InGameState::default()
     })
 }
 
 fn validate_case(id: &str, case: &GoldenCase, db: &PatchDatabase) -> TestResult {
-    if case.expect_any.is_empty() {
-        return Err(format!("{id}: expect_any vide").into());
-    }
-    if case.enemies.is_empty() {
-        return Err(format!("{id}: enemies vide").into());
-    }
-    if case.player.items.len() > 6 {
-        return Err(format!("{id}: plus de 6 items sur le joueur").into());
+    if case.expect_any.is_empty() || case.enemies.is_empty() || case.player.items.len() > 6 {
+        return Err(format!("{id}: cas invalide").into());
     }
     let map = GameMap::from_game_mode(case.mode);
     for &item_id in &case.expect_any {
@@ -287,7 +243,7 @@ fn validate_case(id: &str, case: &GoldenCase, db: &PatchDatabase) -> TestResult 
             return Err(format!("{id}: item {item_id} à la fois dans expect_any et forbid").into());
         }
         db.can_purchase_item(item_id, &case.player.items, map)
-            .map_err(|reason| format!("{id}: expect_any {item_id} non achetable ({reason:?})"))?;
+            .map_err(|r| format!("{id}: expect_any {item_id} non achetable ({r:?})"))?;
     }
     for &item_id in &case.forbid {
         if db.item(item_id).is_none() {
@@ -302,118 +258,101 @@ fn grade_recommendations(
     forbid: &[u32],
     recs: &[ScoredItemRecommendation],
 ) -> CaseGrade {
-    let top1 = recs.first().map(|rec| rec.item_id);
+    let top1 = recs.first().map(|r| r.item_id);
     if top1.is_some_and(|id| forbid.contains(&id)) {
-        return CaseGrade::Forbidden;
+        CaseGrade::Forbidden
+    } else if top1.is_some_and(|id| expect_any.contains(&id)) {
+        CaseGrade::Top1
+    } else if recs.iter().take(3).any(|r| expect_any.contains(&r.item_id)) {
+        CaseGrade::Top3
+    } else {
+        CaseGrade::Missed
     }
-    if top1.is_some_and(|id| expect_any.contains(&id)) {
-        return CaseGrade::Top1;
-    }
-    if recs
-        .iter()
-        .take(3)
-        .any(|rec| expect_any.contains(&rec.item_id))
-    {
-        return CaseGrade::Top3;
-    }
-    CaseGrade::Missed
 }
 
-fn format_items(ids: &[u32], db: &PatchDatabase) -> String {
+fn fmt_items(ids: &[u32], db: &PatchDatabase) -> String {
     ids.iter()
         .map(|&id| {
-            db.item(id).map_or_else(
-                || format!("#{id}"),
-                |entry| format!("{} ({id})", entry.name),
-            )
+            db.item(id)
+                .map_or_else(|| format!("#{id}"), |e| format!("{} ({id})", e.name))
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-struct CaseOutcome {
-    id: String,
-    name: String,
-    grade: CaseGrade,
-    top3: Vec<u32>,
-    expect_any: Vec<u32>,
-}
-
-fn run_case(id: &str, case: &GoldenCase, db: &PatchDatabase) -> TestResult<CaseOutcome> {
+fn eval_case(id: &str, case: &GoldenCase, db: &PatchDatabase) -> TestResult<(CaseGrade, Vec<u32>)> {
     validate_case(id, case, db)?;
-    let in_game = build_in_game(case, db)?;
-    let query = meta_query_for_match(
-        &in_game,
+    let ig = build_in_game(case, db)?;
+    let q = meta_query_for_match(
+        &ig,
         case.mode,
         String::from("golden"),
         EloBracket::EmeraldPlus,
         db,
     );
-    let meta = build_fallback_meta(&query, Some(db));
-    let decision = evaluate_match(&in_game, case.mode, db, &meta);
-    let recs = &decision.itemization.recommended_items;
-    let grade = grade_recommendations(&case.expect_any, &case.forbid, recs);
-    Ok(CaseOutcome {
-        id: id.to_owned(),
-        name: case.name.clone(),
-        grade,
-        top3: recs.iter().take(3).map(|rec| rec.item_id).collect(),
-        expect_any: case.expect_any.clone(),
-    })
-}
-
-fn format_report(outcomes: &[CaseOutcome], min_score: f32, db: &PatchDatabase) -> (f32, String) {
-    let total: f32 = outcomes.iter().map(|out| out.grade.score()).sum();
-    let max = f32::from(u16::try_from(outcomes.len()).unwrap_or(u16::MAX));
-    let pct = if max > 0.0 { total * 100.0 / max } else { 0.0 };
-    let count = |grade: CaseGrade| outcomes.iter().filter(|out| out.grade == grade).count();
-
-    let mut report = String::new();
-    let _ = writeln!(
-        report,
-        "Banc de référence Scio : {total:.1} / {max:.1} ({pct:.1}%) | seuil : {min_score:.1} | top1={} top3={} ratés={} interdits={}",
-        count(CaseGrade::Top1),
-        count(CaseGrade::Top3),
-        count(CaseGrade::Missed),
-        count(CaseGrade::Forbidden),
-    );
-    for out in outcomes.iter().filter(|out| out.grade != CaseGrade::Top1) {
-        let _ = writeln!(
-            report,
-            "  [{}] {} ({}) — attendu: [{}] | obtenu: [{}]",
-            out.grade.tag(),
-            out.id,
-            out.name,
-            format_items(&out.expect_any, db),
-            format_items(&out.top3, db),
-        );
-    }
-    (total, report)
+    let recs = evaluate_match(&ig, case.mode, db, &build_fallback_meta(&q, Some(db)))
+        .itemization
+        .recommended_items;
+    Ok((
+        grade_recommendations(&case.expect_any, &case.forbid, &recs),
+        recs.iter().take(3).map(|r| r.item_id).collect(),
+    ))
 }
 
 #[test]
 fn golden_benchmark_meets_threshold() -> TestResult {
     let db = golden_db()?;
-    let dir = golden_dir();
-    let threshold = load_threshold(&dir)?;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("golden");
+    let min_score =
+        toml::from_str::<ThresholdFile>(&fs::read_to_string(dir.join("threshold.toml"))?)?
+            .min_score;
     let cases = load_cases(&dir)?;
     assert!(
         cases.len() >= 25,
-        "le banc doit contenir au moins 25 cas (trouvé {})",
+        "au moins 25 cas requis (trouvé {})",
         cases.len()
     );
     let mut outcomes = Vec::with_capacity(cases.len());
     for (id, case) in &cases {
-        outcomes.push(run_case(id, case, &db)?);
+        let (grade, top3) = eval_case(id, case, &db)?;
+        outcomes.push((
+            id.as_str(),
+            case.name.as_str(),
+            grade,
+            top3,
+            &case.expect_any,
+        ));
     }
-    let (total, report) = format_report(&outcomes, threshold.min_score, &db);
-    if std::env::args().any(|arg| arg == "--nocapture") {
+    let total: f32 = outcomes.iter().map(|o| o.2.score()).sum();
+    let max = f32::from(u16::try_from(outcomes.len()).unwrap_or(u16::MAX));
+    let cnt = |g: CaseGrade| outcomes.iter().filter(|o| o.2 == g).count();
+    let mut report = String::new();
+    let _ = writeln!(
+        report,
+        "Banc de référence Scio : {total:.1} / {max:.1} ({:.1}%) | seuil : {min_score:.1} | top1={} top3={} ratés={} interdits={}",
+        total * 100.0 / max,
+        cnt(CaseGrade::Top1),
+        cnt(CaseGrade::Top3),
+        cnt(CaseGrade::Missed),
+        cnt(CaseGrade::Forbidden)
+    );
+    for (id, name, g, top3, exp) in outcomes.iter().filter(|o| o.2 != CaseGrade::Top1) {
+        let _ = writeln!(
+            report,
+            "  [{}] {id} ({name}) — attendu: [{}] | obtenu: [{}]",
+            g.tag(),
+            fmt_items(exp, &db),
+            fmt_items(top3, &db)
+        );
+    }
+    if std::env::args().any(|a| a == "--nocapture") {
         let _ = std::io::stdout().lock().write_all(report.as_bytes());
     }
     assert!(
-        total >= threshold.min_score,
-        "score du banc {total:.1} sous le seuil {:.1}\n{report}",
-        threshold.min_score
+        total >= min_score,
+        "score du banc {total:.1} sous le seuil {min_score:.1}\n{report}"
     );
     Ok(())
 }
@@ -449,8 +388,12 @@ fn grade_recommendations_handles_top1_top3_miss_and_forbid() {
         grade_recommendations(&[3165], &[3143], &[rec(3143), rec(3165)]),
         CaseGrade::Forbidden
     );
-    assert!((CaseGrade::Top1.score() - 1.0).abs() < f32::EPSILON);
-    assert!((CaseGrade::Top3.score() - 0.5).abs() < f32::EPSILON);
-    assert!(CaseGrade::Missed.score().abs() < f32::EPSILON);
-    assert!((CaseGrade::Forbidden.score() + 1.0).abs() < f32::EPSILON);
+    assert!(
+        (CaseGrade::Top1.score() - 1.0).abs() < f32::EPSILON
+            && (CaseGrade::Top3.score() - 0.5).abs() < f32::EPSILON
+    );
+    assert!(
+        CaseGrade::Missed.score().abs() < f32::EPSILON
+            && (CaseGrade::Forbidden.score() + 1.0).abs() < f32::EPSILON
+    );
 }

@@ -476,29 +476,49 @@ pub fn combat_summary<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::builtin::builtin_fallback_db;
+    use crate::data::builtin::{builtin_fallback_db, parse_compact_items};
+    use crate::data::semantics::ItemSemantics;
     use crate::state::ItemSnapshot;
 
-    const BASE_ITEM: u32 = 3135;
+    const TEST_ITEMS: &str = "\
+9001|Armure|L|0|0|*||armor=50
+9002|Vie|L|0|0|*||hp=200
+9003|AP|L|0|0|*||ap=100
+9100|Mur|L|0|0|*||hp=1000,armor=100,mr=120
+9200|Composant|L|0|0|*||ap=40
+9201|Upgrade|L|0|0|*|9200|ap=100
+9300|PenComp|L|0|0|*||apen=0.18
+9301|PenUp|L|0|0|*|9300|apen=0.35
+3036|Dominik|L|0|0|*||ad=45,crit=0.25,apen=0.35
+6676|Collectionneur|L|0|0|*||ad=60,crit=0.25,leth=12
+3135|Bâton du vide|L|0|0|*||ap=95,mpen_pct=0.40
+4645|Flamme-ombre|L|0|0|*||ap=110,mpen_flat=15
+3089|Rabadon|L|0|0|*||ap=130
+3091|Au bout du rouleau|L|0|0|*||as=0.50,mr=45";
 
-    fn custom_item(db: &mut PatchDatabase, id: u32, stats: NormalizedStats, from: Vec<u32>) {
-        let mut entry = db.items.get(&BASE_ITEM).cloned().unwrap_or_default();
-        entry.id = id;
-        entry.stats = stats;
-        entry.from = from;
-        let _ = db.items.insert(id, entry);
+    fn test_db() -> PatchDatabase {
+        let mut db = builtin_fallback_db();
+        db.items
+            .extend(parse_compact_items(TEST_ITEMS, &ItemSemantics::default()));
+        db
     }
 
-    fn named(db: &mut PatchDatabase, id: u32, name: &str, stats: NormalizedStats) {
-        custom_item(db, id, stats, Vec::new());
-        if let Some(entry) = db.items.get_mut(&id) {
-            entry.name = String::from(name);
+    fn snap() -> ChampionStatsSnapshot {
+        ChampionStatsSnapshot {
+            attack_damage: 100.0,
+            ability_power: 100.0,
+            attack_speed: 1.0,
+            crit_damage: 1.75,
+            max_health: 2000.0,
+            armor: 100.0,
+            magic_resist: 100.0,
+            ..ChampionStatsSnapshot::default()
         }
     }
 
-    fn player(champion: &str, team: &str, local: bool, items: &[u32]) -> PlayerSnapshot {
+    fn mk_player(ch: &str, team: &str, local: bool, items: &[u32]) -> PlayerSnapshot {
         PlayerSnapshot {
-            champion: String::from(champion),
+            champion: String::from(ch),
             team: String::from(team),
             role: String::from("MIDDLE"),
             level: 11,
@@ -514,378 +534,182 @@ mod tests {
         }
     }
 
-    fn snapshot() -> ChampionStatsSnapshot {
-        ChampionStatsSnapshot {
-            attack_damage: 100.0,
-            ability_power: 100.0,
-            attack_speed: 1.0,
-            crit_damage: 1.75,
-            max_health: 2000.0,
-            armor: 100.0,
-            magic_resist: 100.0,
-            ..ChampionStatsSnapshot::default()
-        }
-    }
-
-    fn game(
-        local: (&str, &[u32]),
-        stats: Option<ChampionStatsSnapshot>,
-        enemies: &[(&str, &[u32])],
+    fn mk_game(
+        loc: (&str, &[u32]),
+        st: Option<ChampionStatsSnapshot>,
+        foes: &[(&str, &[u32])],
     ) -> InGameState {
-        let mut players = vec![player(local.0, "ORDER", true, local.1)];
-        players.extend(
-            enemies
-                .iter()
-                .map(|&(champion, items)| player(champion, "CHAOS", false, items)),
-        );
+        let mut players = vec![mk_player(loc.0, "ORDER", true, loc.1)];
+        players.extend(foes.iter().map(|&(c, i)| mk_player(c, "CHAOS", false, i)));
         InGameState {
             game_time_sec: 900,
-            active_champion: String::from(local.0),
+            active_champion: String::from(loc.0),
             free_item_slots: 3,
             players,
-            champion_stats: stats,
+            champion_stats: st,
             ..InGameState::default()
         }
     }
 
-    fn threat(physical: f32, magic: f32) -> EnemyThreatProfile {
-        EnemyThreatProfile {
-            physical_share: physical,
-            magic_share: magic,
-            ..EnemyThreatProfile::default()
-        }
-    }
-
-    fn entry(db: &PatchDatabase, id: u32) -> ItemEntry {
-        db.item(id).cloned().unwrap_or_default()
-    }
-
-    fn near(actual: f32, expected: f32) {
-        assert!(
-            (actual - expected).abs() < 1e-3,
-            "attendu {expected}, obtenu {actual}"
-        );
-    }
-
-    fn db_with_items() -> PatchDatabase {
-        let mut db = builtin_fallback_db();
-        let sem = crate::data::semantics::ItemSemantics::default();
-        db.items.extend(crate::data::builtin::parse_compact_items(
-            "9001|Armure|L|0|0|*||armor=50\n9002|Vie|L|0|0|*||hp=200\n9100|Mur|L|0|0|*||hp=1000,armor=100,mr=120",
-            &sem,
-        ));
-        db
-    }
-
-    fn model(
+    fn gain_of(
         db: &PatchDatabase,
-        local: (&str, &[u32]),
-        stats: ChampionStatsSnapshot,
-        enemies: &[(&str, &[u32])],
-        threat: &EnemyThreatProfile,
-    ) -> Option<CombatModel> {
-        CombatModel::new(&game(local, Some(stats), enemies), db, threat)
+        loc: (&str, &[u32]),
+        st: ChampionStatsSnapshot,
+        foes: &[(&str, &[u32])],
+        target: (f32, u32),
+    ) -> Option<CombatGain> {
+        let th = EnemyThreatProfile {
+            physical_share: target.0,
+            magic_share: 1.0 - target.0,
+            ..EnemyThreatProfile::default()
+        };
+        let item = db.item(target.1).cloned().unwrap_or_default();
+        CombatModel::new(&mk_game(loc, Some(st), foes), db, &th).map(|c| c.gain(&item, db))
     }
 
     #[test]
-    fn ehp_gain_matches_hand_computation_for_armor_and_hp() {
-        let db = db_with_items();
-        let combat = model(
-            &db,
-            ("Jinx", &[]),
-            snapshot(),
-            &[("Zed", &[])],
-            &threat(1.0, 0.0),
-        );
-        let armor = combat.as_ref().map(|c| c.gain(&entry(&db, 9001), &db).ehp);
-        let health = combat.as_ref().map(|c| c.gain(&entry(&db, 9002), &db).ehp);
-        near(armor.unwrap_or(f32::NAN), 0.25);
-        near(health.unwrap_or(f32::NAN), 0.10);
-    }
-
-    #[test]
-    fn armor_beats_health_against_full_ad_team_when_health_is_high() {
-        let db = db_with_items();
-        let stats = ChampionStatsSnapshot {
+    fn ehp_and_prerequisites_match_expected_math() {
+        let db = test_db();
+        let foes = [("Zed", &[][..])];
+        let a = gain_of(&db, ("Jinx", &[]), snap(), &foes, (1.0, 9001)).map_or(f32::NAN, |g| g.ehp);
+        let h = gain_of(&db, ("Jinx", &[]), snap(), &foes, (1.0, 9002)).map_or(f32::NAN, |g| g.ehp);
+        assert!((a - 0.25).abs() < 1e-3 && (h - 0.10).abs() < 1e-3);
+        let hi = ChampionStatsSnapshot {
             max_health: 3000.0,
-            ..snapshot()
+            ..snap()
         };
-        let combat = model(
-            &db,
-            ("Jinx", &[]),
-            stats,
-            &[("Zed", &[])],
-            &threat(1.0, 0.0),
-        );
-        let armor = combat.as_ref().map(|c| c.gain(&entry(&db, 9001), &db).ehp);
-        let health = combat.as_ref().map(|c| c.gain(&entry(&db, 9002), &db).ehp);
-        assert!(armor > health);
-    }
-
-    fn dominik_and_collector(db: &mut PatchDatabase) {
-        named(
-            db,
-            3036,
-            "Dominik",
-            NormalizedStats {
-                ad: 45.0,
-                crit_chance: 0.25,
-                armor_pen_pct: 0.35,
-                ..NormalizedStats::default()
-            },
-        );
-        named(
-            db,
-            6676,
-            "Collectionneur",
-            NormalizedStats {
-                ad: 60.0,
-                crit_chance: 0.25,
-                lethality: 12.0,
-                ..NormalizedStats::default()
-            },
-        );
-    }
-
-    #[test]
-    fn dominik_wins_on_tanks_and_collector_on_squishies() {
-        let mut db = db_with_items();
-        dominik_and_collector(&mut db);
-        let wall: &[u32] = &[9100, 9100];
-        let combat = model(
-            &db,
-            ("Jinx", &[]),
-            snapshot(),
-            &[("Zed", wall), ("Soraka", &[])],
-            &threat(0.5, 0.5),
-        );
-        let dominik = combat.as_ref().map(|c| c.gain(&entry(&db, 3036), &db));
-        let collector = combat.as_ref().map(|c| c.gain(&entry(&db, 6676), &db));
-        let tanks = |g: Option<CombatGain>| g.and_then(|g| g.dps_vs_tanks);
-        let carries = |g: Option<CombatGain>| g.and_then(|g| g.dps_vs_carries);
-        assert!(tanks(dominik) > tanks(collector));
-        assert!(carries(collector) > carries(dominik));
-    }
-
-    #[test]
-    fn void_staff_beats_shadowflame_on_high_mr_and_the_reverse_on_low_mr() {
-        let mut db = db_with_items();
-        named(
-            &mut db,
-            3135,
-            "Bâton du vide",
-            NormalizedStats {
-                ap: 95.0,
-                magic_pen_pct: 0.40,
-                ..NormalizedStats::default()
-            },
-        );
-        named(
-            &mut db,
-            4645,
-            "Flamme-ombre",
-            NormalizedStats {
-                ap: 110.0,
-                magic_pen_flat: 15.0,
-                ..NormalizedStats::default()
-            },
-        );
-        let wall: &[u32] = &[9100, 9100];
-        let dps = |enemy: &[(&str, &[u32])]| {
-            let combat = model(&db, ("Ahri", &[]), snapshot(), enemy, &threat(0.5, 0.5));
-            let void = combat.as_ref().map(|c| c.gain(&entry(&db, 3135), &db).dps);
-            let flame = combat.as_ref().map(|c| c.gain(&entry(&db, 4645), &db).dps);
-            (void, flame)
-        };
-        let (void_high, flame_high) = dps(&[("Ornn", wall)]);
-        assert!(void_high > flame_high);
-        let (void_low, flame_low) = dps(&[("Soraka", &[])]);
-        assert!(flame_low > void_low);
-    }
-
-    #[test]
-    fn rabadon_amplifies_ap_items_bought_after_it() {
-        let mut db = db_with_items();
-        named(
-            &mut db,
-            3089,
-            "Rabadon",
-            NormalizedStats {
-                ap: 130.0,
-                ..NormalizedStats::default()
-            },
-        );
-        named(
-            &mut db,
-            9003,
-            "AP",
-            NormalizedStats {
-                ap: 100.0,
-                ..NormalizedStats::default()
-            },
-        );
-        let gain = |owned: &[u32], id: u32| {
-            model(
-                &db,
-                ("Ahri", owned),
-                snapshot(),
-                &[("Soraka", &[])],
-                &threat(0.5, 0.5),
-            )
-            .map(|c| c.gain(&entry(&db, id), &db).dps)
-        };
-        assert!(gain(&[3089], 9003) > gain(&[], 9003));
-        assert!(gain(&[], 3089) > gain(&[], 9003));
-    }
-
-    #[test]
-    fn owned_component_reduces_the_gain_of_its_legendary() {
-        let mut db = db_with_items();
-        named(
-            &mut db,
-            9200,
-            "Composant",
-            NormalizedStats {
-                ap: 40.0,
-                ..NormalizedStats::default()
-            },
-        );
-        custom_item(
-            &mut db,
-            9201,
-            NormalizedStats {
-                ap: 100.0,
-                ..NormalizedStats::default()
-            },
-            vec![9200],
-        );
-        let gain = |owned: &[u32]| {
-            model(
-                &db,
-                ("Ahri", owned),
-                snapshot(),
-                &[("Soraka", &[])],
-                &threat(0.5, 0.5),
-            )
-            .map(|c| c.gain(&entry(&db, 9201), &db).dps)
-        };
-        assert!(gain(&[9200]) < gain(&[]));
-    }
-
-    #[test]
-    fn consumed_penetration_component_does_not_stack_with_its_upgrade() {
-        let mut db = db_with_items();
-        let pen = |armor_pen_pct: f32| NormalizedStats {
-            armor_pen_pct,
-            ..NormalizedStats::default()
-        };
-        custom_item(&mut db, 9300, pen(0.18), Vec::new());
-        custom_item(&mut db, 9301, pen(0.35), vec![9300]);
-        let gain = |owned: &[u32], armor_pen_pct: f32, id: u32| {
-            model(
-                &db,
-                ("Jinx", owned),
-                ChampionStatsSnapshot {
-                    armor_pen_pct,
-                    ..snapshot()
-                },
-                &[("Aatrox", &[9100])],
-                &threat(0.5, 0.5),
-            )
-            .map_or(f32::NAN, |c| c.gain(&entry(&db, id), &db).dps)
-        };
-        let component = gain(&[], 0.0, 9300);
-        let direct = gain(&[], 0.0, 9301);
-        let expected = (1.0 + direct) / (1.0 + component) - 1.0;
-        assert!((gain(&[9300], 0.18, 9301) - expected).abs() < 0.01);
-    }
-
-    #[test]
-    fn model_requires_stats_local_player_and_enemies() {
-        let db = db_with_items();
-        let profile = EnemyThreatProfile::default();
-        let enemies: &[(&str, &[u32])] = &[("Zed", &[])];
-        assert!(CombatModel::new(&game(("Jinx", &[]), None, enemies), &db, &profile).is_none());
         assert!(
-            CombatModel::new(&game(("Jinx", &[]), Some(snapshot()), &[]), &db, &profile).is_none()
+            gain_of(&db, ("Jinx", &[]), hi, &foes, (1.0, 9001)).map(|g| g.ehp)
+                > gain_of(&db, ("Jinx", &[]), hi, &foes, (1.0, 9002)).map(|g| g.ehp)
         );
+
+        let th = EnemyThreatProfile::default();
+        assert!(CombatModel::new(&mk_game(("Jinx", &[]), None, &foes), &db, &th).is_none());
+        assert!(CombatModel::new(&mk_game(("Jinx", &[]), Some(snap()), &[]), &db, &th).is_none());
+    }
+
+    #[test]
+    fn penetration_and_target_profiles_rank_correctly() {
+        let db = test_db();
+        let wall: &[u32] = &[9100, 9100];
+        let mixed = [("Zed", wall), ("Soraka", &[][..])];
+        let dom = gain_of(&db, ("Jinx", &[]), snap(), &mixed, (0.5, 3036));
+        let col = gain_of(&db, ("Jinx", &[]), snap(), &mixed, (0.5, 6676));
+        assert!(dom.and_then(|g| g.dps_vs_tanks) > col.and_then(|g| g.dps_vs_tanks));
+        assert!(col.and_then(|g| g.dps_vs_carries) > dom.and_then(|g| g.dps_vs_carries));
+
+        let tank_foe = [("Ornn", wall)];
+        let soft_foe = [("Soraka", &[][..])];
+        assert!(
+            gain_of(&db, ("Ahri", &[]), snap(), &tank_foe, (0.5, 3135)).map(|g| g.dps)
+                > gain_of(&db, ("Ahri", &[]), snap(), &tank_foe, (0.5, 4645)).map(|g| g.dps)
+        );
+        assert!(
+            gain_of(&db, ("Ahri", &[]), snap(), &soft_foe, (0.5, 4645)).map(|g| g.dps)
+                > gain_of(&db, ("Ahri", &[]), snap(), &soft_foe, (0.5, 3135)).map(|g| g.dps)
+        );
+
+        let base = ChampionStatsSnapshot {
+            attack_damage: 250.0,
+            ability_power: 0.0,
+            ..snap()
+        };
+        let crit = ChampionStatsSnapshot {
+            crit_chance: 0.5,
+            ..base
+        };
+        assert!(
+            gain_of(&db, ("Zed", &[]), crit, &soft_foe, (0.5, 3091)).map(|g| g.dps)
+                > gain_of(&db, ("Zed", &[]), base, &soft_foe, (0.5, 3091)).map(|g| g.dps)
+        );
+    }
+
+    #[test]
+    fn rabadon_components_and_consumed_penetration_scale_accurately() {
+        let db = test_db();
+        let soft = [("Soraka", &[][..])];
+        assert!(
+            gain_of(&db, ("Ahri", &[3089]), snap(), &soft, (0.5, 9003)).map(|g| g.dps)
+                > gain_of(&db, ("Ahri", &[]), snap(), &soft, (0.5, 9003)).map(|g| g.dps)
+        );
+        assert!(
+            gain_of(&db, ("Ahri", &[]), snap(), &soft, (0.5, 3089)).map(|g| g.dps)
+                > gain_of(&db, ("Ahri", &[]), snap(), &soft, (0.5, 9003)).map(|g| g.dps)
+        );
+        assert!(
+            gain_of(&db, ("Ahri", &[9200]), snap(), &soft, (0.5, 9201)).map(|g| g.dps)
+                < gain_of(&db, ("Ahri", &[]), snap(), &soft, (0.5, 9201)).map(|g| g.dps)
+        );
+
+        let aa = [("Aatrox", &[9100][..])];
+        let comp =
+            gain_of(&db, ("Jinx", &[]), snap(), &aa, (0.5, 9300)).map_or(f32::NAN, |g| g.dps);
+        let dir = gain_of(&db, ("Jinx", &[]), snap(), &aa, (0.5, 9301)).map_or(f32::NAN, |g| g.dps);
+        let up = gain_of(
+            &db,
+            ("Jinx", &[9300]),
+            ChampionStatsSnapshot {
+                armor_pen_pct: 0.18,
+                ..snap()
+            },
+            &aa,
+            (0.5, 9301),
+        )
+        .map_or(f32::NAN, |g| g.dps);
+        assert!((up - ((1.0 + dir) / (1.0 + comp) - 1.0)).abs() < 0.01);
     }
 
     #[test]
     fn summary_formats_groups_and_drops_sub_percent_gains() {
-        let gain = |tanks: Option<f32>, carries: Option<f32>, ehp: f32| CombatGain {
+        let g = |t: Option<f32>, c: Option<f32>, ehp: f32| CombatGain {
             dps: 0.1,
-            dps_vs_tanks: tanks,
-            dps_vs_carries: carries,
+            dps_vs_tanks: t,
+            dps_vs_carries: c,
             ehp,
         };
-        let void = gain(Some(0.19), Some(0.12), 0.0);
-        let flame = gain(Some(0.05), Some(0.11), 0.0);
-        let thorn = gain(None, None, 0.22);
-        let both = [("Bâton du vide", &void)];
+        let (void, flame, thorn) = (
+            g(Some(0.19), Some(0.12), 0.0),
+            g(Some(0.05), Some(0.11), 0.0),
+            g(None, None, 0.22),
+        );
         assert_eq!(
-            combat_summary(both.into_iter(), false).as_deref(),
+            combat_summary([("Bâton du vide", &void)].into_iter(), false).as_deref(),
             Some("Bâton du vide +19\u{202f}% DPS vs tanks, +12\u{202f}% vs carrys")
         );
-        let split = [
-            ("Bâton du vide", &void),
-            ("Flamme-ombre", &gain(None, Some(0.2), 0.0)),
-        ];
         assert_eq!(
-            combat_summary(split.into_iter(), false).as_deref(),
+            combat_summary(
+                [
+                    ("Bâton du vide", &void),
+                    ("Flamme-ombre", &g(None, Some(0.2), 0.0))
+                ]
+                .into_iter(),
+                false
+            )
+            .as_deref(),
             Some("Bâton du vide +19\u{202f}% DPS vs tanks · Flamme-ombre +20\u{202f}% vs carrys")
         );
-        let only_carry = [
-            ("Flamme-ombre", &flame),
-            ("Mou", &gain(None, Some(0.004), 0.0)),
-        ];
         assert_eq!(
-            combat_summary(only_carry.into_iter(), false).as_deref(),
+            combat_summary(
+                [
+                    ("Flamme-ombre", &flame),
+                    ("Mou", &g(None, Some(0.004), 0.0))
+                ]
+                .into_iter(),
+                false
+            )
+            .as_deref(),
             Some("Flamme-ombre +5\u{202f}% DPS vs tanks, +11\u{202f}% vs carrys")
         );
-        let weak = [("Mou", &gain(Some(0.004), Some(0.002), 0.0))];
-        assert_eq!(combat_summary(weak.into_iter(), false), None);
-        let durable = [("Cotte épineuse", &thorn)];
         assert_eq!(
-            combat_summary(durable.into_iter(), true).as_deref(),
+            combat_summary(
+                [("Mou", &g(Some(0.004), Some(0.002), 0.0))].into_iter(),
+                false
+            ),
+            None
+        );
+        assert_eq!(
+            combat_summary([("Cotte épineuse", &thorn)].into_iter(), true).as_deref(),
             Some("Cotte épineuse +22\u{202f}% EHP")
         );
-    }
-
-    #[test]
-    fn crit_assassin_gets_auto_attacker_share_for_on_hit_items() {
-        let mut db = db_with_items();
-        named(
-            &mut db,
-            3091,
-            "Au bout du rouleau",
-            NormalizedStats {
-                attack_speed: 0.50,
-                mr: 45.0,
-                ..NormalizedStats::default()
-            },
-        );
-        let base_stats = ChampionStatsSnapshot {
-            attack_damage: 250.0,
-            ability_power: 0.0,
-            attack_speed: 1.0,
-            crit_chance: 0.0,
-            ..snapshot()
-        };
-        let crit_stats = ChampionStatsSnapshot {
-            crit_chance: 0.5,
-            ..base_stats
-        };
-        let eval = |stats| {
-            model(
-                &db,
-                ("Zed", &[]),
-                stats,
-                &[("Soraka", &[])],
-                &threat(0.5, 0.5),
-            )
-            .map(|c| c.gain(&entry(&db, 3091), &db).dps)
-        };
-        assert!(eval(crit_stats) > eval(base_stats));
     }
 }

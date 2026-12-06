@@ -345,6 +345,7 @@ fn compare_patch_versions(a: &str, b: &str) -> std::cmp::Ordering {
 mod tests {
     use std::collections::BTreeMap;
     use std::fs;
+    use std::path::Path;
     use std::sync::Arc;
 
     use super::{DataSyncService, SyncSource};
@@ -355,89 +356,55 @@ mod tests {
     use crate::error::CoreError;
     use crate::http::StubHttp;
 
+    const CHERRY_URL: &str = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json";
+
     fn sample_routes() -> BTreeMap<String, String> {
-        let mut routes = BTreeMap::new();
-        let _ = routes.insert(
-            String::from("https://ddragon.leagueoflegends.com/api/versions.json"),
-            String::from(r#"["16.23.1","16.22.1"]"#),
+        let items = concat!(
+            r#"{"data":{"#,
+            r#""1001":{"name":"Bottes","description":"<stats><attention>+25</attention> vitesse de déplacement</stats>","into":["3020","3111"],"maps":{"11":true,"12":true},"gold":{"base":300,"total":300,"sell":210,"purchasable":true},"stats":{"FlatMovementSpeedMod":25},"tags":["Boots"]},"#,
+            r#""3020":{"name":"Chaussures de sorcier","description":"<stats><attention>+12</attention> pénétration magique<br><attention>+45</attention> vitesse de déplacement</stats>","from":["1001"],"maps":{"11":true,"12":true},"gold":{"base":800,"total":1100,"sell":770,"purchasable":true},"stats":{"FlatMovementSpeedMod":45},"tags":["Boots","MagicPenetration"]},"#,
+            r#""3111":{"name":"Sandales de Mercure","description":"<stats><attention>+20</attention> résistance magique<br><attention>+30%</attention> ténacité</stats>","from":["1001"],"maps":{"11":true,"12":true},"gold":{"base":550,"total":1250,"sell":875,"purchasable":true},"stats":{"FlatSpellBlockMod":20},"tags":["Boots","SpellBlock","Tenacity"]},"#,
+            r#""1036":{"name":"Épée longue","description":"<stats><attention>+10</attention> dégâts d'attaque</stats>","into":["3155"],"maps":{"11":true,"12":true},"gold":{"base":350,"total":350,"sell":245,"purchasable":true},"stats":{"FlatPhysicalDamageMod":10},"tags":["Damage"]},"#,
+            r#""1033":{"name":"Cape de néant","description":"<stats><attention>+20</attention> résistance magique</stats>","into":["3155"],"maps":{"11":true,"12":true},"gold":{"base":400,"total":400,"sell":280,"purchasable":true},"stats":{"FlatSpellBlockMod":20},"tags":["SpellBlock"]},"#,
+            r#""3155":{"name":"Hexterminateur","description":"<stats><attention>+25</attention> dégâts d'attaque<br><attention>+25</attention> résistance magique</stats>","from":["1036","1033","1036"],"into":["3156"],"maps":{"11":true,"12":true},"gold":{"base":200,"total":1300,"sell":910,"purchasable":true},"stats":{"FlatPhysicalDamageMod":25,"FlatSpellBlockMod":25},"tags":["Damage","SpellBlock"]},"#,
+            r#""3133":{"name":"Marteau de Caulfield","description":"<stats><attention>+20</attention> dégâts d'attaque<br><attention>+10</attention> accélération de compétence</stats>","from":["1036","1036"],"into":["3156"],"maps":{"11":true,"12":true},"gold":{"base":350,"total":1050,"sell":735,"purchasable":true},"stats":{"FlatPhysicalDamageMod":20},"tags":["Damage","AbilityHaste"]},"#,
+            r#""3156":{"name":"Gueule de Malmortius","description":"<stats><attention>+60</attention> dégâts d'attaque<br><attention>+15</attention> accélération de compétence<br><attention>+40</attention> résistance magique</stats>","from":["3155","3133"],"maps":{"11":true,"12":true},"gold":{"base":750,"total":3100,"sell":2170,"purchasable":true},"stats":{"FlatPhysicalDamageMod":60,"FlatSpellBlockMod":40},"tags":["Damage","SpellBlock"]},"#,
+            r#""3053":{"name":"Gage de Sterak","description":"<stats><attention>+400</attention> PV<br><attention>+20%</attention> ténacité</stats>","from":["1036"],"maps":{"11":true,"12":true},"gold":{"base":800,"total":3200,"sell":2240,"purchasable":true},"stats":{"FlatHPPoolMod":400},"tags":["Health","Damage","Tenacity"]},"#,
+            r#""2051":{"name":"Corne du gardien","description":"<stats><attention>+150</attention> PV</stats>","maps":{"11":false,"12":true},"gold":{"base":950,"total":950,"sell":665,"purchasable":true},"stats":{"FlatHPPoolMod":150},"tags":["Health","Lane"]}}}"#
         );
-        let _ = routes.insert(
-            String::from("https://ddragon.leagueoflegends.com/cdn/16.23.1/data/fr_FR/item.json"),
-            String::from(
-                r#"{
-                  "data": {
-                    "1001": {"name":"Bottes","description":"<stats><attention>+25</attention> vitesse de déplacement</stats>","into":["3020","3111"],"maps":{"11":true,"12":true},"gold":{"base":300,"total":300,"sell":210,"purchasable":true},"stats":{"FlatMovementSpeedMod":25},"tags":["Boots"]},
-                    "3020": {"name":"Chaussures de sorcier","description":"<stats><attention>+12</attention> pénétration magique<br><attention>+45</attention> vitesse de déplacement</stats>","from":["1001"],"maps":{"11":true,"12":true},"gold":{"base":800,"total":1100,"sell":770,"purchasable":true},"stats":{"FlatMovementSpeedMod":45},"tags":["Boots","MagicPenetration"]},
-                    "3111": {"name":"Sandales de Mercure","description":"<stats><attention>+20</attention> résistance magique<br><attention>+30%</attention> ténacité</stats>","from":["1001"],"maps":{"11":true,"12":true},"gold":{"base":550,"total":1250,"sell":875,"purchasable":true},"stats":{"FlatSpellBlockMod":20},"tags":["Boots","SpellBlock","Tenacity"]},
-                    "1036": {"name":"Épée longue","description":"<stats><attention>+10</attention> dégâts d'attaque</stats>","into":["3155"],"maps":{"11":true,"12":true},"gold":{"base":350,"total":350,"sell":245,"purchasable":true},"stats":{"FlatPhysicalDamageMod":10},"tags":["Damage"]},
-                    "1033": {"name":"Cape de néant","description":"<stats><attention>+20</attention> résistance magique</stats>","into":["3155"],"maps":{"11":true,"12":true},"gold":{"base":400,"total":400,"sell":280,"purchasable":true},"stats":{"FlatSpellBlockMod":20},"tags":["SpellBlock"]},
-                    "3155": {"name":"Hexterminateur","description":"<stats><attention>+25</attention> dégâts d'attaque<br><attention>+25</attention> résistance magique</stats>","from":["1036","1033","1036"],"into":["3156"],"maps":{"11":true,"12":true},"gold":{"base":200,"total":1300,"sell":910,"purchasable":true},"stats":{"FlatPhysicalDamageMod":25,"FlatSpellBlockMod":25},"tags":["Damage","SpellBlock"]},
-                    "3133": {"name":"Marteau de Caulfield","description":"<stats><attention>+20</attention> dégâts d'attaque<br><attention>+10</attention> accélération de compétence</stats>","from":["1036","1036"],"into":["3156"],"maps":{"11":true,"12":true},"gold":{"base":350,"total":1050,"sell":735,"purchasable":true},"stats":{"FlatPhysicalDamageMod":20},"tags":["Damage","AbilityHaste"]},
-                    "3156": {"name":"Gueule de Malmortius","description":"<stats><attention>+60</attention> dégâts d'attaque<br><attention>+15</attention> accélération de compétence<br><attention>+40</attention> résistance magique</stats>","from":["3155","3133"],"maps":{"11":true,"12":true},"gold":{"base":750,"total":3100,"sell":2170,"purchasable":true},"stats":{"FlatPhysicalDamageMod":60,"FlatSpellBlockMod":40},"tags":["Damage","SpellBlock"]},
-                    "3053": {"name":"Gage de Sterak","description":"<stats><attention>+400</attention> PV<br><attention>+20%</attention> ténacité</stats>","from":["1036"],"maps":{"11":true,"12":true},"gold":{"base":800,"total":3200,"sell":2240,"purchasable":true},"stats":{"FlatHPPoolMod":400},"tags":["Health","Damage","Tenacity"]},
-                    "2051": {"name":"Corne du gardien","description":"<stats><attention>+150</attention> PV</stats>","maps":{"11":false,"12":true},"gold":{"base":950,"total":950,"sell":665,"purchasable":true},"stats":{"FlatHPPoolMod":150},"tags":["Health","Lane"]}
-                  }
-                }"#,
-            ),
-        );
-        let _ = routes.insert(
-            String::from(
-                "https://ddragon.leagueoflegends.com/cdn/16.23.1/data/fr_FR/championFull.json",
-            ),
-            String::from(
-                r#"{
-                  "data": {
-                    "Ahri": {"id":"Ahri","key":"103","name":"Ahri","tags":["Mage","Assassin"],"info":{"attack":3,"magic":8},"stats":{"hp":590,"armor":21}},
-                    "Kayle": {"id":"Kayle","key":"10","name":"Kayle","tags":["Fighter","Support"],"info":{"attack":6,"magic":7}}
-                  }
-                }"#,
-            ),
-        );
-        let _ = routes.insert(
-            String::from("https://raw.communitydragon.org/latest/cdragon/arena/fr_fr.json"),
-            String::from(
-                r#"{"augments":[{"id":1,"apiName":"ADAPt","name":"Adaptation","desc":"Convertit votre AD en <attention>@Ratio@%</attention> AP.","tooltip":"","rarity":0,"dataValues":{"Ratio":[150.0,150.0]}}]}"#,
-            ),
-        );
-        let _ = routes.insert(
-            String::from(
-                "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json",
-            ),
-            String::from(
-                r#"[{"id":1205,"augmentNameId":"ARAM_ADAPt","nameTRA":"Adaptation","summaryDescription":"","rarity":"kSilver","augmentDisplayTags":["kGeneral"]},{"id":1328,"augmentNameId":"CriticalRhythm","nameTRA":"Rythme critique","summaryDescription":"","rarity":"kGold","augmentDisplayTags":[]}]"#,
-            ),
-        );
-        let _ = routes.insert(
-            String::from(
-                "https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/champions.json",
-            ),
-            String::from(
-                r#"{"Ahri":{"adaptiveType":"MAGIC_DAMAGE","stats":{"aramDamageDealt":{"flat":0.95},"aramDamageTaken":{"flat":1.05},"aramAbilityHaste":{"flat":10.0}}}}"#,
-            ),
-        );
-        routes
+        [
+            ("https://ddragon.leagueoflegends.com/api/versions.json", r#"["16.23.1","16.22.1"]"#),
+            ("https://ddragon.leagueoflegends.com/cdn/16.23.1/data/fr_FR/item.json", items),
+            ("https://ddragon.leagueoflegends.com/cdn/16.23.1/data/fr_FR/championFull.json", r#"{"data":{"Ahri":{"id":"Ahri","key":"103","name":"Ahri","tags":["Mage","Assassin"],"info":{"attack":3,"magic":8},"stats":{"hp":590,"armor":21}},"Kayle":{"id":"Kayle","key":"10","name":"Kayle","tags":["Fighter","Support"],"info":{"attack":6,"magic":7}}}}"#),
+            ("https://raw.communitydragon.org/latest/cdragon/arena/fr_fr.json", r#"{"augments":[{"id":1,"apiName":"ADAPt","name":"Adaptation","desc":"Convertit votre AD en <attention>@Ratio@%</attention> AP.","tooltip":"","rarity":0,"dataValues":{"Ratio":[150.0,150.0]}}]}"#),
+            (CHERRY_URL, r#"[{"id":1205,"augmentNameId":"ARAM_ADAPt","nameTRA":"Adaptation","summaryDescription":"","rarity":"kSilver","augmentDisplayTags":["kGeneral"]},{"id":1328,"augmentNameId":"CriticalRhythm","nameTRA":"Rythme critique","summaryDescription":"","rarity":"kGold","augmentDisplayTags":[]}]"#),
+            ("https://cdn.merakianalytics.com/riot/lol/resources/latest/en-US/champions.json", r#"{"Ahri":{"adaptiveType":"MAGIC_DAMAGE","stats":{"aramDamageDealt":{"flat":0.95},"aramDamageTaken":{"flat":1.05},"aramAbilityHaste":{"flat":10.0}}}}"#),
+        ]
+        .into_iter()
+        .map(|(k, v)| (String::from(k), String::from(v)))
+        .collect()
+    }
+
+    fn svc(dir: &Path, routes: BTreeMap<String, String>) -> Result<DataSyncService, CoreError> {
+        DataSyncService::new(dir.to_path_buf(), Arc::new(StubHttp::new(routes)))
     }
 
     #[tokio::test]
-    async fn sync_builds_db_and_enforces_exclusivity() -> Result<(), CoreError> {
+    async fn sync_builds_db_enforces_exclusivity_and_handles_variants() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let online = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(sample_routes())),
-        )?;
-
-        let (db, status) = online.sync(None).await?;
-        assert_eq!(status.patch, "16.23.1");
-        assert!(status.complete);
-        assert_eq!(status.source, SyncSource::RemoteSynced);
-        assert_eq!(db.items.len(), 10);
-
+        let online = svc(dir.path(), sample_routes())?;
+        let (db, st) = online.sync(None).await?;
+        assert_eq!(
+            (st.patch.as_str(), st.complete, st.source, db.items.len()),
+            ("16.23.1", true, SyncSource::RemoteSynced, 10)
+        );
         let maw = db.item(3156).ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(maw.tier, ItemTier::Legendary);
-        assert!((maw.stats.ability_haste - 15.0).abs() < 0.01);
-        assert!(maw.tags.contains(&FunctionalTag::AntiBurstAp));
-        assert!(maw.exclusivity.contains(&ExclusivityGroup::Lifeline));
-
+        assert!(
+            maw.tier == ItemTier::Legendary
+                && (maw.stats.ability_haste - 15.0).abs() < 0.01
+                && maw.tags.contains(&FunctionalTag::AntiBurstAp)
+                && maw.exclusivity.contains(&ExclusivityGroup::Lifeline)
+        );
         assert_eq!(
             db.can_purchase_item(3156, &[3155], GameMap::SummonersRift),
             Ok(())
@@ -457,136 +424,96 @@ mod tests {
             })
         );
         assert_eq!(
-            db.can_purchase_item(2051, &[], GameMap::SummonersRift),
-            Err(PurchaseRejection::WrongMap)
+            (
+                db.can_purchase_item(2051, &[], GameMap::SummonersRift),
+                db.can_purchase_item(2051, &[], GameMap::HowlingAbyss)
+            ),
+            (Err(PurchaseRejection::WrongMap), Ok(()))
         );
         assert_eq!(
-            db.can_purchase_item(2051, &[], GameMap::HowlingAbyss),
-            Ok(())
+            (
+                db.remaining_cost(3156, &[3155, 1036]),
+                db.remaining_cost(3156, &[3156])
+            ),
+            (Some(1450), Some(0))
         );
-        assert_eq!(db.remaining_cost(3156, &[3155, 1036]), Some(1450));
-        assert_eq!(db.remaining_cost(3156, &[3156]), Some(0));
-        Ok(())
-    }
-
-    #[test]
-    fn aram_item_variants_are_kept_but_arena_ones_are_not() -> Result<(), CoreError> {
-        let raw = r#"{"data":{
-            "126697":{"name":"Orgueil","description":"","maps":{"12":true},"gold":{"base":2950,"total":2950,"sell":2065,"purchasable":true},"stats":{},"tags":["Damage"]},
-            "226697":{"name":"Orgueil","description":"","maps":{"12":true},"gold":{"base":2950,"total":2950,"sell":2065,"purchasable":true},"stats":{},"tags":["Damage"]}
-        }}"#;
-        let items = super::parse_items(
-            raw,
-            None,
-            &crate::data::semantics::ItemSemantics::embedded()?,
-        )?;
-        assert!(items.contains_key(&126_697));
-        assert!(!items.contains_key(&226_697));
         Ok(())
     }
 
     #[tokio::test]
-    async fn mayhem_augments_include_unprefixed_ids_even_from_older_caches() -> Result<(), CoreError>
-    {
+    async fn mayhem_augments_and_aram_item_variants_resolve() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let service = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(sample_routes())),
-        )?;
-        let mayhem_ids = |db: &PatchDatabase| -> Vec<u32> {
-            db.augments
+        let (mut db, st) = svc(dir.path(), sample_routes())?.sync(None).await?;
+        let mayhem_ids = |d: &PatchDatabase| {
+            d.augments
                 .values()
-                .filter(|aug| aug.is_aram_mayhem)
-                .map(|aug| aug.id)
-                .collect()
+                .filter(|a| a.is_aram_mayhem)
+                .map(|a| a.id)
+                .collect::<Vec<_>>()
         };
-
-        let (mut db, status) = service.sync(None).await?;
-        assert_eq!(db.augments.len(), 3);
-        assert_eq!(mayhem_ids(&db), [1205, 1328]);
-
+        assert_eq!((db.augments.len(), mayhem_ids(&db)), (3, vec![1205, 1328]));
         for aug in db.augments.values_mut() {
             aug.is_aram_mayhem = aug.api_name.starts_with("ARAM_");
         }
-        let path = std::path::PathBuf::from(status.cache_path);
+        let path = std::path::PathBuf::from(st.cache_path);
         db.save_to_file(&path)?;
         assert_eq!(
             mayhem_ids(&PatchDatabase::load_from_file(&path)?),
             [1205, 1328]
         );
+
+        let raw = r#"{"data":{"126697":{"name":"Orgueil","description":"","maps":{"12":true},"gold":{"base":2950,"total":2950,"sell":2065,"purchasable":true},"stats":{},"tags":["Damage"]},"226697":{"name":"Orgueil","description":"","maps":{"12":true},"gold":{"base":2950,"total":2950,"sell":2065,"purchasable":true},"stats":{},"tags":["Damage"]}}}"#;
+        let parsed = super::parse_items(
+            raw,
+            None,
+            &crate::data::semantics::ItemSemantics::embedded()?,
+        )?;
+        assert!(parsed.contains_key(&126_697) && !parsed.contains_key(&226_697));
         Ok(())
     }
 
     #[tokio::test]
-    async fn sync_retries_incomplete_cache_and_skips_corrupt_latest() -> Result<(), CoreError> {
+    async fn sync_retries_incomplete_cache_skips_corrupt_and_validates_patch()
+    -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let mut partial_routes = sample_routes();
-        let _ = partial_routes
-            .remove("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json");
-        let partial_svc = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(partial_routes)),
-        )?;
+        let mut partial = sample_routes();
+        let _ = partial.remove(CHERRY_URL);
+        assert!(!svc(dir.path(), partial)?.sync(None).await?.1.complete);
 
-        let (_, partial_status) = partial_svc.sync(None).await?;
-        assert!(!partial_status.complete);
-
-        let full_svc = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(sample_routes())),
-        )?;
-        let (upgraded, upgraded_status) = full_svc.sync(None).await?;
-        assert_eq!(upgraded_status.source, SyncSource::RemoteSynced);
-        assert!(upgraded_status.complete);
+        let full = svc(dir.path(), sample_routes())?;
+        let (up, ust) = full.sync(None).await?;
         assert_eq!(
-            upgraded
-                .search_augments("adapt", Some(AugmentPool::Mayhem))
-                .len(),
-            1
+            (
+                ust.source,
+                ust.complete,
+                up.search_augments("adapt", Some(AugmentPool::Mayhem)).len()
+            ),
+            (SyncSource::RemoteSynced, true, 1)
         );
+        assert_eq!(full.sync(None).await?.1.source, SyncSource::PatchCacheHit);
 
-        let (_, hit_status) = full_svc.sync(None).await?;
-        assert_eq!(hit_status.source, SyncSource::PatchCacheHit);
-
-        let cache_path = full_svc.cache_path_for("16.23.1");
-        let mut legacy = PatchDatabase::load_from_file(&cache_path)?;
-        for champion in legacy.champions.values_mut() {
-            champion.base_stats = ChampionBaseStats::default();
+        let cp = full.cache_path_for("16.23.1");
+        let mut legacy = PatchDatabase::load_from_file(&cp)?;
+        for ch in legacy.champions.values_mut() {
+            ch.base_stats = ChampionBaseStats::default();
         }
-        legacy.save_to_file(&cache_path)?;
-        let (_, legacy_status) = full_svc.sync(None).await?;
-        assert_eq!(legacy_status.source, SyncSource::RemoteSynced);
+        legacy.save_to_file(&cp)?;
+        assert_eq!(full.sync(None).await?.1.source, SyncSource::RemoteSynced);
 
         fs::write(dir.path().join("item_db_99.9.1.json"), "{corrupt")?;
-        let offline = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(BTreeMap::new())),
-        )?;
-        let (offline_db, offline_status) = offline.sync(None).await?;
-        assert_eq!(offline_status.source, SyncSource::OfflineCacheFallback);
-        assert_eq!(offline_db.patch, "16.23.1");
-        Ok(())
-    }
+        let (odb, ost) = svc(dir.path(), BTreeMap::new())?.sync(None).await?;
+        assert_eq!(
+            (ost.source, odb.patch.as_str()),
+            (SyncSource::OfflineCacheFallback, "16.23.1")
+        );
 
-    #[tokio::test]
-    async fn sync_validates_preferred_patch_and_resolves_lcu_prefix() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let svc = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(sample_routes())),
-        )?;
-
-        assert!(matches!(
-            svc.sync(Some("../bad?x=1")).await,
-            Err(CoreError::InvalidPayload { .. })
-        ));
-        assert!(matches!(
-            svc.sync(Some("")).await,
-            Err(CoreError::InvalidPayload { .. })
-        ));
-
-        let (_, resolved) = svc.sync(Some("16.23.714.2312")).await?;
-        assert_eq!(resolved.patch, "16.23.1");
+        for bad in ["../bad?x=1", ""] {
+            assert!(matches!(
+                full.sync(Some(bad)).await,
+                Err(CoreError::InvalidPayload { .. })
+            ));
+        }
+        assert_eq!(full.sync(Some("16.23.714.2312")).await?.1.patch, "16.23.1");
         Ok(())
     }
 
@@ -594,51 +521,40 @@ mod tests {
     async fn sync_refreshes_expired_cache_prunes_old_files_and_checks_cycle()
     -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let old_db = dir.path().join("item_db_16.20.1.json");
-        let prev_db = dir.path().join("item_db_16.22.1.json");
-        let old_meta = dir.path().join("meta_16.22.1_103_mid_emerald_plus.json");
-        let cur_meta = dir.path().join("meta_16.23.1_103_mid_emerald_plus.json");
-        for path in [&old_db, &prev_db, &old_meta, &cur_meta] {
-            fs::write(path, "{}")?;
+        let (old_db, prev_db, old_m, cur_m) = (
+            dir.path().join("item_db_16.20.1.json"),
+            dir.path().join("item_db_16.22.1.json"),
+            dir.path().join("meta_16.22.1_103_mid_emerald_plus.json"),
+            dir.path().join("meta_16.23.1_103_mid_emerald_plus.json"),
+        );
+        for p in [&old_db, &prev_db, &old_m, &cur_m] {
+            fs::write(p, "{}")?;
         }
+        let online = svc(dir.path(), sample_routes())?.with_cache_ttl(std::time::Duration::ZERO);
+        assert_eq!(online.sync(None).await?.1.source, SyncSource::RemoteSynced);
+        assert!(!old_db.exists() && prev_db.exists() && !old_m.exists() && cur_m.exists());
+        assert_eq!(online.sync(None).await?.1.source, SyncSource::RemoteSynced);
 
-        let online = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(sample_routes())),
-        )?
-        .with_cache_ttl(std::time::Duration::ZERO);
-
-        let (_, first) = online.sync(None).await?;
-        assert_eq!(first.source, SyncSource::RemoteSynced);
-        assert!(!old_db.exists());
-        assert!(prev_db.exists());
-        assert!(!old_meta.exists());
-        assert!(cur_meta.exists());
-
-        let (_, refreshed) = online.sync(None).await?;
-        assert_eq!(refreshed.source, SyncSource::RemoteSynced);
-
-        let mut degraded_routes = sample_routes();
-        let _ = degraded_routes.remove(
-            "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/cherry-augments.json",
-        );
-        let degraded = DataSyncService::new(
-            dir.path().to_path_buf(),
-            Arc::new(StubHttp::new(degraded_routes)),
-        )?
-        .with_cache_ttl(std::time::Duration::ZERO);
-        let (kept_db, kept_status) = degraded.sync(None).await?;
-        assert_eq!(kept_status.source, SyncSource::OfflineCacheFallback);
-        assert!(kept_status.complete && kept_db.complete);
+        let mut deg = sample_routes();
+        let _ = deg.remove(CHERRY_URL);
+        let (kdb, kst) = svc(dir.path(), deg)?
+            .with_cache_ttl(std::time::Duration::ZERO)
+            .sync(None)
+            .await?;
         assert_eq!(
-            kept_db
-                .search_augments("adapt", Some(AugmentPool::Mayhem))
-                .len(),
-            1
+            (
+                kst.source,
+                kst.complete,
+                kdb.complete,
+                kdb.search_augments("adapt", Some(AugmentPool::Mayhem))
+                    .len()
+            ),
+            (SyncSource::OfflineCacheFallback, true, true, 1)
         );
-
-        assert!(super::patches_same_cycle("16.23.714.2312", "16.23.1"));
-        assert!(!super::patches_same_cycle("16.24.100.1", "16.23.1"));
+        assert!(
+            super::patches_same_cycle("16.23.714.2312", "16.23.1")
+                && !super::patches_same_cycle("16.24.100.1", "16.23.1")
+        );
         Ok(())
     }
 }
