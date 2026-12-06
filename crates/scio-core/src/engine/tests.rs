@@ -63,10 +63,10 @@ const ITEM_FIXTURES: &[ItemSpec] = &[
         id: 3078,
         name: "Force de la trinité",
         tier: ItemTier::Legendary,
-        gold: (333, 3333),
+        gold: (133, 3333),
         maps: (true, true),
-        from: &[],
-        stats: &[("ad", 45.0), ("ah", 20.0), ("hp", 300.0)],
+        from: &[3057, 3044, 3051],
+        stats: &[("ad", 36.0), ("ah", 15.0), ("hp", 333.0)],
     },
     ItemSpec {
         id: 3004,
@@ -292,6 +292,33 @@ const ITEM_FIXTURES: &[ItemSpec] = &[
         maps: (true, true),
         from: &[1036, 1036],
         stats: &[("ad", 20.0), ("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 1042,
+        name: "Dague",
+        tier: ItemTier::Basic,
+        gold: (250, 250),
+        maps: (true, true),
+        from: &[],
+        stats: &[("as", 0.10)],
+    },
+    ItemSpec {
+        id: 3057,
+        name: "Brillance",
+        tier: ItemTier::Epic,
+        gold: (650, 900),
+        maps: (true, true),
+        from: &[2022],
+        stats: &[("ah", 10.0)],
+    },
+    ItemSpec {
+        id: 3051,
+        name: "Hache d'Âtrinsèque",
+        tier: ItemTier::Epic,
+        gold: (250, 1200),
+        maps: (true, true),
+        from: &[1036, 1042, 1036],
+        stats: &[("ad", 20.0), ("as", 0.20)],
     },
     ItemSpec {
         id: 3044,
@@ -989,6 +1016,13 @@ const CHAMP_FIXTURES: &[ChampSpec] = &[
         archetypes: &[ChampionArchetype::Support, ChampionArchetype::Tank],
         damage: (0.35, 0.63, 0.02),
         scaling: (0.64, 0.72, 0.64),
+    },
+    ChampSpec {
+        id: 42,
+        key: "Corki",
+        archetypes: &[ChampionArchetype::Marksman, ChampionArchetype::Mage],
+        damage: (0.76, 0.22, 0.02),
+        scaling: (0.55, 0.78, 0.85),
     },
     ChampSpec {
         id: 777,
@@ -4984,6 +5018,210 @@ fn explicit_page_alternative_commit_triggers_in_progress() -> Result<(), CoreErr
             .map(|r| r.item_id),
         Some(3153)
     );
+    Ok(())
+}
+
+fn corki_trinity_meta() -> MetaBuildData {
+    let mut meta = build_meta(
+        42,
+        LaneRole::AramMayhem,
+        vec![3078, 3004, 6676],
+        &[
+            (ItemSlot::Boots, vec![stat(3111, 0.50, 0.35)]),
+            (
+                ItemSlot::Slot1,
+                vec![stat(3078, 0.505, 0.46), stat(6676, 0.495, 0.25)],
+            ),
+            (
+                ItemSlot::Slot2,
+                vec![stat(3004, 0.510, 0.44), stat(6676, 0.500, 0.20)],
+            ),
+            (
+                ItemSlot::Slot3,
+                vec![stat(6676, 0.505, 0.22), stat(3031, 0.520, 0.22)],
+            ),
+            (
+                ItemSlot::Slot4,
+                vec![
+                    stat(3031, 0.505, 0.15),
+                    stat(3036, 0.500, 0.15),
+                    stat(3156, 0.530, 0.015),
+                ],
+            ),
+            (
+                ItemSlot::Slot5,
+                vec![stat(3036, 0.505, 0.12), stat(3156, 0.545, 0.012)],
+            ),
+        ],
+    );
+    meta.core_paths = vec![
+        core_path(&[3078, 3004, 6676], 4000, 2040),
+        core_path(&[3078, 3031, 3036], 1000, 505),
+    ];
+    meta
+}
+
+#[test]
+fn slot2_tear_build_buys_tear_and_sheen_before_phage() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = corki_trinity_meta();
+    let players = vec![
+        player(("Corki", "CHAOS", ""), 3, (0, 0, 0, 0), &[], true),
+        player(("Syndra", "ORDER", ""), 3, (0, 0, 0, 0), &[], false),
+    ];
+    let game = make_in_game("Corki", 30, 1400, 6, players);
+    let tear_page = evaluate_match_for_target(
+        &game,
+        GameMode::AramMayhem,
+        &db,
+        &meta,
+        BuildSelection {
+            page_id: Some("3078-3004-6676"),
+            ..BuildSelection::default()
+        },
+    );
+    assert!(tear_page.itemization.sitting_components.iter().any(|s| {
+        s.kind == SittingComponentKind::EarlyMana
+            && s.item_id == 3070
+            && s.upgrades_into == Some(3004)
+    }));
+    let order = tear_page
+        .component_order
+        .as_ref()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(order.steps.first().map(|s| s.item_id), Some(3057));
+    let basket = tear_page
+        .back_basket
+        .as_ref()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(basket_ids(basket), vec![3070, 3057]);
+
+    let no_tear_page = evaluate_match_for_target(
+        &game,
+        GameMode::AramMayhem,
+        &db,
+        &meta,
+        BuildSelection {
+            page_id: Some("3078-3031-3036"),
+            ..BuildSelection::default()
+        },
+    );
+    assert_eq!(
+        no_tear_page.active_page_id.as_deref(),
+        Some("3078-3031-3036")
+    );
+    assert!(
+        no_tear_page
+            .itemization
+            .sitting_components
+            .iter()
+            .all(|s| s.item_id != 3070)
+    );
+    let no_tear_basket = no_tear_page
+        .back_basket
+        .as_ref()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(basket_ids(no_tear_basket), vec![3057, 1036]);
+    Ok(())
+}
+
+fn eval_corki_vs_ap(
+    db: &PatchDatabase,
+    meta: &MetaBuildData,
+    items: &[u32],
+    gold: u32,
+    free_slots: u8,
+) -> MatchDecision {
+    let players = vec![
+        player(("Corki", "CHAOS", ""), 16, (16, 4, 10, 40), items, true),
+        player(
+            ("Syndra", "ORDER", ""),
+            16,
+            (13, 4, 8, 120),
+            &[6655, 4645, 3020, 3089],
+            false,
+        ),
+        player(
+            ("Soraka", "ORDER", ""),
+            15,
+            (1, 5, 22, 20),
+            &[6617, 3083],
+            false,
+        ),
+    ];
+    evaluate_match_for_target(
+        &make_in_game("Corki", 867, gold, free_slots, players),
+        GameMode::AramMayhem,
+        db,
+        meta,
+        BuildSelection::default(),
+    )
+}
+
+#[test]
+fn late_defensive_sitting_skips_slot4_full_build_and_full_inventory() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let meta = corki_trinity_meta();
+    let has_hex = |dec: &MatchDecision| {
+        dec.itemization
+            .sitting_components
+            .iter()
+            .any(|s| s.item_id == 3155)
+    };
+
+    let slot4 = eval_corki_vs_ap(&db, &meta, &[3078, 3111, 3042, 6676, 1037], 2400, 1);
+    assert!(!has_hex(&slot4));
+    let slot4_basket = slot4
+        .back_basket
+        .as_ref()
+        .ok_or(CoreError::OfflineCacheUnavailable)?;
+    assert_eq!(basket_ids(slot4_basket), vec![1038]);
+
+    let full_inv = eval_corki_vs_ap(&db, &meta, &[3078, 3111, 1037, 1038, 1018, 2022], 1500, 0);
+    assert!(!has_hex(&full_inv));
+
+    let mergeable = eval_corki_vs_ap(&db, &meta, &[3078, 3111, 1036, 1033, 1037, 1018], 1500, 0);
+    assert!(has_hex(&mergeable));
+
+    let full_build = eval_corki_vs_ap(&db, &meta, &[3078, 3111, 3042, 6676, 3031, 3036], 1700, 0);
+    assert_eq!(full_build.itemization.sitting_components.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn external_sitting_component_never_steals_last_free_slot_from_target() -> Result<(), CoreError> {
+    let db = fixture_db()?;
+    let sitting = SittingComponentRecommendation {
+        kind: SittingComponentKind::Hexdrinker,
+        item_id: 3155,
+        name: String::from("Hexterminateur"),
+        remaining_cost: 1300,
+        priority: 0.80,
+        short_reason: String::from("Tampon anti-burst AP"),
+        upgrades_into: Some(3156),
+    };
+    let comp_ctx = ComponentContext {
+        owned_ids: &[3078, 3111, 3042, 6676, 1037],
+        champion: db.champion_by_name("Corki"),
+        threat: &EnemyThreatProfile::default(),
+        lane_diff: 0,
+        game_time_sec: 867,
+    };
+    let basket = |free_item_slots: u8| {
+        solve_back_basket(
+            &BackBasketContext {
+                target_item_id: 3031,
+                sitting_components: std::slice::from_ref(&sitting),
+                current_gold: 2400,
+                free_item_slots,
+                map: GameMap::HowlingAbyss,
+                component_ctx: comp_ctx,
+            },
+            &db,
+        )
+    };
+    assert_eq!(basket_ids(&basket(1)), vec![1038]);
+    assert_eq!(basket_ids(&basket(2)), vec![3155, 1018]);
     Ok(())
 }
 

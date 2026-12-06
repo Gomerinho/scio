@@ -10,6 +10,7 @@ use crate::data::types::{
 use crate::engine::allies::AllyProfile;
 use crate::engine::build_pages::ActivePage;
 use crate::engine::combat::{CombatGain, CombatModel, combat_summary};
+use crate::engine::components::recipe_purchase_delta;
 use crate::engine::evidence::{
     ItemEvidence, StatAxes, augment_axes, augment_synergy, champion_axes, champion_item_pool,
     crit_share, durability_share, kit_fit, offense_fit, owned_axes, stacked_source, stat_axes,
@@ -125,6 +126,8 @@ const PIVOT_BONUS: f32 = 0.25;
 const CONVERSION_PENALTY: f32 = 0.5;
 const HINT_ONLY_PRIORITY: f32 = 0.60;
 pub(super) const SOLID_POPULARITY: f32 = 0.30;
+const MIN_SITTING_PICK_RATE: f32 = 0.05;
+const MAX_DEFENSIVE_SITTING_LEGENDARIES: usize = 2;
 const NEXT_PAGE_ITEM_BONUS: f32 = 0.15;
 const LATE_EXPLICIT_PAGE_BONUS: f32 = 0.06;
 const LATE_INFERRED_PAGE_BONUS: f32 = 0.05;
@@ -471,13 +474,17 @@ pub fn recommend_items(ctx: &ItemizationContext<'_>, db: &PatchDatabase) -> Item
 
     let level = local_player.map_or(1, |p| p.level);
     let first_id = recommended_items.first().map(|r| r.item_id);
-    let sitting_components = detect_sitting_components(
-        ctx,
-        db,
-        &owned_ids,
-        (identity, level, completed_legendaries),
-        (first_id, pool.as_ref(), &evidence),
-    );
+    let sitting_components = if build_complete {
+        Vec::new()
+    } else {
+        detect_sitting_components(
+            ctx,
+            db,
+            &owned_ids,
+            (identity, level, completed_legendaries),
+            (first_id, pool.as_ref(), &evidence),
+        )
+    };
 
     ItemizationAdvice {
         target_slot,
@@ -656,10 +663,15 @@ fn soften_fringe_sittings(
     evidence: &BTreeMap<u32, ItemEvidence>,
 ) {
     for sitting in sittings {
+        let min_pick = if sitting.kind == SittingComponentKind::AntiHeal {
+            0.0
+        } else {
+            MIN_SITTING_PICK_RATE
+        };
         let solid = sitting
             .upgrades_into
             .and_then(|id| evidence.get(&id))
-            .is_some_and(|e| e.popularity >= SOLID_POPULARITY);
+            .is_some_and(|e| e.popularity >= SOLID_POPULARITY && e.pick_rate >= min_pick);
         if !solid {
             sitting.priority = sitting.priority.min(HINT_ONLY_PRIORITY);
         }
@@ -1712,8 +1724,18 @@ fn detect_sitting_components(
     let (top_target, pool, evidence) = targets;
     let mut out: Vec<SittingComponentRecommendation> = [
         maybe_anti_heal_sitting(ctx, db, owned_ids, (identity, pool)),
-        maybe_hexdrinker_sitting(ctx, db, owned_ids, identity),
-        maybe_seekers_sitting(ctx, db, owned_ids, identity),
+        maybe_hexdrinker_sitting(
+            ctx,
+            db,
+            owned_ids,
+            (identity, completed_legendaries, top_target),
+        ),
+        maybe_seekers_sitting(
+            ctx,
+            db,
+            owned_ids,
+            (identity, completed_legendaries, top_target),
+        ),
         maybe_qss_sitting(ctx, db, owned_ids, identity, level),
     ]
     .into_iter()
@@ -1745,18 +1767,21 @@ fn fits_champion_pool(pool: Option<&BTreeSet<u32>>, item_id: u32, upgrade: Optio
 }
 
 fn build_sitting(
+    ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
-    map: GameMap,
     spec: (SittingComponentKind, u32, f32, Option<u32>),
     short_reason: String,
 ) -> Option<SittingComponentRecommendation> {
     let (kind, item_id, priority, upgrades_into) = spec;
-    if owned_ids.contains(&item_id) || db.can_purchase_item(item_id, owned_ids, map).is_err() {
+    if owned_ids.contains(&item_id) || db.can_purchase_item(item_id, owned_ids, ctx.map).is_err() {
         return None;
     }
     let entry = db.item(item_id)?;
-    let remaining_cost = db.remaining_cost(item_id, owned_ids)?;
+    let (remaining_cost, slot_delta, _) = recipe_purchase_delta(db, item_id, owned_ids)?;
+    if i16::from(ctx.in_game.free_item_slots) < i16::from(slot_delta) {
+        return None;
+    }
     Some(SittingComponentRecommendation {
         kind,
         item_id,
@@ -1814,9 +1839,9 @@ fn maybe_anti_heal_sitting(
         (needed, "Anti-heal 800g")
     };
     build_sitting(
+        ctx,
         db,
         owned_ids,
-        ctx.map,
         (
             SittingComponentKind::AntiHeal,
             comp_id,
@@ -1831,12 +1856,14 @@ fn maybe_hexdrinker_sitting(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
-    identity: ChampionIdentity,
+    state: (ChampionIdentity, usize, Option<u32>),
 ) -> Option<SittingComponentRecommendation> {
+    let (identity, completed_legendaries, top_target) = state;
     if !matches!(
         identity.affinity,
         DamageAffinity::Physical | DamageAffinity::Hybrid
-    ) {
+    ) || (completed_legendaries > MAX_DEFENSIVE_SITTING_LEGENDARIES && top_target != Some(3156))
+    {
         return None;
     }
     let ap_pressure = ctx.threat.burst_ap >= 0.48
@@ -1851,9 +1878,9 @@ fn maybe_hexdrinker_sitting(
         .max(ctx.threat.magic_share)
         .mul_add(0.35, 0.58);
     build_sitting(
+        ctx,
         db,
         owned_ids,
-        ctx.map,
         (SittingComponentKind::Hexdrinker, 3155, priority, Some(3156)),
         String::from("Tampon anti-burst AP"),
     )
@@ -1863,21 +1890,23 @@ fn maybe_seekers_sitting(
     ctx: &ItemizationContext<'_>,
     db: &PatchDatabase,
     owned_ids: &[u32],
-    identity: ChampionIdentity,
+    state: (ChampionIdentity, usize, Option<u32>),
 ) -> Option<SittingComponentRecommendation> {
+    let (identity, completed_legendaries, top_target) = state;
     if !matches!(
         identity.affinity,
         DamageAffinity::Magic | DamageAffinity::Hybrid
-    ) || ctx.threat.burst_ad < 0.48
+    ) || (completed_legendaries > MAX_DEFENSIVE_SITTING_LEGENDARIES && top_target != Some(3157))
+        || ctx.threat.burst_ad < 0.48
         || owned_ids.contains(&3157)
     {
         return None;
     }
     let priority = ctx.threat.burst_ad.mul_add(0.32, 0.60);
     build_sitting(
+        ctx,
         db,
         owned_ids,
-        ctx.map,
         (
             SittingComponentKind::SeekersArmguard,
             2420,
@@ -1908,9 +1937,9 @@ fn maybe_qss_sitting(
     };
     let upgrade = (identity.affinity == DamageAffinity::Physical).then_some(3139);
     build_sitting(
+        ctx,
         db,
         owned_ids,
-        ctx.map,
         (
             SittingComponentKind::QuicksilverSash,
             3140,
@@ -1919,6 +1948,24 @@ fn maybe_qss_sitting(
         ),
         String::from("Purge suppression / CC"),
     )
+}
+
+fn planned_slot2(ctx: &ItemizationContext<'_>, anchor: u32) -> Option<u32> {
+    let anchor = stacked_source(anchor);
+    if let Some(active) = ctx.page {
+        return active
+            .page
+            .items
+            .first()
+            .filter(|slot| slot.item.id == anchor)
+            .and_then(|_| active.page.items.get(1))
+            .map(|slot| slot.item.id);
+    }
+    ctx.meta
+        .core_items
+        .first()
+        .filter(|&&first| stacked_source(first) == anchor)
+        .and_then(|_| ctx.meta.core_items.get(1).copied())
 }
 
 fn maybe_early_mana_sitting(
@@ -1933,19 +1980,25 @@ fn maybe_early_mana_sitting(
     let anchor = top_target.or_else(|| ctx.meta.core_items.first().copied())?;
     if db.is_recipe_component(anchor, 3802) {
         return build_sitting(
+            ctx,
             db,
             owned_ids,
-            ctx.map,
             (SittingComponentKind::EarlyMana, 3802, 0.72, Some(anchor)),
             String::from("Spike mana early"),
         );
     }
-    if db.is_recipe_component(anchor, 3070) {
+    let tear_upgrade = [Some(anchor), planned_slot2(ctx, anchor)]
+        .into_iter()
+        .flatten()
+        .find(|&id| {
+            db.is_recipe_component(id, 3070) && db.can_purchase_item(id, owned_ids, ctx.map).is_ok()
+        });
+    if let Some(upgrade) = tear_upgrade {
         return build_sitting(
+            ctx,
             db,
             owned_ids,
-            ctx.map,
-            (SittingComponentKind::EarlyMana, 3070, 0.70, Some(anchor)),
+            (SittingComponentKind::EarlyMana, 3070, 0.70, Some(upgrade)),
             String::from("Stack Larme tôt"),
         );
     }

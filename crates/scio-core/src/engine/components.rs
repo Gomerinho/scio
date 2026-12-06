@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::data::types::{
-    ChampionArchetype, ChampionProfile, FunctionalTag, GameMap, ItemEntry, ItemTier, PatchDatabase,
+    ChampionArchetype, ChampionProfile, ExclusivityGroup, FunctionalTag, GameMap, ItemEntry,
+    ItemTier, NormalizedStats, PatchDatabase,
 };
 use crate::engine::items::SittingComponentRecommendation;
 use crate::engine::threat::EnemyThreatProfile;
@@ -222,8 +223,12 @@ pub fn solve_back_basket(ctx: &BackBasketContext<'_>, db: &PatchDatabase) -> Bac
     for sitting in ctx.sitting_components {
         let is_external = !db.is_recipe_component(ctx.target_item_id, sitting.item_id)
             && sitting.item_id != ctx.target_item_id;
+        let keeps_target_slot = target_completed
+            || recipe_purchase_delta(db, sitting.item_id, &owned_pool)
+                .is_some_and(|(_, delta, _)| free_slots - i16::from(delta) >= 1);
         if is_external
             && sitting.priority >= 0.65
+            && keeps_target_slot
             && try_buy_exact_item(
                 db,
                 (sitting.item_id, PurchaseKind::SittingComponent, ctx.map),
@@ -647,7 +652,7 @@ fn apply_leftover_fillers(
     }
 }
 
-fn recipe_purchase_delta(
+pub(super) fn recipe_purchase_delta(
     db: &PatchDatabase,
     item_id: u32,
     owned_ids: &[u32],
@@ -753,19 +758,39 @@ fn score_component(entry: &ItemEntry, ctx: &ComponentContext<'_>) -> (f32, Strin
     (score, reason)
 }
 
+fn marksman_stat_fit(s: &NormalizedStats, early: bool) -> f32 {
+    if s.ad >= 35.0 {
+        0.92
+    } else if s.ad >= 15.0 {
+        0.82
+    } else if s.crit_chance > 0.0 && s.ad < 1.0 && early {
+        0.22
+    } else if s.attack_speed > 0.0 {
+        0.65
+    } else {
+        0.45
+    }
+}
+
 fn compute_stat_fit(
     entry: &ItemEntry,
     champion: Option<&ChampionProfile>,
     game_time_sec: u32,
 ) -> f32 {
+    if entry.exclusivity.contains(&ExclusivityGroup::Spellblade) {
+        return 0.94;
+    }
+    let early = game_time_sec < 1080;
+    if entry.tags.contains(&FunctionalTag::ManaSustain) && early {
+        return 0.96;
+    }
     let s = &entry.stats;
     let archetypes = champion.map_or(&[][..], |c| c.archetypes.as_slice());
-    let early = game_time_sec < 1080;
 
+    if archetypes.first() == Some(&ChampionArchetype::Marksman) {
+        return marksman_stat_fit(s, early);
+    }
     if archetypes.contains(&ChampionArchetype::Mage) {
-        if entry.tags.contains(&FunctionalTag::ManaSustain) && early {
-            return 0.96;
-        }
         if s.ap > 0.0 && (s.ability_haste > 0.0 || s.magic_pen_flat > 0.0) {
             return 0.86;
         }
@@ -775,19 +800,7 @@ fn compute_stat_fit(
         return 0.45;
     }
     if archetypes.contains(&ChampionArchetype::Marksman) {
-        if s.ad >= 35.0 {
-            return 0.92;
-        }
-        if s.ad >= 15.0 {
-            return 0.82;
-        }
-        if s.crit_chance > 0.0 && s.ad < 1.0 && early {
-            return 0.22;
-        }
-        if s.attack_speed > 0.0 {
-            return 0.65;
-        }
-        return 0.45;
+        return marksman_stat_fit(s, early);
     }
     if archetypes.first() == Some(&ChampionArchetype::Tank) {
         if (s.hp > 0.0 && (s.armor > 0.0 || s.mr > 0.0)) || s.ability_haste > 0.0 {
@@ -856,6 +869,9 @@ fn compute_context_urgency(
             return (bonus, String::from("Survie en lane difficile"));
         }
         return (0.15, String::from("Stats offensives"));
+    }
+    if entry.exclusivity.contains(&ExclusivityGroup::Spellblade) {
+        return (0.86, String::from("Spike Lame enchantée"));
     }
     if s.ad > 0.0 || s.ap > 0.0 || s.lethality > 0.0 {
         return (0.48, String::from("Spike dégâts"));
