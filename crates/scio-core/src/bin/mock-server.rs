@@ -764,151 +764,75 @@ mod tests {
 
     use super::{DevRuntime, ReplaySession, parse_args, route, route_at};
 
+    const ROUTE_CASES: &str = "\
+POST|/mock/scenario|{\"scenario\":\"champSelectRanked\"}|
+POST|/champ-select/bundle|{\"opponentOverride\":\"Zed\",\"roleOverride\":\"top\"}|\"opponentName\":\"Zed\"^\"resolvedRole\":\"top\"^\"roleOverridden\":true
+POST|/mock/import-item-set|{\"variantLabel\":\"Alternative #2\"}|\"itemSetImported\":true
+POST|/build-choice|{\"championId\":103,\"pageId\":\"1-2-3\",\"targetItemId\":null}|
+GET|/build-choice||\"pageId\":\"1-2-3\"
+POST|/mock/scenario|{\"scenario\":\"inGameRift\"}|\"phase\":\"inGame\"
+POST|/decision|{\"targetItemId\":null}|\"backBasket\"^\"enemySummoners\"
+POST|/ai/match|{\"targetItemId\":null,\"force\":true}|\"advice\"^\"budget\"
+POST|/augments/search|{\"query\":\"claquettes\"}|Danseur de claquettes";
+
     #[test]
-    fn http_routes_drive_mock_scenarios_and_decisions() -> std::io::Result<()> {
+    fn http_routes_drive_scenarios_overrides_choices_and_decisions() -> std::io::Result<()> {
         let mut rt = DevRuntime::with_replay(None)?;
-        let (cs_status, _) = route(
-            &mut rt,
-            "POST",
-            "/mock/scenario",
-            r#"{"scenario":"champSelectRanked"}"#,
-        );
-        assert_eq!(cs_status, 200);
-        let (bundle_status, bundle_body) = route(
-            &mut rt,
-            "POST",
-            "/champ-select/bundle",
-            r#"{"opponentOverride":"Zed"}"#,
-        );
-        assert_eq!(bundle_status, 200);
-        assert!(bundle_body.contains(r#""opponentName":"Zed""#));
-
-        let (status, body) = route(
-            &mut rt,
-            "POST",
-            "/mock/scenario",
-            r#"{"scenario":"inGameRift"}"#,
-        );
-        assert_eq!(status, 200);
-        assert!(body.contains(r#""phase":"inGame""#));
-
-        let (dec_status, dec_body) =
-            route(&mut rt, "POST", "/decision", r#"{"targetItemId":null}"#);
-        assert_eq!(dec_status, 200);
-        assert!(dec_body.contains(r#""backBasket""#));
-        assert!(dec_body.contains(r#""enemySummoners""#));
-        let (ai_status, ai_body) = route(
-            &mut rt,
-            "POST",
-            "/ai/match",
-            r#"{"targetItemId":null,"force":true}"#,
-        );
-        assert_eq!(ai_status, 200);
-        assert!(ai_body.contains(r#""advice""#));
-        assert!(ai_body.contains(r#""budget""#));
-
-        let (aug_status, aug_body) = route(
-            &mut rt,
-            "POST",
-            "/augments/search",
-            r#"{"query":"claquettes"}"#,
-        );
-        assert_eq!(aug_status, 200);
-        assert!(aug_body.contains("Danseur de claquettes"));
-
-        let (missing_status, _) = route(&mut rt, "GET", "/unknown", "");
-        assert_eq!(missing_status, 404);
+        for line in ROUTE_CASES.lines() {
+            let mut p = line.split('|');
+            let (m, path, body, want) = (
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+            );
+            let (st, resp) = route(&mut rt, m, path, body);
+            assert_eq!(st, 200, "{m} {path}");
+            for needle in want.split('^').filter(|s| !s.is_empty()) {
+                assert!(resp.contains(needle), "{m} {path}: missing {needle}");
+            }
+        }
+        assert_eq!(route(&mut rt, "GET", "/unknown", "").0, 404);
         Ok(())
     }
 
     #[test]
-    fn http_routes_store_the_build_choice() -> std::io::Result<()> {
-        let mut rt = DevRuntime::with_replay(None)?;
-        let (set_status, _) = route(
-            &mut rt,
-            "POST",
-            "/build-choice",
-            r#"{"championId":103,"pageId":"1-2-3","targetItemId":null}"#,
+    fn cli_args_and_replay_mode_serve_timed_endpoints() -> std::io::Result<()> {
+        let args = parse_args(
+            ["--replay", "game.jsonl.gz", "--speed", "4"]
+                .into_iter()
+                .map(String::from),
+        )?;
+        assert!(
+            args.replay_path == Some(PathBuf::from("game.jsonl.gz"))
+                && (args.speed - 4.0).abs() < f64::EPSILON
         );
-        assert_eq!(set_status, 200);
-        let (_, stored) = route(&mut rt, "GET", "/build-choice", "");
-        assert!(stored.contains(r#""pageId":"1-2-3""#));
-        Ok(())
-    }
-
-    #[test]
-    fn http_routes_support_role_override_and_item_set_import() -> std::io::Result<()> {
-        let mut rt = DevRuntime::with_replay(None)?;
-        let (cs_status, _) = route(
-            &mut rt,
-            "POST",
-            "/mock/scenario",
-            r#"{"scenario":"champSelectRanked"}"#,
-        );
-        assert_eq!(cs_status, 200);
-        let (bundle_status, bundle_body) = route(
-            &mut rt,
-            "POST",
-            "/champ-select/bundle",
-            r#"{"opponentOverride":"Zed","roleOverride":"top"}"#,
-        );
-        assert_eq!(bundle_status, 200);
-        assert!(bundle_body.contains(r#""resolvedRole":"top""#));
-        assert!(bundle_body.contains(r#""roleOverridden":true"#));
-
-        let (set_status, set_body) = route(
-            &mut rt,
-            "POST",
-            "/mock/import-item-set",
-            r#"{"variantLabel":"Alternative #2"}"#,
-        );
-        assert_eq!(set_status, 200);
-        assert!(set_body.contains(r#""itemSetImported":true"#));
-        Ok(())
-    }
-
-    #[test]
-    fn cli_args_parse_replay_and_validate_speed() -> std::io::Result<()> {
-        let args = parse_args([
-            String::from("--replay"),
-            String::from("game.jsonl.gz"),
-            String::from("--speed"),
-            String::from("4"),
-        ])?;
-        assert_eq!(args.replay_path, Some(PathBuf::from("game.jsonl.gz")));
-        assert!((args.speed - 4.0).abs() < f64::EPSILON);
         assert!(parse_args([String::from("--speed"), String::from("0")]).is_err());
-        Ok(())
-    }
 
-    #[test]
-    fn replay_mode_serves_timed_endpoints_and_snapshots() -> std::io::Result<()> {
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/replays/sample-rift.jsonl.gz");
-        let tape =
-            ReplayTape::load(&fixture).map_err(|err| std::io::Error::other(err.to_string()))?;
-        let lock_dir = tempfile::tempdir()?;
+        let tape = ReplayTape::load(&fixture).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let dir = tempfile::tempdir()?;
         let mut rt = DevRuntime::with_replay(Some(ReplaySession::new(
             tape,
             1.0,
-            lock_dir.path().join("lockfile"),
+            dir.path().join("lockfile"),
         )?))?;
-
-        let phase = route_at(
-            &mut rt,
-            "GET",
-            "/lol-gameflow/v1/gameflow-phase",
-            "",
-            Some(150),
+        assert_eq!(
+            route_at(
+                &mut rt,
+                "GET",
+                "/lol-gameflow/v1/gameflow-phase",
+                "",
+                Some(150)
+            ),
+            (200, String::from(r#""ChampSelect""#))
         );
-        assert_eq!((phase.0, phase.1.as_str()), (200, r#""ChampSelect""#));
         assert_eq!(
             route_at(&mut rt, "GET", "/liveclientdata/allgamedata", "", Some(150)).0,
             404
         );
-        let cs_snap = route_at(&mut rt, "GET", "/snapshot", "", Some(150));
-        assert!(cs_snap.0 == 200 && cs_snap.1.contains(r#""phase":"champSelect""#));
-
+        let cs = route_at(&mut rt, "GET", "/snapshot", "", Some(150));
         let live = route_at(
             &mut rt,
             "GET",
@@ -916,16 +840,15 @@ mod tests {
             "",
             Some(6000),
         );
-        assert!(live.0 == 200 && live.1.contains("780.0"));
-
         let ig = route_at(&mut rt, "GET", "/snapshot", "", Some(6000));
+        let dec = route_at(&mut rt, "POST", "/decision", "{}", Some(6000));
+        assert!(cs.0 == 200 && cs.1.contains(r#""phase":"champSelect""#));
+        assert!(live.0 == 200 && live.1.contains("780.0"));
         assert!(
             ig.0 == 200
                 && ig.1.contains(r#""phase":"inGame""#)
                 && ig.1.contains(r#""activeChampion":"Ahri""#)
         );
-
-        let dec = route_at(&mut rt, "POST", "/decision", "{}", Some(6000));
         assert!(dec.0 == 200 && dec.1.contains(r#""backBasket""#));
         Ok(())
     }

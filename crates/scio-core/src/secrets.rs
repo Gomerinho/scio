@@ -427,38 +427,46 @@ mod tests {
     }
 
     #[test]
-    fn secret_store_masks_persists_restricts_mode_and_clears_keys() -> Result<(), CoreError> {
+    fn secret_store_masks_persists_restricts_mode_clears_and_recovers() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("ai_secrets.json");
-
-        let empty = load_secret_status(&path)?;
-        assert!(!empty.gemini_configured);
-
+        assert!(!load_secret_status(&path)?.gemini_configured);
         let saved = set_api_key(&path, AiProvider::GeminiFlashLite, "AIzaSyTestSecret9876")?;
-        assert!(saved.gemini_configured);
-        assert_eq!(saved.gemini_hint, "AIz•••9876");
-        assert!(!saved.gemini_hint.contains("TestSecret"));
+        assert!(
+            saved.gemini_configured
+                && saved.gemini_hint == "AIz•••9876"
+                && !saved.gemini_hint.contains("TestSecret")
+        );
         assert_eq!(
             read_api_key(&path, AiProvider::GeminiFlashLite)?.as_deref(),
             Some("AIzaSyTestSecret9876")
         );
-
         #[cfg(windows)]
         {
-            let raw_disk = fs::read_to_string(&path)?;
-            assert!(!raw_disk.contains("AIzaSyTestSecret9876"));
-            assert!(raw_disk.contains(r#""encoding":"dpapi""#));
+            let raw = fs::read_to_string(&path)?;
+            assert!(!raw.contains("AIzaSyTestSecret9876") && raw.contains(r#""encoding":"dpapi""#));
         }
-
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let mode = fs::metadata(&path)?.permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600);
+            assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
         }
+        assert!(!clear_api_key(&path, AiProvider::GeminiFlashLite)?.gemini_configured);
+        assert!(read_api_key(&path, AiProvider::GeminiFlashLite)?.is_none());
 
-        let cleared = clear_api_key(&path, AiProvider::GeminiFlashLite)?;
-        assert!(!cleared.gemini_configured);
+        fs::write(
+            &path,
+            r#"{"version":1,"encoding":"dpapi","ciphertext":"deadbeef"}"#,
+        )?;
+        assert!(load_secret_status(&path).is_err());
+        let rec = set_api_key(&path, AiProvider::GeminiFlashLite, "AIzaRecoveredKey1234")?;
+        assert!(rec.gemini_configured && rec.gemini_hint == "AIz•••1234");
+        assert_eq!(
+            read_api_key(&path, AiProvider::GeminiFlashLite)?.as_deref(),
+            Some("AIzaRecoveredKey1234")
+        );
+        fs::write(&path, "{not-valid-json")?;
+        assert!(!clear_api_key(&path, AiProvider::GeminiFlashLite)?.gemini_configured);
         assert!(read_api_key(&path, AiProvider::GeminiFlashLite)?.is_none());
         Ok(())
     }
@@ -468,37 +476,37 @@ mod tests {
     -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("ai_secrets.json");
-
         fs::write(
             &path,
             r#"{"keys":{"geminiFlashLite":"AIzaLegacySecret4321"}}"#,
         )?;
-
-        let loaded = load_store_with(&path, &XorTestProtector)?;
         assert_eq!(
-            loaded.keys.get("geminiFlashLite").map(String::as_str),
+            load_store_with(&path, &XorTestProtector)?
+                .keys
+                .get("geminiFlashLite")
+                .map(String::as_str),
+            Some("AIzaLegacySecret4321")
+        );
+        let mig = fs::read_to_string(&path)?;
+        assert!(!mig.contains("AIzaLegacySecret4321") && mig.contains(r#""encoding":"test-xor""#));
+        assert_eq!(
+            load_store_with(&path, &XorTestProtector)?
+                .keys
+                .get("geminiFlashLite")
+                .map(String::as_str),
             Some("AIzaLegacySecret4321")
         );
 
-        let migrated_raw = fs::read_to_string(&path)?;
-        assert!(!migrated_raw.contains("AIzaLegacySecret4321"));
-        assert!(migrated_raw.contains(r#""encoding":"test-xor""#));
-
-        let reloaded = load_store_with(&path, &XorTestProtector)?;
-        assert_eq!(
-            reloaded.keys.get("geminiFlashLite").map(String::as_str),
-            Some("AIzaLegacySecret4321")
-        );
-
-        let mut next = StoredSecrets {
+        let next = StoredSecrets {
             keys: BTreeMap::from([(String::from("jev"), String::from("jev_live_token_99"))]),
         };
         save_store_with(&path, &next, &XorTestProtector)?;
-        let raw_after_save = fs::read_to_string(&path)?;
-        assert!(!raw_after_save.contains("jev_live_token_99"));
-        next = load_store_with(&path, &XorTestProtector)?;
+        assert!(!fs::read_to_string(&path)?.contains("jev_live_token_99"));
         assert_eq!(
-            next.keys.get("jev").map(String::as_str),
+            load_store_with(&path, &XorTestProtector)?
+                .keys
+                .get("jev")
+                .map(String::as_str),
             Some("jev_live_token_99")
         );
 
@@ -510,38 +518,11 @@ mod tests {
             load_store_with(&path, &XorTestProtector),
             Err(CoreError::InvalidPayload { .. })
         ));
-
         fs::write(&path, r#"{"version":1,"encoding":"test-xor"}"#)?;
         assert!(matches!(
             load_store_with(&path, &XorTestProtector),
             Err(CoreError::Json(_))
         ));
-        Ok(())
-    }
-
-    #[test]
-    fn set_and_clear_recover_from_undecryptable_secret_file() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("ai_secrets.json");
-
-        fs::write(
-            &path,
-            r#"{"version":1,"encoding":"dpapi","ciphertext":"deadbeef"}"#,
-        )?;
-        assert!(load_secret_status(&path).is_err());
-
-        let saved = set_api_key(&path, AiProvider::GeminiFlashLite, "AIzaRecoveredKey1234")?;
-        assert!(saved.gemini_configured);
-        assert_eq!(saved.gemini_hint, "AIz•••1234");
-        assert_eq!(
-            read_api_key(&path, AiProvider::GeminiFlashLite)?.as_deref(),
-            Some("AIzaRecoveredKey1234")
-        );
-
-        fs::write(&path, "{not-valid-json")?;
-        let cleared = clear_api_key(&path, AiProvider::GeminiFlashLite)?;
-        assert!(!cleared.gemini_configured);
-        assert!(read_api_key(&path, AiProvider::GeminiFlashLite)?.is_none());
         Ok(())
     }
 
@@ -554,14 +535,10 @@ mod tests {
             &path,
             r#"{"keys":{"openAiCompatible":"gsk_legacy_plain_7788"}}"#,
         )?;
-
-        let status = load_secret_status(&path)?;
-        assert!(status.open_ai_configured);
-        assert_eq!(status.open_ai_hint, "gsk•••7788");
-
+        let st = load_secret_status(&path)?;
+        assert!(st.open_ai_configured && st.open_ai_hint == "gsk•••7788");
         let disk = fs::read_to_string(&path)?;
-        assert!(!disk.contains("gsk_legacy_plain_7788"));
-        assert!(disk.contains(r#""encoding":"dpapi""#));
+        assert!(!disk.contains("gsk_legacy_plain_7788") && disk.contains(r#""encoding":"dpapi""#));
         assert_eq!(
             read_api_key(&path, AiProvider::OpenAiCompatible)?.as_deref(),
             Some("gsk_legacy_plain_7788")

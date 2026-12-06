@@ -506,35 +506,34 @@ mod tests {
     use crate::error::CoreError;
     use crate::meta::types::{LaneRole, MetaBuildData, MetaQuery, MetaSource, WinRateStat};
 
-    fn sample_build(champion_id: u32, role: LaneRole, elo: EloBracket) -> MetaBuildData {
-        let mut data = MetaBuildData::empty_for(&MetaQuery {
-            patch: String::from("16.23.1"),
-            champion_id,
-            champion_key: String::from("Ahri"),
-            role,
-            elo,
-            opponent_id: None,
-        });
-        data.source = MetaSource::Composite;
-        data.core_items = vec![3118, 4645, 3157];
-        data
-    }
-
     fn sample_snapshot(generated_at: u64) -> MetaSnapshot {
-        let mut entries = BTreeMap::new();
-        let _ = entries.insert(
-            snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus),
-            sample_build(103, LaneRole::Mid, EloBracket::EmeraldPlus),
-        );
-        let _ = entries.insert(
-            snapshot_key(103, LaneRole::AramMayhem, EloBracket::EmeraldPlus),
-            sample_build(103, LaneRole::AramMayhem, EloBracket::AllRanks),
-        );
+        let mk = |role: LaneRole, elo: EloBracket| {
+            let mut d = MetaBuildData::empty_for(&MetaQuery {
+                patch: String::from("16.23.1"),
+                champion_id: 103,
+                champion_key: String::from("Ahri"),
+                role,
+                elo,
+                opponent_id: None,
+            });
+            d.source = MetaSource::Composite;
+            d.core_items = vec![3118, 4645, 3157];
+            d
+        };
         MetaSnapshot {
             schema_version: SNAPSHOT_SCHEMA_VERSION,
             patch: String::from("16.23.1"),
             generated_at,
-            entries,
+            entries: BTreeMap::from([
+                (
+                    snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus),
+                    mk(LaneRole::Mid, EloBracket::EmeraldPlus),
+                ),
+                (
+                    snapshot_key(103, LaneRole::AramMayhem, EloBracket::EmeraldPlus),
+                    mk(LaneRole::AramMayhem, EloBracket::AllRanks),
+                ),
+            ]),
             matchups: BTreeMap::new(),
             aram_win_rates: BTreeMap::from([(
                 103,
@@ -547,13 +546,14 @@ mod tests {
     }
 
     #[test]
-    fn gzip_roundtrip_and_aram_key_normalization_work() -> Result<(), CoreError> {
-        let snap = sample_snapshot(1_800_000_000);
+    fn snapshot_roundtrip_and_usability_checks_work() -> Result<(), CoreError> {
+        let now = 1_800_000_000;
+        let mut snap = sample_snapshot(now - 60);
         let gz = encode_gzip(&snap)?;
-        assert_eq!(&gz[..2], &[0x1f, 0x8b]);
-        let decoded = decode_snapshot(&gz)?;
-        assert_eq!(decoded, snap);
-
+        assert_eq!(
+            (&gz[..2], decode_snapshot(&gz)?),
+            (&[0x1f, 0x8b][..], snap.clone())
+        );
         assert_eq!(
             snapshot_key(103, LaneRole::Aram, EloBracket::EmeraldPlus),
             snapshot_key(103, LaneRole::Aram, EloBracket::Gold)
@@ -562,38 +562,31 @@ mod tests {
             snapshot_key(103, LaneRole::Mid, EloBracket::EmeraldPlus),
             snapshot_key(103, LaneRole::Mid, EloBracket::Gold)
         );
-        Ok(())
-    }
-
-    #[test]
-    fn usability_rejects_wrong_schema_wrong_patch_and_expired_snapshot() {
-        let now = 1_800_000_000;
-        let mut snap = sample_snapshot(now - 60);
-        assert!(snap.check_usability("16.23.1", now).is_ok());
-        assert!(snap.check_usability("16.23.714.2312", now).is_ok());
-
+        assert!(
+            snap.check_usability("16.23.1", now).is_ok()
+                && snap.check_usability("16.23.714.2312", now).is_ok()
+        );
         assert!(matches!(
             snap.check_usability("16.24.1", now),
             Err(SnapshotRejection::PatchMismatch { .. })
         ));
-
         snap.generated_at = now - SNAPSHOT_MAX_AGE.as_secs() - 1;
         assert!(matches!(
             snap.check_usability("16.23.1", now),
             Err(SnapshotRejection::Expired { .. })
         ));
-
         snap.generated_at = now - 10;
         snap.schema_version = SNAPSHOT_SCHEMA_VERSION.saturating_add(1);
         assert!(matches!(
             snap.check_usability("16.23.1", now),
             Err(SnapshotRejection::SchemaMismatch { .. })
         ));
+        Ok(())
     }
 
     #[test]
-    fn validation_rejects_broken_rift_or_aram_provider_or_empty_win_rates() {
-        let snap = sample_snapshot(1_800_000_000);
+    fn snapshot_validation_rejects_broken_provider_or_empty_win_rates() {
+        let mut snap = sample_snapshot(1_800_000_000);
         let good = SnapshotCoverage {
             rift_champions: 8,
             aram_champions: 8,
@@ -604,7 +597,6 @@ mod tests {
             mayhem_champions: 4,
         };
         assert!(validate_snapshot(&snap, good, 10, true).is_ok());
-
         for broken in [
             SnapshotCoverage {
                 opgg_rift_champions: 0,
@@ -633,13 +625,11 @@ mod tests {
                     ..good
                 },
                 10,
-                false,
+                false
             )
             .is_ok()
         );
-
-        let mut no_aram_wr = snap;
-        no_aram_wr.aram_win_rates.clear();
-        assert!(validate_snapshot(&no_aram_wr, good, 10, true).is_err());
+        snap.aram_win_rates.clear();
+        assert!(validate_snapshot(&snap, good, 10, true).is_err());
     }
 }

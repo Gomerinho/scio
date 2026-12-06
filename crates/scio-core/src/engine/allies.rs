@@ -166,147 +166,87 @@ fn pick_carry(allies: &[Ally<'_>], db: &PatchDatabase) -> Option<AllyCarry> {
 mod tests {
     use super::*;
     use crate::data::builtin::builtin_fallback_db;
-    use crate::state::{ItemSnapshot, MatchEventsSummary};
+    use crate::state::ItemSnapshot;
 
-    fn player(champion: &str, role: &str, kda: (u16, u16), items: &[u32]) -> PlayerSnapshot {
+    fn pl(ch: &str, role: &str, kda: (u16, u16), items: &[u32], local: bool) -> PlayerSnapshot {
         PlayerSnapshot {
-            champion: String::from(champion),
+            champion: String::from(ch),
             team: String::from("ORDER"),
             role: String::from(role),
             level: 12,
             kills: kda.0,
             deaths: kda.1,
-            assists: 0,
-            creep_score: 0,
-            summoners: [String::new(), String::new()],
             items: items
                 .iter()
                 .map(|&id| ItemSnapshot {
                     id,
-                    name: String::new(),
-                    total_gold: 0,
+                    ..ItemSnapshot::default()
                 })
                 .collect(),
-            equipped_gold: 0,
-            is_local_player: false,
-            keystone_rune: None,
-            secondary_rune_tree: None,
-            is_dead: false,
-            respawn_timer_sec: 0,
+            is_local_player: local,
+            ..PlayerSnapshot::default()
         }
     }
 
-    fn state(players: Vec<PlayerSnapshot>) -> InGameState {
-        InGameState {
-            rune_perk_ids: Vec::new(),
+    fn prof(players: Vec<PlayerSnapshot>) -> AllyProfile {
+        let ig = InGameState {
             game_time_sec: 1200,
             active_champion: String::from("Ahri"),
-            current_gold: 0,
-            free_item_slots: 0,
-            at_fountain: false,
-            in_combat: false,
-            is_dead: false,
-            team_gold_diff: 0,
             players,
-            objectives: Vec::new(),
-            events_summary: MatchEventsSummary::default(),
-            aram_modifiers: None,
-            mayhem: None,
-            champion_stats: None,
-            skill_ranks: None,
-            active_timers: Vec::new(),
-            spike_alerts: Vec::new(),
-            timeline: Vec::new(),
-        }
-    }
-
-    fn local(items: &[u32]) -> PlayerSnapshot {
-        PlayerSnapshot {
-            is_local_player: true,
-            ..player("Ahri", "MIDDLE", (2, 2), items)
-        }
-    }
-
-    fn profile(players: Vec<PlayerSnapshot>) -> AllyProfile {
-        compute_ally_profile(
-            &state(players),
-            &builtin_fallback_db(),
-            GameMap::SummonersRift,
-        )
+            ..InGameState::default()
+        };
+        compute_ally_profile(&ig, &builtin_fallback_db(), GameMap::SummonersRift)
     }
 
     #[test]
-    fn anti_heal_needs_two_owners_or_one_support() {
-        let one = profile(vec![local(&[]), player("Zed", "JUNGLE", (2, 2), &[3123])]);
-        assert!(!one.anti_heal_covered);
+    fn ally_profile_tracks_anti_heal_carry_and_damage_skew() {
+        let me = |items: &[u32]| pl("Ahri", "MIDDLE", (2, 2), items, true);
+        let ally = |ch, role, kda, items| pl(ch, role, kda, items, false);
+        assert!(!prof(vec![me(&[]), ally("Zed", "JUNGLE", (2, 2), &[3123])]).anti_heal_covered);
+        assert!(
+            prof(vec![
+                me(&[]),
+                ally("Zed", "JUNGLE", (2, 2), &[3123]),
+                ally("Jinx", "BOTTOM", (2, 2), &[3123])
+            ])
+            .anti_heal_covered
+        );
+        assert!(prof(vec![me(&[]), ally("Soraka", "UTILITY", (0, 2), &[3123])]).anti_heal_covered);
+        assert!(!prof(vec![me(&[3123]), ally("Zed", "JUNGLE", (2, 2), &[3123])]).anti_heal_covered);
+        assert!(!prof(vec![me(&[]), ally("Soraka", "UTILITY", (0, 2), &[3075])]).anti_heal_covered);
+        assert!(
+            prof(vec![
+                me(&[]),
+                ally("Zed", "JUNGLE", (2, 2), &[3075]),
+                ally("Jinx", "BOTTOM", (2, 2), &[3076])
+            ])
+            .anti_heal_covered
+        );
 
-        let two = profile(vec![
-            local(&[]),
-            player("Zed", "JUNGLE", (2, 2), &[3123]),
-            player("Jinx", "BOTTOM", (2, 2), &[3123]),
+        let fed = prof(vec![
+            me(&[3031; 3]),
+            ally("Soraka", "UTILITY", (12, 0), &[3031; 3]),
+            ally("Jinx", "BOTTOM", (11, 1), &[3031; 3]),
+            ally("Zed", "JUNGLE", (0, 6), &[]),
         ]);
-        assert!(two.anti_heal_covered);
+        assert!(
+            fed.carry
+                .as_ref()
+                .is_some_and(|c| c.champion == "Jinx" && c.is_auto_attacker)
+        );
+        assert!(
+            prof(vec![me(&[3031; 3]), ally("Zed", "JUNGLE", (0, 8), &[])])
+                .carry
+                .is_none()
+        );
 
-        let support = profile(vec![
-            local(&[]),
-            player("Soraka", "UTILITY", (0, 2), &[3123]),
+        let ad = prof(vec![
+            me(&[3031]),
+            ally("Jinx", "BOTTOM", (3, 1), &[3031]),
+            ally("Zed", "JUNGLE", (3, 1), &[3031]),
+            ally("Yasuo", "MIDDLE", (3, 1), &[3031]),
+            ally("Aatrox", "TOP", (3, 1), &[3031]),
         ]);
-        assert!(support.anti_heal_covered);
-    }
-
-    #[test]
-    fn anti_heal_ignores_local_player_and_lone_thornmail() {
-        let own = profile(vec![
-            local(&[3123]),
-            player("Zed", "JUNGLE", (2, 2), &[3123]),
-        ]);
-        assert!(!own.anti_heal_covered);
-
-        let thorn = profile(vec![
-            local(&[]),
-            player("Soraka", "UTILITY", (0, 2), &[3075]),
-        ]);
-        assert!(!thorn.anti_heal_covered);
-
-        let two_thorns = profile(vec![
-            local(&[]),
-            player("Zed", "JUNGLE", (2, 2), &[3075]),
-            player("Jinx", "BOTTOM", (2, 2), &[3076]),
-        ]);
-        assert!(two_thorns.anti_heal_covered);
-    }
-
-    #[test]
-    fn carry_is_fed_non_local_non_support_ally() {
-        let result = profile(vec![
-            local(&[3031, 3031, 3031]),
-            player("Soraka", "UTILITY", (12, 0), &[3031, 3031, 3031]),
-            player("Jinx", "BOTTOM", (11, 1), &[3031, 3031, 3031]),
-            player("Zed", "JUNGLE", (0, 6), &[]),
-        ]);
-        let carry = result.carry;
-        assert_eq!(carry.as_ref().map(|c| c.champion.as_str()), Some("Jinx"));
-        assert!(carry.is_some_and(|c| c.is_auto_attacker));
-    }
-
-    #[test]
-    fn no_carry_when_nobody_is_fed() {
-        let result = profile(vec![
-            local(&[3031, 3031, 3031]),
-            player("Zed", "JUNGLE", (0, 8), &[]),
-        ]);
-        assert!(result.carry.is_none());
-    }
-
-    #[test]
-    fn detects_mostly_physical_team() {
-        let result = profile(vec![
-            local(&[3031]),
-            player("Jinx", "BOTTOM", (3, 1), &[3031]),
-            player("Zed", "JUNGLE", (3, 1), &[3031]),
-            player("Yasuo", "MIDDLE", (3, 1), &[3031]),
-            player("Aatrox", "TOP", (3, 1), &[3031]),
-        ]);
-        assert!(result.damage.physical >= 0.85, "{:?}", result.damage);
+        assert!(ad.damage.physical >= 0.85, "{:?}", ad.damage);
     }
 }
