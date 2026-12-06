@@ -1,12 +1,11 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { activePage, localOwnedIds, pageSegment, pageSlots } from "../shared/BuildPageBoard";
-import { formatGold } from "../shared/format";
+import { activePage, formatGold, formatPercent, localOwnedIds, pageSlots } from "../shared/format";
 import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { PageSlot } from "../shared/meta-types";
-import type { InGameState, MatchDecision, PlannedItem, ResolvedItemRef } from "../shared/types";
+import type { BuildPage, InGameState, MatchDecision, PlannedItem, ResolvedItemRef } from "../shared/types";
 
 interface Swap {
   readonly base: PlannedItem;
@@ -169,7 +168,11 @@ export function BuildList(props: {
       <Show when={props.decision.buildPages.length > 1}>
         <SegmentedControl
           ariaLabel="Page de build"
-          segments={props.decision.buildPages.map(pageSegment)}
+          segments={props.decision.buildPages.map((page: BuildPage) => ({
+            id: page.id,
+            label: page.games > 0 ? `${page.name} · ${formatPercent(page.winRate)}` : page.name,
+            hint: page.games > 0 ? `${formatPercent(page.winRate)} WR · ${formatPercent(page.pickRate)} joué` : "Preset local",
+          }))}
           value={activePage(props.decision.buildPages, props.decision.activePageId)?.id ?? ""}
           onChange={props.onSelectPage}
         />

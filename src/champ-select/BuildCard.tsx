@@ -1,7 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { activePage } from "../shared/BuildPageBoard";
-import { formatGamesCount, formatWinRate, isLowSample } from "../shared/format";
+import { activePage, formatGamesCount, formatWinRate, isLowSample } from "../shared/format";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import type { BuildPage, ChampSelectBundle, FlashKey, PageAlternative, ResolvedItemRef, SkillKey } from "../shared/types";

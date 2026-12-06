@@ -9,7 +9,7 @@ import type {
   EnemyThreatSummary, InGameState, MatchDecision, PlayerGoldBreakdown,
 } from "../shared/types";
 
-import { HoverPanel } from "./HoverPanel";
+import { HoverPanel } from "./OverlayLayoutChrome";
 
 interface GoldThreatWidgetProps {
   readonly game: InGameState;

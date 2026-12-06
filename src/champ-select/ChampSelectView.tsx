@@ -1,22 +1,39 @@
 import { For, Match, Show, Switch, type JSX } from "solid-js";
 
 import { AugmentRankingPanel } from "../overlay/AugmentRanking";
+import { t } from "../shared/i18n";
 import { roleKey } from "../shared/icons";
-import type {
-  ChampSelectBundle,
-  ChampSelectState,
-  DraftCoach,
-  FlashKey,
-  GameMode,
-  PoolRoleKey,
-  StatGroup,
-} from "../shared/types";
+import type { ChampSelectBundle, ChampSelectState, DraftCoach, FlashKey, GameMode, PoolRoleKey, StatGroup } from "../shared/types";
 import { BenchDetails } from "./BenchPanel";
 import { BuildCard } from "./BuildCard";
 import { MatchupHero } from "./ChampSelectHero";
 import { DraftPanel } from "./DraftCoachPanel";
 import { RuneCard } from "./RuneCard";
-import { champSelectSegments, isAramMode, visibleTab, type ChampSelectTab } from "./tabs";
+
+export type ChampSelectTab = "build" | "draft" | "bench" | "augments";
+interface TabSegment { readonly id: ChampSelectTab; readonly label: string; readonly count?: number; readonly hint?: string }
+
+export function isAramMode(gameMode: GameMode | null): boolean {
+  return gameMode === "aram" || gameMode === "aramMayhem";
+}
+
+export function champSelectSegments(
+  gameMode: GameMode | null,
+  bundle: ChampSelectBundle,
+  coach: DraftCoach | null,
+): readonly TabSegment[] {
+  const build: TabSegment = { id: "build", label: t("Build & runes") };
+  if (!isAramMode(gameMode)) {
+    return [build, { id: "draft", label: t("Draft"), count: bundle.counters.length, hint: `${String(bundle.counters.length)} ${t("counters méta de ton vis-à-vis")}` }];
+  }
+  const bench: TabSegment = { id: "bench", label: t("Banc ARAM"), count: coach?.bench.length ?? 0 };
+  const augments = bundle.meta.augmentSynergies.length > 0 && gameMode === "aramMayhem";
+  return augments ? [build, bench, { id: "augments", label: t("Augments") }] : [build, bench];
+}
+
+export function visibleTab(segments: readonly TabSegment[], wanted: ChampSelectTab): ChampSelectTab {
+  return segments.some((segment) => segment.id === wanted) ? wanted : "build";
+}
 
 interface ChampSelectViewProps {
   readonly tab: ChampSelectTab;

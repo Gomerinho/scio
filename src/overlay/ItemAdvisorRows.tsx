@@ -3,8 +3,7 @@ import { For, Show, type JSX } from "solid-js";
 import { formatCooldown } from "../shared/format";
 import { ItemIcon } from "../shared/ItemIcon";
 import { objectiveIconUrl } from "../shared/icons";
-import type { BackWindow } from "../shared/decision-types";
-import type { BackBasket, ComponentOrderPlan, SellAdvice, SittingComponentRecommendation } from "../shared/types";
+import type { BackBasket, BackWindow, ComponentOrderPlan, SellAdvice, SittingComponentRecommendation } from "../shared/types";
 
 export function compactGold(amount: number): string {
   return amount.toLocaleString("fr-FR");

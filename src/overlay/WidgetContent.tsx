@@ -1,13 +1,16 @@
-import { Match, Show, Switch, type JSX } from "solid-js";
+import { createEffect, For, Match, Show, Switch, type JSX } from "solid-js";
 
-import type { FocusCue } from "../shared/decision-types";
-import { formatWidgetLabel } from "../shared/format";
-import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget } from "../shared/types";
+import { playObjectiveReminderTone, type AlertUrgency } from "../shared/audio";
+import { formatCooldown, formatWidgetLabel } from "../shared/format";
+import { objectiveIconUrl } from "../shared/icons";
+import type { ActiveTimerSnapshot, FocusCue, InGameState, MatchDecision, ObjectiveTimerSnapshot, OverlayConfig, OverlayInteractionMode, OverlayWidget } from "../shared/types";
 import { GoldThreatWidget } from "./GoldThreatWidget";
+import { HoverPanel } from "./OverlayLayoutChrome";
 import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import { MayhemWidget } from "./MayhemWidget";
-import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
 import { SummonersWidget } from "./SummonersWidget";
+
+const UPCOMING_WINDOW_SEC = 120;
 
 export interface OverlayViewProps {
   readonly state: InGameState | null;
@@ -24,25 +27,112 @@ export interface OverlayViewProps {
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }
 
-export function isWidgetVisible(
-  config: OverlayConfig,
-  game: InGameState | null,
-  widget: OverlayWidget,
-  editing: boolean,
-): boolean {
-  if (!config.enabledWidgets.includes(widget)) {
-    return false;
-  }
-  if (game === null) {
-    return true;
-  }
-  if (widget === "objectives") {
-    return editing || upcomingObjectives(game).length > 0 || game.activeTimers.length > 0;
-  }
-  if (widget === "mayhem") {
-    return game.aramModifiers !== null;
-  }
-  return true;
+const upcomingObjectives = (game: InGameState): readonly ObjectiveTimerSnapshot[] =>
+  game.objectives.filter((obj) => obj.secondsUntilSpawn <= UPCOMING_WINDOW_SEC);
+
+function reminderLevel(seconds: number): AlertUrgency | null {
+  if (seconds <= 0 || seconds > 60) { return null; }
+  if (seconds <= 10) { return "t10"; }
+  return seconds <= 30 ? "t30" : "t60";
+}
+
+function urgencyClass(seconds: number): string {
+  if (seconds === 0) { return "bg-success/20 text-success ring-success/60"; }
+  if (seconds <= 10) { return "bg-error/25 text-error ring-error/70"; }
+  if (seconds <= 30) { return "bg-warning/20 text-warning ring-warning/60"; }
+  return seconds <= 60 ? "bg-info/15 text-info ring-info/50" : "text-base-content/85 ring-transparent";
+}
+
+function ObjectiveChip(props: { readonly objective: ObjectiveTimerSnapshot }): JSX.Element {
+  const sec = (): number => props.objective.secondsUntilSpawn;
+  const live = (): string => (props.objective.status.includes("/") ? props.objective.status.split(" ")[0] ?? "LIVE" : "LIVE");
+  return (
+    <div class="flex items-center gap-1" title={`${props.objective.name} — ${props.objective.status}`}>
+      <img src={objectiveIconUrl(props.objective.name)} alt={props.objective.name} draggable={false} class="h-[22px] w-[22px]" />
+      <span class={`rounded-sm px-1 text-[11px] font-bold leading-[18px] tabular-nums ring-1 ${urgencyClass(sec())}`}>
+        {sec() === 0 ? live() : formatCooldown(sec())}
+      </span>
+    </div>
+  );
+}
+
+function ActiveTimerChip(props: { readonly timer: ActiveTimerSnapshot }): JSX.Element {
+  const tone = (): string => (props.timer.favorsAlly ? "bg-success/20 text-success ring-success/60" : "bg-error/20 text-error ring-error/60");
+  return (
+    <div class="flex items-center gap-1" title={`${props.timer.label} — ${props.timer.favorsAlly ? "avantage allié" : "avantage ennemi"}`}>
+      <Show when={props.timer.kind !== "inhibitor"} fallback={<span class="text-[10px] font-semibold text-base-content/85">{props.timer.label}</span>}>
+        <img src={objectiveIconUrl(props.timer.label)} alt={props.timer.label} draggable={false} class="h-[22px] w-[22px]" />
+      </Show>
+      <span class={`rounded-sm px-1 text-[11px] font-bold leading-[18px] tabular-nums ring-1 ${tone()}`}>
+        {formatCooldown(props.timer.secondsRemaining)}
+      </span>
+    </div>
+  );
+}
+
+function ObjectivesWidget(props: { readonly game: InGameState; readonly expanded: boolean; readonly soundAlerts: boolean }): JSX.Element {
+  const prevSeconds = new Map<string, number>();
+  let lastGameTime = 0;
+  let lastChampion = "";
+
+  createEffect(() => {
+    const { gameTimeSec, activeChampion } = props.game;
+    if (gameTimeSec < lastGameTime || activeChampion !== lastChampion) { prevSeconds.clear(); }
+    lastGameTime = gameTimeSec;
+    lastChampion = activeChampion;
+    for (const obj of props.game.objectives) {
+      const prev = prevSeconds.get(obj.name);
+      const curr = obj.secondsUntilSpawn;
+      prevSeconds.set(obj.name, curr);
+      if (!props.soundAlerts || prev === undefined || curr >= prev) { continue; }
+      const nextLevel = reminderLevel(curr);
+      if (nextLevel !== null && nextLevel !== reminderLevel(prev)) { playObjectiveReminderTone(nextLevel); }
+    }
+  });
+
+  return (
+    <section class="scio-surface relative ml-auto flex w-fit max-w-full items-center gap-2.5 rounded-box px-2 py-1">
+      <Show when={upcomingObjectives(props.game).length + props.game.activeTimers.length === 0}>
+        <span class="scio-label py-1">Objectifs</span>
+      </Show>
+      <For each={upcomingObjectives(props.game)}>{(obj) => <ObjectiveChip objective={obj} />}</For>
+      <For each={props.game.activeTimers}>{(timer) => <ActiveTimerChip timer={timer} />}</For>
+      <Show when={props.expanded && (props.game.objectives.length > 0 || props.game.activeTimers.length > 0)}>
+        <HoverPanel
+          class="pointer-events-none w-max"
+          renderBody={() => (
+            <>
+              <For each={props.game.objectives}>
+                {(obj) => (
+                  <p class="text-[11px] tabular-nums">
+                    <span class="font-semibold">{obj.name}</span>
+                    <span class="text-base-content/70"> — {obj.status}</span>
+                    <Show when={obj.secondsUntilSpawn > 0}><span class="font-semibold"> {formatCooldown(obj.secondsUntilSpawn)}</span></Show>
+                  </p>
+                )}
+              </For>
+              <For each={props.game.activeTimers}>
+                {(timer) => (
+                  <p class="text-[11px] tabular-nums">
+                    <span class="font-semibold">{timer.label}</span>
+                    <span class="text-base-content/70"> — {timer.kind === "inhibitor" ? "respawn" : "buff"}</span>
+                    <span class="font-semibold"> {formatCooldown(timer.secondsRemaining)}</span>
+                  </p>
+                )}
+              </For>
+            </>
+          )}
+        />
+      </Show>
+    </section>
+  );
+}
+
+export function isWidgetVisible(config: OverlayConfig, game: InGameState | null, widget: OverlayWidget, editing: boolean): boolean {
+  if (!config.enabledWidgets.includes(widget)) { return false; }
+  if (game === null) { return true; }
+  if (widget === "objectives") { return editing || upcomingObjectives(game).length > 0 || game.activeTimers.length > 0; }
+  return widget === "mayhem" ? game.aramModifiers !== null : true;
 }
 
 export function WidgetContent(props: {
@@ -58,11 +148,7 @@ export function WidgetContent(props: {
   return (
     <Show
       when={props.game}
-      fallback={
-        <section class="scio-surface rounded-box px-3 py-6 text-center">
-          <span class="scio-label">{formatWidgetLabel(props.widget)}</span>
-        </section>
-      }
+      fallback={<section class="scio-surface rounded-box px-3 py-6 text-center"><span class="scio-label">{formatWidgetLabel(props.widget)}</span></section>}
     >
       {(game) => (
         <Switch>

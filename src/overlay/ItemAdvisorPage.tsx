@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { activePage, pageSlots } from "../shared/BuildPageBoard";
+import { activePage, pageSlots } from "../shared/format";
 import { ItemIcon } from "../shared/ItemIcon";
 import type { BuildPage } from "../shared/types";
 

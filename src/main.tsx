@@ -1,32 +1,94 @@
 import "./styles/app.css";
 
+import { createEffect, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 
-import { App, isOverlayWindow } from "./App";
+import { overlayAiProps } from "./in-game/InGameTab";
+import { OverlayView } from "./overlay/OverlayView";
+import { isEditableTarget, matchesHotkey } from "./shared/hotkeys";
+import { setLanguage } from "./shared/i18n";
+import { createScioStore, type ScioStore } from "./shared/store";
+import { MainShell } from "./shell/MainShell";
 
-function blockBrowserDefaults(): void {
-  window.print = () => {};
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
-        event.preventDefault();
-      }
-    },
-    true,
-  );
-  if (isOverlayWindow()) {
-    window.addEventListener(
-      "contextmenu",
-      (event) => {
-        event.preventDefault();
-      },
-      true,
-    );
+interface GlobalKeyEvent {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+  readonly metaKey: boolean;
+  readonly target: EventTarget | null;
+  readonly preventDefault: () => void;
+}
+
+const isOverlayWindow = (): boolean => new URLSearchParams(window.location.search).get("window") === "overlay";
+
+function handleGlobalHotkey(store: ScioStore, event: GlobalKeyEvent): void {
+  if (event.key === "Escape" && store.overlayMode() !== "locked") {
+    event.preventDefault();
+    void store.setOverlayMode("locked");
+    return;
+  }
+  if ("__TAURI_INTERNALS__" in window || isEditableTarget(event.target)) { return; }
+  const { toggleOverlay, editLayout, interactiveUnlock } = store.config().hotkeys;
+  if (matchesHotkey(event, toggleOverlay)) {
+    event.preventDefault();
+    void store.toggleOverlay();
+  } else if (matchesHotkey(event, editLayout)) {
+    event.preventDefault();
+    void store.setOverlayMode(store.overlayMode() === "edit" ? "locked" : "edit");
+  } else if (matchesHotkey(event, interactiveUnlock)) {
+    event.preventDefault();
+    void store.setOverlayMode(store.overlayMode() === "interactive" ? "locked" : "interactive");
   }
 }
 
-blockBrowserDefaults();
+const keyListener = (store: ScioStore) => (event: GlobalKeyEvent): void => { handleGlobalHotkey(store, event); };
+
+function App(): JSX.Element {
+  const store = createScioStore();
+  const overlayOnly = isOverlayWindow();
+  onMount(() => {
+    const listener = keyListener(store);
+    window.addEventListener("keydown", listener);
+    onCleanup(() => { window.removeEventListener("keydown", listener); });
+  });
+  createEffect(() => {
+    const language = store.config().language;
+    setLanguage(language);
+    document.documentElement.lang = language;
+  });
+  if (overlayOnly) {
+    document.documentElement.classList.add("overlay-window");
+  }
+  return (
+    <Show when={overlayOnly} fallback={<MainShell store={store} />}>
+      <main class="min-h-screen p-2">
+        <OverlayView
+          state={store.snapshot().inGame}
+          decision={store.decision()}
+          ai={overlayAiProps(store)}
+          config={store.config().overlay}
+          mode={store.overlayMode()}
+          hoveredWidget={store.overlayStatus().hoveredWidget}
+          isStandaloneWindow
+          onSelectTargetItem={(id) => { store.selectTargetItem(id); }}
+          onSelectBuildPage={(pageId) => { store.selectBuildPage(store.championId(), pageId); }}
+          onRerollAugments={() => { void store.rerollAugments(); }}
+          onUpdateOverlayConfig={(overlay) => { void store.updateConfig({ ...store.config(), overlay }); }}
+          onSetMode={(mode) => { void store.setOverlayMode(mode); }}
+        />
+      </main>
+    </Show>
+  );
+}
+
+window.print = () => {};
+window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") { event.preventDefault(); }
+}, true);
+if (isOverlayWindow()) {
+  window.addEventListener("contextmenu", (event) => { event.preventDefault(); }, true);
+}
 const root = document.querySelector("#root");
 if (root !== null) {
   render(() => <App />, root);

@@ -2,51 +2,33 @@ import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Sette
 
 import { setIconManifest } from "./icons";
 import {
-  fetchAiMatchAdvice, fetchBuildChoice, fetchChampionNames, fetchChampSelectBundle, fetchConfig,
+  fetchAiMatchAdvice, fetchBuildChoice, fetchChampionNames, fetchChampSelectBundle, fetchConfig, fetchDraftCoach,
   fetchIconManifest, fetchMatchDecision, fetchOverlayStatus, fetchPatchStatus, fetchSecretStatus,
   fetchSnapshot, subscribeBuildChoice, subscribeConfig, subscribeOverlayStatus, subscribeState,
 } from "./ipc";
-import { attachDraftEffect } from "./draft-effect";
 import type {
   AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSyncStatus, DraftCoach,
   MatchAdviceEnvelope, MatchDecision, OverlayStatus, PoolRoleKey, SecretStatus,
 } from "./types";
 
 export interface StoreSignals {
-  readonly snapshot: Accessor<AppSnapshot>;
-  readonly setSnapshot: Setter<AppSnapshot>;
-  readonly config: Accessor<AppConfig>;
-  readonly setConfig: Setter<AppConfig>;
-  readonly overlayStatus: Accessor<OverlayStatus>;
-  readonly setOverlayStatus: Setter<OverlayStatus>;
-  readonly decision: Accessor<MatchDecision | null>;
-  readonly setDecision: Setter<MatchDecision | null>;
-  readonly aiMatchAdvice: Accessor<MatchAdviceEnvelope | null>;
-  readonly setAiMatchAdvice: Setter<MatchAdviceEnvelope | null>;
-  readonly aiLoading: Accessor<boolean>;
-  readonly setAiLoading: Setter<boolean>;
-  readonly buildChoice: Accessor<BuildChoice>;
-  readonly setBuildChoice: Setter<BuildChoice>;
-  readonly champSelectBundle: Accessor<ChampSelectBundle | null>;
-  readonly setChampSelectBundle: Setter<ChampSelectBundle | null>;
-  readonly opponentOverride: Accessor<string | null>;
-  readonly setOpponentOverride: Setter<string | null>;
-  readonly roleOverride: Accessor<PoolRoleKey | null>;
-  readonly setRoleOverride: Setter<PoolRoleKey | null>;
-  readonly draftCoach: Accessor<DraftCoach | null>;
-  readonly setDraftCoach: Setter<DraftCoach | null>;
-  readonly importingItemSet: Accessor<boolean>;
-  readonly setImportingItemSet: Setter<boolean>;
-  readonly championNames: Accessor<readonly string[]>;
-  readonly setChampionNames: Setter<readonly string[]>;
-  readonly secretStatus: Accessor<SecretStatus>;
-  readonly setSecretStatus: Setter<SecretStatus>;
-  readonly patchStatus: Accessor<DataSyncStatus | null>;
-  readonly setPatchStatus: Setter<DataSyncStatus | null>;
-  readonly syncingPatch: Accessor<boolean>;
-  readonly setSyncingPatch: Setter<boolean>;
-  readonly error: Accessor<string | null>;
-  readonly setError: Setter<string | null>;
+  readonly snapshot: Accessor<AppSnapshot>; readonly setSnapshot: Setter<AppSnapshot>;
+  readonly config: Accessor<AppConfig>; readonly setConfig: Setter<AppConfig>;
+  readonly overlayStatus: Accessor<OverlayStatus>; readonly setOverlayStatus: Setter<OverlayStatus>;
+  readonly decision: Accessor<MatchDecision | null>; readonly setDecision: Setter<MatchDecision | null>;
+  readonly aiMatchAdvice: Accessor<MatchAdviceEnvelope | null>; readonly setAiMatchAdvice: Setter<MatchAdviceEnvelope | null>;
+  readonly aiLoading: Accessor<boolean>; readonly setAiLoading: Setter<boolean>;
+  readonly buildChoice: Accessor<BuildChoice>; readonly setBuildChoice: Setter<BuildChoice>;
+  readonly champSelectBundle: Accessor<ChampSelectBundle | null>; readonly setChampSelectBundle: Setter<ChampSelectBundle | null>;
+  readonly opponentOverride: Accessor<string | null>; readonly setOpponentOverride: Setter<string | null>;
+  readonly roleOverride: Accessor<PoolRoleKey | null>; readonly setRoleOverride: Setter<PoolRoleKey | null>;
+  readonly draftCoach: Accessor<DraftCoach | null>; readonly setDraftCoach: Setter<DraftCoach | null>;
+  readonly importingItemSet: Accessor<boolean>; readonly setImportingItemSet: Setter<boolean>;
+  readonly championNames: Accessor<readonly string[]>; readonly setChampionNames: Setter<readonly string[]>;
+  readonly secretStatus: Accessor<SecretStatus>; readonly setSecretStatus: Setter<SecretStatus>;
+  readonly patchStatus: Accessor<DataSyncStatus | null>; readonly setPatchStatus: Setter<DataSyncStatus | null>;
+  readonly syncingPatch: Accessor<boolean>; readonly setSyncingPatch: Setter<boolean>;
+  readonly error: Accessor<string | null>; readonly setError: Setter<string | null>;
 }
 
 export interface DerivedEffectHandles {
@@ -59,15 +41,11 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function choiceKey(choice: BuildChoice): string {
-  return `${choice.pageId ?? ""}|${String(choice.targetItemId ?? "")}`;
-}
+const choiceKey = (choice: BuildChoice): string => `${choice.pageId ?? ""}|${String(choice.targetItemId ?? "")}`;
 
 function buildAiTriggerKey(s: StoreSignals, aiPrefsKey: string): string | null {
   const snap = s.snapshot();
-  if (snap.phase !== "inGame" || snap.inGame === null || s.config().ai.provider === "off") {
-    return null;
-  }
+  if (snap.phase !== "inGame" || snap.inGame === null || s.config().ai.provider === "off") { return null; }
   const ig = snap.inGame;
   const buying = ig.atFountain || ig.isDead;
   const localItems = ig.players.find((p) => p.isLocalPlayer)?.items.map((it) => it.id).join(",") ?? "";
@@ -83,72 +61,48 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
     return `${ai.provider}:${ai.model}:${ai.baseUrl}:${String(ai.maxCallsPerGame)}:${String(sec.geminiConfigured)}:${String(sec.openAiConfigured)}:${String(sec.jevConfigured)}`;
   });
   const triggerKey = createMemo(() => buildAiTriggerKey(s, aiPrefsKey()));
-  const cancelAi = (): void => {
-    aiSeq += 1;
-    s.setAiMatchAdvice(null);
-    s.setAiLoading(false);
-  };
+  const cancelAi = (): void => { aiSeq += 1; s.setAiMatchAdvice(null); s.setAiLoading(false); };
 
   const runFetch = async (force: boolean): Promise<void> => {
     const key = aiPrefsKey();
     const seq = ++aiSeq;
-    if (force) {
-      s.setAiLoading(true);
-    }
+    if (force) { s.setAiLoading(true); }
     try {
       const res = await fetchAiMatchAdvice(force);
-      if (seq === aiSeq && key === aiPrefsKey() && s.snapshot().phase === "inGame") {
-        s.setAiMatchAdvice(res);
-      }
+      if (seq === aiSeq && key === aiPrefsKey() && s.snapshot().phase === "inGame") { s.setAiMatchAdvice(res); }
     } catch {
-      if (seq === aiSeq) {
-        s.setAiMatchAdvice(null);
-      }
+      if (seq === aiSeq) { s.setAiMatchAdvice(null); }
     } finally {
-      if (force && seq === aiSeq) {
-        s.setAiLoading(false);
-      }
+      if (force && seq === aiSeq) { s.setAiLoading(false); }
     }
   };
 
   createEffect(() => {
-    if (triggerKey() === null) {
-      cancelAi();
-      return;
-    }
+    if (triggerKey() === null) { cancelAi(); return; }
     void runFetch(false);
   });
-
   return { aiPrefsKey, requestAiMatchAdvice: () => runFetch(true), cancelAiMatchRequests: cancelAi };
 }
 
 function resetChampSelectState(s: StoreSignals, clearOverrides: boolean): void {
   s.setChampSelectBundle(null);
-  if (clearOverrides) {
-    s.setOpponentOverride(null);
-    s.setRoleOverride(null);
-  }
+  if (clearOverrides) { s.setOpponentOverride(null); s.setRoleOverride(null); }
 }
 
 function attachChampSelectEffect(s: StoreSignals): void {
   let csSeq = 0;
   let lastChampSelectChamp = 0;
-  const prefsKey = createMemo(
-    () => `${s.config().eloBracket}:${s.config().flashKey}:${JSON.stringify(s.config().championPool)}`,
-  );
+  const prefsKey = createMemo(() => `${s.config().eloBracket}:${s.config().flashKey}:${JSON.stringify(s.config().championPool)}`);
   const champId = createMemo((): number => {
     const snap = s.snapshot();
     return snap.phase === "champSelect" && snap.champSelect !== null ? snap.champSelect.localChampionId : 0;
   });
   const lobbyKey = createMemo((): string | null => {
     const snap = s.snapshot();
-    if (snap.phase !== "champSelect" || snap.champSelect === null) {
-      return null;
-    }
+    if (snap.phase !== "champSelect" || snap.champSelect === null) { return null; }
     const cs = snap.champSelect;
     const enemies = cs.enemies.map((p) => p.champion).join(",");
-    const imported = String(cs.importedRunes?.championId ?? "");
-    return `${snap.gameMode ?? ""}|${String(cs.localChampionId)}|${cs.assignedRole}|${String(cs.detectedOpponentId ?? "")}|${cs.detectedOpponent}|${enemies}|${cs.spells.join(",")}|${imported}`;
+    return `${snap.gameMode ?? ""}|${String(cs.localChampionId)}|${cs.assignedRole}|${String(cs.detectedOpponentId ?? "")}|${cs.detectedOpponent}|${enemies}|${cs.spells.join(",")}|${String(cs.importedRunes?.championId ?? "")}`;
   });
 
   createEffect(() => {
@@ -167,41 +121,51 @@ function attachChampSelectEffect(s: StoreSignals): void {
       lastChampSelectChamp = currentChamp;
       csSeq += 1;
       resetChampSelectState(s, opp !== null || role !== null);
-      if (opp !== null || role !== null) {
-        return;
-      }
+      if (opp !== null || role !== null) { return; }
     }
     const seq = ++csSeq;
     void fetchChampSelectBundle(opp, role)
-      .then((bundle) => {
-        if (seq === csSeq && prefs === prefsKey() && lobbyKey() === key) {
-          s.setChampSelectBundle(bundle);
-        }
-      })
-      .catch((err: unknown) => {
-        if (seq === csSeq) {
-          s.setError(errorMessage(err));
-        }
-      });
+      .then((bundle) => { if (seq === csSeq && prefs === prefsKey() && lobbyKey() === key) { s.setChampSelectBundle(bundle); } })
+      .catch((err: unknown) => { if (seq === csSeq) { s.setError(errorMessage(err)); } });
+  });
+}
+
+function attachDraftEffect(s: StoreSignals): void {
+  let seq = 0;
+  const key = createMemo((): string | null => {
+    const snap = s.snapshot();
+    const cs = snap.champSelect;
+    if (snap.phase !== "champSelect" || cs === null) { return null; }
+    const names = (picks: typeof cs.allies): string => picks.map((p) => p.champion).join(",");
+    return [
+      snap.gameMode ?? "", String(cs.localChampionId), cs.assignedRole, String(cs.detectedOpponentId ?? ""),
+      s.opponentOverride() ?? "", s.roleOverride() ?? "", names(cs.allies), names(cs.enemies),
+      cs.bans.join(","), cs.bench.join(","), JSON.stringify(s.config().championPool), s.config().eloBracket,
+    ].join("|");
+  });
+
+  createEffect(() => {
+    const current = key();
+    const opp = s.opponentOverride();
+    const role = s.roleOverride();
+    const mine = ++seq;
+    if (current === null) { s.setDraftCoach(null); return; }
+    void fetchDraftCoach(opp, role)
+      .then((coach) => { if (mine === seq) { s.setDraftCoach(coach); } })
+      .catch(() => { if (mine === seq) { s.setDraftCoach(null); } });
   });
 }
 
 export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
   let decisionSeq = 0;
+  let iconSeq = 0;
   const eloBracket = createMemo(() => s.config().eloBracket);
   const iconRefreshKey = createMemo(() => `${s.snapshot().phase}:${s.patchStatus()?.patch ?? ""}`);
 
-  let iconSeq = 0;
   createEffect(() => {
     iconRefreshKey();
     const seq = ++iconSeq;
-    void fetchIconManifest()
-      .then((next) => {
-        if (seq === iconSeq && next !== null) {
-          setIconManifest(next);
-        }
-      })
-      .catch(() => {});
+    void fetchIconManifest().then((next) => { if (seq === iconSeq && next !== null) { setIconManifest(next); } }).catch(() => {});
   });
 
   createEffect(() => {
@@ -215,16 +179,8 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
     }
     const seq = ++decisionSeq;
     void fetchMatchDecision()
-      .then((res) => {
-        if (seq === decisionSeq && elo === eloBracket() && choice === s.buildChoice()) {
-          s.setDecision(res);
-        }
-      })
-      .catch((err: unknown) => {
-        if (seq === decisionSeq) {
-          s.setError(errorMessage(err));
-        }
-      });
+      .then((res) => { if (seq === decisionSeq && elo === eloBracket() && choice === s.buildChoice()) { s.setDecision(res); } })
+      .catch((err: unknown) => { if (seq === decisionSeq) { s.setError(errorMessage(err)); } });
   });
 
   attachChampSelectEffect(s);
@@ -233,32 +189,19 @@ export function attachDerivedEffects(s: StoreSignals): DerivedEffectHandles {
 }
 
 export function attachInitialSubscriptions(s: StoreSignals): void {
-  const onError = (err: unknown): void => {
-    s.setError(errorMessage(err));
-  };
+  const onError = (err: unknown): void => { s.setError(errorMessage(err)); };
 
   onMount(() => {
     let active = true;
     const unlisteners: (() => void)[] = [];
-
     const hydrate = <T>(promise: Promise<T>, apply: (value: T) => void): void => {
       void promise.then((value) => { if (active) { apply(value); } }).catch(onError);
     };
-
-    const syncChannel = <T>(
-      subscribe: (cb: (next: T) => void) => Promise<() => void>,
-      initial: Promise<T>,
-      apply: (value: T) => void,
-    ): void => {
+    const syncChannel = <T>(subscribe: (cb: (next: T) => void) => Promise<() => void>, initial: Promise<T>, apply: (value: T) => void): void => {
       let receivedLive = false;
-      void subscribe((next) => {
-        if (active) {
-          receivedLive = true;
-          apply(next);
-        }
-      }).then((unlisten) => {
-        if (active) { unlisteners.push(unlisten); } else { unlisten(); }
-      }).catch(onError);
+      void subscribe((next) => { if (active) { receivedLive = true; apply(next); } })
+        .then((unlisten) => { if (active) { unlisteners.push(unlisten); } else { unlisten(); } })
+        .catch(onError);
       hydrate(initial, (value) => { if (!receivedLive) { apply(value); } });
     };
 

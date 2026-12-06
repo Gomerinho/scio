@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show, type JSX } from "solid-js";
 
-import { configForMode, isAramGame, mergeModeConfig } from "../shared/overlay-layout";
+import { configForMode, isAramGame, mergeModeConfig } from "../shared/format";
 import type { OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
 import { OverlayCanvas, type TransformRequest } from "./OverlayCanvas";
 import type { OverlayViewProps } from "./WidgetContent";

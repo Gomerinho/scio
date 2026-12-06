@@ -2,26 +2,12 @@ import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { evaluateMayhemAugments, searchAugments } from "../shared/ipc";
-import type {
-  AiProvider,
-  AugmentAdvice,
-  AugmentEntry,
-  InGameState,
-  MatchDecision,
-  MayhemAugmentSnapshot,
-  MayhemPickAdvice,
-} from "../shared/types";
+import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecision, MayhemAugmentSnapshot, MayhemPickAdvice } from "../shared/types";
 import { AugmentCardBadges } from "./AugmentCardBadges";
 import { AugmentRankingPanel, createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
 export { AugmentRankingPanel, createAugmentRanking };
-import { createMayhemAiController, type MayhemAiController } from "./mayhem-ai";
-import {
-  AramModifiersBar,
-  AugmentSearchBox,
-  MayhemStatusBanner,
-  OfferedAugmentCard,
-  rarityLabel,
-} from "./MayhemParts";
+import { createMayhemAiController } from "./mayhem-ai";
+import { AramModifiersBar, AugmentSearchBox, MayhemStatusBanner, OfferedAugmentCard, rarityLabel } from "./MayhemParts";
 
 interface MayhemWidgetProps {
   readonly game: InGameState;
@@ -35,32 +21,32 @@ interface MayhemWidgetProps {
   readonly onRerollAugments: () => void;
 }
 
-function replaceAugmentSlot(
-  offered: readonly MayhemAugmentSnapshot[],
-  slot: number,
-  entry: AugmentEntry,
-): readonly MayhemAugmentSnapshot[] {
+function replaceAugmentSlot(offered: readonly MayhemAugmentSnapshot[], slot: number, entry: AugmentEntry): readonly MayhemAugmentSnapshot[] {
   const list = [...offered];
-  const replacement: MayhemAugmentSnapshot = {
-    id: entry.apiName,
-    name: entry.name,
-    tier: rarityLabel(entry.rarity),
-    summary: entry.description,
-  };
-  while (list.length <= slot) {
-    list.push(replacement);
-  }
+  const replacement: MayhemAugmentSnapshot = { id: entry.apiName, name: entry.name, tier: rarityLabel(entry.rarity), summary: entry.description };
+  while (list.length <= slot) { list.push(replacement); }
   list[slot] = replacement;
   return list;
 }
 
-function mayhemOfferedSignature(game: InGameState): string {
-  const mayhem = game.mayhem;
-  if (mayhem === null) {
-    return "";
-  }
-  const ids = mayhem.offeredAugments.map((entry) => entry.id).join(",");
-  return `${ids}#${String(mayhem.rerollsRemaining)}`;
+const mayhemOfferedSignature = (game: InGameState): string =>
+  game.mayhem === null ? "" : `${game.mayhem.offeredAugments.map((entry) => entry.id).join(",")}#${String(game.mayhem.rerollsRemaining)}`;
+
+const describesOffer = (ids: readonly string[], offered: readonly MayhemAugmentSnapshot[]): boolean =>
+  ids.length === offered.length && offered.every((aug, idx) => aug.id === ids[idx]);
+
+function attachMayhemResetEffect(props: MayhemWidgetProps, onReset: (clearPicked: boolean) => void): void {
+  let lastSig = "";
+  let lastChamp = "";
+  let lastTime = 0;
+  createEffect(() => {
+    const reset = props.game.activeChampion !== lastChamp || props.game.gameTimeSec < lastTime;
+    lastChamp = props.game.activeChampion;
+    lastTime = props.game.gameTimeSec;
+    const sig = mayhemOfferedSignature(props.game);
+    if (sig.length === 0) { lastSig = ""; onReset(true); return; }
+    if (reset || sig !== lastSig) { lastSig = sig; onReset(reset); }
+  });
 }
 
 interface MayhemController {
@@ -76,31 +62,6 @@ interface MayhemController {
   readonly onQueryChange: (nextQuery: string) => void;
   readonly onPickAugment: (aug: MayhemAugmentSnapshot) => void;
   readonly onAssignResult: (entry: AugmentEntry) => void;
-}
-
-function attachMayhemResetEffect(
-  props: MayhemWidgetProps,
-  onReset: (clearPicked: boolean) => void,
-): void {
-  let lastSig = "";
-  let lastChamp = "";
-  let lastTime = 0;
-
-  createEffect(() => {
-    const reset = props.game.activeChampion !== lastChamp || props.game.gameTimeSec < lastTime;
-    lastChamp = props.game.activeChampion;
-    lastTime = props.game.gameTimeSec;
-    const sig = mayhemOfferedSignature(props.game);
-    if (sig.length === 0) {
-      lastSig = "";
-      onReset(true);
-      return;
-    }
-    if (reset || sig !== lastSig) {
-      lastSig = sig;
-      onReset(reset);
-    }
-  });
 }
 
 function createMayhemState(props: MayhemWidgetProps): MayhemController {
@@ -119,9 +80,7 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
     setCustomOffered(null);
     setCustomAdvice(null);
     setEditingSlots(false);
-    if (clearPicked) {
-      setCustomPicked(null);
-    }
+    if (clearPicked) { setCustomPicked(null); }
   });
 
   const offered = (): readonly MayhemAugmentSnapshot[] => customOffered() ?? props.game.mayhem?.offeredAugments ?? [];
@@ -132,26 +91,15 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
     const seq = ++evalSeq;
     const available = (props.game.mayhem?.cards ?? []).map((card) => card.rerollAvailable);
     void evaluateMayhemAugments(nextOffered, nextPicked, rerolls(), available).then((res) => {
-      if (seq === evalSeq && res !== null) {
-        setCustomAdvice(res);
-      }
+      if (seq === evalSeq && res !== null) { setCustomAdvice(res); }
     });
   };
-
   const onQueryChange = (nextQuery: string): void => {
     setQuery(nextQuery);
     const seq = ++searchSeq;
-    if (nextQuery.trim().length === 0) {
-      setSearchResults([]);
-      return;
-    }
-    void searchAugments(nextQuery).then((res) => {
-      if (seq === searchSeq) {
-        setSearchResults(res);
-      }
-    });
+    if (nextQuery.trim().length === 0) { setSearchResults([]); return; }
+    void searchAugments(nextQuery).then((res) => { if (seq === searchSeq) { setSearchResults(res); } });
   };
-
   const onPickAugment = (aug: MayhemAugmentSnapshot): void => {
     if (!picked().some((entry) => entry.id === aug.id)) {
       const nextPicked = [...picked(), aug];
@@ -159,7 +107,6 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
       reevaluate(offered(), nextPicked);
     }
   };
-
   const onAssignResult = (entry: AugmentEntry): void => {
     const slot = activeSlot();
     const nextList = replaceAugmentSlot(offered(), slot, entry);
@@ -170,41 +117,14 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
     setActiveSlot((slot + 1) % 3);
     reevaluate(nextList, picked());
   };
-
-  return {
-    offered,
-    picked,
-    rerolls,
-    customAdvice,
-    editingSlots,
-    activeSlot,
-    onFocusSlot: (slot) => { setActiveSlot(slot); },
-    query,
-    searchResults,
-    onQueryChange,
-    onPickAugment,
-    onAssignResult,
-  };
+  return { offered, picked, rerolls, customAdvice, editingSlots, activeSlot, onFocusSlot: (slot: number) => { setActiveSlot(slot); }, query, searchResults, onQueryChange, onPickAugment, onAssignResult };
 }
 
-function describesOffer(ids: readonly string[], offered: readonly MayhemAugmentSnapshot[]): boolean {
-  return ids.length === offered.length && offered.every((aug, idx) => aug.id === ids[idx]);
-}
-
-interface MayhemAdviceState {
-  readonly ai: MayhemAiController;
-  readonly activeAdvice: () => MayhemPickAdvice | null;
-  readonly aiAdvice: () => AugmentAdvice | null;
-}
-
-function createMayhemAdvice(props: MayhemWidgetProps, s: MayhemController): MayhemAdviceState {
+export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
+  const s = createMayhemState(props);
   const ai = createMayhemAiController({
-    provider: () => props.aiProvider,
-    prefsKey: () => props.aiPrefsKey,
-    offered: s.offered,
-    picked: s.picked,
-    rerolls: s.rerolls,
-    pauseAuto: s.editingSlots,
+    provider: () => props.aiProvider, prefsKey: () => props.aiPrefsKey,
+    offered: s.offered, picked: s.picked, rerolls: s.rerolls, pauseAuto: s.editingSlots,
   });
   const activeAdvice = (): MayhemPickAdvice | null => {
     const advice = s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
@@ -214,23 +134,12 @@ function createMayhemAdvice(props: MayhemWidgetProps, s: MayhemController): Mayh
     const advice = ai.advice();
     return advice !== null && describesOffer(advice.scores.map((item) => item.augmentId), s.offered()) ? advice : null;
   };
-
-  return { ai, activeAdvice, aiAdvice };
-}
-
-export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
-  const s = createMayhemState(props);
-  const { ai, activeAdvice, aiAdvice } = createMayhemAdvice(props, s);
   const ranking = createAugmentRanking(() => (props.showTopAugments ? props.game : null));
 
   return (
     <Show
       when={!props.badges}
-      fallback={
-        <Portal>
-          <AugmentCardBadges cards={props.game.mayhem?.cards ?? []} advice={activeAdvice()} aiPick={aiAdvice()?.recommendedIndex ?? null} />
-        </Portal>
-      }
+      fallback={<Portal><AugmentCardBadges cards={props.game.mayhem?.cards ?? []} advice={activeAdvice()} aiPick={aiAdvice()?.recommendedIndex ?? null} /></Portal>}
     >
       <section class="scio-surface relative w-max space-y-1.5 rounded-box px-2 py-1.5">
         <Show
@@ -243,17 +152,9 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
           }
         >
           <MayhemStatusBanner
-            picked={s.picked()}
-            rerolls={s.rerolls()}
-            advice={activeAdvice()}
-            aiAdvice={aiAdvice()}
-            aiFallback={ai.fallbackReason()}
-            aiExhausted={ai.exhausted()}
-            aiProvider={props.aiProvider}
-            aiLoading={ai.loading()}
-            mods={props.game.aramModifiers}
-            onRequestAi={ai.requestManual}
-            onReroll={props.onRerollAugments}
+            picked={s.picked()} rerolls={s.rerolls()} advice={activeAdvice()} aiAdvice={aiAdvice()}
+            aiFallback={ai.fallbackReason()} aiExhausted={ai.exhausted()} aiProvider={props.aiProvider}
+            aiLoading={ai.loading()} mods={props.game.aramModifiers} onRequestAi={ai.requestManual} onReroll={props.onRerollAugments}
           />
           <Show when={s.offered().length === 0 && props.game.mayhem?.detectionNote}>
             {(note) => <p class="max-w-[25.5rem] text-[11px] leading-snug text-warning">{note()}</p>}
@@ -280,14 +181,7 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
             <TopOfferedRarity synergies={ranking()} offered={s.offered()} picked={s.picked()} />
           </Show>
           <Show when={props.interactive}>
-            <AugmentSearchBox
-              activeSlot={s.activeSlot()}
-              query={s.query()}
-              results={s.searchResults()}
-              onQueryChange={s.onQueryChange}
-              onSelectSlot={s.onFocusSlot}
-              onPickResult={s.onAssignResult}
-            />
+            <AugmentSearchBox activeSlot={s.activeSlot()} query={s.query()} results={s.searchResults()} onQueryChange={s.onQueryChange} onSelectSlot={s.onFocusSlot} onPickResult={s.onAssignResult} />
           </Show>
         </Show>
       </section>
