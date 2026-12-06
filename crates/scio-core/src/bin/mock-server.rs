@@ -31,7 +31,7 @@ use scio_core::mock::{MockEngine, overlay_preview};
 use scio_core::replay::{ReplayLocalClient, ReplayTape, default_replays_dir, latest_replay_file};
 use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
-    AppSnapshot, GameMode, MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId, StateMachine,
+    AppSnapshot, GameMode, MayhemAugmentSnapshot, MayhemStateSnapshot, StateMachine,
 };
 use serde::Deserialize;
 
@@ -126,11 +126,9 @@ fn field<T: serde::de::DeserializeOwned>(body: &str, key: &str) -> Result<T, (u1
 }
 
 #[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 struct ChampSelectPayload {
-    #[serde(default)]
     opponent_override: Option<String>,
-    #[serde(default)]
     role_override: Option<LaneRole>,
 }
 
@@ -163,7 +161,7 @@ fn apply_snapshot(rt: &mut DevRuntime, next: AppSnapshot) -> (u16, String) {
             let _ = rt.build_choice.reconcile(previous, snapshot);
             json_ok(snapshot)
         }
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(err) => err_400(err),
     }
 }
 
@@ -174,11 +172,16 @@ fn handle_overlay_preview(rt: &DevRuntime, body: &str) -> (u16, String) {
     }
 }
 
-fn handle_decision(rt: &DevRuntime) -> (u16, String) {
+fn evaluate_in_game(
+    rt: &DevRuntime,
+    with_augments: bool,
+) -> Option<(
+    &scio_core::state::InGameState,
+    GameMode,
+    scio_core::engine::MatchDecision,
+)> {
     let snap = rt.machine.snapshot();
-    let Some(in_game) = snap.in_game.as_ref() else {
-        return json_ok(&Option::<()>::None);
-    };
+    let in_game = snap.in_game.as_ref()?;
     let mode = snap.game_mode.unwrap_or(GameMode::RankedSolo);
     let query = meta_query_for_match(
         in_game,
@@ -188,13 +191,19 @@ fn handle_decision(rt: &DevRuntime) -> (u16, String) {
         &rt.db,
     );
     let mut meta = build_fallback_meta(&query, Some(&rt.db));
-    if query.role.is_aram_like() {
+    if with_augments && query.role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
     }
     let selection = rt.build_choice.selection(query.champion_id);
-    json_ok(&evaluate_match_for_target(
-        in_game, mode, &rt.db, &meta, selection,
-    ))
+    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
+    Some((in_game, mode, decision))
+}
+
+fn handle_decision(rt: &DevRuntime) -> (u16, String) {
+    evaluate_in_game(rt, true).map_or_else(
+        || json_ok(&Option::<()>::None),
+        |(_, _, decision)| json_ok(&decision),
+    )
 }
 
 fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
@@ -208,21 +217,9 @@ fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
 
 fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
     let force = field::<bool>(body, "force").unwrap_or(false);
-    let snap = rt.machine.snapshot();
-    let Some(in_game) = snap.in_game.as_ref() else {
+    let Some((in_game, mode, decision)) = evaluate_in_game(rt, false) else {
         return json_ok(&Option::<()>::None);
     };
-    let mode = snap.game_mode.unwrap_or(GameMode::RankedSolo);
-    let query = meta_query_for_match(
-        in_game,
-        mode,
-        rt.db.patch.clone(),
-        rt.config.elo_bracket,
-        &rt.db,
-    );
-    let meta = build_fallback_meta(&query, Some(&rt.db));
-    let selection = rt.build_choice.selection(query.champion_id);
-    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
     let ctx = build_match_context(in_game, mode, &decision, &rt.db);
     let advisor = build_dev_advisor(rt);
     match rt.tokio_rt.block_on(
@@ -269,7 +266,7 @@ fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
         payload.force,
     )) {
         Ok(envelope) => json_ok(&envelope),
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(err) => err_400(err),
     }
 }
 
@@ -386,28 +383,23 @@ fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
     ))
 }
 
-fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
-    let next = match path {
-        "/mock/scenario" => match field::<MockScenarioId>(body, "scenario") {
-            Ok(scenario) => {
-                rt.ai.reset();
-                rt.build_choice = BuildChoice::default();
-                rt.mock.load_scenario(scenario)
-            }
-            Err(resp) => return Some(resp),
-        },
-        "/mock/advance" => match field(body, "deltaSec") {
-            Ok(delta) => rt.mock.advance_time(delta),
-            Err(resp) => return Some(resp),
-        },
-        "/mock/back" => match field(body, "gold") {
-            Ok(gold) => rt.mock.simulate_back(gold),
-            Err(resp) => return Some(resp),
-        },
-        "/mock/combat" => rt.mock.toggle_combat(),
+fn mock_next(
+    rt: &mut DevRuntime,
+    path: &str,
+    body: &str,
+) -> Option<Result<AppSnapshot, (u16, String)>> {
+    let res = match path {
+        "/mock/scenario" => field(body, "scenario").map(|scenario| {
+            rt.ai.reset();
+            rt.build_choice = BuildChoice::default();
+            rt.mock.load_scenario(scenario)
+        }),
+        "/mock/advance" => field(body, "deltaSec").map(|delta| rt.mock.advance_time(delta)),
+        "/mock/back" => field(body, "gold").map(|gold| rt.mock.simulate_back(gold)),
+        "/mock/combat" => Ok(rt.mock.toggle_combat()),
         "/mock/import-runes" => {
             let parsed: ImportRunesRequest = serde_json::from_str(body).unwrap_or_default();
-            rt.mock.simulate_rune_import(parsed.page.as_ref())
+            Ok(rt.mock.simulate_rune_import(parsed.page.as_ref()))
         }
         "/mock/import-item-set" => {
             let title = rt
@@ -416,16 +408,22 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
                 .champ_select
                 .as_ref()
                 .map(|cs| format!("Scio • {}", cs.local_champion));
-            rt.mock.simulate_item_set_import(title.as_deref())
+            Ok(rt.mock.simulate_item_set_import(title.as_deref()))
         }
-        "/mock/import-spells" => match field(body, "spells") {
-            Ok(spells) => rt.mock.simulate_summoner_spells_import(spells),
-            Err(resp) => return Some(resp),
-        },
-        "/mock/reroll-augments" => rt.mock.simulate_mayhem_reroll(),
+        "/mock/import-spells" => {
+            field(body, "spells").map(|s| rt.mock.simulate_summoner_spells_import(s))
+        }
+        "/mock/reroll-augments" => Ok(rt.mock.simulate_mayhem_reroll()),
         _ => return None,
     };
-    Some(apply_snapshot(rt, next))
+    Some(res)
+}
+
+fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
+    mock_next(rt, path, body).map(|res| match res {
+        Ok(next) => apply_snapshot(rt, next),
+        Err(resp) => resp,
+    })
 }
 
 fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
@@ -668,6 +666,10 @@ struct ServerArgs {
     speed: f64,
 }
 
+fn invalid_arg(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, msg.into())
+}
+
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> io::Result<ServerArgs> {
     let mut out = ServerArgs {
         replay_path: None,
@@ -679,36 +681,26 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> io::Result<ServerArgs>
         match arg.as_str() {
             "--" => {}
             "--replay" => {
-                let value = iter.next().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "--replay requiert un chemin")
-                })?;
+                let value = iter
+                    .next()
+                    .ok_or_else(|| invalid_arg("--replay requiert un chemin"))?;
                 out.replay_path = Some(PathBuf::from(value));
                 out.replay_latest = false;
             }
-            "--replay-latest" => {
-                out.replay_latest = true;
-            }
+            "--replay-latest" => out.replay_latest = true,
             "--speed" => {
-                let raw = iter.next().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "--speed requiert un nombre")
-                })?;
+                let raw = iter
+                    .next()
+                    .ok_or_else(|| invalid_arg("--speed requiert un nombre"))?;
                 let speed = raw
                     .parse::<f64>()
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "--speed invalide"))?;
+                    .map_err(|_| invalid_arg("--speed invalide"))?;
                 if !speed.is_finite() || speed <= 0.0 || speed > 1000.0 {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "--speed doit être compris entre 0 et 1000",
-                    ));
+                    return Err(invalid_arg("--speed doit être compris entre 0 et 1000"));
                 }
                 out.speed = speed;
             }
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("argument inconnu : {arg}"),
-                ));
-            }
+            _ => return Err(invalid_arg(format!("argument inconnu : {arg}"))),
         }
     }
     Ok(out)

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use crate::config::{ChampionPoolConfig, EloBracket, FlashKey, OverlayWidget as W};
@@ -6,7 +6,7 @@ use crate::data::builtin::builtin_fallback_db;
 use crate::data::semantics::ItemSemantics;
 use crate::data::types::{
     AramBalanceModifiers, ChampionArchetype, ChampionProfile, DamageProfile, ExclusivityGroup,
-    GameMap, ItemEntry, ItemGold, ItemTier, MapMask, NormalizedStats, PatchDatabase,
+    GameMap, ItemEntry, ItemGold, NormalizedStats, PatchDatabase,
 };
 use crate::engine::allies::{AllyCarry, AllyProfile};
 use crate::engine::build_pages::{
@@ -222,6 +222,20 @@ fn rec_rank(d: &MatchDecision, id: u32) -> Option<usize> {
         .position(|r| r.item_id == id)
 }
 
+fn boots_id(d: &MatchDecision) -> Option<u32> {
+    d.itemization
+        .boots_recommendation
+        .as_ref()
+        .map(|b| b.item_id)
+}
+
+fn has_sit(d: &MatchDecision, kind: Sck, id: u32) -> bool {
+    d.itemization
+        .sitting_components
+        .iter()
+        .any(|s| s.kind == kind && s.item_id == id)
+}
+
 pub(super) fn stat(item_id: u32, wr: f32, pr: f32) -> SlotItemStat {
     SlotItemStat {
         item_id,
@@ -409,6 +423,40 @@ fn eval_vs(
     let mut p = vec![parse_row(local)];
     p.extend_from_slice(enemies);
     eval_solo(db, m, tgs, p)
+}
+
+fn vs_ids(
+    db: &PatchDatabase,
+    m: &MetaBuildData,
+    tgs: (u32, u32, u8),
+    local: &str,
+    enemies: &[PlayerSnapshot],
+) -> Vec<u32> {
+    rec_ids(&eval_vs(db, m, tgs, local, enemies))
+}
+
+fn sel(page: &str) -> BuildSelection<'_> {
+    BuildSelection {
+        page_id: Some(page),
+        target_item_id: None,
+    }
+}
+
+fn obj(name: &str, seconds_until_spawn: u32, status: &str) -> ObjectiveTimerSnapshot {
+    ObjectiveTimerSnapshot {
+        name: String::from(name),
+        seconds_until_spawn,
+        status: String::from(status),
+    }
+}
+
+fn aug_snap(id: &str, name: &str, tier: &str, summary: &str) -> MayhemAugmentSnapshot {
+    MayhemAugmentSnapshot {
+        id: String::from(id),
+        name: String::from(name),
+        tier: String::from(tier),
+        summary: String::from(summary),
+    }
 }
 
 fn plain_advice(
@@ -636,17 +684,9 @@ fn slot1_core_started_item_and_boots_timing_hold() -> Result<(), CoreError> {
     ]);
     let dec = eval_solo(&db, &meta, (600, 1300, 4), roster);
     assert_eq!(
-        (dec.itemization.target_slot, top_rec(&dec)),
-        (ItemSlot::Slot1, Some(3118))
+        (dec.itemization.target_slot, top_rec(&dec), boots_id(&dec)),
+        (ItemSlot::Slot1, Some(3118), Some(3111))
     );
-    assert_eq!(
-        dec.itemization
-            .boots_recommendation
-            .as_ref()
-            .map(|b| b.item_id),
-        Some(3111)
-    );
-
     let run = |items: &[u32]| {
         let lp = vec![
             player(("Ahri", "ORDER", "MID"), 9, (2, 1, 1, 90), items, true),
@@ -668,11 +708,7 @@ fn slot1_core_started_item_and_boots_timing_hold() -> Result<(), CoreError> {
     assert!(after.itemization.boots_due);
     assert_eq!(
         after.component_order.as_ref().map(|o| o.target_item_id),
-        after
-            .itemization
-            .boots_recommendation
-            .as_ref()
-            .map(|b| b.item_id)
+        boots_id(&after)
     );
     Ok(())
 }
@@ -680,59 +716,54 @@ fn slot1_core_started_item_and_boots_timing_hold() -> Result<(), CoreError> {
 #[test]
 fn slot3_pivots_for_tanks_assassins_ap_and_lifeline() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let am = ahri_meta();
-    let tp = rows(&[
-        "Ahri|O|MID|14|5,2,5,190|3118,4645,3020|*",
-        "Dr. Mundo|C|TOP|14|6,2,5,180|3084,3083,3065",
-        "Tahm Kench|C|UTILITY|13|2,2,12,60|3084,3068",
-    ]);
-    let td = eval_solo(&db, &am, (1500, 1600, 3), tp);
+    let (am, bm) = (ahri_meta(), bruiser_meta());
+    let run = |m, tgs, spec| eval_solo(&db, m, tgs, rows(spec));
+    let td = run(
+        &am,
+        (1500, 1600, 3),
+        &[
+            "Ahri|O|MID|14|5,2,5,190|3118,4645,3020|*",
+            "Dr. Mundo|C|TOP|14|6,2,5,180|3084,3083,3065",
+            "Tahm Kench|C|UTILITY|13|2,2,12,60|3084,3068",
+        ],
+    );
     assert_eq!(
         (td.itemization.target_slot, top_rec(&td)),
         (ItemSlot::Slot3, Some(6653))
     );
     assert!(td.threat.alerts.iter().any(|a| a == "Double Tank HP"));
 
-    let zp = rows(&[
-        "Ahri|O|MID|13|3,4,4,170|3118,4645,3020|*",
-        "Zed|C|MID|15|11,1,3,185|6697,6692,3158",
-    ]);
-    let zd = eval_solo(&db, &am, (1400, 1650, 3), zp);
-    assert_eq!(top_rec(&zd), Some(3157));
-    assert!(
-        zd.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == Sck::SeekersArmguard && s.item_id == 2420)
+    let zd = run(
+        &am,
+        (1400, 1650, 3),
+        &[
+            "Ahri|O|MID|13|3,4,4,170|3118,4645,3020|*",
+            "Zed|C|MID|15|11,1,3,185|6697,6692,3158",
+        ],
     );
+    assert!(top_rec(&zd) == Some(3157) && has_sit(&zd, Sck::SeekersArmguard, 2420));
 
-    let bm = bruiser_meta();
-    let mp = rows(&[
-        "Renekton|O|TOP|13|3,3,3,175|6692,3071,3111|*",
-        "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
-        "Kai'Sa|C|BOTTOM|13|5,2,5,170|3087,3115,3157",
-    ]);
-    let md = eval_solo(&db, &bm, (1450, 1420, 3), mp);
-    assert_eq!(top_rec(&md), Some(3156));
-    assert!(
-        md.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == Sck::Hexdrinker && s.item_id == 3155)
+    let md = run(
+        &bm,
+        (1450, 1420, 3),
+        &[
+            "Renekton|O|TOP|13|3,3,3,175|6692,3071,3111|*",
+            "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
+            "Kai'Sa|C|BOTTOM|13|5,2,5,170|3087,3115,3157",
+        ],
     );
+    assert!(top_rec(&md) == Some(3156) && has_sit(&md, Sck::Hexdrinker, 3155));
 
-    let sp = rows(&[
-        "Renekton|O|TOP|15|4,3,4,210|6692,3071,3053,3111|*",
-        "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
-    ]);
-    let sd = eval_solo(&db, &bm, (1750, 1420, 2), sp);
+    let sd = run(
+        &bm,
+        (1750, 1420, 2),
+        &[
+            "Renekton|O|TOP|15|4,3,4,210|6692,3071,3053,3111|*",
+            "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
+        ],
+    );
     assert!(rec_ids(&sd).iter().all(|&id| id != 3156 && id != 2051));
-    assert!(
-        sd.itemization
-            .sitting_components
-            .iter()
-            .all(|s| s.item_id != 3155)
-    );
+    assert!(!has_sit(&sd, Sck::Hexdrinker, 3155));
     Ok(())
 }
 
@@ -741,13 +772,7 @@ fn anti_heal_qss_and_enemy_counters_follow_threats_and_pool() -> Result<(), Core
     let db = fixture_db()?;
     let g = jinx_vs_healers();
     let base = evaluate_match(&g, GameMode::RankedSolo, &db, &jinx_meta());
-    assert!(
-        base.itemization
-            .sitting_components
-            .iter()
-            .all(|s| s.kind != Sck::QuicksilverSash)
-    );
-
+    assert!(!has_sit(&base, Sck::QuicksilverSash, 3140));
     let mut m = jinx_meta();
     let _ = m
         .slot_priors
@@ -755,18 +780,7 @@ fn anti_heal_qss_and_enemy_counters_follow_threats_and_pool() -> Result<(), Core
     let d = evaluate_match(&g, GameMode::RankedSolo, &db, &m);
     assert_eq!(top_rec(&d), Some(3033));
     assert!(d.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
-    assert!(
-        d.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == Sck::QuicksilverSash && s.item_id == 3140)
-    );
-    assert!(
-        d.itemization
-            .sitting_components
-            .iter()
-            .any(|s| s.kind == Sck::AntiHeal && s.item_id == 3123)
-    );
+    assert!(has_sit(&d, Sck::QuicksilverSash, 3140) && has_sit(&d, Sck::AntiHeal, 3123));
 
     let ctrs = |c: &str| -> Vec<u32> {
         d.itemization
@@ -807,7 +821,7 @@ fn component_order_prioritizes_spikes_defenses_and_owned() -> Result<(), CoreErr
         magic_share: 0.72,
         ..neut.clone()
     };
-    let chk = |c: &str, t: u32, own: &[u32], th: &EnemyThreatProfile, ld: i32| {
+    let plan = |c: &str, t: u32, own: &[u32], th: &EnemyThreatProfile, ld: i32| {
         let ctx = ComponentContext {
             owned_ids: own,
             champion: db.champion_by_name(c),
@@ -815,34 +829,21 @@ fn component_order_prioritizes_spikes_defenses_and_owned() -> Result<(), CoreErr
             lane_diff: ld,
             game_time_sec: 720,
         };
-        prioritize_components(&ctx, &db, t)
+        need(prioritize_components(&ctx, &db, t))
     };
-    assert_eq!(
-        step_ids(&need(chk("Ahri", 6655, &[], &neut, 0))?),
-        [3802, 3145, 1052]
-    );
-    assert_eq!(
-        step_ids(&need(chk("Renekton", 3071, &[], &neut, 250))?),
-        [3044, 1037, 3067]
-    );
-    assert_eq!(
-        step_ids(&need(chk("Renekton", 3071, &[], &neut, -600))?),
-        [3044, 3067, 1037]
-    );
-    assert_eq!(
-        step_ids(&need(chk("Jinx", 3031, &[], &neut, 0))?),
-        [1038, 1037, 1018]
-    );
-    assert_eq!(
-        step_ids(&need(chk("Ahri", 3157, &[], &phys, -200))?),
-        [2420, 1058]
-    );
-    let maw = need(chk("Renekton", 3156, &[3155], &mag, 0))?;
+    let ids =
+        |c, t, th, ld| -> Result<Vec<u32>, CoreError> { Ok(step_ids(&plan(c, t, &[], th, ld)?)) };
+    assert_eq!(ids("Ahri", 6655, &neut, 0)?, [3802, 3145, 1052]);
+    assert_eq!(ids("Renekton", 3071, &neut, 250)?, [3044, 1037, 3067]);
+    assert_eq!(ids("Renekton", 3071, &neut, -600)?, [3044, 3067, 1037]);
+    assert_eq!(ids("Jinx", 3031, &neut, 0)?, [1038, 1037, 1018]);
+    assert_eq!(ids("Ahri", 3157, &phys, -200)?, [2420, 1058]);
+    let maw = plan("Renekton", 3156, &[3155], &mag, 0)?;
     assert_eq!(
         (maw.total_remaining_cost, step_ids(&maw)),
         (1800, vec![3133])
     );
-    let lud = need(chk("Ahri", 6655, &[3020, 1052], &neut, 0))?;
+    let lud = plan("Ahri", 6655, &[3020, 1052], &neut, 0)?;
     assert_eq!(
         lud.steps.first().map(|s| (s.item_id, s.remaining_cost)),
         Some((3802, 800))
@@ -1007,14 +1008,17 @@ fn guards_reject_tier3_boots_manaless_mana_and_illegal_overrides() -> Result<(),
         "Syndra|C|MID|9|5,0,2,88|6655,3020",
         "Nautilus|C|UTILITY|7|0,1,6,18|3111",
     ]);
-    let it = eval_solo(&db, &vlad, (600, 1300, 4), vp).itemization;
-    assert!(it.boots_candidates.iter().all(|b| b.item_id != 3173));
-    assert_eq!(
-        it.boots_recommendation.as_ref().map(|b| b.item_id),
-        Some(3111)
-    );
+    let vd = eval_solo(&db, &vlad, (600, 1300, 4), vp);
     assert!(
-        it.sitting_components
+        vd.itemization
+            .boots_candidates
+            .iter()
+            .all(|b| b.item_id != 3173)
+    );
+    assert_eq!(boots_id(&vd), Some(3111));
+    assert!(
+        vd.itemization
+            .sitting_components
             .iter()
             .all(|s| s.kind != Sck::EarlyMana)
     );
@@ -1024,27 +1028,21 @@ fn guards_reject_tier3_boots_manaless_mana_and_illegal_overrides() -> Result<(),
         "Syndra|C|MID|15|8,1,4,195|6655,4645,3020",
     ]);
     let g = make_in_game("Renekton", 1750, 1400, 2, rp);
-    let sel = BuildSelection {
+    let pick = BuildSelection {
         target_item_id: Some(3156),
         ..BuildSelection::default()
     };
-    let dec = evaluate_match_for_target(&g, GameMode::RankedSolo, &db, &bruiser_meta(), sel);
+    let dec = evaluate_match_for_target(&g, GameMode::RankedSolo, &db, &bruiser_meta(), pick);
     assert_ne!(
         dec.back_basket.as_ref().map(|b| b.target_item_id),
         Some(3156)
     );
-    let dir = basket_for(
-        &db,
-        3156,
-        (1400, 2),
-        &[3053, 3111],
-        ("Renekton", &EnemyThreatProfile::default()),
-    );
-    assert!(
-        dir.items.iter().all(
-            |i| i.kind != PurchaseKind::EpicComponent && i.kind != PurchaseKind::BasicComponent
-        )
-    );
+    let neut = EnemyThreatProfile::default();
+    let dir = basket_for(&db, 3156, (1400, 2), &[3053, 3111], ("Renekton", &neut));
+    assert!(dir.items.iter().all(|i| !matches!(
+        i.kind,
+        PurchaseKind::EpicComponent | PurchaseKind::BasicComponent
+    )));
     Ok(())
 }
 
@@ -1052,23 +1050,19 @@ fn guards_reject_tier3_boots_manaless_mana_and_illegal_overrides() -> Result<(),
 fn meta_query_and_slot_stat_volume_and_paths_work() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let g = make_in_game("Ahri", 1200, 1400, 3, rows(BENCH_ROSTER));
-    let rq = meta_query_for_match(
-        &g,
-        GameMode::RankedSolo,
-        String::from("16.23.1"),
-        EloBracket::EmeraldPlus,
-        &db,
-    );
+    let mq = |mode| {
+        meta_query_for_match(
+            &g,
+            mode,
+            String::from("16.23.1"),
+            EloBracket::EmeraldPlus,
+            &db,
+        )
+    };
+    let (rq, aq) = (mq(GameMode::RankedSolo), mq(GameMode::Aram));
     assert_eq!(
         (rq.champion_id, rq.role, rq.opponent_id),
         (103, LaneRole::Mid, Some(134))
-    );
-    let aq = meta_query_for_match(
-        &g,
-        GameMode::Aram,
-        String::from("16.23.1"),
-        EloBracket::EmeraldPlus,
-        &db,
     );
     assert_eq!((aq.role, aq.opponent_id), (LaneRole::Aram, None));
 
@@ -1083,16 +1077,13 @@ fn meta_query_and_slot_stat_volume_and_paths_work() -> Result<(), CoreError> {
         "Zed|C|MID|15|9,2,4,200|6697,6692,3158",
     ]);
     let s4 = eval_solo(&db, &vm, (1800, 1600, 2), sp);
-    assert!(
-        need(
-            s4.itemization
-                .recommended_items
-                .iter()
-                .find(|r| r.item_id == 3157)
-        )?
-        .slot_win_rate
-        .is_some_and(|w| w > 0.555)
-    );
+    let zh = need(
+        s4.itemization
+            .recommended_items
+            .iter()
+            .find(|r| r.item_id == 3157),
+    )?;
+    assert!(zh.slot_win_rate.is_some_and(|w| w > 0.555));
     Ok(())
 }
 
@@ -1150,14 +1141,8 @@ fn augments_pivot_item_pool_and_synergize_by_stats() -> Result<(), CoreError> {
     let run = |id: &str| -> Vec<ScoredItemRecommendation> {
         let p = rows(&["Ahri|O|MID|9|2,2,2,40|3020|*", "Zed|C|MID|9|2,2,2,40|3158"]);
         let mut g = make_in_game("Ahri", 600, 400, 5, p);
-        let aug = MayhemAugmentSnapshot {
-            id: String::from(id),
-            name: String::from("Augment"),
-            tier: String::from("Prismatique"),
-            summary: String::new(),
-        };
         g.mayhem = Some(MayhemStateSnapshot {
-            picked_augments: vec![aug],
+            picked_augments: vec![aug_snap(id, "Augment", "Prismatique", "")],
             ..MayhemStateSnapshot::default()
         });
         evaluate_match(&g, GameMode::AramMayhem, &db, &ahri_meta())
@@ -1187,14 +1172,12 @@ fn augments_pivot_item_pool_and_synergize_by_stats() -> Result<(), CoreError> {
             .and_then(|r| db.item(r.item_id))
             .is_some_and(|e| e.stats.ad > 0.0 && e.stats.ap < 1.0)
     );
-
-    let aug = MayhemAugmentSnapshot {
-        id: String::from("dw"),
-        name: String::from("A"),
-        tier: String::from("P"),
-        summary: String::from("Vitesse d'attaque et effets à l'impact"),
-    };
-    let axes = augment_axes(&[aug]);
+    let axes = augment_axes(&[aug_snap(
+        "dw",
+        "A",
+        "P",
+        "Vitesse d'attaque et effets à l'impact",
+    )]);
     let speed = stat_axes(&NormalizedStats {
         attack_speed: 0.45,
         ..NormalizedStats::default()
@@ -1308,42 +1291,36 @@ fn role_resolution_infers_champion_role_without_blind_mid_fallback() {
         primary_role: Some(LaneRole::Support),
         ..ChampionProfile::default()
     };
+    let res = |m, r, ov, ch, pr, pl| resolve_lane_role(m, r, ov, (ch, Some(pr), pl));
     assert_eq!(
-        resolve_lane_role(
-            GameMode::NormalDraft,
-            "FLEX",
-            None,
-            ("Gnar", Some(&gnar), None)
-        ),
+        res(GameMode::NormalDraft, "FLEX", None, "Gnar", &gnar, None),
         (LaneRole::Top, false)
     );
     assert_eq!(
-        resolve_lane_role(
+        res(
             GameMode::RankedSolo,
             "TOP",
             Some(LaneRole::Mid),
-            ("Gnar", Some(&gnar), None)
+            "Gnar",
+            &gnar,
+            None
         ),
         (LaneRole::Mid, true)
     );
     assert_eq!(
-        resolve_lane_role(
+        res(
             GameMode::NormalDraft,
             "FLEX",
             None,
-            ("Gnar", Some(&gnar), Some(&pool))
+            "Gnar",
+            &gnar,
+            Some(&pool)
         )
         .0,
         LaneRole::Jungle
     );
     assert_eq!(
-        resolve_lane_role(
-            GameMode::NormalDraft,
-            "",
-            None,
-            ("CustomMage", Some(&meraki), None)
-        )
-        .0,
+        res(GameMode::NormalDraft, "", None, "CustomMage", &meraki, None).0,
         LaneRole::Support
     );
 }
@@ -1360,17 +1337,9 @@ fn ahri_sale(
         parse_row("Zed|C|MID|16|12,2,4,60|6697,6692,3158"),
     ];
     let mut g = make_in_game("Ahri", 1800, sg.1, sg.0, p);
-    g.mayhem = aug.map(|name| {
-        let a = MayhemAugmentSnapshot {
-            id: String::from("u"),
-            name: String::from(name),
-            tier: String::from("Or"),
-            summary: String::new(),
-        };
-        MayhemStateSnapshot {
-            picked_augments: vec![a],
-            ..MayhemStateSnapshot::default()
-        }
+    g.mayhem = aug.map(|name| MayhemStateSnapshot {
+        picked_augments: vec![aug_snap("u", name, "Or", "")],
+        ..MayhemStateSnapshot::default()
     });
     evaluate_match(&g, GameMode::NormalDraft, db, m)
         .itemization
@@ -1381,19 +1350,14 @@ fn ahri_sale(
 fn sell_advice_handles_bad_items_starters_and_upgrades() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let base = ahri_meta();
+    let sale = |it: &[u32], sg, a, m| ahri_sale(&db, it, sg, a, m);
     let bad = [3118, 4645, 3089, 3157, 3075, 3020];
-    let swap = need(ahri_sale(&db, &bad, (0, 5000), None, &base))?;
+    let swap = need(sale(&bad, (0, 5000), None, &base))?;
     let tgt = need(swap.replacement)?;
     assert_eq!((swap.item_id, tgt.missing_gold), (3075, 0));
     assert!(tgt.net_cost > 0);
     assert_eq!(
-        ahri_sale(
-            &db,
-            &bad,
-            (0, 5000),
-            Some("Cotte épineuse améliorée"),
-            &base
-        ),
+        sale(&bad, (0, 5000), Some("Cotte épineuse améliorée"), &base),
         None
     );
 
@@ -1414,11 +1378,10 @@ fn sell_advice_handles_bad_items_starters_and_upgrades() -> Result<(), CoreError
         }
     }
     let coh = [3118, 4645, 3089, 3157, 6653, 3020];
-    assert_eq!(ahri_sale(&db, &coh, (0, 5000), None, &lm), None);
-    assert_eq!(ahri_sale(&db, &coh, (0, 5000), None, &base), None);
+    assert_eq!(sale(&coh, (0, 5000), None, &lm), None);
+    assert_eq!(sale(&coh, (0, 5000), None, &base), None);
     assert_eq!(
-        ahri_sale(
-            &db,
+        sale(
             &[3075, 3071, 3053, 3156, 3089, 3020],
             (0, 5000),
             None,
@@ -1428,10 +1391,10 @@ fn sell_advice_handles_bad_items_starters_and_upgrades() -> Result<(), CoreError
     );
 
     let full = [3118, 4645, 3020, 1056, 1036, 1018];
-    let blk = need(ahri_sale(&db, &full, (0, 1300), None, &base))?;
+    let blk = need(sale(&full, (0, 1300), None, &base))?;
     assert_eq!((blk.item_id, blk.replacement), (1056, None));
-    assert_eq!(ahri_sale(&db, &full, (1, 1300), None, &base), None);
-    assert_eq!(ahri_sale(&db, &full, (0, 0), None, &base), None);
+    assert_eq!(sale(&full, (1, 1300), None, &base), None);
+    assert_eq!(sale(&full, (0, 0), None, &base), None);
     Ok(())
 }
 
@@ -1536,17 +1499,16 @@ fn engine_follows_selected_and_inferred_pages() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let m = trinity_meta();
     let g = jinx_alone(&[]);
+    let eval = |game: &InGameState, pick| {
+        evaluate_match_for_target(game, GameMode::RankedSolo, &db, &m, pick)
+    };
     let pf = plain_advice(&db, &m, &g, None)
         .recommended_items
         .first()
         .map(|r| r.item_id);
     assert_eq!(pf, Some(3031));
 
-    let sel = BuildSelection {
-        page_id: Some("3078-3004-6676"),
-        target_item_id: None,
-    };
-    let ch = evaluate_match_for_target(&g, GameMode::RankedSolo, &db, &m, sel);
+    let ch = eval(&g, sel("3078-3004-6676"));
     let f = need(ch.itemization.recommended_items.first())?;
     assert_eq!(
         (f.item_id, f.short_reason.as_str()),
@@ -1558,25 +1520,16 @@ fn engine_follows_selected_and_inferred_pages() -> Result<(), CoreError> {
         (Some(3078), Some(3078), Some("3078-3004-6676"))
     );
 
-    let inf =
-        evaluate_match_for_target(&g, GameMode::RankedSolo, &db, &m, BuildSelection::default());
+    let inf = eval(&g, BuildSelection::default());
     assert_eq!(inf.build_pages.first().map(|p| p.items[0].item.id), pf);
     let og = jinx_alone(&[3078]);
-    let dr = evaluate_match_for_target(
-        &og,
-        GameMode::RankedSolo,
-        &db,
-        &m,
-        BuildSelection::default(),
-    );
+    let dr = eval(&og, BuildSelection::default());
     assert_eq!(dr.active_page_id.as_deref(), Some("3078-3004-6676"));
-    assert_eq!(
-        top_rec(&dr),
-        plain_advice(&db, &m, &og, None)
-            .recommended_items
-            .first()
-            .map(|r| r.item_id)
-    );
+    let plain_top = plain_advice(&db, &m, &og, None)
+        .recommended_items
+        .first()
+        .map(|r| r.item_id);
+    assert_eq!(top_rec(&dr), plain_top);
     Ok(())
 }
 
@@ -1584,11 +1537,13 @@ fn engine_follows_selected_and_inferred_pages() -> Result<(), CoreError> {
 fn late_threat_overrides_page_and_refresh_preserves_bought_alternative() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let jm = with_paths(jinx_meta(), &[(&[3032, 3031, 6673], 5000, 2600)]);
-    let sel = BuildSelection {
-        page_id: Some("3032-3031-6673"),
-        target_item_id: None,
-    };
-    let late = evaluate_match_for_target(&jinx_vs_healers(), GameMode::RankedSolo, &db, &jm, sel);
+    let late = evaluate_match_for_target(
+        &jinx_vs_healers(),
+        GameMode::RankedSolo,
+        &db,
+        &jm,
+        sel("3032-3031-6673"),
+    );
     assert_eq!(
         late.itemization.planned_item.as_ref().map(|p| p.item_id),
         Some(6673)
@@ -1671,43 +1626,23 @@ fn shared_off_page_and_basic_components_never_hijack_target() -> Result<(), Core
 #[test]
 fn shared_epic_component_keeps_higher_scored_target() -> Result<(), CoreError> {
     let mut db = fixture_db()?;
-    let mr = |id, name: &str, tier: ItemTier, total: u32, from: &[u32]| ItemEntry {
-        id,
-        name: String::from(name),
-        tier,
-        gold: ItemGold {
-            base: total,
-            total,
-            sell: total * 7 / 10,
-            purchasable: true,
-        },
-        maps: MapMask {
-            summoners_rift: true,
-            howling_abyss: true,
-        },
-        from: from.to_vec(),
-        stats: NormalizedStats {
-            hp: if tier == ItemTier::Legendary {
-                400.0
-            } else {
-                0.0
-            },
-            mr: 60.0,
-            ..NormalizedStats::default()
-        },
-        component_spike_score: 0.6,
-        ..ItemEntry::default()
-    };
-    let _ = db
-        .items
-        .insert(1057, mr(1057, "Négatron", ItemTier::Epic, 850, &[]));
+    let rookern = need(db.item(2504).cloned())?;
     let _ = db.items.insert(
-        2504,
-        mr(2504, "Rookern", ItemTier::Legendary, 2900, &[1057]),
+        4401,
+        ItemEntry {
+            id: 4401,
+            name: String::from("Force"),
+            gold: ItemGold {
+                base: 2800,
+                total: 2800,
+                sell: 1960,
+                purchasable: true,
+            },
+            from: vec![1057],
+            ..rookern
+        },
     );
-    let _ = db
-        .items
-        .insert(4401, mr(4401, "Force", ItemTier::Legendary, 2800, &[1057]));
+    need(db.items.get_mut(&2504))?.from = vec![1057];
     let mm = parse_meta(
         54,
         LaneRole::Aram,
@@ -1809,45 +1744,37 @@ fn back_window_requires_reachable_objective_and_real_purchase() -> Result<(), Co
         let mut g = jinx_alone(&[]);
         g.at_fountain = false;
         g.objectives = vec![
-            ObjectiveTimerSnapshot {
-                name: String::from("Baron Nashor"),
-                seconds_until_spawn: 0,
-                status: String::from("Disponible"),
-            },
-            ObjectiveTimerSnapshot {
-                name: String::from("Dragon infernal (1-0)"),
-                seconds_until_spawn: sec,
-                status: String::from("Respawn"),
-            },
+            obj("Baron Nashor", 0, "Disponible"),
+            obj("Dragon infernal (1-0)", sec, "Respawn"),
         ];
         g
     };
+    let bw = |g: &InGameState, map, b: &BackBasket| compute_back_window(g, map, Some(b), &db);
     let fin = basket_of(&[(3078, PurchaseKind::ItemCompletion)]);
-    let win = compute_back_window(&tg(55), rift, Some(&fin), &db);
     assert_eq!(
-        win.map(|x| (x.item_id, x.objective, x.seconds)),
+        bw(&tg(55), rift, &fin).map(|x| (x.item_id, x.objective, x.seconds)),
         Some((3078, String::from("Dragon infernal"), 55))
     );
     let cm = basket_of(&[
         (1026, PurchaseKind::BasicComponent),
         (1038, PurchaseKind::EpicComponent),
     ]);
-    assert_eq!(
-        compute_back_window(&tg(40), rift, Some(&cm), &db).map(|x| x.item_id),
-        Some(1038)
-    );
+    assert_eq!(bw(&tg(40), rift, &cm).map(|x| x.item_id), Some(1038));
     let weak = basket_of(&[(1026, PurchaseKind::BasicComponent)]);
-    assert!(compute_back_window(&tg(55), rift, Some(&weak), &db).is_none());
-    assert!(compute_back_window(&tg(55), rift, Some(&basket_of(&[])), &db).is_none());
-    assert!(compute_back_window(&tg(29), rift, Some(&fin), &db).is_none());
-    assert!(compute_back_window(&tg(70), rift, Some(&fin), &db).is_none());
-    assert!(compute_back_window(&tg(30), rift, Some(&fin), &db).is_some());
+    for (sec, map, bk) in [
+        (55, rift, &weak),
+        (55, rift, &basket_of(&[])),
+        (29, rift, &fin),
+        (70, rift, &fin),
+        (55, GameMap::HowlingAbyss, &fin),
+    ] {
+        assert!(bw(&tg(sec), map, bk).is_none());
+    }
+    assert!(bw(&tg(30), rift, &fin).is_some());
     let (mut fnt, mut dead) = (tg(55), tg(55));
     fnt.at_fountain = true;
     dead.is_dead = true;
-    assert!(compute_back_window(&fnt, rift, Some(&fin), &db).is_none());
-    assert!(compute_back_window(&dead, rift, Some(&fin), &db).is_none());
-    assert!(compute_back_window(&tg(55), GameMap::HowlingAbyss, Some(&fin), &db).is_none());
+    assert!(bw(&fnt, rift, &fin).is_none() && bw(&dead, rift, &fin).is_none());
     Ok(())
 }
 
@@ -2042,9 +1969,8 @@ fn support_items_follow_the_fed_carry() -> Result<(), CoreError> {
 #[test]
 fn slot5_kayle_pivots_vs_crit_and_explicit_overrides() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let meta = kayle_aram_meta();
-    let crit = kayle_crit_enemies();
-    let run = |row: &str, mode, tgs: (u32, u32, u8), sel| {
+    let (meta, crit) = (kayle_aram_meta(), kayle_crit_enemies());
+    let run = |row: &str, mode, tgs: (u32, u32, u8), pick| {
         let mut roster = vec![parse_row(row)];
         roster.extend_from_slice(&crit);
         evaluate_match_for_target(
@@ -2052,40 +1978,33 @@ fn slot5_kayle_pivots_vs_crit_and_explicit_overrides() -> Result<(), CoreError> 
             mode,
             &db,
             &meta,
-            sel,
+            pick,
         )
     };
-    let none = BuildSelection::default();
+    let (none, pg, may) = (
+        BuildSelection::default(),
+        sel("3153-3124-3302"),
+        GameMode::AramMayhem,
+    );
     let row = "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3091,3302,1028|*";
-    let ids = rec_ids(&run(row, GameMode::AramMayhem, (1100, 2400, 0), none));
+    let ids = rec_ids(&run(row, may, (1100, 2400, 0), none));
     assert_eq!(ids.first(), Some(&3143));
     let jk = need(ids.iter().position(|&id| id == 6665))?;
     assert!(ids.iter().position(|&id| id == 2510).is_none_or(|d| jk < d));
     assert!(ids.iter().position(|&id| id == 6672).is_none_or(|k| jk < k));
-
-    let sel = BuildSelection {
-        page_id: Some("3153-3124-3302"),
-        target_item_id: None,
-    };
-    assert_eq!(
-        top_rec(&run(row, GameMode::AramMayhem, (1100, 2400, 0), sel)),
-        Some(3143)
-    );
+    assert_eq!(top_rec(&run(row, may, (1100, 2400, 0), pg)), Some(3143));
     let full = "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3091,3302,3143|*";
     assert_eq!(
-        run(full, GameMode::AramMayhem, (1200, 3500, 0), none)
+        run(full, may, (1200, 3500, 0), none)
             .itemization
             .sell_advice,
         None
     );
     let cov = "Kayle|O|NONE|21|12,8,30,80|3006,3153,3124,3302,3143|*";
-    assert_ne!(
-        top_rec(&run(cov, GameMode::AramMayhem, (1100, 2800, 1), none)),
-        Some(6665)
-    );
+    assert_ne!(top_rec(&run(cov, may, (1100, 2800, 1), none)), Some(6665));
     let skip = "Kayle|O|TOP|18|10,4,12,240|3006,3153,3091,6672,3115|*";
     assert_eq!(
-        top_rec(&run(skip, GameMode::RankedSolo, (1900, 2800, 1), sel)),
+        top_rec(&run(skip, GameMode::RankedSolo, (1900, 2800, 1), pg)),
         Some(3143)
     );
     Ok(())
@@ -2115,7 +2034,6 @@ fn slot5_kayle_mixed_burst_and_coherence_hold() -> Result<(), CoreError> {
         &mix,
     );
     assert_eq!((top_rec(&onhit), top_rec(&ap)), (Some(6665), Some(3157)));
-
     let cp = rows(&[
         "Kayle|O|TOP|18|8,2,8,250|3006,3153,3124,3091,3302|*",
         "Dr. Mundo|C|TOP|18|3,5,4,210|3084,3083",
@@ -2131,50 +2049,31 @@ fn slot5_kayle_mixed_burst_and_coherence_hold() -> Result<(), CoreError> {
 #[test]
 fn slot5_mage_and_carry_class_boundaries_hold() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let (ap, crit) = (heavy_ap_enemies(), kayle_crit_enemies());
-    let ja = rec_ids(&eval_vs(
-        &db,
+    let (ap, crit, am) = (heavy_ap_enemies(), kayle_crit_enemies(), ahri_meta());
+    let ids = |m: &MetaBuildData, tgs, row, en: &[PlayerSnapshot]| vs_ids(&db, m, tgs, row, en);
+    let ja = ids(
         &jinx_meta(),
         (2000, 2900, 1),
         "Jinx|O|BOTTOM|18|8,4,7,260|3006,3032,3031,3036,6676|*",
         &ap,
-    ));
+    );
     assert!(ja.contains(&2504) && !ja.contains(&6665));
-
-    let am = ahri_meta();
-    let ac = rec_ids(&eval_vs(
-        &db,
-        &am,
-        (2000, 3200, 1),
+    let (r_pen, r_zh) = (
         "Ahri|O|MID|18|9,4,10,250|3020,3118,4645,3089,3135|*",
-        &crit,
-    ));
-    assert_eq!(ac.first(), Some(&3157));
-    assert!(!ac.contains(&3143) && !ac.contains(&6665));
-    let az = rec_ids(&eval_vs(
-        &db,
-        &am,
-        (2000, 3200, 1),
         "Ahri|O|MID|18|9,4,10,250|3020,3118,4645,3089,3157|*",
-        &crit,
-    ));
+    );
+    let ac = ids(&am, (2000, 3200, 1), r_pen, &crit);
+    assert!(ac.first() == Some(&3157) && !ac.contains(&3143) && !ac.contains(&6665));
+    let az = ids(&am, (2000, 3200, 1), r_zh, &crit);
     assert!(!az.contains(&3143) && !az.contains(&6665));
-    let aa = rec_ids(&eval_vs(
-        &db,
-        &am,
-        (2000, 3200, 1),
-        "Ahri|O|MID|18|9,4,10,250|3020,3118,4645,3089,3135|*",
-        &ap,
-    ));
-    assert_eq!(aa.first(), Some(&3102));
-    assert!(!aa.contains(&2504) && !aa.contains(&6665));
-    let hm = rec_ids(&eval_vs(
-        &db,
+    let aa = ids(&am, (2000, 3200, 1), r_pen, &ap);
+    assert!(aa.first() == Some(&3102) && !aa.contains(&2504) && !aa.contains(&6665));
+    let hm = ids(
         &am,
         (2100, 3600, 1),
         "Ahri|O|MID|18|9,4,10,250|3020,3118,6653,3165,3157|*",
         &crit,
-    ));
+    );
     assert!(
         !hm.contains(&3143)
             && !hm.contains(&6665)
@@ -2186,46 +2085,31 @@ fn slot5_mage_and_carry_class_boundaries_hold() -> Result<(), CoreError> {
 #[test]
 fn slot5_assassin_adc_slot4_and_lifeline_bruiser_adapt() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let (ap, crit) = (heavy_ap_enemies(), kayle_crit_enemies());
-    let zm = zed_meta();
-    let zc = rec_ids(&eval_vs(
-        &db,
-        &zm,
-        (2000, 3200, 1),
-        "Zed|O|MID|18|11,4,6,240|3158,6697,6692,6676,6694|*",
-        &crit,
-    ));
+    let (ap, crit, zm) = (heavy_ap_enemies(), kayle_crit_enemies(), zed_meta());
+    let ids = |m: &MetaBuildData, tgs, row, en: &[PlayerSnapshot]| vs_ids(&db, m, tgs, row, en);
+    let zrow = "Zed|O|MID|18|11,4,6,240|3158,6697,6692,6676,6694|*";
+    let zc = ids(&zm, (2000, 3200, 1), zrow, &crit);
     assert!(matches!(zc.first(), Some(6333 | 3026)) && !zc.contains(&3143) && !zc.contains(&6665));
-    let za = rec_ids(&eval_vs(
-        &db,
-        &zm,
-        (2000, 3200, 1),
-        "Zed|O|MID|18|11,4,6,240|3158,6697,6692,6676,6694|*",
-        &ap,
-    ));
+    let za = ids(&zm, (2000, 3200, 1), zrow, &ap);
     assert!(
         matches!(za.first(), Some(3156 | 3814))
             && za.contains(&3156)
             && !za.contains(&2504)
             && !za.contains(&6665)
     );
-
-    let js = rec_ids(&eval_vs(
-        &db,
+    let js = ids(
         &jinx_meta(),
         (1700, 3000, 2),
         "Jinx|O|BOTTOM|16|7,3,6,230|3006,3032,3031,3036|*",
         &crit,
-    ));
-    assert_eq!(js.first(), Some(&6673));
-    assert!(!js.contains(&3143) && !js.contains(&6665));
-    let rs = rec_ids(&eval_vs(
-        &db,
+    );
+    assert!(js.first() == Some(&6673) && !js.contains(&3143) && !js.contains(&6665));
+    let rs = ids(
         &bruiser_meta(),
         (1800, 3000, 2),
         "Renekton|O|TOP|16|6,4,6,220|3047,6692,3071,3053|*",
         &ap,
-    ));
+    );
     assert!(!rs.contains(&3156) && matches!(rs.first(), Some(2504 | 6665)));
     Ok(())
 }
@@ -2233,24 +2117,14 @@ fn slot5_assassin_adc_slot4_and_lifeline_bruiser_adapt() -> Result<(), CoreError
 #[test]
 fn tanks_bruisers_and_crit_burst_adapt() -> Result<(), CoreError> {
     let db = fixture_db()?;
-    let ap = heavy_ap_enemies();
     let tm = parse_meta(
         36,
         LaneRole::Top,
         &[3084, 3083, 3065],
         "B:3047=.52/.60|1:3084=.53/.65|2:3083=.53/.55|3:3065=.53/.45,3068=.52/.25,3075=.52/.20",
     );
-    assert!(
-        rec_ids(&eval_vs(
-            &db,
-            &tm,
-            (1900, 2900, 2),
-            "Dr. Mundo|O|TOP|17|4,4,8,220|3047,3084,3083,3065|*",
-            &ap
-        ))
-        .contains(&2504)
-    );
-
+    let mrow = "Dr. Mundo|O|TOP|17|4,4,8,220|3047,3084,3083,3065|*";
+    assert!(vs_ids(&db, &tm, (1900, 2900, 2), mrow, &heavy_ap_enemies()).contains(&2504));
     let cp = rows(&[
         "Ahri|O|MID|17|5,5,5,220|3118|*",
         "Tryndamere|C|TOP|18|15,2,4,260|3006,3046,3031,3036,3032",
@@ -2264,7 +2138,6 @@ fn tanks_bruisers_and_crit_burst_adapt() -> Result<(), CoreError> {
         .burst_ad
             >= 0.42
     );
-
     let mut ch = bruiser_meta();
     ch.slot_priors
         .entry(ItemSlot::Slot3)
@@ -2294,17 +2167,8 @@ fn tank_supports_and_defensive_boots_adapt_outside_narrow_pool() -> Result<(), C
         &[3068, 3075, 3065],
         "B:3047=.52/.55|1:3068=.53/.50|2:3075=.53/.45|3:3065=.53/.35,3083=.52/.25",
     );
-    assert!(
-        rec_ids(&eval_vs(
-            &db,
-            &th,
-            (1800, 2700, 2),
-            "Thresh|O|UTILITY|16|1,5,22,40|3047,3068,3075,3065|*",
-            &kayle_crit_enemies()
-        ))
-        .contains(&3143)
-    );
-
+    let trow = "Thresh|O|UTILITY|16|1,5,22,40|3047,3068,3075,3065|*";
+    assert!(vs_ids(&db, &th, (1800, 2700, 2), trow, &kayle_crit_enemies()).contains(&3143));
     let mut en = heavy_ap_enemies();
     en.push(parse_row("Nautilus|C|TOP|11|2,2,10,60|3068,3111"));
     let dec = eval_vs(
@@ -2420,12 +2284,15 @@ fn yone_and_assassin_adapt_slot4_slot5_and_in_progress_alternatives() -> Result<
     Ok(())
 }
 
-fn cue(widget: W, priority: P, key: &str, expires_at_sec: u32) -> FocusCue {
+fn cue(widget: W, priority: P, key: &str, pairs: &[(&str, &str)], expires_at_sec: u32) -> FocusCue {
     FocusCue {
         widget,
         priority,
         text_key: key.to_owned(),
-        args: BTreeMap::new(),
+        args: pairs
+            .iter()
+            .map(|&(a, b)| (String::from(a), String::from(b)))
+            .collect(),
         expires_at_sec,
     }
 }
@@ -2466,6 +2333,10 @@ fn chk_focus(
     Ok(got)
 }
 
+fn focus_arg<'a>(cue: &'a FocusCue, key: &str) -> Option<&'a str> {
+    cue.args.get(key).map(String::as_str)
+}
+
 #[test]
 fn focus_tiers_escalate_from_skill_to_immediate_danger() -> Result<(), CoreError> {
     let mut g = make_in_game("Ahri", 900, 1450, 2, Vec::new());
@@ -2491,18 +2362,19 @@ fn focus_tiers_escalate_from_skill_to_immediate_danger() -> Result<(), CoreError
         objective: String::from("Baron Nashor"),
         seconds: 50,
     });
-    let obj = chk_focus(&d, &g, W::Items, P::ObjectiveWindow, "focus.backObjective")?;
-    assert_eq!(obj.args.get("objective").map(String::as_str), Some("Baron"));
-    assert_eq!(obj.args.get("seconds").map(String::as_str), Some("50"));
+    let ob = chk_focus(&d, &g, W::Items, P::ObjectiveWindow, "focus.backObjective")?;
+    assert_eq!(
+        (focus_arg(&ob, "objective"), focus_arg(&ob, "seconds")),
+        (Some("Baron"), Some("50"))
+    );
 
-    let spike = EnemySpike::Item {
-        item_id: 3157,
-        name: String::from("Sablier de Zhonya"),
-        effect: EnemySpikeEffect::Stasis,
-    };
     g.spike_alerts.push(EnemySpikeAlert {
         champion: String::from("Syndra"),
-        spike,
+        spike: EnemySpike::Item {
+            item_id: 3157,
+            name: String::from("Sablier de Zhonya"),
+            effect: EnemySpikeEffect::Stasis,
+        },
         expires_at_sec: 912,
     });
     let dan = chk_focus(
@@ -2519,11 +2391,7 @@ fn focus_tiers_escalate_from_skill_to_immediate_danger() -> Result<(), CoreError
 #[test]
 fn focus_covers_objectives_buffs_and_combat_threat() -> Result<(), CoreError> {
     let mut g = make_in_game("Ahri", 1200, 500, 2, Vec::new());
-    g.objectives.push(ObjectiveTimerSnapshot {
-        name: String::from("Dragon infernal"),
-        seconds_until_spawn: 45,
-        status: String::from("Respawn"),
-    });
+    g.objectives.push(obj("Dragon infernal", 45, "Respawn"));
     let mut d = MatchDecision::default();
     let _ = chk_focus(
         &d,
@@ -2533,22 +2401,16 @@ fn focus_covers_objectives_buffs_and_combat_threat() -> Result<(), CoreError> {
         "focus.objectiveSoon",
     )?;
 
-    let timer = ActiveTimerSnapshot {
+    g.active_timers.push(ActiveTimerSnapshot {
         kind: ActiveTimerKind::Baron,
         label: String::from("Baron"),
         favors_ally: false,
         seconds_remaining: 95,
-    };
-    g.active_timers.push(timer);
+    });
     let _ = chk_focus(&d, &g, W::Objectives, P::ImmediateDanger, "focus.enemyBuff")?;
 
     g.active_timers.clear();
     g.in_combat = true;
-    let dp = DamageProfile {
-        physical: 0.05,
-        magic: 0.90,
-        true_dmg: 0.05,
-    };
     d.threat.primary_threat = Some(EnemyThreatSummary {
         champion: String::from("Syndra"),
         role: String::from("MID"),
@@ -2559,7 +2421,11 @@ fn focus_covers_objectives_buffs_and_combat_threat() -> Result<(), CoreError> {
         equipped_gold: 7150,
         threat_score: 0.78,
         threat_weight: 0.45,
-        damage_profile: dp,
+        damage_profile: DamageProfile {
+            physical: 0.05,
+            magic: 0.90,
+            true_dmg: 0.05,
+        },
         tags: vec![String::from("Burst AP")],
     });
     let _ = chk_focus(
@@ -2572,12 +2438,9 @@ fn focus_covers_objectives_buffs_and_combat_threat() -> Result<(), CoreError> {
     Ok(())
 }
 
-fn focus_arg<'a>(cue: &'a FocusCue, key: &str) -> Option<&'a str> {
-    cue.args.get(key).map(String::as_str)
-}
-
 #[test]
 fn focus_skips_wards_and_populates_via_evaluate_match() -> Result<(), CoreError> {
+    let db = fixture_db()?;
     let mut wg = make_in_game("Ahri", 900, 1275, 2, Vec::new());
     wg.at_fountain = false;
     let mut wd = MatchDecision {
@@ -2586,68 +2449,42 @@ fn focus_skips_wards_and_populates_via_evaluate_match() -> Result<(), CoreError>
     };
     wd.threat.healing = 0.85;
     wd.threat.alerts.push(String::from("Anti-heal requis"));
-    assert_eq!(
-        focus_arg(
-            &chk_focus(&wd, &wg, W::Items, P::Other, "focus.skillUp")?,
-            "skill"
-        ),
-        Some("Q")
-    );
+    let c1 = chk_focus(&wd, &wg, W::Items, P::Other, "focus.skillUp")?;
+    assert_eq!(focus_arg(&c1, "skill"), Some("Q"));
     wd.spike_ready = true;
     let mut bk = sample_basket();
-    bk.items.insert(
-        0,
-        BasketItem {
-            item_id: 2055,
-            name: String::from("Balise"),
-            cost: 75,
-            kind: PurchaseKind::ControlWard,
-            slot_delta: 1,
-            reason: String::new(),
-        },
-    );
+    let ward = BasketItem {
+        item_id: 2055,
+        name: String::from("Balise"),
+        cost: 75,
+        kind: PurchaseKind::ControlWard,
+        slot_delta: 1,
+        reason: String::new(),
+    };
+    bk.items.insert(0, ward);
     wd.back_basket = Some(bk);
-    assert_eq!(
-        focus_arg(
-            &chk_focus(&wd, &wg, W::Items, P::SpikeOrBack, "focus.backSpike")?,
-            "item"
-        ),
-        Some("Chapitre perdu")
-    );
-    Ok(())
-}
+    let c2 = chk_focus(&wd, &wg, W::Items, P::SpikeOrBack, "focus.backSpike")?;
+    assert_eq!(focus_arg(&c2, "item"), Some("Chapitre perdu"));
 
-#[test]
-fn evaluate_match_populates_focus_field() -> Result<(), CoreError> {
-    let db = fixture_db()?;
     let mut game = make_in_game("Ahri", 860, 500, 2, Vec::new());
-    game.objectives.push(ObjectiveTimerSnapshot {
-        name: String::from("Héraut de la Faille"),
-        seconds_until_spawn: 40,
-        status: String::from("Respawn"),
-    });
-    let query = meta_query_for_match(
+    game.objectives
+        .push(obj("Héraut de la Faille", 40, "Respawn"));
+    let mode = GameMode::RankedSolo;
+    let q = meta_query_for_match(
         &game,
-        GameMode::RankedSolo,
+        mode,
         String::from("15.1.1"),
         EloBracket::EmeraldPlus,
         &db,
     );
-    let focus = need(
-        evaluate_match(
-            &game,
-            GameMode::RankedSolo,
-            &db,
-            &MetaBuildData::empty_for(&query),
-        )
-        .focus,
-    )?;
+    let empty = MetaBuildData::empty_for(&q);
+    let f = need(evaluate_match(&game, mode, &db, &empty).focus)?;
     assert_eq!(
         (
-            focus.widget,
-            focus.priority,
-            focus.text_key.as_str(),
-            focus_arg(&focus, "objective")
+            f.widget,
+            f.priority,
+            f.text_key.as_str(),
+            focus_arg(&f, "objective")
         ),
         (
             W::Objectives,
@@ -2662,14 +2499,8 @@ fn evaluate_match_populates_focus_field() -> Result<(), CoreError> {
 #[test]
 fn focus_picks_mayhem_augment_or_reroll() -> Result<(), CoreError> {
     let mut mg = make_in_game("Jinx", 690, 400, 2, Vec::new());
-    let off = MayhemAugmentSnapshot {
-        id: String::from("dw"),
-        name: String::from("Ambidextrie"),
-        tier: String::from("Prismatique"),
-        summary: String::new(),
-    };
     mg.mayhem = Some(MayhemStateSnapshot {
-        offered_augments: vec![off],
+        offered_augments: vec![aug_snap("dw", "Ambidextrie", "Prismatique", "")],
         ..MayhemStateSnapshot::default()
     });
     let ev = MayhemAugmentEvaluation {
@@ -2681,22 +2512,18 @@ fn focus_picks_mayhem_augment_or_reroll() -> Result<(), CoreError> {
         rank: Some(1),
         reason: String::new(),
     };
-    let adv = MayhemPickAdvice {
-        evaluations: vec![ev],
-        best_index: Some(0),
-        should_reroll: false,
-        reroll_indices: Vec::new(),
-        reroll_reason: String::new(),
-    };
     let mut md = MatchDecision {
-        mayhem_advice: Some(adv),
+        mayhem_advice: Some(MayhemPickAdvice {
+            evaluations: vec![ev],
+            best_index: Some(0),
+            should_reroll: false,
+            reroll_indices: Vec::new(),
+            reroll_reason: String::new(),
+        }),
         ..MatchDecision::default()
     };
     let pick = chk_focus(&md, &mg, W::Mayhem, P::Other, "focus.mayhemPick")?;
-    assert_eq!(
-        pick.args.get("name").map(String::as_str),
-        Some("Ambidextrie")
-    );
+    assert_eq!(focus_arg(&pick, "name"), Some("Ambidextrie"));
     if let Some(a) = md.mayhem_advice.as_mut() {
         a.should_reroll = true;
     }
@@ -2705,17 +2532,18 @@ fn focus_picks_mayhem_augment_or_reroll() -> Result<(), CoreError> {
 }
 
 #[test]
-fn focus_stabilize_holds_and_preempts() -> Result<(), CoreError> {
-    let act = cue(W::Items, P::SpikeOrBack, "focus.backSpike", 105);
-    let low = cue(W::Items, P::ItemThreat, "focus.antiHeal", 107);
-    let same = cue(W::Items, P::SpikeOrBack, "focus.buySpike", 107);
+fn focus_stabilize_holds_preempts_and_tracks_subject() -> Result<(), CoreError> {
+    let act = cue(W::Items, P::SpikeOrBack, "focus.backSpike", &[], 105);
+    let low = cue(W::Items, P::ItemThreat, "focus.antiHeal", &[], 107);
+    let same = cue(W::Items, P::SpikeOrBack, "focus.buySpike", &[], 107);
     let hi = cue(
         W::Objectives,
         P::ObjectiveWindow,
         "focus.objectiveSoon",
+        &[],
         107,
     );
-    let rew = cue(W::Items, P::Other, "focus.skillUp", 15);
+    let rew = cue(W::Items, P::Other, "focus.skillUp", &[], 15);
     let chk = |cand, now, ek, ee| -> Result<(), CoreError> {
         let got = need(stabilize_focus(Some(&act), cand, now))?;
         assert_eq!((got.text_key.as_str(), got.expires_at_sec), (ek, ee));
@@ -2728,63 +2556,41 @@ fn focus_stabilize_holds_and_preempts() -> Result<(), CoreError> {
     chk(Some(low), 105, "focus.antiHeal", 107)?;
     chk(Some(rew), 10, "focus.skillUp", 15)?;
     assert_eq!(stabilize_focus(Some(&act), None, 105), None);
-    Ok(())
-}
 
-#[test]
-fn focus_stabilize_tracks_same_vs_different_subject() -> Result<(), CoreError> {
-    let mk = |w, p, k, pairs: &[(&str, &str)], exp| FocusCue {
-        widget: w,
-        priority: p,
-        text_key: String::from(k),
-        args: pairs
-            .iter()
-            .map(|&(a, b)| (String::from(a), String::from(b)))
-            .collect(),
-        expires_at_sec: exp,
+    let sp = |ch, it, exp| {
+        cue(
+            W::GoldDiff,
+            P::ImmediateDanger,
+            "focus.enemyItemSpike",
+            &[("champion", ch), ("item", it)],
+            exp,
+        )
     };
-    let syn = mk(
-        W::GoldDiff,
-        P::ImmediateDanger,
-        "focus.enemyItemSpike",
-        &[("champion", "Syndra"), ("item", "Zhonya")],
-        105,
-    );
-    let aat = mk(
-        W::GoldDiff,
-        P::ImmediateDanger,
-        "focus.enemyItemSpike",
-        &[("champion", "Aatrox"), ("item", "DD")],
-        107,
-    );
-    let held = need(stabilize_focus(Some(&syn), Some(aat), 102))?;
+    let held = need(stabilize_focus(
+        Some(&sp("Syndra", "Zhonya", 105)),
+        Some(sp("Aatrox", "DD", 107)),
+        102,
+    ))?;
     assert_eq!(
-        (
-            held.args.get("champion").map(String::as_str),
-            held.expires_at_sec
-        ),
+        (focus_arg(&held, "champion"), held.expires_at_sec),
         (Some("Syndra"), 105)
     );
-    let d50 = mk(
-        W::Objectives,
-        P::ObjectiveWindow,
-        "focus.objectiveSoon",
-        &[("objective", "Dragon"), ("seconds", "50")],
-        105,
-    );
-    let d48 = mk(
-        W::Objectives,
-        P::ObjectiveWindow,
-        "focus.objectiveSoon",
-        &[("objective", "Dragon"), ("seconds", "48")],
-        107,
-    );
-    let upd = need(stabilize_focus(Some(&d50), Some(d48), 102))?;
+    let ob = |sec, exp| {
+        cue(
+            W::Objectives,
+            P::ObjectiveWindow,
+            "focus.objectiveSoon",
+            &[("objective", "Dragon"), ("seconds", sec)],
+            exp,
+        )
+    };
+    let upd = need(stabilize_focus(
+        Some(&ob("50", 105)),
+        Some(ob("48", 107)),
+        102,
+    ))?;
     assert_eq!(
-        (
-            upd.args.get("seconds").map(String::as_str),
-            upd.expires_at_sec
-        ),
+        (focus_arg(&upd, "seconds"), upd.expires_at_sec),
         (Some("48"), 105)
     );
     Ok(())
