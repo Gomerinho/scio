@@ -16,9 +16,7 @@ const SLOTS: readonly (readonly [HotkeySlot, string, string])[] = [
 function duplicatedSlots(hotkeys: HotkeyConfig): ReadonlySet<HotkeySlot> {
   const duplicated = new Set<HotkeySlot>();
   for (const [slot] of SLOTS) {
-    if (SLOTS.some(([other]) => other !== slot && hotkeys[other].toLowerCase() === hotkeys[slot].toLowerCase())) {
-      duplicated.add(slot);
-    }
+    if (SLOTS.some(([other]) => other !== slot && hotkeys[other].toLowerCase() === hotkeys[slot].toLowerCase())) { duplicated.add(slot); }
   }
   return duplicated;
 }
@@ -34,35 +32,18 @@ function HotkeyButton(props: {
 }): JSX.Element {
   return (
     <button
-      type="button"
-      title={t(props.title)}
+      type="button" title={t(props.title)} aria-invalid={props.duplicated}
       class="inline-flex h-7 items-center rounded-lg border border-b-2 bg-base-200 px-2.5 text-[12.5px] font-semibold tabular-nums"
-      classList={{
-        "border-base-content/40 text-base-content/70": props.capturing,
-        "border-frame text-base-content": !props.capturing && !props.duplicated,
-        "border-error text-error": !props.capturing && props.duplicated,
-      }}
-      aria-invalid={props.duplicated}
+      classList={{ "border-base-content/40 text-base-content/70": props.capturing, "border-frame text-base-content": !props.capturing && !props.duplicated, "border-error text-error": !props.capturing && props.duplicated }}
       onClick={() => { props.onBeginCapture(); }}
-      onBlur={() => {
-        if (props.capturing) {
-          props.onCancel();
-        }
-      }}
+      onBlur={() => { if (props.capturing) { props.onCancel(); } }}
       onKeyDown={(event) => {
-        if (!props.capturing) {
-          return;
-        }
+        if (!props.capturing) { return; }
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === "Escape") {
-          props.onCancel();
-          return;
-        }
+        if (event.key === "Escape") { props.onCancel(); return; }
         const combo = eventToHotkey(event);
-        if (combo !== null) {
-          props.onCapture(combo);
-        }
+        if (combo !== null) { props.onCapture(combo); }
       }}
     >
       {props.capturing ? t("Appuie…") : props.value}
@@ -70,10 +51,7 @@ function HotkeyButton(props: {
   );
 }
 
-export function HotkeysRow(props: {
-  readonly hotkeys: HotkeyConfig;
-  readonly onChange: (next: HotkeyConfig) => void;
-}): JSX.Element {
+export function HotkeysRow(props: { readonly hotkeys: HotkeyConfig; readonly onChange: (next: HotkeyConfig) => void }): JSX.Element {
   const [capturing, setCapturing] = createSignal<HotkeySlot | null>(null);
   const [draft, setDraft] = createSignal<HotkeyConfig | null>(null);
   const shown = (): HotkeyConfig => draft() ?? props.hotkeys;
@@ -82,9 +60,7 @@ export function HotkeysRow(props: {
   const commit = (next: HotkeyConfig): void => {
     const clash = duplicatedSlots(next).size > 0;
     setDraft(clash ? next : null);
-    if (!clash) {
-      props.onChange(next);
-    }
+    if (!clash) { props.onChange(next); }
   };
 
   return (
@@ -95,10 +71,7 @@ export function HotkeysRow(props: {
           {([slot, label, title]) => (
             <span class="inline-flex items-center gap-2">
               <HotkeyButton
-                value={shown()[slot]}
-                title={title}
-                capturing={capturing() === slot}
-                duplicated={duplicated().has(slot)}
+                value={shown()[slot]} title={title} capturing={capturing() === slot} duplicated={duplicated().has(slot)}
                 onBeginCapture={() => { setCapturing(slot); }}
                 onCapture={(combo) => { setCapturing(null); commit({ ...shown(), [slot]: combo }); }}
                 onCancel={() => { setCapturing(null); }}
@@ -107,18 +80,12 @@ export function HotkeysRow(props: {
             </span>
           )}
         </For>
-        <button
-          type="button"
-          class="ml-auto h-7 text-xs font-semibold text-base-content/70 hover:text-base-content"
-          onClick={() => { setDraft(null); props.onChange({ ...DEFAULT_CONFIG.hotkeys, flashTimers: props.hotkeys.flashTimers }); }}
-        >
+        <button type="button" class="ml-auto h-7 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { setDraft(null); props.onChange({ ...DEFAULT_CONFIG.hotkeys, flashTimers: props.hotkeys.flashTimers }); }}>
           {t("Par défaut")}
         </button>
       </div>
       <Show when={duplicated().size > 0}>
-        <p class="text-xs text-error" role="alert">
-          {t("Deux raccourcis sont identiques : choisis une autre combinaison, rien n'est enregistré.")}
-        </p>
+        <p class="text-xs text-error" role="alert">{t("Deux raccourcis sont identiques : choisis une autre combinaison, rien n'est enregistré.")}</p>
       </Show>
     </div>
   );

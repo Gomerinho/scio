@@ -11,10 +11,7 @@ const TILE_GRID = "grid gap-2 sm:grid-cols-2 lg:grid-cols-3";
 
 function WinRate(props: { readonly value: number; readonly tone?: "warning" }): JSX.Element {
   return (
-    <span
-      class="text-sm font-bold tabular-nums"
-      classList={{ "text-success": props.tone === undefined && props.value >= 0.5, "text-warning": props.tone === "warning" || props.value < 0.5 }}
-    >
+    <span class="text-sm font-bold tabular-nums" classList={{ "text-success": props.tone === undefined && props.value >= 0.5, "text-warning": props.tone === "warning" || props.value < 0.5 }}>
       {formatWinRate(props.value)}
     </span>
   );
@@ -58,21 +55,6 @@ function CounterRow(props: { readonly counter: ResolvedCounter }): JSX.Element {
   );
 }
 
-function BanRow(props: { readonly ban: BanSuggestion }): JSX.Element {
-  return (
-    <div class={`flex items-center gap-3 ${tileClass(false)}`}>
-      <GameIcon src={championIconUrl(props.ban.championName)} label={props.ban.championName} size={38} round />
-      <div class="min-w-0 flex-1">
-        <span class="truncate text-sm font-semibold">{props.ban.championName}</span>
-        <p class="truncate text-[11px] text-muted">{t("Menace :")} {props.ban.threatened.join(" · ")}</p>
-      </div>
-      <span title={t("Pire win rate de ton pool contre ce champion")}>
-        <WinRate value={props.ban.worstWinRate} tone="warning" />
-      </span>
-    </div>
-  );
-}
-
 function NeedsAndBans(props: { readonly coach: DraftCoach }): JSX.Element {
   return (
     <section class="scio-panel space-y-3 p-4">
@@ -86,53 +68,22 @@ function NeedsAndBans(props: { readonly coach: DraftCoach }): JSX.Element {
         <div class="space-y-2 border-t border-line pt-3">
           <span class="scio-label">{t("Bans suggérés")}</span>
           <div class={TILE_GRID}>
-            <For each={props.coach.bans}>{(ban) => <BanRow ban={ban} />}</For>
+            <For each={props.coach.bans}>
+              {(ban: BanSuggestion) => (
+                <div class={`flex items-center gap-3 ${tileClass(false)}`}>
+                  <GameIcon src={championIconUrl(ban.championName)} label={ban.championName} size={38} round />
+                  <div class="min-w-0 flex-1">
+                    <span class="truncate text-sm font-semibold">{ban.championName}</span>
+                    <p class="truncate text-[11px] text-muted">{t("Menace :")} {ban.threatened.join(" · ")}</p>
+                  </div>
+                  <span title={t("Pire win rate de ton pool contre ce champion")}><WinRate value={ban.worstWinRate} tone="warning" /></span>
+                </div>
+              )}
+            </For>
           </div>
         </div>
       </Show>
     </section>
-  );
-}
-
-function PicksHeader(props: { readonly opponentName: string | null }): JSX.Element {
-  return (
-    <Show
-      when={props.opponentName}
-      fallback={
-        <div class="flex items-center gap-2">
-          <span class="scio-label">{t("Meilleurs picks")}</span>
-          <span class="text-[11px] text-muted">{t("Clique un ennemi dans la draft pour voir les counters dédiés.")}</span>
-        </div>
-      }
-    >
-      {(opponent) => (
-        <div class="flex items-center gap-2">
-          <span class="scio-label">{t("Meilleurs picks contre")}</span>
-          <GameIcon src={championIconUrl(opponent())} label={opponent()} size={20} round />
-          <span class="text-sm font-semibold text-error">{opponent()}</span>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-function PoolSection(props: { readonly pool: readonly PoolPick[]; readonly onOpenPool: () => void }): JSX.Element {
-  return (
-    <Show
-      when={props.pool.length > 0}
-      fallback={
-        <div class="flex flex-wrap items-center gap-3">
-          <p class="text-sm text-base-content/70">{t("Aucun champion de ton pool n'est disponible pour ce rôle.")}</p>
-          <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" onClick={() => { props.onOpenPool(); }}>
-            {t("Configurer ton pool")}
-          </button>
-        </div>
-      }
-    >
-      <div class={TILE_GRID}>
-        <For each={props.pool}>{(pick) => <PoolRow pick={pick} />}</For>
-      </div>
-    </Show>
   );
 }
 
@@ -150,17 +101,38 @@ export function DraftPanel(props: {
     <div class="space-y-3.5">
       <Show when={props.coach}>{(coach) => <NeedsAndBans coach={coach()} />}</Show>
       <section class="scio-panel space-y-3 p-4">
-        <PicksHeader opponentName={props.opponentName} />
-        <PoolSection pool={props.coach?.pool ?? []} onOpenPool={props.onOpenPool} />
+        <Show
+          when={props.opponentName}
+          fallback={
+            <div class="flex items-center gap-2">
+              <span class="scio-label">{t("Meilleurs picks")}</span>
+              <span class="text-[11px] text-muted">{t("Clique un ennemi dans la draft pour voir les counters dédiés.")}</span>
+            </div>
+          }
+        >
+          {(opponent) => (
+            <div class="flex items-center gap-2">
+              <span class="scio-label">{t("Meilleurs picks contre")}</span>
+              <GameIcon src={championIconUrl(opponent())} label={opponent()} size={20} round />
+              <span class="text-sm font-semibold text-error">{opponent()}</span>
+            </div>
+          )}
+        </Show>
+        <Show
+          when={(props.coach?.pool.length ?? 0) > 0}
+          fallback={
+            <div class="flex flex-wrap items-center gap-3">
+              <p class="text-sm text-base-content/70">{t("Aucun champion de ton pool n'est disponible pour ce rôle.")}</p>
+              <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" onClick={() => { props.onOpenPool(); }}>{t("Configurer ton pool")}</button>
+            </div>
+          }
+        >
+          <div class={TILE_GRID}><For each={props.coach?.pool ?? []}>{(pick) => <PoolRow pick={pick} />}</For></div>
+        </Show>
         <div class="space-y-2 border-t border-line pt-3">
           <span class="scio-label">{t("Counters méta")}</span>
-          <Show
-            when={metaCounters().length > 0}
-            fallback={<p class="text-sm text-base-content/70">{t("Aucun counter disponible pour ce mode ou ce rôle.")}</p>}
-          >
-            <div class={TILE_GRID}>
-              <For each={metaCounters()}>{(counter) => <CounterRow counter={counter} />}</For>
-            </div>
+          <Show when={metaCounters().length > 0} fallback={<p class="text-sm text-base-content/70">{t("Aucun counter disponible pour ce mode ou ce rôle.")}</p>}>
+            <div class={TILE_GRID}><For each={metaCounters()}>{(counter) => <CounterRow counter={counter} />}</For></div>
           </Show>
         </div>
       </section>
