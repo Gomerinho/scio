@@ -1,15 +1,14 @@
 import { Match, Switch, type JSX } from "solid-js";
 
-import type { ChampSelectTab } from "./champ-select/tabs";
-import type { ChampionsShell } from "./explorer/champions-model";
-import { defaultRole } from "./explorer/champions-model";
-import { ChampionsPage } from "./explorer/ChampionsPage";
+import { ChampionsPage, defaultRole, type ChampionsShell } from "./explorer/ChampionsPage";
+import { OverlayStudio } from "./overlay/OverlayStudio";
 import { HistoryView, type HistoryTab } from "./post-game/HistoryView";
+import { SettingsView } from "./settings/SettingsView";
 import type { Memory } from "./shared/memory";
 import type { ScioStore, Updater } from "./shared/store";
-import { OverlayPage, SettingsPage } from "./shell/ConfigPages";
-import { GamePage } from "./shell/GamePage";
+import { type ChampSelectTab, GamePage } from "./shell/GamePage";
 import type { Page } from "./shell/Rail";
+import { saveSettings } from "./shell/toasts";
 
 export function PageContent(props: {
   readonly page: Page;
@@ -65,10 +64,20 @@ export function PageContent(props: {
         />
       </Match>
       <Match when={props.page === "overlay"}>
-        <OverlayPage store={props.store} />
+        <OverlayStudio store={props.store} />
       </Match>
       <Match when={props.page === "settings"}>
-        <SettingsPage store={props.store} updater={props.updater} />
+        <SettingsView
+          config={props.store.config()}
+          secretStatus={props.store.secretStatus()}
+          updater={props.updater}
+          patchStatus={props.store.patchStatus()}
+          syncingPatch={props.store.syncingPatch()}
+          onSave={(next) => void saveSettings(props.store, next)}
+          onSyncPatch={() => void props.store.syncPatch()}
+          onSaveApiKey={(provider, key) => void props.store.saveApiKey(provider, key)}
+          onClearApiKey={(provider) => void props.store.clearApiKey(provider)}
+        />
       </Match>
     </Switch>
   );

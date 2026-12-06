@@ -2,13 +2,27 @@ import { Match, Show, Switch, type JSX } from "solid-js";
 
 import type { FocusCue } from "../shared/decision-types";
 import { formatWidgetLabel } from "../shared/format";
-import type { InGameState, OverlayConfig, OverlayWidget } from "../shared/types";
+import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget } from "../shared/types";
 import { GoldThreatWidget } from "./GoldThreatWidget";
-import { ItemAdvisorWidget } from "./ItemAdvisorWidget";
+import { ItemAdvisorWidget, type ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import { MayhemWidget } from "./MayhemWidget";
 import { ObjectivesWidget, upcomingObjectives } from "./ObjectivesWidget";
-import type { OverlayViewProps } from "./overlay-view-props";
 import { SummonersWidget } from "./SummonersWidget";
+
+export interface OverlayViewProps {
+  readonly state: InGameState | null;
+  readonly decision: MatchDecision | null;
+  readonly ai: ItemAdvisorAiProps;
+  readonly config: OverlayConfig;
+  readonly mode: OverlayInteractionMode;
+  readonly hoveredWidget: OverlayWidget | null;
+  readonly isStandaloneWindow: boolean;
+  readonly onSelectTargetItem: (itemId: number | null) => void;
+  readonly onSelectBuildPage: (pageId: string) => void;
+  readonly onRerollAugments: () => void;
+  readonly onUpdateOverlayConfig: (next: OverlayConfig) => void;
+  readonly onSetMode: (mode: OverlayInteractionMode) => void;
+}
 
 export function isWidgetVisible(
   config: OverlayConfig,

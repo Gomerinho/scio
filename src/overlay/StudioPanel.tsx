@@ -1,12 +1,90 @@
 import { For, Show, type JSX } from "solid-js";
 
+import { FieldRow } from "../settings/ToggleRow";
 import { playObjectiveReminderTone } from "../shared/audio";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
-import type { OverlayWidget } from "../shared/types";
-import { positionWords } from "./studio-hud";
-import type { StudioLayout } from "./studio-layout";
+import { ModeSwitch, SegmentedControl, type Segment } from "../shared/SegmentedControl";
+import type { OverlayWidget, WidgetLayout } from "../shared/types";
+import { type HudZone, positionWords, widgetHint } from "./studio-hud";
+import type { StudioLayout, StudioMode } from "./studio-preview";
+
+const STUDIO_MODES: readonly Segment<StudioMode>[] = [
+  { id: "normal", label: "Normal" }, { id: "interactive", label: "Interactif" }, { id: "combat", label: "Combat" },
+];
+
+function coord(value: number): string {
+  return `${value.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}\u202F%`;
+}
+
+function LinkButton(props: { readonly label: string; readonly onClick: () => void }): JSX.Element {
+  return (
+    <button
+      type="button"
+      class="inline-flex h-7 shrink-0 items-center gap-1.5 text-xs font-semibold text-base-content/70 hover:text-base-content"
+      onClick={() => { props.onClick(); }}
+    >
+      <Icon name="reroll" size={14} />
+      {props.label}
+    </button>
+  );
+}
+
+export function StudioToolbar(props: {
+  readonly aram: boolean;
+  readonly mode: StudioMode;
+  readonly note: string;
+  readonly onAram: (aram: boolean) => void;
+  readonly onMode: (mode: StudioMode) => void;
+  readonly onReset: () => void;
+}): JSX.Element {
+  return (
+    <div class="flex min-w-0 items-center gap-2.5">
+      <ModeSwitch aram={props.aram} onChange={props.onAram} />
+      <SegmentedControl ariaLabel={t("Aperçu")} segments={STUDIO_MODES} value={props.mode} dense onChange={props.onMode} />
+      <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted" title={props.note}>{props.note}</span>
+      <LinkButton label={t("Positions par défaut")} onClick={props.onReset} />
+    </div>
+  );
+}
+
+export function StudioHint(props: {
+  readonly widget: OverlayWidget | null;
+  readonly layoutFor: (widget: OverlayWidget) => WidgetLayout;
+  readonly warningsFor: (widget: OverlayWidget) => readonly HudZone[];
+  readonly onReset: (widget: OverlayWidget) => void;
+}): JSX.Element {
+  return (
+    <div class="scio-panel flex flex-col gap-2 rounded-box px-4 py-3">
+      <Show
+        when={props.widget}
+        fallback={<p class="text-[12.5px] leading-normal text-base-content/70">{t("Clique un widget pour voir à quoi il sert. Glisse-le pour le déplacer : il s'arrête au bord de l'écran. En jeu, survole-le pour ses détails.")}</p>}
+      >
+        {(widget) => (
+          <>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <b class="font-display text-[15px] font-bold whitespace-nowrap">{formatWidgetLabel(widget())}</b>
+              <span class="text-xs text-muted tabular-nums">
+                {positionWords(props.layoutFor(widget()))} · x {coord(props.layoutFor(widget()).x)} · y {coord(props.layoutFor(widget()).y)}
+              </span>
+              <span class="ml-auto"><LinkButton label={t("Remettre à sa place")} onClick={() => { props.onReset(widget()); }} /></span>
+            </div>
+            <p class="text-[12.5px] leading-normal text-base-content/70">{widgetHint(widget())}</p>
+            <For each={props.warningsFor(widget())}>
+              {(zone) => (
+                <p class="flex items-start gap-1.5 text-[12.5px] leading-snug font-semibold text-warning">
+                  <Icon name="alert" size={15} class="mt-px" />
+                  {t(zone.warning ?? "")} : {t("déplace-le.")}
+                </p>
+              )}
+            </For>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
 
 export function Slider(props: {
   readonly label: string;
@@ -41,18 +119,16 @@ function SwitchRow(props: {
   readonly onChange: (checked: boolean) => void;
 }): JSX.Element {
   return (
-    <div class="flex items-center justify-between gap-3.5">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2.5 text-[13px]">{props.label()}</div>
-        <p class="mt-0.5 text-xs leading-snug text-muted">{props.sub()}</p>
-      </div>
-      <input
-        type="checkbox"
-        class="toggle toggle-sm"
-        checked={props.checked}
-        onChange={(event) => { props.onChange(event.currentTarget.checked); }}
-      />
-    </div>
+    <FieldRow label={props.label} sub={props.sub}>
+      {() => (
+        <input
+          type="checkbox"
+          class="toggle toggle-sm"
+          checked={props.checked}
+          onChange={(event) => { props.onChange(event.currentTarget.checked); }}
+        />
+      )}
+    </FieldRow>
   );
 }
 

@@ -12,7 +12,8 @@ import type {
   MayhemPickAdvice,
 } from "../shared/types";
 import { AugmentCardBadges } from "./AugmentCardBadges";
-import { createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
+import { AugmentRankingPanel, createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
+export { AugmentRankingPanel, createAugmentRanking };
 import { createMayhemAiController, type MayhemAiController } from "./mayhem-ai";
 import {
   AramModifiersBar,

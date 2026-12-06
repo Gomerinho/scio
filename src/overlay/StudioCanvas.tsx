@@ -4,10 +4,9 @@ import { formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import type { InGameState, OverlayWidget, WidgetLayout } from "../shared/types";
 import { type Box, type DragRequest, type FrameSize, measureFrame, observeContent, observeFrame, type PointerOrigin } from "./frame-bounds";
-import type { OverlayViewProps } from "./overlay-view-props";
 import { ScaledStage, STAGE_WIDTH } from "./ScaledStage";
 import { HUD_ZONES, type HudZone } from "./studio-hud";
-import { WidgetContent } from "./WidgetContent";
+import { type OverlayViewProps, WidgetContent } from "./WidgetContent";
 
 interface StudioCanvasProps {
   readonly game: InGameState | null;

@@ -2,8 +2,7 @@ import { createSignal, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, SecretStatus } from "../shared/types";
-import { Section } from "./Section";
-import { FieldRow } from "./ToggleRow";
+import { FieldRow, Section } from "./ToggleRow";
 
 const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   geminiFlashLite: "gemini-2.5-flash-lite",

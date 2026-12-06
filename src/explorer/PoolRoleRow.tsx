@@ -1,13 +1,13 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
+import { HistorySync } from "../settings/PoolHistorySync";
 import { formatRoleLabel, formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { championIconUrl, roleIconUrl } from "../shared/icons";
 import { findWinRate } from "../shared/memory";
-import type { StatGroup } from "../shared/memory-types";
-import type { PoolRoleKey } from "../shared/types";
+import type { ChampionPoolConfig, PoolRoleKey, PoolSuggestion, StatGroup } from "../shared/types";
 import { ChampionCombo } from "./ChampionCombo";
 
 function PoolChip(props: { readonly name: string; readonly stats: StatGroup; readonly onRemove: () => void }): JSX.Element {
@@ -77,5 +77,33 @@ export function RoleRow(props: {
         </Show>
       </div>
     </div>
+  );
+}
+
+export function PoolSheetBody(props: {
+  readonly roles: readonly PoolRoleKey[];
+  readonly pool: ChampionPoolConfig;
+  readonly names: readonly string[];
+  readonly stats: StatGroup;
+  readonly onImportHistory: () => Promise<readonly PoolSuggestion[]>;
+  readonly onChange: (next: ChampionPoolConfig) => void;
+}): JSX.Element {
+  const add = (role: PoolRoleKey, name: string): void => {
+    if (!props.pool[role].some((item) => item.toLowerCase() === name.toLowerCase())) {
+      props.onChange({ ...props.pool, [role]: [...props.pool[role], name] });
+    }
+  };
+  const remove = (role: PoolRoleKey, name: string): void => {
+    props.onChange({ ...props.pool, [role]: props.pool[role].filter((item) => item !== name) });
+  };
+  return (
+    <>
+      <For each={props.roles}>
+        {(role) => (
+          <RoleRow role={role} champions={props.pool[role]} names={props.names} stats={props.stats} onAdd={(name) => { add(role, name); }} onRemove={(name) => { remove(role, name); }} />
+        )}
+      </For>
+      <HistorySync pool={props.pool} onImportHistory={props.onImportHistory} onChange={props.onChange} />
+    </>
   );
 }

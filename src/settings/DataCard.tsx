@@ -4,8 +4,7 @@ import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import type { AppConfig, DataSourceMode, DataSyncStatus, EloBracket } from "../shared/types";
 import { MetaHealthList } from "./MetaHealthList";
-import { Section } from "./Section";
-import { FieldRow } from "./ToggleRow";
+import { FieldRow, Section } from "./ToggleRow";
 
 function parseDataSourceMode(value: string): DataSourceMode | null {
   return value === "live" || value === "mock" ? value : null;

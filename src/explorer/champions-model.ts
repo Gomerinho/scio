@@ -6,7 +6,7 @@ import type { MatchOutcome, MatchRecord } from "../shared/memory-types";
 import type { BuildPage, ResolvedCounter } from "../shared/meta-types";
 import type { ScioStore } from "../shared/store";
 import type { ChampionPoolConfig, PoolRoleKey } from "../shared/types";
-import { saveSettings } from "../shell/saveSettings";
+import { saveSettings } from "../shell/toasts";
 import type { TierLetter } from "./ipc-explorer";
 
 export type ChampionsMode = "rift" | "aram";

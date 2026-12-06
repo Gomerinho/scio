@@ -12,9 +12,8 @@ import {
 import { forwardOverlayClicks, publishHitRegions } from "./hit-regions";
 import { type CanvasSize, type FrameSize, measureFrame, type PointerOrigin } from "./frame-bounds";
 import { ALL_WIDGETS, PositionedWidgetFrame } from "./OverlayLayoutChrome";
-import type { OverlayViewProps } from "./overlay-view-props";
 import { ScaledStage } from "./ScaledStage";
-import { isWidgetVisible, WidgetContent } from "./WidgetContent";
+import { isWidgetVisible, type OverlayViewProps, WidgetContent } from "./WidgetContent";
 
 export interface TransformRequest {
   readonly widget: OverlayWidget;

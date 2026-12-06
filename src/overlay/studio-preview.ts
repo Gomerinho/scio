@@ -8,6 +8,7 @@ import { DIMMED_FACTOR, isWidgetDimmed } from "./adaptive-hud";
 import { type Box, clampToFrame, type FrameSize } from "./frame-bounds";
 import { coveredZones, type HudZone, STUDIO_WIDGETS } from "./studio-hud";
 import type { StudioLayout } from "./studio-layout";
+export type { StudioLayout };
 import { isWidgetVisible } from "./WidgetContent";
 
 export type StudioMode = "normal" | "interactive" | "combat";

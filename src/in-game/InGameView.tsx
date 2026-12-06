@@ -1,13 +1,13 @@
 import { createSignal, Show, type JSX } from "solid-js";
 
 import type { ItemAdvisorAiProps } from "../overlay/ItemAdvisorAi";
+import { AugmentRankingPanel, createAugmentRanking, MayhemWidget } from "../overlay/MayhemWidget";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { InGameState, MatchDecision, WinRate } from "../shared/types";
 import { BuildList } from "./BuildList";
 import { ChampionColumn } from "./ChampionColumn";
 import { EnemyBand } from "./EnemyBand";
 import { LaneOpponent } from "./LaneOpponent";
-import { MayhemRanking, MayhemSection } from "./MayhemSection";
 import { SkillsBlock } from "./SkillsBlock";
 
 export interface InGameViewProps {
@@ -51,6 +51,7 @@ function GamePane(props: { readonly view: InGameViewProps; readonly decision: Ma
 export function InGameView(props: InGameViewProps): JSX.Element {
   const [pane, setPane] = createSignal<InGamePane>("game");
   const showAugments = (): boolean => props.game.mayhem !== null && pane() === "augments";
+  const ranking = createAugmentRanking(() => props.game);
 
   return (
     <div class="-mt-3.5 -mr-5 -mb-3.5 -ml-7 grid h-[calc(100%+1.75rem)] grid-cols-[250px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[330px_minmax(0,1fr)]">
@@ -68,8 +69,22 @@ export function InGameView(props: InGameViewProps): JSX.Element {
           when={!showAugments()}
           fallback={
             <>
-              <MayhemSection game={props.game} decision={props.decision} ai={props.ai} onRerollAugments={props.onRerollAugments} />
-              <MayhemRanking game={props.game} />
+              <Show when={props.game.aramModifiers !== null}>
+                <MayhemWidget
+                  game={props.game}
+                  decision={props.decision}
+                  aiProvider={props.ai.provider}
+                  aiPrefsKey={props.ai.prefsKey}
+                  interactive
+                  badges={false}
+                  expanded
+                  showTopAugments={false}
+                  onRerollAugments={props.onRerollAugments}
+                />
+              </Show>
+              <Show when={props.game.mayhem !== null && ranking().length > 0}>
+                <AugmentRankingPanel champion={props.game.activeChampion} synergies={ranking()} />
+              </Show>
             </>
           }
         >

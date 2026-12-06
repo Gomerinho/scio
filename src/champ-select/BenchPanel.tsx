@@ -5,7 +5,10 @@ import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import type { BenchPick } from "../shared/types";
-import { tileClass } from "./tile";
+
+export function tileClass(highlighted: boolean): string {
+  return `rounded-[10px] border px-3 py-2 ${highlighted ? "border-frame bg-base-300" : "border-line bg-base-100"}`;
+}
 
 const RING = "ring-[1.5px] ring-offset-2 ring-offset-panel ring-base-content";
 const ADVICE = "Conseil uniquement : l'échange reste à ta main dans le client.";

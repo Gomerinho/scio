@@ -2,6 +2,7 @@ import { Match, Switch, type JSX } from "solid-js";
 
 import { ChampSelectView } from "../champ-select/ChampSelectView";
 import type { ChampSelectTab } from "../champ-select/tabs";
+export type { ChampSelectTab };
 import { HubView, type HubNavigation } from "../hub/HubView";
 import { InGameTab } from "../in-game/InGameTab";
 import type { Memory } from "../shared/memory";

@@ -5,7 +5,7 @@ import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import type { BanSuggestion, DraftCoach, PoolPick, ResolvedCounter } from "../shared/types";
-import { tileClass } from "./tile";
+import { tileClass } from "./BenchPanel";
 
 const TILE_GRID = "grid gap-2 sm:grid-cols-2 lg:grid-cols-3";
 
