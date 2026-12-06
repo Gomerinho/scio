@@ -6,6 +6,7 @@ import { errorMessage } from "./store-effects";
 import type { InGameState, MatchDecision } from "./types";
 
 const OPENING_WINDOW_SEC = 120;
+const AUTOSAVE_DELAY_MS = 500;
 export const MAX_NOTE_LENGTH = 280;
 
 export interface NotePair {
@@ -22,6 +23,23 @@ export interface NoteState {
   readonly save: () => void;
 }
 
+function createDebouncer(delayMs: number, run: () => void): { schedule: () => void; cancel: () => void } {
+  let timer = 0;
+  const cancel = (): void => {
+    if (timer !== 0) {
+      window.clearTimeout(timer);
+      timer = 0;
+    }
+  };
+  return {
+    cancel,
+    schedule: () => {
+      cancel();
+      timer = window.setTimeout(() => { timer = 0; run(); }, delayMs);
+    },
+  };
+}
+
 export function createNoteState(pair: Accessor<NotePair>): NoteState {
   const [draft, setDraft] = createSignal("");
   const [loading, setLoading] = createSignal(true);
@@ -31,6 +49,7 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
   let saved = "";
 
   const flush = (): void => {
+    autosave.cancel();
     const old = target;
     const value = draft();
     if (old !== null && value !== saved) {
@@ -40,6 +59,32 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
       });
     }
   };
+
+  const save = (): void => {
+    autosave.cancel();
+    const current = target;
+    const value = draft();
+    if (current === null || loading() || value === saved) {
+      return;
+    }
+    void saveMatchupNote(current.champion, current.opponent, value).then(
+      (note) => {
+        if (target === current) {
+          saved = note;
+          setFailed(false);
+          setStatus(t("Enregistrée"));
+        }
+      },
+      (err: unknown) => {
+        if (target === current) {
+          setFailed(true);
+          setStatus(errorMessage(err));
+        }
+      },
+    );
+  };
+
+  const autosave = createDebouncer(AUTOSAVE_DELAY_MS, save);
 
   createEffect(on(() => `${pair().champion}\u0000${pair().opponent}`, () => {
     flush();
@@ -69,32 +114,10 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
 
   onCleanup(flush);
 
-  const save = (): void => {
-    const current = target;
-    const value = draft();
-    if (current === null || loading() || value === saved) {
-      return;
-    }
-    void saveMatchupNote(current.champion, current.opponent, value).then(
-      (note) => {
-        if (target === current) {
-          saved = note;
-          setFailed(false);
-          setStatus(t("Enregistrée"));
-        }
-      },
-      (err: unknown) => {
-        if (target === current) {
-          setFailed(true);
-          setStatus(errorMessage(err));
-        }
-      },
-    );
-  };
-
   const edit = (value: string): void => {
     setDraft(value);
     setStatus(null);
+    autosave.schedule();
   };
 
   return { draft, loading, status, failed, edit, save };

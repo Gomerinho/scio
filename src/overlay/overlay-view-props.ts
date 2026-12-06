@@ -1,3 +1,4 @@
+import type { ScioStore } from "../shared/store";
 import type {
   InGameState,
   MatchDecision,
@@ -6,6 +7,16 @@ import type {
   OverlayWidget,
 } from "../shared/types";
 import type { ItemAdvisorAiProps } from "./ItemAdvisorWidget";
+
+export function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
+  return {
+    provider: store.config().ai.provider,
+    prefsKey: store.aiPrefsKey(),
+    envelope: store.aiMatchAdvice(),
+    loading: store.aiLoading(),
+    onRequest: () => { void store.requestAiMatchAdvice(); },
+  };
+}
 
 export interface OverlayViewProps {
   readonly state: InGameState | null;

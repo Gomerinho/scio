@@ -1,5 +1,18 @@
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const INSTALL_DIR_CACHE_TTL: Duration = Duration::from_secs(60);
+
+struct InstallDirCache {
+    program_data: OsString,
+    checked_at: Instant,
+    dir: Option<PathBuf>,
+}
+
+static INSTALL_DIR_CACHE: Mutex<Option<InstallDirCache>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lockfile {
@@ -96,21 +109,42 @@ fn candidate_lockfile_paths(override_path: Option<&Path>) -> Vec<PathBuf> {
 }
 
 fn riot_product_install_dir() -> Option<PathBuf> {
-    let program_data = std::env::var_os("ProgramData")
-        .or_else(|| std::env::var_os("PROGRAMDATA"))
-        .map(PathBuf::from)?;
-    let settings_path = program_data
+    let program_data =
+        std::env::var_os("ProgramData").or_else(|| std::env::var_os("PROGRAMDATA"))?;
+    riot_product_install_dir_for(&program_data)
+}
+
+fn riot_product_install_dir_for(program_data: &OsStr) -> Option<PathBuf> {
+    if let Ok(guard) = INSTALL_DIR_CACHE.lock()
+        && let Some(cached) = guard.as_ref()
+        && cached.program_data == program_data
+        && cached.checked_at.elapsed() < INSTALL_DIR_CACHE_TTL
+    {
+        return cached.dir.clone();
+    }
+    let settings_path = PathBuf::from(program_data)
         .join("Riot Games")
         .join("Metadata")
         .join("league_of_legends.live")
         .join("league_of_legends.live.product_settings.yaml");
-    let raw = fs::read_to_string(settings_path).ok()?;
-    extract_install_path_from_yaml(&raw)
+    let dir = fs::read_to_string(settings_path)
+        .ok()
+        .and_then(|raw| extract_install_path_from_yaml(&raw));
+    if let Ok(mut guard) = INSTALL_DIR_CACHE.lock() {
+        *guard = Some(InstallDirCache {
+            program_data: program_data.to_os_string(),
+            checked_at: Instant::now(),
+            dir: dir.clone(),
+        });
+    }
+    dir
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Lockfile, discover_lockfile, extract_install_path_from_yaml};
+    use super::{
+        Lockfile, discover_lockfile, extract_install_path_from_yaml, riot_product_install_dir_for,
+    };
     use crate::error::CoreError;
 
     #[test]
@@ -151,6 +185,47 @@ mod tests {
         std::fs::write(&path, "LeagueClient:42:60123:pass123:https")?;
         let found = discover_lockfile(Some(&path));
         assert!(found.is_some_and(|(p, lf)| p == path && lf.port == 60123));
+        Ok(())
+    }
+
+    #[test]
+    fn install_dir_cache_reuses_and_invalidates_on_program_data_change() -> Result<(), CoreError> {
+        let write_settings = |root: &std::path::Path, install: &str| -> Result<(), CoreError> {
+            let meta = root
+                .join("Riot Games")
+                .join("Metadata")
+                .join("league_of_legends.live");
+            std::fs::create_dir_all(&meta)?;
+            std::fs::write(
+                meta.join("league_of_legends.live.product_settings.yaml"),
+                format!("product_install_full_path: \"{install}\"\n"),
+            )?;
+            Ok(())
+        };
+
+        let dir_a = tempfile::tempdir()?;
+        let dir_b = tempfile::tempdir()?;
+        write_settings(dir_a.path(), "C:/Games/LoL-A")?;
+        write_settings(dir_b.path(), "D:/Games/LoL-B")?;
+
+        let first = riot_product_install_dir_for(dir_a.path().as_os_str());
+        assert_eq!(
+            first.as_deref().and_then(|p| p.to_str()),
+            Some("C:/Games/LoL-A")
+        );
+
+        write_settings(dir_a.path(), "C:/Games/LoL-Changed")?;
+        let cached = riot_product_install_dir_for(dir_a.path().as_os_str());
+        assert_eq!(
+            cached.as_deref().and_then(|p| p.to_str()),
+            Some("C:/Games/LoL-A")
+        );
+
+        let second = riot_product_install_dir_for(dir_b.path().as_os_str());
+        assert_eq!(
+            second.as_deref().and_then(|p| p.to_str()),
+            Some("D:/Games/LoL-B")
+        );
         Ok(())
     }
 }

@@ -60,6 +60,7 @@ pub trait LocalApiClient: Send + Sync + fmt::Debug {
 #[derive(Debug, Clone)]
 pub struct ReqwestHttpClient {
     client: reqwest::Client,
+    timeout: Duration,
 }
 
 impl ReqwestHttpClient {
@@ -72,13 +73,22 @@ impl ReqwestHttpClient {
                 url: String::from("client-init"),
                 message: err.to_string(),
             })?;
-        Ok(Self { client })
+        Ok(Self { client, timeout })
+    }
+
+    #[must_use]
+    pub fn with_timeout(&self, timeout: Duration) -> Self {
+        Self {
+            client: self.client.clone(),
+            timeout,
+        }
     }
 
     async fn get_ok(&self, url: &str) -> Result<reqwest::Response, CoreError> {
         let response = self
             .client
             .get(url)
+            .timeout(self.timeout)
             .send()
             .await
             .map_err(|err| CoreError::Http {
@@ -212,6 +222,7 @@ impl LocalApiClient for LoopbackHttpClient {
 #[derive(Debug, Clone)]
 pub struct AiHttpClient {
     client: reqwest::Client,
+    timeout: Duration,
 }
 
 impl AiHttpClient {
@@ -225,7 +236,15 @@ impl AiHttpClient {
                 url: String::from("ai-client-init"),
                 message: err.to_string(),
             })?;
-        Ok(Self { client })
+        Ok(Self { client, timeout })
+    }
+
+    #[must_use]
+    pub fn with_timeout(&self, timeout: Duration) -> Self {
+        Self {
+            client: self.client.clone(),
+            timeout,
+        }
     }
 }
 
@@ -253,6 +272,7 @@ impl JsonHttpClient for AiHttpClient {
             let mut builder = self
                 .client
                 .post(&url_owned)
+                .timeout(self.timeout)
                 .header("Content-Type", "application/json")
                 .body(body_owned);
             for (name, value) in headers_owned {

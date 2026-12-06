@@ -1,19 +1,10 @@
 import { Show, type JSX } from "solid-js";
 
-import { OverlayView, type ItemAdvisorAiProps } from "../overlay/OverlayView";
+import { OverlayView } from "../overlay/OverlayView";
+import { overlayAiProps } from "../overlay/overlay-view-props";
 import type { WinRate } from "../shared/memory-types";
 import type { ScioStore } from "../shared/store";
 import { InGameView } from "./InGameView";
-
-export function overlayAiProps(store: ScioStore): ItemAdvisorAiProps {
-  return {
-    provider: store.config().ai.provider,
-    prefsKey: store.aiPrefsKey(),
-    envelope: store.aiMatchAdvice(),
-    loading: store.aiLoading(),
-    onRequest: () => { void store.requestAiMatchAdvice(); },
-  };
-}
 
 export function OverlayPreview(props: { readonly store: ScioStore }): JSX.Element {
   return (

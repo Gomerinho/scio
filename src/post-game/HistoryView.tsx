@@ -2,18 +2,12 @@ import { Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";
-import type { Segment } from "../shared/SegmentedControl";
 import type { AiProvider, EloBracket } from "../shared/types";
 import { DebriefDetail } from "./DebriefView";
 import { MatchList } from "./MatchList";
 import { PersonalStatsPanel } from "./PersonalStatsPanel";
 
 export type HistoryTab = "games" | "progress";
-
-export const HISTORY_TABS: readonly Segment<HistoryTab>[] = [
-  { id: "games", label: "Parties" },
-  { id: "progress", label: "Progression" },
-];
 
 export function HistoryView(props: {
   readonly memory: Memory;

@@ -82,6 +82,33 @@ impl LiveConnectorCoordinator {
         current: &AppSnapshot,
         db: Option<&PatchDatabase>,
     ) -> AppSnapshot {
+        self.poll_next_with_live(current, db, true).await
+    }
+
+    pub async fn poll_next_with_live(
+        &mut self,
+        current: &AppSnapshot,
+        db: Option<&PatchDatabase>,
+        probe_live: bool,
+    ) -> AppSnapshot {
+        if probe_live && let Some(snapshot) = self.try_poll_live(current, db).await {
+            return snapshot;
+        }
+        let lcu = self.lcu.poll(db).await;
+        if !probe_live
+            && matches!(lcu, LcuPollResult::InProgress { .. })
+            && let Some(snapshot) = self.try_poll_live(current, db).await
+        {
+            return snapshot;
+        }
+        self.apply_lcu_result(lcu)
+    }
+
+    async fn try_poll_live(
+        &mut self,
+        current: &AppSnapshot,
+        db: Option<&PatchDatabase>,
+    ) -> Option<AppSnapshot> {
         match self.live.poll(self.last_lcu_mode, db).await {
             LivePollResult::Active { game_mode, state } => {
                 self.in_game_miss_streak = 0;
@@ -93,7 +120,7 @@ impl LiveConnectorCoordinator {
                     .last_event
                     .clone()
                     .or_else(|| Some(format!("En partie • {}", state.active_champion)));
-                return AppSnapshot {
+                Some(AppSnapshot {
                     phase: AppPhase::InGame,
                     game_mode: Some(game_mode),
                     active_scenario: MockScenarioId::Idle,
@@ -101,30 +128,30 @@ impl LiveConnectorCoordinator {
                     champ_select: None,
                     in_game: Some(*state),
                     last_event_note: note,
-                };
+                })
             }
             LivePollResult::GameEnded { outcome } => {
                 self.in_game_miss_streak = 0;
                 self.live_outcome = outcome;
                 self.live.reset_session();
+                None
             }
             LivePollResult::Inactive => {
                 if current.phase == AppPhase::InGame && !current.is_mock {
                     self.in_game_miss_streak = self.in_game_miss_streak.saturating_add(1);
                     if self.in_game_miss_streak < IN_GAME_MISS_GRACE_TICKS {
-                        return current.clone();
+                        return Some(current.clone());
                     }
                     self.in_game_miss_streak = 0;
                     self.live.reset_session();
                 }
+                None
             }
         }
-
-        self.poll_lcu_snapshot(db).await
     }
 
-    async fn poll_lcu_snapshot(&mut self, db: Option<&PatchDatabase>) -> AppSnapshot {
-        match self.lcu.poll(db).await {
+    fn apply_lcu_result(&mut self, result: LcuPollResult) -> AppSnapshot {
+        match result {
             LcuPollResult::Disconnected => {
                 self.last_lcu_mode = None;
                 self.imported_rune_key = None;
@@ -1272,6 +1299,44 @@ mod tests {
             .ok_or(CoreError::OfflineCacheUnavailable)?;
         assert_eq!(imported.champion_id, 103);
         assert_eq!(imported.perk_ids.len(), 9);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn skipped_live_probe_stays_idle_until_lcu_reports_in_progress() -> Result<(), CoreError>
+    {
+        let dir = tempfile::tempdir()?;
+        let lockfile = dir.path().join("lockfile");
+        let api = Arc::new(FakeLocalApi::default());
+        let db = mini_db();
+        let mut coord = LiveConnectorCoordinator::new(
+            Arc::<FakeLocalApi>::clone(&api),
+            Some(lockfile.clone()),
+            Some(String::from("https://127.0.0.1:2999")),
+        );
+
+        let idle = coord
+            .poll_next_with_live(StateMachine::default().snapshot(), Some(&db), false)
+            .await;
+        assert_eq!(idle.phase, AppPhase::Idle);
+        assert!(!api.calls().iter().any(|call| call.url == LIVE_URL));
+
+        std::fs::write(&lockfile, "LeagueClient:77:55557:secret:https")?;
+        api.set(
+            "GET",
+            "https://127.0.0.1:55557/lol-gameflow/v1/gameflow-phase",
+            200,
+            r#""InProgress""#,
+        );
+        api.set(
+            "GET",
+            LIVE_URL,
+            200,
+            &live_game_payload(700.0, 1450.0, 900.0, "CLASSIC", ""),
+        );
+        let active = coord.poll_next_with_live(&idle, Some(&db), false).await;
+        assert_eq!(active.phase, AppPhase::InGame);
+        assert!(api.calls().iter().any(|call| call.url == LIVE_URL));
         Ok(())
     }
 }
