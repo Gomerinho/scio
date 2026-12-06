@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { champSelectSegments, visibleTab, type ChampSelectTab } from "../champ-select/tabs";
+import { OverlayControls } from "../overlay/OverlayControls";
 import { HISTORY_TABS, type HistoryTab } from "../post-game/HistoryView";
 import { formatEloLabel, formatModeLabel, formatPhaseLabel } from "../shared/format";
 import { t } from "../shared/i18n";
@@ -8,7 +9,6 @@ import { SegmentedControl } from "../shared/SegmentedControl";
 import type { ScioStore } from "../shared/store";
 import type { ChampSelectBundle } from "../shared/types";
 import type { Page } from "./Rail";
-import { TopBar } from "./TopBar";
 
 const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, readonly [string, string]>> = {
   champions: ["Champions", "Builds, counters et ton pool"],
@@ -66,16 +66,12 @@ export function PageTopBar(props: {
       ? props.store.champSelectBundle()
       : null;
   return (
-    <TopBar title={heading().title} subtitle={heading().subtitle} store={props.store} onEditLayout={props.onEditLayout}>
-      {() => (
-        <>
+    <header class="flex h-14 shrink-0 items-center gap-[18px] border-b border-line pr-5 pl-7">
+      <h1 class="scio-label shrink-0 text-[11px] text-base-content">{heading().title}</h1>
+      <Show when={heading().subtitle}>{(subtitle) => <span class="min-w-0 truncate text-[13px] text-muted">{subtitle()}</span>}</Show>
+      <div class="shrink-0">
         <Show when={props.page === "history" && props.matchCount > 0}>
-          <SegmentedControl
-            ariaLabel={t("Onglets de l'historique")}
-            segments={HISTORY_TABS}
-            value={props.historyTab}
-            onChange={props.onSelectHistoryTab}
-          />
+          <SegmentedControl ariaLabel={t("Onglets de l'historique")} segments={HISTORY_TABS} value={props.historyTab} onChange={props.onSelectHistoryTab} />
         </Show>
         <Show when={bundle()}>
           {(current) => {
@@ -91,8 +87,18 @@ export function PageTopBar(props: {
             );
           }}
         </Show>
-        </>
-      )}
-    </TopBar>
+      </div>
+      <div class="ml-auto shrink-0">
+        <OverlayControls
+          status={props.store.overlayStatus()}
+          hotkeys={props.store.config().hotkeys}
+          onToggleOverlay={() => void props.store.toggleOverlay()}
+          onSetMode={(mode) => {
+            void props.store.setOverlayMode(mode);
+            if (mode === "edit") { props.onEditLayout(); }
+          }}
+        />
+      </div>
+    </header>
   );
 }

@@ -8,7 +8,7 @@ import { runeIconUrl, runeName } from "../shared/runes";
 import type { AdaptedRunePage, ChampSelectState } from "../shared/types";
 import { NoteFooter } from "./RuneNote";
 import { RuneTrees } from "./RuneTrees";
-import { WhyLine } from "./WhyLine";
+import { WhyLine } from "./BuildCard";
 
 function RunePills(props: {
   readonly pages: readonly AdaptedRunePage[];

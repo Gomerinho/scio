@@ -3,14 +3,51 @@ import { For, Show, type JSX } from "solid-js";
 import { activePage } from "../shared/BuildPageBoard";
 import { formatGamesCount, formatWinRate, isLowSample } from "../shared/format";
 import { t } from "../shared/i18n";
-import type { PageAlternative } from "../shared/meta-types";
-import type { BuildPage, ChampSelectBundle, FlashKey, ResolvedItemRef } from "../shared/types";
+import { Icon } from "../shared/Icon";
+import type { BuildPage, ChampSelectBundle, FlashKey, PageAlternative, ResolvedItemRef, SkillKey } from "../shared/types";
 import { BuildRow, CoreRow, LaterRow, SituationRow, StarterLine } from "./BuildRows";
-import { SkillRow } from "./BuildSkills";
-import { WhyLine } from "./WhyLine";
 
 const CORE_COUNT = 3;
 const SITUATION_MAX = 4;
+
+export function WhyLine(props: { readonly text: string }): JSX.Element {
+  const split = (): number => props.text.indexOf(" : ");
+  return (
+    <p class="px-4 pt-2.5 text-xs leading-relaxed text-base-content/70">
+      <Show when={split() >= 0} fallback={<span class="font-semibold text-signal">{props.text}</span>}>
+        <b class="font-semibold text-signal">{props.text.slice(0, split())}</b>
+        {` : ${props.text.slice(split() + 3)}`}
+      </Show>
+    </p>
+  );
+}
+
+function SkillRow(props: { readonly priority: readonly SkillKey[]; readonly order: readonly SkillKey[] }): JSX.Element {
+  return (
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <div class="flex items-center gap-1">
+        <For each={props.priority}>
+          {(key, idx) => (
+            <>
+              <Show when={idx() > 0}><Icon name="chevronRight" size={12} class="text-muted" /></Show>
+              <b class="grid size-[26px] place-items-center rounded-[7px] border text-[13px] font-bold" classList={{ "border-transparent bg-base-content text-base-100": idx() === 0, "border-frame bg-base-300": idx() > 0 }}>
+                {key}
+              </b>
+            </>
+          )}
+        </For>
+      </div>
+      <Show when={props.order.length > 0}>
+        <div class="flex items-center gap-1.5" title={props.order.join(" ")}>
+          <span class="text-[11px] text-muted">{t("Niv. 1–3")}</span>
+          <For each={props.order.slice(0, 3)}>
+            {(key) => <b class="grid size-[22px] place-items-center rounded-[6px] border border-line bg-base-200 text-xs font-bold">{key}</b>}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}
 
 function pageTitle(page: BuildPage): string {
   if (page.games <= 0) {

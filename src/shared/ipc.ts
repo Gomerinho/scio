@@ -3,13 +3,14 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { IconManifest } from "./icons";
-import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion } from "./memory-types";
 import type {
   AiProvider, AppConfig, AppSnapshot, AugmentAdviceEnvelope, AugmentEntry, AugmentSynergy,
-  BuildChoice, ChampSelectBundle, DataSourceMode, DataSyncStatus, DraftCoach, ImportItemSetRequest,
-  ImportRunesRequest, InGameState, MatchAdviceEnvelope, MatchDecision, MayhemAugmentSnapshot,
+  BuildChoice, BuildReview, ChampSelectBundle, DataSourceMode, DataSyncStatus, DraftCoach,
+  ExploreResult, ExploreRole, ImportItemSetRequest, ImportRunesRequest, InGameState,
+  MatchAdviceEnvelope, MatchDebrief, MatchDecision, MatchRecord, MayhemAugmentSnapshot,
   MayhemPickAdvice, MockScenarioId, ModeLayout, OverlayInteractionMode, OverlayStatus,
-  OverlayWidget, PoolRoleKey, SecretStatus, UpdateInfo, UpdateProgress, WidgetLayout,
+  OverlayWidget, PersonalStats, PoolRoleKey, PoolSuggestion, SecretStatus, UpdateInfo,
+  UpdateProgress, WidgetLayout,
 } from "./types";
 
 export const DEFAULT_WIDGET_LAYOUTS: Readonly<Record<OverlayWidget, WidgetLayout>> = {
@@ -274,3 +275,6 @@ export const checkForUpdate = (automatic: boolean): Promise<UpdateInfo | null> =
   callOrReject("check_for_update", { automatic }, NO_UPD);
 export const installUpdate = (onProgress: (progress: UpdateProgress) => void): Promise<void> =>
   isTauriRuntime() ? invoke("install_update", { onProgress: new Channel<UpdateProgress>(onProgress) }) : Promise.reject(new Error(NO_UPD));
+export type { ExploreResult, ExploreRole };
+export const exploreChampion = (champion: string, opponent: string | null, role: ExploreRole): Promise<ExploreResult> =>
+  callOrReject("explore_champion", { champion, opponent, role }, "Fiche champion disponible dans l'application Scio");

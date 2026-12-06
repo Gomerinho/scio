@@ -1,12 +1,12 @@
 import { createEffect, createMemo, createResource, createSignal, onCleanup, Show, type JSX, type Resource } from "solid-js";
 
 import { t } from "../shared/i18n";
+import { exploreChampion, type ExploreResult, type ExploreRole } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
 import type { ScioStore } from "../shared/store";
 import { ChampionSheet } from "./ChampionSheet";
 import { ChampionsBar } from "./ChampionsBar";
 import { defaultRole, POOL_ROLES, recentChampions, type ChampionsShell } from "./champions-model";
-import { exploreChampion, type ExploreResult, type ExploreRole } from "./ipc-explorer";
 import { PoolSheetBody } from "./PoolRoleRow";
 import { MatchupsSheet, Sheet } from "./Sheets";
 

@@ -2,12 +2,9 @@ import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 
 import { roleKey } from "../shared/icons";
 import { t } from "../shared/i18n";
-import type { MatchOutcome, MatchRecord } from "../shared/memory-types";
-import type { BuildPage, ResolvedCounter } from "../shared/meta-types";
 import type { ScioStore } from "../shared/store";
-import type { ChampionPoolConfig, PoolRoleKey } from "../shared/types";
+import type { BuildPage, ChampionPoolConfig, MatchOutcome, MatchRecord, PoolRoleKey, ResolvedCounter, TierLetter } from "../shared/types";
 import { saveSettings } from "../shell/toasts";
-import type { TierLetter } from "./ipc-explorer";
 
 export type ChampionsMode = "rift" | "aram";
 export type CounterList = "hard" | "easy";

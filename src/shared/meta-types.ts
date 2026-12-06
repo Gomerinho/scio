@@ -238,3 +238,25 @@ export interface DraftCoach {
   readonly bans: readonly BanSuggestion[];
   readonly missing: readonly string[];
 }
+
+export type ExploreRole = PoolRoleKey | "aramMayhem";
+export type TierLetter = "S" | "A" | "B" | "C" | "D";
+
+export interface ExploreResult {
+  readonly champion: string;
+  readonly opponent: string | null;
+  readonly role: ExploreRole;
+  readonly winRate: number;
+  readonly games: number;
+  readonly tier: TierLetter | null;
+  readonly tierRank: number | null;
+  readonly matchupBuild: boolean;
+  readonly buildPages: readonly BuildPage[];
+  readonly baseSpells: readonly [number, number] | null;
+  readonly runePages: readonly AdaptedRunePage[];
+  readonly skillPriority: readonly SkillKey[];
+  readonly skillOrder: readonly SkillKey[];
+  readonly matchups: readonly ResolvedCounter[];
+  readonly augments: readonly AugmentSynergy[];
+  readonly aramModifiers: AramBalanceModifiers | null;
+}
