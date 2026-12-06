@@ -111,11 +111,14 @@ fn candidate_lockfile_paths(override_path: Option<&Path>) -> Vec<PathBuf> {
 fn riot_product_install_dir() -> Option<PathBuf> {
     let program_data =
         std::env::var_os("ProgramData").or_else(|| std::env::var_os("PROGRAMDATA"))?;
-    riot_product_install_dir_for(&program_data)
+    riot_product_install_dir_for(&INSTALL_DIR_CACHE, &program_data)
 }
 
-fn riot_product_install_dir_for(program_data: &OsStr) -> Option<PathBuf> {
-    if let Ok(guard) = INSTALL_DIR_CACHE.lock()
+fn riot_product_install_dir_for(
+    cache: &Mutex<Option<InstallDirCache>>,
+    program_data: &OsStr,
+) -> Option<PathBuf> {
+    if let Ok(guard) = cache.lock()
         && let Some(cached) = guard.as_ref()
         && cached.program_data == program_data
         && cached.checked_at.elapsed() < INSTALL_DIR_CACHE_TTL
@@ -130,7 +133,7 @@ fn riot_product_install_dir_for(program_data: &OsStr) -> Option<PathBuf> {
     let dir = fs::read_to_string(settings_path)
         .ok()
         .and_then(|raw| extract_install_path_from_yaml(&raw));
-    if let Ok(mut guard) = INSTALL_DIR_CACHE.lock() {
+    if let Ok(mut guard) = cache.lock() {
         *guard = Some(InstallDirCache {
             program_data: program_data.to_os_string(),
             checked_at: Instant::now(),
@@ -142,6 +145,8 @@ fn riot_product_install_dir_for(program_data: &OsStr) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::{
         Lockfile, discover_lockfile, extract_install_path_from_yaml, riot_product_install_dir_for,
     };
@@ -203,25 +208,26 @@ mod tests {
             Ok(())
         };
 
+        let cache = Mutex::new(None);
         let dir_a = tempfile::tempdir()?;
         let dir_b = tempfile::tempdir()?;
         write_settings(dir_a.path(), "C:/Games/LoL-A")?;
         write_settings(dir_b.path(), "D:/Games/LoL-B")?;
 
-        let first = riot_product_install_dir_for(dir_a.path().as_os_str());
+        let first = riot_product_install_dir_for(&cache, dir_a.path().as_os_str());
         assert_eq!(
             first.as_deref().and_then(|p| p.to_str()),
             Some("C:/Games/LoL-A")
         );
 
         write_settings(dir_a.path(), "C:/Games/LoL-Changed")?;
-        let cached = riot_product_install_dir_for(dir_a.path().as_os_str());
+        let cached = riot_product_install_dir_for(&cache, dir_a.path().as_os_str());
         assert_eq!(
             cached.as_deref().and_then(|p| p.to_str()),
             Some("C:/Games/LoL-A")
         );
 
-        let second = riot_product_install_dir_for(dir_b.path().as_os_str());
+        let second = riot_product_install_dir_for(&cache, dir_b.path().as_os_str());
         assert_eq!(
             second.as_deref().and_then(|p| p.to_str()),
             Some("D:/Games/LoL-B")
