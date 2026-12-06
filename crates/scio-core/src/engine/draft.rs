@@ -472,7 +472,7 @@ fn ban_score(
 
 #[cfg(test)]
 mod tests {
-    use super::{DraftInputs, DraftStats, DraftThreats, build_draft_coach};
+    use super::{DraftCoach, DraftInputs, DraftStats, DraftThreats, build_draft_coach};
     use crate::config::ChampionPoolConfig;
     use crate::data::builtin::builtin_fallback_db;
     use crate::data::types::PatchDatabase;
@@ -489,11 +489,7 @@ mod tests {
         }
     }
 
-    fn picks(names: &[&str]) -> Vec<DraftPick> {
-        names.iter().map(|name| pick(name, false)).collect()
-    }
-
-    fn matchup(champion_id: u32, win_rate: f32, games: u32, pick_rate: f32) -> CounterMatchup {
+    fn mu(champion_id: u32, win_rate: f32, games: u32, pick_rate: f32) -> CounterMatchup {
         CounterMatchup {
             champion_id,
             win_rate,
@@ -503,16 +499,12 @@ mod tests {
         }
     }
 
-    fn matchups(
-        champion_id: u32,
-        win_rate: f32,
-        entries: Vec<CounterMatchup>,
-    ) -> (u32, ChampionMatchups) {
+    fn mus(id: u32, wr: f32, entries: Vec<CounterMatchup>) -> (u32, ChampionMatchups) {
         (
-            champion_id,
+            id,
             ChampionMatchups {
-                champion_id,
-                win_rate,
+                champion_id: id,
+                win_rate: wr,
                 games: 10_000,
                 matchups: entries,
             },
@@ -525,60 +517,18 @@ mod tests {
         mode: GameMode,
         pool: &ChampionPoolConfig,
         stats: &DraftStats,
-    ) -> super::DraftCoach {
-        let inputs = DraftInputs {
-            db,
-            pool,
-            stats,
-            opponent_override: None,
-            role_override: None,
-        };
-        build_draft_coach(cs, mode, inputs)
-    }
-
-    #[test]
-    fn bench_is_ranked_by_needs_and_measured_win_rate_with_current_deduplicated() {
-        let db = builtin_fallback_db();
-        let cs = ChampSelectState {
-            local_champion_id: 516,
-            local_champion: String::from("Ornn"),
-            allies: vec![pick("Yasuo", false), pick("Zed", false), pick("Ornn", true)],
-            bench: vec![516, 222, 99],
-            ..ChampSelectState::default()
-        };
-        let pool = ChampionPoolConfig::default();
-        let plain = coach(&db, &cs, GameMode::Aram, &pool, &DraftStats::default());
-        let order: Vec<u32> = plain.bench.iter().map(|b| b.champion_id).collect();
-        assert_eq!(order, [516, 99, 222]);
-        assert!(plain.bench[0].is_current);
-        assert!(
-            plain.bench[0]
-                .reasons
-                .contains(&String::from("Apporte : Frontline"))
-        );
-        assert_eq!(
-            plain.missing,
-            ["Frontline", "Dégâts AP", "CC durs", "Engage"]
-        );
-
-        let mut stats = DraftStats::default();
-        let _ = stats.aram_win_rates.insert(
-            222,
-            WinRateStat {
-                win_rate: 0.7,
-                games: 5000,
+    ) -> DraftCoach {
+        build_draft_coach(
+            cs,
+            mode,
+            DraftInputs {
+                db,
+                pool,
+                stats,
+                opponent_override: None,
+                role_override: None,
             },
-        );
-        let measured = coach(&db, &cs, GameMode::Aram, &pool, &stats);
-        assert_eq!(measured.bench[0].champion_id, 222);
-        assert_eq!(measured.bench[0].win_rate, Some(0.7));
-
-        let lonely = ChampSelectState {
-            allies: vec![pick("Yasuo", false), pick("Ornn", true)],
-            ..cs
-        };
-        let few = coach(&db, &lonely, GameMode::Aram, &pool, &stats);
-        assert_eq!(few.missing.len(), 0);
+        )
     }
 
     fn rift_draft(enemies: &[&str], bans: &[&str]) -> ChampSelectState {
@@ -593,114 +543,191 @@ mod tests {
                 pick("Thresh", false),
                 pick("En attente", true),
             ],
-            enemies: picks(enemies),
-            bans: bans.iter().map(|name| String::from(*name)).collect(),
+            enemies: enemies.iter().map(|n| pick(n, false)).collect(),
+            bans: bans.iter().map(|n| String::from(*n)).collect(),
             ..ChampSelectState::default()
         }
     }
 
     #[test]
-    fn pool_excludes_unavailable_champions_and_scores_matchup_and_personal_record() {
+    fn bench_ranks_by_needs_and_win_rate_and_tracks_threats() {
+        let db = builtin_fallback_db();
+        let cs = ChampSelectState {
+            local_champion_id: 516,
+            local_champion: String::from("Ornn"),
+            allies: vec![pick("Yasuo", false), pick("Zed", false), pick("Ornn", true)],
+            bench: vec![516, 222, 99],
+            ..ChampSelectState::default()
+        };
+        let pool = ChampionPoolConfig::default();
+        let plain = coach(&db, &cs, GameMode::Aram, &pool, &DraftStats::default());
+        assert_eq!(
+            plain
+                .bench
+                .iter()
+                .map(|b| b.champion_id)
+                .collect::<Vec<_>>(),
+            [516, 99, 222]
+        );
+        assert!(
+            plain.bench[0].is_current
+                && plain.bench[0]
+                    .reasons
+                    .contains(&String::from("Apporte : Frontline"))
+        );
+        assert_eq!(
+            plain.missing,
+            ["Frontline", "Dégâts AP", "CC durs", "Engage"]
+        );
+
+        let mut stats = DraftStats::default();
+        let _ = stats.aram_win_rates.insert(
+            222,
+            WinRateStat {
+                win_rate: 0.7,
+                games: 5000,
+            },
+        );
+        let meas = coach(&db, &cs, GameMode::Aram, &pool, &stats);
+        assert_eq!(
+            (meas.bench[0].champion_id, meas.bench[0].win_rate),
+            (222, Some(0.7))
+        );
+        let lonely = ChampSelectState {
+            allies: vec![pick("Yasuo", false), pick("Ornn", true)],
+            ..cs
+        };
+        assert_eq!(
+            coach(&db, &lonely, GameMode::Aram, &pool, &stats)
+                .missing
+                .len(),
+            0
+        );
+
+        let threats = DraftThreats::for_draft(&rift_draft(&["Ornn", "Nautilus"], &[]), &db, None);
+        assert_eq!(
+            (
+                threats.tanks,
+                db.champion_by_id(222)
+                    .map(|c| threats.fit_reasons(&kit_for(c)))
+            ),
+            (2, Some(vec![String::from("DPS contre 2 tanks")]))
+        );
+    }
+
+    #[test]
+    fn pool_and_bans_score_matchups_personal_records_and_availability() {
         let db = builtin_fallback_db();
         let pool = ChampionPoolConfig {
             mid: ["Ahri", "Syndra", "Lux", "Orianna", "Viktor", "Fizz"]
-                .iter()
-                .map(|name| String::from(*name))
+                .into_iter()
+                .map(String::from)
                 .collect(),
             ..ChampionPoolConfig::default()
         };
-        let mut stats = DraftStats::default();
-        stats.pool_matchups.extend([
-            matchups(103, 0.5, vec![matchup(238, 0.46, 300, 0.1)]),
-            matchups(112, 0.52, Vec::new()),
-            matchups(105, 0.5, vec![matchup(238, 0.55, 300, 0.1)]),
+        let mut st = DraftStats::default();
+        st.pool_matchups.extend([
+            mus(103, 0.5, vec![mu(238, 0.46, 300, 0.1)]),
+            mus(112, 0.52, Vec::new()),
+            mus(105, 0.5, vec![mu(238, 0.55, 300, 0.1)]),
         ]);
-        let _ = stats.personal.insert(
+        let _ = st.personal.insert(
             112,
             PersonalRecord {
                 games: 20,
                 wins: 18,
             },
         );
-        let cs = rift_draft(&["Syndra"], &["Lux"]);
-
-        let picks = coach(&db, &cs, GameMode::RankedSolo, &pool, &stats).pool;
-        let names: Vec<&str> = picks.iter().map(|p| p.champion_name.as_str()).collect();
-        assert_eq!(names, ["Viktor", "Fizz", "Ahri"]);
-        assert_eq!(picks[0].matchup_win_rate, None);
-        assert_eq!(picks[0].baseline_win_rate, Some(0.52));
+        let picks = coach(
+            &db,
+            &rift_draft(&["Syndra"], &["Lux"]),
+            GameMode::RankedSolo,
+            &pool,
+            &st,
+        )
+        .pool;
+        assert_eq!(
+            picks
+                .iter()
+                .map(|p| p.champion_name.as_str())
+                .collect::<Vec<_>>(),
+            ["Viktor", "Fizz", "Ahri"]
+        );
+        assert_eq!(
+            (
+                picks[0].matchup_win_rate,
+                picks[0].baseline_win_rate,
+                picks[1].matchup_win_rate
+            ),
+            (None, Some(0.52), Some(0.55))
+        );
         assert!(
             picks[0]
                 .reasons
                 .iter()
                 .any(|r| r.starts_with("Tes parties récentes"))
         );
-        assert_eq!(picks[1].matchup_win_rate, Some(0.55));
     }
 
     #[test]
-    fn bans_target_lane_opponents_that_beat_the_pool_and_stop_once_an_enemy_is_known() {
+    fn bans_target_lane_opponents_and_stop_once_enemy_known() {
         let db = builtin_fallback_db();
-        let pool = ChampionPoolConfig {
+        let ban_pool = ChampionPoolConfig {
             mid: vec![String::from("Ahri"), String::from("Viktor")],
             ..ChampionPoolConfig::default()
         };
-        let mut stats = DraftStats::default();
-        stats.pool_matchups.extend([
-            matchups(
+        let mut bst = DraftStats::default();
+        bst.pool_matchups.extend([
+            mus(
                 103,
                 0.5,
                 vec![
-                    matchup(238, 0.42, 500, 0.10),
-                    matchup(157, 0.48, 400, 0.20),
-                    matchup(105, 0.40, 50, 0.30),
+                    mu(238, 0.42, 500, 0.10),
+                    mu(157, 0.48, 400, 0.20),
+                    mu(105, 0.40, 50, 0.30),
                 ],
             ),
-            matchups(112, 0.5, vec![matchup(238, 0.46, 300, 0.10)]),
+            mus(112, 0.5, vec![mu(238, 0.46, 300, 0.10)]),
         ]);
-
         let bans = coach(
             &db,
             &rift_draft(&[], &[]),
             GameMode::RankedSolo,
-            &pool,
-            &stats,
+            &ban_pool,
+            &bst,
         )
         .bans;
-        let ids: Vec<u32> = bans.iter().map(|ban| ban.champion_id).collect();
-        assert_eq!(ids, [238, 157]);
-        assert_eq!(bans[0].threatened, ["Ahri", "Viktor"]);
-        assert_eq!(bans[0].worst_win_rate, 0.42);
-
-        let already_banned = coach(
-            &db,
-            &rift_draft(&[], &["Zed"]),
-            GameMode::RankedSolo,
-            &pool,
-            &stats,
-        );
-        assert_eq!(already_banned.bans.len(), 1);
-
-        let enemy_known = coach(
-            &db,
-            &rift_draft(&["Syndra"], &[]),
-            GameMode::RankedSolo,
-            &pool,
-            &stats,
-        );
-        assert_eq!(enemy_known.bans.len(), 0);
-    }
-
-    #[test]
-    fn enemy_composition_unlocks_matching_threat_fits() {
-        let db = builtin_fallback_db();
-        let cs = rift_draft(&["Ornn", "Nautilus"], &[]);
-        let threats = DraftThreats::for_draft(&cs, &db, None);
-        let jinx = db.champion_by_id(222).map(kit_for);
-        assert_eq!(threats.tanks, 2);
         assert_eq!(
-            jinx.map(|kit| threats.fit_reasons(&kit)),
-            Some(vec![String::from("DPS contre 2 tanks")])
+            bans.iter().map(|b| b.champion_id).collect::<Vec<_>>(),
+            [238, 157]
+        );
+        assert_eq!(
+            (&bans[0].threatened, bans[0].worst_win_rate),
+            (&vec![String::from("Ahri"), String::from("Viktor")], 0.42)
+        );
+        assert_eq!(
+            coach(
+                &db,
+                &rift_draft(&[], &["Zed"]),
+                GameMode::RankedSolo,
+                &ban_pool,
+                &bst
+            )
+            .bans
+            .len(),
+            1
+        );
+        assert_eq!(
+            coach(
+                &db,
+                &rift_draft(&["Syndra"], &[]),
+                GameMode::RankedSolo,
+                &ban_pool,
+                &bst
+            )
+            .bans
+            .len(),
+            0
         );
     }
 }

@@ -1,6 +1,6 @@
 import type { JSX } from "solid-js";
 
-import type { TierLetter } from "../explorer/ipc-explorer";
+import type { TierLetter } from "./types";
 
 const SHIELD = "M20 2 L37 7 V21 C37 32.5 29.5 40.2 20 44 C10.5 40.2 3 32.5 3 21 V7 Z";
 const INK_0 = "var(--color-base-100)";

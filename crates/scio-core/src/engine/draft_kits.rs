@@ -89,74 +89,76 @@ pub fn kit_for(profile: &ChampionProfile) -> DraftKit {
     }
 }
 
+const ENGAGE: &[&str] = &[
+    "leona",
+    "nautilus",
+    "amumu",
+    "sejuani",
+    "alistar",
+    "rell",
+    "malphite",
+    "zac",
+    "vi",
+    "jarvaniv",
+    "hecarim",
+    "ornn",
+    "galio",
+    "sion",
+    "maokai",
+    "wukong",
+    "skarner",
+    "rakan",
+    "blitzcrank",
+    "thresh",
+    "pantheon",
+    "camille",
+    "fiddlesticks",
+    "gragas",
+    "kled",
+    "nocturne",
+    "ksante",
+    "tahmkench",
+    "renekton",
+    "diana",
+];
+
+const WAVECLEAR: &[&str] = &[
+    "anivia",
+    "malzahar",
+    "orianna",
+    "ziggs",
+    "xerath",
+    "veigar",
+    "viktor",
+    "syndra",
+    "lux",
+    "velkoz",
+    "hwei",
+    "cassiopeia",
+    "karthus",
+    "twistedfate",
+    "sivir",
+    "kogmaw",
+    "ezreal",
+    "jayce",
+    "corki",
+    "swain",
+    "aurelionsol",
+    "brand",
+    "zyra",
+    "heimerdinger",
+    "ryze",
+    "azir",
+    "ahri",
+    "lissandra",
+];
+
 fn is_engage(name: &str) -> bool {
-    matches!(
-        name,
-        "leona"
-            | "nautilus"
-            | "amumu"
-            | "sejuani"
-            | "alistar"
-            | "rell"
-            | "malphite"
-            | "zac"
-            | "vi"
-            | "jarvaniv"
-            | "hecarim"
-            | "ornn"
-            | "galio"
-            | "sion"
-            | "maokai"
-            | "wukong"
-            | "skarner"
-            | "rakan"
-            | "blitzcrank"
-            | "thresh"
-            | "pantheon"
-            | "camille"
-            | "fiddlesticks"
-            | "gragas"
-            | "kled"
-            | "nocturne"
-            | "ksante"
-            | "tahmkench"
-            | "renekton"
-            | "diana"
-    )
+    ENGAGE.contains(&name)
 }
 
 fn is_waveclear(name: &str) -> bool {
-    matches!(
-        name,
-        "anivia"
-            | "malzahar"
-            | "orianna"
-            | "ziggs"
-            | "xerath"
-            | "veigar"
-            | "viktor"
-            | "syndra"
-            | "lux"
-            | "velkoz"
-            | "hwei"
-            | "cassiopeia"
-            | "karthus"
-            | "twistedfate"
-            | "sivir"
-            | "kogmaw"
-            | "ezreal"
-            | "jayce"
-            | "corki"
-            | "swain"
-            | "aurelionsol"
-            | "brand"
-            | "zyra"
-            | "heimerdinger"
-            | "ryze"
-            | "azir"
-            | "ahri"
-            | "lissandra"
-    )
+    WAVECLEAR.contains(&name)
 }
 
 #[must_use]

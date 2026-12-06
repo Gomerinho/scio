@@ -8,9 +8,10 @@ use crate::data::types::normalize_lookup;
 use crate::error::CoreError;
 use crate::meta::types::LaneRole;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EloBracket {
+    #[default]
     EmeraldPlus,
     Gold,
     AllRanks,
@@ -461,87 +462,63 @@ impl AppConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
-    use super::{
-        AiConfig, AiProvider, AppConfig, ChampionPoolConfig, EloBracket, HotkeyConfig,
-        OverlayConfig, OverlayWidget, WidgetLayout,
-    };
+    use super::{AiProvider, AppConfig, EloBracket, OverlayWidget, WidgetLayout};
     use crate::error::CoreError;
-
-    fn sample_unclamped_config() -> AppConfig {
-        AppConfig {
-            elo_bracket: EloBracket::Gold,
-            champion_pool: ChampionPoolConfig {
-                mid: vec![
-                    String::from(" Ahri "),
-                    String::from("ahri"),
-                    String::from("Orianna"),
-                    String::new(),
-                ],
-                ..ChampionPoolConfig::default()
-            },
-            hotkeys: HotkeyConfig {
-                toggle_overlay: String::from("  "),
-                edit_layout: String::from("Alt+E"),
-                interactive_unlock: String::from("Alt+C"),
-                ..HotkeyConfig::default()
-            },
-            ai: AiConfig {
-                provider: AiProvider::GeminiFlashLite,
-                max_calls_per_game: 99,
-                ..AiConfig::default()
-            },
-            overlay: OverlayConfig {
-                opacity: 1.5,
-                sound_alerts: false,
-                widgets: BTreeMap::from([(
-                    OverlayWidget::Items,
-                    WidgetLayout {
-                        x: -5.0,
-                        y: 120.0,
-                        width: 90.0,
-                        opacity: 0.1,
-                    },
-                )]),
-                ..OverlayConfig::default()
-            },
-            ..AppConfig::default()
-        }
-    }
 
     #[test]
     fn config_round_trip_clamps_layouts_and_sanitizes_pool() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
-
         assert_eq!(AppConfig::load_or_default(&file)?, AppConfig::default());
-        sample_unclamped_config().save(&file)?;
-
-        let loaded = AppConfig::load_or_default(&file)?;
+        let mut raw = AppConfig {
+            elo_bracket: EloBracket::Gold,
+            ..AppConfig::default()
+        };
+        raw.champion_pool.mid = [" Ahri ", "ahri", "Orianna", ""].map(String::from).into();
+        raw.hotkeys.toggle_overlay = String::from("  ");
+        raw.hotkeys.edit_layout = String::from("Alt+E");
+        raw.hotkeys.interactive_unlock = String::from("Alt+C");
+        raw.ai.provider = AiProvider::GeminiFlashLite;
+        raw.ai.max_calls_per_game = 99;
+        raw.overlay.opacity = 1.5;
+        raw.overlay.sound_alerts = false;
+        let _ = raw.overlay.widgets.insert(
+            OverlayWidget::Items,
+            WidgetLayout {
+                x: -5.0,
+                y: 120.0,
+                width: 90.0,
+                opacity: 0.1,
+            },
+        );
+        raw.save(&file)?;
+        let cfg = AppConfig::load_or_default(&file)?;
         assert_eq!(
             (
-                loaded.elo_bracket,
-                loaded.ai.provider,
-                loaded.ai.max_calls_per_game,
-                loaded.overlay.sound_alerts,
+                cfg.elo_bracket,
+                cfg.ai.provider,
+                cfg.ai.max_calls_per_game,
+                cfg.overlay.sound_alerts
             ),
             (EloBracket::Gold, AiProvider::GeminiFlashLite, 12, false)
         );
-        assert_eq!(loaded.hotkeys.toggle_overlay, "F8");
-        assert_eq!(loaded.champion_pool.mid, vec!["Ahri", "Orianna"]);
-        assert!((loaded.overlay.opacity - 1.0).abs() < f32::EPSILON);
-
-        let items = loaded
+        assert_eq!(cfg.hotkeys.toggle_overlay, "F8");
+        assert_eq!(cfg.champion_pool.mid, ["Ahri", "Orianna"]);
+        let it = cfg
             .overlay
             .widgets
             .get(&OverlayWidget::Items)
             .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert!(items.x.abs() < f32::EPSILON && (items.y - 92.0).abs() < f32::EPSILON);
-        assert!((items.width - 65.0).abs() < f32::EPSILON);
-        assert!((items.opacity - 0.35).abs() < f32::EPSILON);
-        assert!(loaded.overlay.widgets.contains_key(&OverlayWidget::Mayhem));
-
+        assert!(
+            (cfg.overlay.opacity - 1.0).abs() < f32::EPSILON
+                && it.x.abs() < f32::EPSILON
+                && (it.y - 92.0).abs() < f32::EPSILON
+                && (it.width - 65.0).abs() < f32::EPSILON
+                && (it.opacity - 0.35).abs() < f32::EPSILON
+                && cfg.overlay.widgets.contains_key(&OverlayWidget::Mayhem)
+        );
         std::fs::write(&file, "invalid = [toml")?;
         assert!(matches!(
             AppConfig::load_or_default(&file),
@@ -551,96 +528,70 @@ mod tests {
     }
 
     #[test]
-    fn config_rejects_insecure_ai_base_url_and_deduplicates_hotkeys() -> Result<(), CoreError> {
+    fn config_validates_ai_url_and_dedups_hotkeys() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
         let file = dir.path().join("config.toml");
-
-        let mut cfg = AppConfig {
-            hotkeys: HotkeyConfig {
-                toggle_overlay: String::from("F8"),
-                edit_layout: String::from("f8"),
-                interactive_unlock: String::from("F8"),
-                ..HotkeyConfig::default()
-            },
-            ai: AiConfig {
-                base_url: String::from("http://api.groq.com/openai/v1"),
-                ..AiConfig::default()
-            },
-            ..AppConfig::default()
-        };
-        assert!(matches!(
-            cfg.save(&file),
-            Err(CoreError::InvalidPayload { .. })
-        ));
-
-        cfg.ai.base_url = String::from("file:///etc/passwd");
-        assert!(matches!(
-            cfg.save(&file),
-            Err(CoreError::InvalidPayload { .. })
-        ));
-
+        let mut cfg = AppConfig::default();
+        cfg.hotkeys.toggle_overlay = String::from("F8");
+        cfg.hotkeys.edit_layout = String::from("f8");
+        cfg.hotkeys.interactive_unlock = String::from("F8");
+        for bad in ["http://api.groq.com/openai/v1", "file:///etc/passwd"] {
+            cfg.ai.base_url = String::from(bad);
+            assert!(matches!(
+                cfg.save(&file),
+                Err(CoreError::InvalidPayload { .. })
+            ));
+        }
         cfg.ai.base_url = String::from("https://api.groq.com/openai/v1");
         cfg.save(&file)?;
         let loaded = AppConfig::load_or_default(&file)?;
-        assert_eq!(loaded.hotkeys.toggle_overlay, "F8");
-        assert_eq!(loaded.hotkeys.edit_layout, "Alt+Shift+E");
-        assert_eq!(loaded.hotkeys.interactive_unlock, "Alt+Shift+C");
-        assert_eq!(loaded.ai.base_url, "https://api.groq.com/openai/v1");
-
+        assert_eq!(
+            (
+                loaded.hotkeys.toggle_overlay.as_str(),
+                loaded.hotkeys.edit_layout.as_str(),
+                loaded.hotkeys.interactive_unlock.as_str(),
+                loaded.ai.base_url.as_str()
+            ),
+            (
+                "F8",
+                "Alt+Shift+E",
+                "Alt+Shift+C",
+                "https://api.groq.com/openai/v1"
+            )
+        );
         cfg.ai.base_url = String::from("http://127.0.0.1:8080/v1");
         cfg.save(&file)?;
         Ok(())
     }
 
     #[test]
-    fn legacy_overlay_layout_is_copied_to_aram() -> Result<(), CoreError> {
+    fn legacy_overlay_and_auto_hide_migrate_cleanly() -> Result<(), CoreError> {
         let dir = tempfile::tempdir()?;
-        let file = dir.path().join("legacy.toml");
-        let legacy = AppConfig {
-            overlay: OverlayConfig {
-                enabled_widgets: BTreeSet::from([OverlayWidget::Items]),
-                aram: None,
-                ..OverlayConfig::default()
-            },
-            ..AppConfig::default()
-        };
-        std::fs::write(&file, toml::to_string_pretty(&legacy)?)?;
-
-        let loaded = AppConfig::load_or_default(&file)?;
-        let aram = loaded
-            .overlay
-            .aram
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert_eq!(aram.enabled_widgets, BTreeSet::from([OverlayWidget::Items]));
-        assert_eq!(aram.widgets, loaded.overlay.widgets);
-        Ok(())
-    }
-
-    #[test]
-    fn auto_hide_main_defaults_to_false_and_deserializes_legacy_config() -> Result<(), CoreError> {
-        let dir = tempfile::tempdir()?;
-        let file = dir.path().join("legacy.toml");
-
-        assert!(!AppConfig::default().auto_hide_main_on_game_start);
-
-        let serialized = toml::to_string_pretty(&AppConfig::default())?;
-        let legacy: String = serialized
+        let legacy_file = dir.path().join("legacy.toml");
+        let mut legacy = AppConfig::default();
+        legacy.overlay.enabled_widgets = BTreeSet::from([OverlayWidget::Items]);
+        legacy.overlay.aram = None;
+        let stripped: String = toml::to_string_pretty(&legacy)?
             .lines()
-            .filter(|line| !line.starts_with("autoHideMainOnGameStart"))
+            .filter(|l| !l.starts_with("autoHideMainOnGameStart"))
             .collect::<Vec<_>>()
             .join("\n");
-        std::fs::write(&file, legacy)?;
-
-        let loaded_legacy = AppConfig::load_or_default(&file)?;
-        assert!(!loaded_legacy.auto_hide_main_on_game_start);
-
-        let enabled = AppConfig {
+        std::fs::write(&legacy_file, stripped)?;
+        let mig = AppConfig::load_or_default(&legacy_file)?;
+        let aram = mig.overlay.aram.ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert!(
+            !AppConfig::default().auto_hide_main_on_game_start && !mig.auto_hide_main_on_game_start
+        );
+        assert_eq!(
+            (aram.enabled_widgets, aram.widgets),
+            (BTreeSet::from([OverlayWidget::Items]), mig.overlay.widgets)
+        );
+        AppConfig {
             auto_hide_main_on_game_start: true,
             ..AppConfig::default()
-        };
-        enabled.save(&file)?;
-        let reloaded = AppConfig::load_or_default(&file)?;
-        assert!(reloaded.auto_hide_main_on_game_start);
+        }
+        .save(&legacy_file)?;
+        assert!(AppConfig::load_or_default(&legacy_file)?.auto_hide_main_on_game_start);
         Ok(())
     }
 }

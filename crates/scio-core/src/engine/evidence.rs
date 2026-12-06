@@ -41,10 +41,7 @@ impl ItemEvidence {
 
 #[must_use]
 pub fn champion_item_pool(meta: &MetaBuildData) -> Option<BTreeSet<u32>> {
-    if matches!(
-        meta.source,
-        MetaSource::LocalPreset | MetaSource::LcuFallback
-    ) {
+    if meta.source == MetaSource::LocalPreset {
         return None;
     }
     let mut totals: BTreeMap<u32, (f32, u32)> = BTreeMap::new();

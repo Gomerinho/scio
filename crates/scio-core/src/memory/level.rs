@@ -433,31 +433,19 @@ mod tests {
     use crate::memory::{LaneCs, MatchOutcome, MatchRecord, MatchTimeline, ScoreLine};
     use crate::state::GameMode;
 
-    #[test]
-    fn climb_takes_the_highest_median_beaten_even_when_medians_dip() {
-        assert_eq!(climb(24.0, &VISION_PER_GAME, 2), RankTier::Diamond);
-        assert_eq!(climb(22.5, &VISION_PER_GAME, 2), RankTier::Silver);
-    }
-
-    fn line(
-        ally: bool,
-        local: bool,
-        (kills, assists): (u16, u16),
-        damage: u32,
-        vision: u16,
-    ) -> ScoreLine {
+    fn line(ally: bool, local: bool, ka: (u16, u16), dmg: u32, vis: u16) -> ScoreLine {
         ScoreLine {
             ally,
             local,
-            kills,
-            assists,
-            damage_to_champions: damage,
-            vision_score: vision,
+            kills: ka.0,
+            assists: ka.1,
+            damage_to_champions: dmg,
+            vision_score: vis,
             ..ScoreLine::default()
         }
     }
 
-    fn record(mode: GameMode, creep_score: u16, scoreboard: Vec<ScoreLine>) -> MatchRecord {
+    fn rec(mode: GameMode, cs: u16, scoreboard: Vec<ScoreLine>) -> MatchRecord {
         MatchRecord {
             id: 1,
             game_id: Some(1),
@@ -472,7 +460,7 @@ mod tests {
             kills: 8,
             deaths: 2,
             assists: 10,
-            creep_score,
+            creep_score: cs,
             page: None,
             augments: Vec::new(),
             timeline: MatchTimeline {
@@ -488,72 +476,76 @@ mod tests {
         }
     }
 
-    fn kinds(record: &MatchRecord, rank: RankTier, good: bool) -> Vec<BadgeKind> {
-        levels(record)
-            .into_iter()
-            .find(|level| level.rank == rank)
-            .map_or_default(|level| {
-                level
-                    .badges
-                    .into_iter()
-                    .filter(|b| b.good == good)
-                    .map(|b| b.kind)
-                    .collect()
-            })
-    }
-
     #[test]
-    fn rift_badges_compare_to_rank_medians_and_the_game() {
-        let board = vec![
-            line(true, true, (8, 10), 30_000, 12),
-            line(true, false, (4, 6), 15_000, 20),
-            line(true, false, (3, 5), 12_000, 25),
-            line(false, false, (5, 3), 20_000, 30),
-        ];
-        let game = record(GameMode::RankedSolo, 210, board);
-        let good = kinds(&game, RankTier::Emerald, true);
-        let bad = kinds(&game, RankTier::Emerald, false);
-        assert!(good.contains(&BadgeKind::Kda));
-        assert!(good.contains(&BadgeKind::Teamfight));
-        assert!(good.contains(&BadgeKind::Damage));
-        assert!(bad.contains(&BadgeKind::Lane));
-        assert!(bad.contains(&BadgeKind::Vision));
-        assert!(!good.contains(&BadgeKind::Farm) && !bad.contains(&BadgeKind::Farm));
-        assert!(kinds(&game, RankTier::Gold, true).contains(&BadgeKind::Farm));
-    }
-
-    #[test]
-    fn badges_carry_the_rank_their_stat_reaches() {
-        let board = vec![
-            line(true, true, (8, 10), 30_000, 12),
-            line(true, false, (4, 6), 15_000, 20),
-        ];
-        let game = record(GameMode::RankedSolo, 210, board);
-        let emerald = levels(&game)
-            .into_iter()
-            .find(|level| level.rank == RankTier::Emerald)
-            .map_or_default(|level| level.badges);
-        let reached = |kind: BadgeKind| emerald.iter().find(|b| b.kind == kind).map(|b| b.reached);
-        assert_eq!(reached(BadgeKind::Kda), Some(RankTier::Diamond));
-        assert_eq!(reached(BadgeKind::Vision), Some(RankTier::Iron));
-        assert_eq!(reached(BadgeKind::Lane), Some(RankTier::Platinum));
+    fn rift_badges_compare_to_rank_medians_and_carry_reached_rank() {
+        use BadgeKind as B;
+        use RankTier as R;
+        assert_eq!(
+            (
+                climb(24.0, &VISION_PER_GAME, 2),
+                climb(22.5, &VISION_PER_GAME, 2)
+            ),
+            (R::Diamond, R::Silver)
+        );
+        let game = rec(
+            GameMode::RankedSolo,
+            210,
+            vec![
+                line(true, true, (8, 10), 30_000, 12),
+                line(true, false, (4, 6), 15_000, 20),
+                line(true, false, (3, 5), 12_000, 25),
+                line(false, false, (5, 3), 20_000, 30),
+            ],
+        );
+        let lvls = levels(&game);
+        let badges = |r: R| {
+            lvls.iter()
+                .find(|l| l.rank == r)
+                .map_or(&[][..], |l| l.badges.as_slice())
+        };
+        let has = |r: R, k: B, good: bool| badges(r).iter().any(|b| b.kind == k && b.good == good);
+        assert!(
+            has(R::Emerald, B::Kda, true)
+                && has(R::Emerald, B::Teamfight, true)
+                && has(R::Emerald, B::Damage, true)
+        );
+        assert!(
+            has(R::Emerald, B::Lane, false)
+                && has(R::Emerald, B::Vision, false)
+                && has(R::Gold, B::Farm, true)
+        );
+        assert!(!has(R::Emerald, B::Farm, true) && !has(R::Emerald, B::Farm, false));
+        let reached = |k: B| {
+            badges(R::Emerald)
+                .iter()
+                .find(|b| b.kind == k)
+                .map(|b| b.reached)
+        };
+        assert_eq!(
+            (reached(B::Kda), reached(B::Vision), reached(B::Lane)),
+            (Some(R::Diamond), Some(R::Iron), Some(R::Platinum))
+        );
     }
 
     #[test]
     fn aram_keeps_only_game_relative_badges() {
-        let board = vec![
-            line(true, true, (1, 2), 5_000, 0),
-            line(true, false, (10, 10), 40_000, 0),
-        ];
-        let game = record(GameMode::Aram, 60, board);
-        let all: Vec<BadgeKind> = levels(&game)
+        let aram = rec(
+            GameMode::Aram,
+            60,
+            vec![
+                line(true, true, (1, 2), 5_000, 0),
+                line(true, false, (10, 10), 40_000, 0),
+            ],
+        );
+        let all: Vec<_> = levels(&aram)
             .into_iter()
-            .flat_map(|level| level.badges.into_iter().map(|b| b.kind))
+            .flat_map(|l| l.badges.into_iter().map(|b| b.kind))
             .collect();
         assert!(
-            all.iter()
-                .all(|k| matches!(k, BadgeKind::Teamfight | BadgeKind::Damage))
+            !all.is_empty()
+                && all
+                    .iter()
+                    .all(|k| matches!(k, BadgeKind::Teamfight | BadgeKind::Damage))
         );
-        assert_ne!(all.len(), 0);
     }
 }

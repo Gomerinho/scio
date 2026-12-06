@@ -1,18 +1,17 @@
 import { lazy, Match, Suspense, Switch, type JSX } from "solid-js";
 
-import type { ChampSelectTab } from "./champ-select/tabs";
-import type { ChampionsShell } from "./explorer/champions-model";
-import { defaultRole } from "./explorer/champions-model";
+import { defaultRole, type ChampionsShell } from "./explorer/champions-model";
 import type { HistoryTab } from "./post-game/HistoryView";
 import type { Memory } from "./shared/memory";
 import type { ScioStore, Updater } from "./shared/store";
-import { GamePage } from "./shell/GamePage";
+import { type ChampSelectTab, GamePage } from "./shell/GamePage";
 import type { Page } from "./shell/Rail";
+import { saveSettings } from "./shell/toasts";
 
 const ChampionsPage = lazy(() => import("./explorer/ChampionsPage").then((m) => ({ default: m.ChampionsPage })));
 const HistoryView = lazy(() => import("./post-game/HistoryView").then((m) => ({ default: m.HistoryView })));
-const OverlayPage = lazy(() => import("./shell/ConfigPages").then((m) => ({ default: m.OverlayPage })));
-const SettingsPage = lazy(() => import("./shell/ConfigPages").then((m) => ({ default: m.SettingsPage })));
+const OverlayStudio = lazy(() => import("./overlay/OverlayStudio").then((m) => ({ default: m.OverlayStudio })));
+const SettingsView = lazy(() => import("./settings/SettingsView").then((m) => ({ default: m.SettingsView })));
 
 export function PageContent(props: {
   readonly page: Page;
@@ -69,10 +68,20 @@ export function PageContent(props: {
           />
         </Match>
         <Match when={props.page === "overlay"}>
-          <OverlayPage store={props.store} />
+          <OverlayStudio store={props.store} />
         </Match>
         <Match when={props.page === "settings"}>
-          <SettingsPage store={props.store} updater={props.updater} />
+          <SettingsView
+            config={props.store.config()}
+            secretStatus={props.store.secretStatus()}
+            updater={props.updater}
+            patchStatus={props.store.patchStatus()}
+            syncingPatch={props.store.syncingPatch()}
+            onSave={(next) => void saveSettings(props.store, next)}
+            onSyncPatch={() => void props.store.syncPatch()}
+            onSaveApiKey={(provider, key) => void props.store.saveApiKey(provider, key)}
+            onClearApiKey={(provider) => void props.store.clearApiKey(provider)}
+          />
         </Match>
       </Switch>
     </Suspense>

@@ -7,35 +7,25 @@ use serde_json::{Map, Value, json};
 
 use crate::ai::context::{compact_augment_payload, compact_match_payload, debrief_payload};
 use crate::ai::parse::{
-    enforce_reroll_legality, finalize_lesson, normalize_confidence, parse_augment_decision,
-    parse_sitting_choice, parse_win_condition, resolve_enemy_name, validate_model_segment,
-    validate_provider_base_url,
+    RemoteClient, enforce_reroll_legality, finalize_lesson, normalize_confidence,
+    parse_augment_decision, parse_sitting_choice, parse_win_condition, resolve_enemy_name,
 };
 use crate::ai::types::{
     AI_CONFIDENCE_THRESHOLD, AdviceSource, AdvisorError, AugmentAdvice, AugmentDecisionChoice,
     AugmentDecisionContext, AugmentScoreAdvice, DecisionAdvisor, MatchAdvice, MatchDecisionContext,
     SittingComponentChoice, WinCondition,
 };
-use crate::http::{BoxFuture, JsonHttpClient, JsonHttpRequest};
+use crate::http::{BoxFuture, JsonHttpClient};
 use crate::memory::MatchDebrief;
 
 pub const DEFAULT_JEV_BASE_URL: &str = "https://api.typesafe.ai/v1/systemone";
 pub const DEFAULT_JEV_MODEL: &str = "jev-1";
 
-pub struct JevAdvisor {
-    http: Arc<dyn JsonHttpClient>,
-    api_key: String,
-    model: String,
-    endpoint: String,
-}
+pub struct JevAdvisor(RemoteClient);
 
 impl fmt::Debug for JevAdvisor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("JevAdvisor")
-            .field("model", &self.model)
-            .field("endpoint", &self.endpoint)
-            .field("api_key", &"<redacted>")
-            .finish_non_exhaustive()
+        self.0.debug_fmt("JevAdvisor", f)
     }
 }
 
@@ -46,22 +36,13 @@ impl JevAdvisor {
         model: &str,
         base_url: &str,
     ) -> Result<Self, AdvisorError> {
-        let key = api_key.trim();
-        if key.is_empty() {
-            return Err(AdvisorError::NotConfigured);
-        }
-        let resolved_model = if model.trim().is_empty() {
-            DEFAULT_JEV_MODEL
-        } else {
-            validate_model_segment(model)?
-        };
-        let endpoint = validate_provider_base_url(base_url, DEFAULT_JEV_BASE_URL)?;
-        Ok(Self {
+        Ok(Self(RemoteClient::new(
             http,
-            api_key: key.to_owned(),
-            model: resolved_model.to_owned(),
-            endpoint,
-        })
+            api_key,
+            model,
+            base_url,
+            (DEFAULT_JEV_MODEL, DEFAULT_JEV_BASE_URL),
+        )?))
     }
 
     async fn evaluate(
@@ -70,27 +51,21 @@ impl JevAdvisor {
         questions: Map<String, Value>,
     ) -> Result<BTreeMap<String, JevAnswer>, AdvisorError> {
         let body = json!({
-            "model": self.model,
+            "model": self.0.model,
             "state": state,
             "questions": questions,
         });
-        let serialized =
-            serde_json::to_string(&body).map_err(|err| AdvisorError::Http(err.to_string()))?;
-        let auth = format!("Bearer {}", self.api_key);
-        let headers = [("Authorization", auth.as_str())];
-        let resp = self
-            .http
-            .post_json(JsonHttpRequest {
-                url: &self.endpoint,
-                headers: &headers,
-                body: &serialized,
-            })
-            .await
-            .map_err(|err| AdvisorError::Http(err.to_string()))?;
-        if !(200..300).contains(&resp.status) {
-            return Err(AdvisorError::Http(format!("Jev HTTP {}", resp.status)));
-        }
-        parse_jev_answers(&resp.body)
+        let auth = format!("Bearer {}", self.0.api_key);
+        let raw = self
+            .0
+            .post(
+                &self.0.base_url,
+                &[("Authorization", auth.as_str())],
+                &body,
+                "Jev",
+            )
+            .await?;
+        parse_jev_answers(&raw)
     }
 }
 

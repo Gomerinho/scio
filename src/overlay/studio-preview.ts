@@ -2,12 +2,12 @@ import { createMemo, createResource, createSignal, type Accessor } from "solid-j
 
 import { formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
-import { fetchOverlayPreview } from "../shared/ipc-overlay";
+import { fetchOverlayPreview } from "../shared/ipc";
 import type { InGameState, MatchDecision, OverlayWidget, WidgetLayout } from "../shared/types";
 import { DIMMED_FACTOR, isWidgetDimmed } from "./adaptive-hud";
-import { type Box, clampToFrame, type FrameSize } from "./frame-bounds";
-import { coveredZones, type HudZone, STUDIO_WIDGETS } from "./studio-hud";
+import { type Box, clampToFrame, coveredZones, type FrameSize, type HudZone, STUDIO_WIDGETS } from "./frame-bounds";
 import type { StudioLayout } from "./studio-layout";
+export type { StudioLayout };
 import { isWidgetVisible } from "./WidgetContent";
 
 export type StudioMode = "normal" | "interactive" | "combat";

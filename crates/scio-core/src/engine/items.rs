@@ -74,7 +74,7 @@ pub struct EnemyCounters {
     pub items: Vec<PlannedItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemizationAdvice {
     pub target_slot: ItemSlot,

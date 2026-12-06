@@ -293,6 +293,154 @@ impl JsonHttpClient for AiHttpClient {
 }
 
 #[cfg(test)]
+#[derive(Debug, Default)]
+pub(crate) struct StubHttp {
+    routes: std::collections::BTreeMap<String, String>,
+    bytes_routes: std::collections::BTreeMap<String, Vec<u8>>,
+    delay: Duration,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+impl StubHttp {
+    pub(crate) fn new(routes: std::collections::BTreeMap<String, String>) -> Self {
+        Self {
+            routes,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn with_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self {
+        let _ = self.bytes_routes.insert(url.to_owned(), bytes);
+        self
+    }
+
+    pub(crate) const fn with_delay(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    pub(crate) fn call_count(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn finish<T: Send + 'static>(
+        &self,
+        url: &str,
+        value: Option<T>,
+    ) -> BoxFuture<'_, Result<T, CoreError>> {
+        let _ = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let reply = value.ok_or_else(|| CoreError::Http {
+            url: url.to_owned(),
+            message: String::from("hors-ligne"),
+        });
+        let delay = self.delay;
+        Box::pin(async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            reply
+        })
+    }
+}
+
+#[cfg(test)]
+impl HttpClient for StubHttp {
+    fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
+        self.finish(url, self.routes.get(url).cloned())
+    }
+
+    fn get_bytes<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
+        let bytes = self
+            .bytes_routes
+            .get(url)
+            .cloned()
+            .or_else(|| self.routes.get(url).map(|s| s.as_bytes().to_vec()));
+        self.finish(url, bytes)
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct RecordedCall {
+    pub(crate) method: String,
+    pub(crate) url: String,
+    pub(crate) auth: Option<(String, String)>,
+    pub(crate) body: Option<String>,
+}
+
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub(crate) struct FakeLocalApi {
+    routes: std::sync::Mutex<std::collections::BTreeMap<(String, String), LocalResponse>>,
+    calls: std::sync::Mutex<Vec<RecordedCall>>,
+}
+
+#[cfg(test)]
+impl FakeLocalApi {
+    pub(crate) fn set(&self, method: &str, url: &str, status: u16, body: &str) {
+        if let Ok(mut map) = self.routes.lock() {
+            let _ = map.insert(
+                (method.to_owned(), url.to_owned()),
+                LocalResponse {
+                    status,
+                    body: body.to_owned(),
+                },
+            );
+        }
+    }
+
+    pub(crate) fn remove(&self, method: &str, url: &str) {
+        if let Ok(mut map) = self.routes.lock() {
+            let _ = map.remove(&(method.to_owned(), url.to_owned()));
+        }
+    }
+
+    pub(crate) fn calls(&self) -> Vec<RecordedCall> {
+        self.calls.lock().map_or_default(|guard| guard.clone())
+    }
+}
+
+#[cfg(test)]
+impl LocalApiClient for FakeLocalApi {
+    fn send<'a>(
+        &'a self,
+        req: LocalRequest<'a>,
+    ) -> BoxFuture<'a, Result<LocalResponse, CoreError>> {
+        let method = match req.method {
+            HttpMethod::Get => "GET",
+            HttpMethod::Post => "POST",
+            HttpMethod::Put => "PUT",
+            HttpMethod::Patch => "PATCH",
+            HttpMethod::Delete => "DELETE",
+        }
+        .to_owned();
+        let url = req.url.to_owned();
+        let auth = req.basic_auth.map(|(u, p)| (u.to_owned(), p.to_owned()));
+        let body = req.json_body.map(str::to_owned);
+        if let Ok(mut log) = self.calls.lock() {
+            log.push(RecordedCall {
+                method: method.clone(),
+                url: url.clone(),
+                auth,
+                body,
+            });
+        }
+        let found = self
+            .routes
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&(method, url.clone())).cloned());
+        Box::pin(async move {
+            found.ok_or_else(|| CoreError::Http {
+                url,
+                message: String::from("connexion refusée"),
+            })
+        })
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::validate_loopback_url;
 

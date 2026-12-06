@@ -1,23 +1,25 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 pub mod augment_watcher;
-pub mod clipboard;
 pub mod connectors;
 pub mod draft;
-pub mod error;
 pub mod explorer;
 pub mod icon_protocol;
-pub mod logging;
 pub mod memory;
-pub mod meta_health;
 pub mod ocr;
 pub mod updater;
 pub mod window;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+use scio_core::error::CoreError;
+use thiserror::Error;
+use tracing_appender::non_blocking::WorkerGuard;
+use tracing_appender::rolling::{Builder, Rotation};
+use tracing_subscriber::EnvFilter;
 
 use scio_core::ai::build_advisor;
 use scio_core::ai::context::{build_augment_context, build_match_context};
@@ -46,7 +48,8 @@ use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_s
 use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::memory::recorder::MatchRecorder;
 use scio_core::meta::MetaService;
-use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use scio_core::meta::fallback::build_fallback_meta;
+use scio_core::meta::health::{HealthStatus, MetaHealthReport};
 use scio_core::meta::mayhem::{
     MayhemPickAdvice, evaluate_offered_augments, has_augment_stats, synergies_for,
 };
@@ -73,14 +76,45 @@ use crate::connectors::{
     spawn_patch_sync_loop, spawn_poller, sync_patch_now,
 };
 use crate::draft::DraftStatsCache;
-use crate::error::AppError;
-use crate::logging::LogGuard;
 use crate::memory::MemoryState;
 use crate::window::hotkeys::{
     HotkeyAction, apply_autostart, handle_global_shortcut, sync_autostart_on_boot,
     sync_global_hotkeys,
 };
 use crate::window::hover::{HitRegion, HoverTracker};
+
+#[derive(Debug, Error)]
+pub enum AppError {
+    #[error(transparent)]
+    Core(#[from] CoreError),
+    #[error("erreur I/O : {0}")]
+    Io(#[from] std::io::Error),
+    #[error("état interne verrouillé")]
+    LockPoisoned,
+    #[error("initialisation logs impossible : {0}")]
+    LogInit(String),
+    #[error("erreur Tauri : {0}")]
+    Tauri(#[from] tauri::Error),
+}
+
+fn init_logging(log_dir: &Path) -> Result<WorkerGuard, AppError> {
+    std::fs::create_dir_all(log_dir)?;
+    let appender = Builder::new()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("scio")
+        .filename_suffix("log")
+        .max_log_files(7)
+        .build(log_dir)
+        .map_err(|err| AppError::LogInit(err.to_string()))?;
+    let (non_blocking, worker) = tracing_appender::non_blocking(appender);
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(non_blocking)
+        .with_ansi(false)
+        .try_init();
+    Ok(worker)
+}
 
 const STATE_EVENT: &str = "scio://state";
 const CONFIG_EVENT: &str = "scio://config";
@@ -159,7 +193,7 @@ pub(crate) struct WindowLifecycle {
     pub(crate) overlay: WindowCloseState,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct AppRuntime {
     pub(crate) machine: StateMachine,
     pub(crate) mock: MockEngine,
@@ -180,7 +214,7 @@ pub(crate) struct AppRuntime {
     pub(crate) build_choice: BuildChoice,
     pub(crate) detected_augments: Option<DetectedAugments>,
     pub(crate) recorder: MatchRecorder,
-    pub(crate) _log_guard: Option<LogGuard>,
+    pub(crate) _log_guard: Option<WorkerGuard>,
 }
 
 #[derive(Debug)]
@@ -207,48 +241,15 @@ pub struct AppController {
     pub(crate) cached_db_loaded: Mutex<bool>,
 }
 
-impl AppRuntime {
-    fn new(
-        machine: StateMachine,
-        config: AppConfig,
-        active_data_source: DataSourceMode,
-        config_path: PathBuf,
-        log_guard: Option<LogGuard>,
-    ) -> Self {
-        let secrets_path = config_path.with_file_name("ai_secrets.json");
-        Self {
-            machine,
-            mock: MockEngine::default(),
-            config,
-            active_data_source,
-            overlay: OverlayRuntimeState::default(),
-            windows: WindowLifecycle::default(),
-            registered_hotkeys: Vec::new(),
-            config_path,
-            secrets_path,
-            patch_db: None,
-            patch_status: None,
-            last_lcu_patch_attempt: None,
-            item_set_sync: ItemSetSync::default(),
-            draft_overrides: (0, DraftOverrides::default()),
-            cached_meta: Vec::new(),
-            champ_select_build: None,
-            build_choice: BuildChoice::default(),
-            detected_augments: None,
-            recorder: MatchRecorder::default(),
-            _log_guard: log_guard,
-        }
-    }
-}
-
 impl AppController {
     fn new(
         config_path: PathBuf,
         cache_dir: PathBuf,
-        log_guard: Option<LogGuard>,
+        log_guard: Option<WorkerGuard>,
     ) -> Result<Self, AppError> {
         let config = AppConfig::load_or_default(&config_path)?;
-        if let Err(err) = load_secret_status(&config_path.with_file_name("ai_secrets.json")) {
+        let secrets_path = config_path.with_file_name("ai_secrets.json");
+        if let Err(err) = load_secret_status(&secrets_path) {
             warn!(%err, "impossible de charger ou migrer les clés API IA");
         }
         let active_data_source = effective_data_source(&config);
@@ -269,9 +270,16 @@ impl AppController {
         if active_data_source == DataSourceMode::Live {
             let _ = machine.transition_to(live_idle_snapshot())?;
         }
-        let runtime = AppRuntime::new(machine, config, active_data_source, config_path, log_guard);
         Ok(Self {
-            runtime: Mutex::new(runtime),
+            runtime: Mutex::new(AppRuntime {
+                machine,
+                config,
+                active_data_source,
+                config_path,
+                secrets_path,
+                _log_guard: log_guard,
+                ..AppRuntime::default()
+            }),
             coordinator: AsyncMutex::new(coordinator),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             shared_http,
@@ -410,9 +418,11 @@ fn reset_machine_for_mode(
     Ok(machine.transition_to(target)?.clone())
 }
 
-const fn reset_overlay_runtime(rt: &mut AppRuntime) {
+pub(crate) const fn reset_overlay_runtime(rt: &mut AppRuntime, clear_user_hidden: bool) {
+    if clear_user_hidden {
+        rt.overlay.user_hidden = false;
+    }
     rt.overlay.mode = OverlayInteractionMode::Locked;
-    rt.overlay.user_hidden = false;
     rt.overlay.preview_visible = false;
     rt.overlay.had_focus = false;
     rt.overlay.applied_style = None;
@@ -444,6 +454,16 @@ fn persist_config(
     Ok(meta_scope_changed)
 }
 
+fn reset_runtime_for_source(
+    rt: &mut AppRuntime,
+    mode: DataSourceMode,
+) -> Result<AppSnapshot, AppError> {
+    rt.active_data_source = mode;
+    rt.recorder.clear();
+    reset_overlay_runtime(rt, true);
+    reset_machine_for_mode(&mut rt.machine, mode)
+}
+
 #[tauri::command]
 async fn save_config(
     app: AppHandle,
@@ -466,13 +486,7 @@ async fn save_config(
             let lockfile = optional_lockfile_path(&reloaded.lcu_lockfile_path);
             rt.config = reloaded.clone();
             let snap = if mode_changed {
-                rt.active_data_source = reloaded.data_source;
-                rt.recorder.clear();
-                reset_overlay_runtime(rt);
-                Some(reset_machine_for_mode(
-                    &mut rt.machine,
-                    reloaded.data_source,
-                )?)
+                Some(reset_runtime_for_source(rt, reloaded.data_source)?)
             } else {
                 None
             };
@@ -530,12 +544,7 @@ async fn set_data_source(
     mode: DataSourceMode,
 ) -> Result<AppSnapshot, String> {
     let snapshot = controller
-        .with_runtime(|rt| {
-            rt.active_data_source = mode;
-            rt.recorder.clear();
-            reset_overlay_runtime(rt);
-            reset_machine_for_mode(&mut rt.machine, mode)
-        })
+        .with_runtime(|rt| reset_runtime_for_source(rt, mode))
         .map_err(|err| err.to_string())?;
     controller.coordinator.lock().await.reset();
     controller.ai_coordinator.lock().await.reset();
@@ -612,18 +621,25 @@ fn get_secret_status(controller: State<'_, AppController>) -> Result<SecretStatu
     load_secret_status(&path).map_err(|err| err.to_string())
 }
 
+async fn update_secret_key(
+    controller: &AppController,
+    update: impl FnOnce(&Path) -> Result<SecretStatus, CoreError>,
+) -> Result<SecretStatus, String> {
+    let path = controller
+        .with_runtime(|rt| Ok(rt.secrets_path.clone()))
+        .map_err(|err| err.to_string())?;
+    let status = update(&path).map_err(|err| err.to_string())?;
+    controller.ai_coordinator.lock().await.invalidate_cache();
+    Ok(status)
+}
+
 #[tauri::command]
 async fn save_ai_api_key(
     controller: State<'_, AppController>,
     provider: AiProvider,
     api_key: String,
 ) -> Result<SecretStatus, String> {
-    let path = controller
-        .with_runtime(|rt| Ok(rt.secrets_path.clone()))
-        .map_err(|err| err.to_string())?;
-    let status = set_api_key(&path, provider, &api_key).map_err(|err| err.to_string())?;
-    controller.ai_coordinator.lock().await.invalidate_cache();
-    Ok(status)
+    update_secret_key(&controller, |path| set_api_key(path, provider, &api_key)).await
 }
 
 #[tauri::command]
@@ -631,12 +647,7 @@ async fn clear_ai_api_key(
     controller: State<'_, AppController>,
     provider: AiProvider,
 ) -> Result<SecretStatus, String> {
-    let path = controller
-        .with_runtime(|rt| Ok(rt.secrets_path.clone()))
-        .map_err(|err| err.to_string())?;
-    let status = clear_api_key(&path, provider).map_err(|err| err.to_string())?;
-    controller.ai_coordinator.lock().await.invalidate_cache();
-    Ok(status)
+    update_secret_key(&controller, |path| clear_api_key(path, provider)).await
 }
 
 pub(crate) fn resolve_active_db(
@@ -684,7 +695,7 @@ async fn resolve_meta_with_policy(
     local_only: bool,
 ) -> Result<MetaBuildData, String> {
     if local_only {
-        let mut meta = build_fallback_meta(query, Some(db), &NoopLcuRuneProvider);
+        let mut meta = build_fallback_meta(query, Some(db));
         if query.role.is_aram_like() {
             meta.augment_synergies = synergies_for(&query.champion_key, Some(db));
         }
@@ -705,9 +716,7 @@ async fn resolve_cached_meta(
                 .iter()
                 .find(|(cached_query, data, stored_at)| {
                     let ttl = match data.source {
-                        MetaSource::LocalPreset | MetaSource::LcuFallback | MetaSource::Ugg => {
-                            FALLBACK_META_MEMORY_TTL
-                        }
+                        MetaSource::LocalPreset | MetaSource::Ugg => FALLBACK_META_MEMORY_TTL,
                         _ if cached_query.role == LaneRole::AramMayhem
                             && !has_augment_stats(&data.augment_synergies) =>
                         {
@@ -724,7 +733,16 @@ async fn resolve_cached_meta(
         return Ok(meta);
     }
 
-    let resolved = meta_health::resolve_logged(&controller.meta_service, query, db).await;
+    let before = controller.meta_service.provider_health();
+    let resolved = controller.meta_service.resolve_meta(query, db).await;
+    for health in controller.meta_service.provider_health() {
+        let was_broken = before
+            .iter()
+            .any(|old| old.provider == health.provider && old.status == HealthStatus::Broken);
+        if health.status == HealthStatus::Broken && !was_broken {
+            warn!(provider = %health.provider, detail = %health.detail, "format de la source méta modifié");
+        }
+    }
     controller
         .with_runtime(|rt| {
             rt.cached_meta.retain(|(q, _, _)| q != query);
@@ -737,26 +755,6 @@ async fn resolve_cached_meta(
         })
         .map_err(|err| err.to_string())?;
     Ok(resolved)
-}
-
-#[tauri::command]
-async fn get_champion_meta(
-    controller: State<'_, AppController>,
-    champion_id: u32,
-    champion_key: String,
-    role: LaneRole,
-    opponent_id: Option<u32>,
-) -> Result<MetaBuildData, String> {
-    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
-    let query = MetaQuery {
-        patch,
-        champion_id,
-        champion_key,
-        role,
-        elo,
-        opponent_id,
-    };
-    resolve_meta_with_policy(&controller, &query, &db, local_only).await
 }
 
 fn pin_champ_select_build(controller: &AppController, query: &MetaQuery) {
@@ -801,23 +799,27 @@ async fn resolve_augment_synergies(
     Ok((db, meta.augment_synergies))
 }
 
-#[tauri::command]
-async fn get_match_decision(controller: State<'_, AppController>) -> Result<MatchDecision, String> {
-    let (in_game, mode) = controller
+fn read_in_game_state(
+    controller: &AppController,
+) -> Result<(Option<InGameState>, Option<GameMode>), String> {
+    controller
         .with_runtime(|rt| {
             let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::RankedSolo),
-            ))
+            Ok((snap.in_game.clone(), snap.game_mode))
         })
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| err.to_string())
+}
+
+async fn evaluate_live_decision(
+    controller: &AppController,
+) -> Result<(InGameState, GameMode, Arc<PatchDatabase>, MatchDecision), String> {
+    let (in_game, mode) = read_in_game_state(controller)?;
     let Some(in_game) = in_game else {
         return Err(String::from("aucune partie active"));
     };
-
-    let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
-    let choice = current_build_choice(&controller)?;
+    let mode = mode.unwrap_or(GameMode::RankedSolo);
+    let (db, meta) = resolve_match_meta(controller, &in_game, mode).await?;
+    let choice = current_build_choice(controller)?;
     let decision = evaluate_match_for_target(
         &in_game,
         mode,
@@ -825,6 +827,12 @@ async fn get_match_decision(controller: State<'_, AppController>) -> Result<Matc
         &meta,
         choice.selection(meta.champion_id),
     );
+    Ok((in_game, mode, db, decision))
+}
+
+#[tauri::command]
+async fn get_match_decision(controller: State<'_, AppController>) -> Result<MatchDecision, String> {
+    let (_, _, _, decision) = evaluate_live_decision(&controller).await?;
     let _ = controller.with_runtime(|rt| {
         rt.recorder.note_decision(&decision);
         Ok(())
@@ -873,33 +881,52 @@ async fn get_ai_match_advice(
     controller: State<'_, AppController>,
     force: Option<bool>,
 ) -> Result<MatchAdviceEnvelope, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::RankedSolo),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let Some(in_game) = in_game else {
-        return Err(String::from("aucune partie active"));
-    };
-    let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
-    let choice = current_build_choice(&controller)?;
-    let decision = evaluate_match_for_target(
-        &in_game,
-        mode,
-        &db,
-        &meta,
-        choice.selection(meta.champion_id),
-    );
+    let (in_game, mode, db, decision) = evaluate_live_decision(&controller).await?;
     let ctx = build_match_context(&in_game, mode, &decision, &db);
     let (ai_cfg, advisor) = resolve_ai_runtime(&controller, &controller.ai_http)?;
     let mut ai = controller.ai_coordinator.lock().await;
     ai.advise_match(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
         .await
         .map_err(|err| err.to_string())
+}
+
+async fn eval_mayhem_local(
+    controller: &AppController,
+    offered: &[MayhemAugmentSnapshot],
+    picked: &[MayhemAugmentSnapshot],
+    rerolls_remaining: u8,
+    reroll_available: Option<&[bool]>,
+) -> Result<
+    (
+        Option<InGameState>,
+        Arc<PatchDatabase>,
+        Option<scio_core::engine::threat::EnemyThreatProfile>,
+        MayhemPickAdvice,
+    ),
+    String,
+> {
+    let (in_game, mode) = read_in_game_state(controller)?;
+    let mode = mode.unwrap_or(GameMode::AramMayhem);
+    let (db, synergies) = resolve_augment_synergies(controller, in_game.as_ref(), mode).await?;
+    let threat = in_game
+        .as_ref()
+        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
+    let champion = in_game
+        .as_ref()
+        .map_or("Jinx", |ig| ig.active_champion.as_str());
+    let fallback_avail = in_game
+        .as_ref()
+        .and_then(|ig| ig.mayhem.as_ref())
+        .map_or_default(MayhemStateSnapshot::available_rerolls);
+    let available = reroll_available.unwrap_or(&fallback_avail);
+    let local = evaluate_offered_augments(
+        champion,
+        offered,
+        picked,
+        (rerolls_remaining, available),
+        (threat.as_ref(), Some(&db), &synergies),
+    );
+    Ok((in_game, db, threat, local))
 }
 
 #[tauri::command]
@@ -910,33 +937,8 @@ async fn get_ai_augment_advice(
     rerolls_remaining: u8,
     force: Option<bool>,
 ) -> Result<AugmentAdviceEnvelope, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::AramMayhem),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let (db, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
-    let threat = in_game
-        .as_ref()
-        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
-    let champion = in_game
-        .as_ref()
-        .map_or("Jinx", |ig| ig.active_champion.as_str());
-    let available = in_game
-        .as_ref()
-        .and_then(|ig| ig.mayhem.as_ref())
-        .map_or_default(MayhemStateSnapshot::available_rerolls);
-    let local = evaluate_offered_augments(
-        champion,
-        &offered,
-        &picked,
-        (rerolls_remaining, &available),
-        (threat.as_ref(), Some(&db), &synergies),
-    );
+    let (in_game, db, threat, local) =
+        eval_mayhem_local(&controller, &offered, &picked, rerolls_remaining, None).await?;
     let ctx = build_augment_context(
         in_game.as_ref(),
         &offered,
@@ -1095,38 +1097,30 @@ fn search_augments(
         .flatten()
         .and_then(GameMode::augment_pool)
         .unwrap_or(AugmentPool::Mayhem);
-    let mut hits: Vec<AugmentEntry> = db
-        .search_augments(&query, Some(pool))
-        .into_iter()
-        .take(12)
-        .cloned()
-        .collect();
-    if hits.is_empty() {
-        hits = db
-            .search_augments(&query, None)
+    let find = |target: Option<AugmentPool>| -> Vec<AugmentEntry> {
+        db.search_augments(&query, target)
             .into_iter()
             .take(12)
             .cloned()
-            .collect();
-    }
-    Ok(hits)
+            .collect()
+    };
+    let hits = find(Some(pool));
+    Ok(if hits.is_empty() { find(None) } else { hits })
 }
 
 #[tauri::command]
 async fn get_augment_ranking(
     controller: State<'_, AppController>,
 ) -> Result<Vec<AugmentSynergy>, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((snap.in_game.clone(), snap.game_mode))
-        })
-        .map_err(|err| err.to_string())?;
+    let (in_game, mode) = read_in_game_state(&controller)?;
     let Some(mode) = mode.filter(|mode| mode.augment_pool().is_some()) else {
         return Ok(Vec::new());
     };
-    let (_, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
-    Ok(synergies)
+    Ok(
+        resolve_augment_synergies(&controller, in_game.as_ref(), mode)
+            .await?
+            .1,
+    )
 }
 
 #[tauri::command]
@@ -1137,29 +1131,16 @@ async fn evaluate_mayhem_augments(
     rerolls_remaining: u8,
     reroll_available: Option<Vec<bool>>,
 ) -> Result<MayhemPickAdvice, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::AramMayhem),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let (db, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
-    let threat = in_game
-        .as_ref()
-        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
-    let champion = in_game
-        .as_ref()
-        .map_or("Jinx", |ig| ig.active_champion.as_str());
-    Ok(evaluate_offered_augments(
-        champion,
+    let avail = reroll_available.unwrap_or_default();
+    Ok(eval_mayhem_local(
+        &controller,
         &offered,
         &picked,
-        (rerolls_remaining, &reroll_available.unwrap_or_default()),
-        (threat.as_ref(), Some(&db), &synergies),
-    ))
+        rerolls_remaining,
+        Some(&avail),
+    )
+    .await?
+    .3)
 }
 
 #[tauri::command]
@@ -1249,6 +1230,21 @@ fn validate_live_import_target(
     Ok(cs)
 }
 
+pub(crate) fn apply_mock_transition(
+    app: &AppHandle,
+    controller: &AppController,
+    build: impl FnOnce(&mut MockEngine) -> AppSnapshot,
+) -> Result<AppSnapshot, String> {
+    let snapshot = controller
+        .with_runtime(|rt| {
+            let next = build(&mut rt.mock);
+            Ok(rt.machine.transition_to(next)?.clone())
+        })
+        .map_err(|err| err.to_string())?;
+    emit_snapshot(app, &snapshot)?;
+    Ok(snapshot)
+}
+
 #[tauri::command]
 async fn import_runes(
     app: AppHandle,
@@ -1259,14 +1255,9 @@ async fn import_runes(
     let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
 
     if is_mock {
-        let snapshot = controller
-            .with_runtime(|rt| {
-                let next = rt.mock.simulate_rune_import(req.page.as_ref());
-                Ok(rt.machine.transition_to(next)?.clone())
-            })
-            .map_err(|err| err.to_string())?;
-        emit_snapshot(&app, &snapshot)?;
-        return Ok(snapshot);
+        return apply_mock_transition(&app, &controller, |m| {
+            m.simulate_rune_import(req.page.as_ref())
+        });
     }
 
     let cs = validate_live_import_target(
@@ -1276,15 +1267,17 @@ async fn import_runes(
     )?;
     let rune_page = resolve_rune_page_for_import(&controller, &cs, mode, &pool, &req).await?;
     ensure_same_live_champ_select(&controller, cs.local_champion_id)?;
-    let imported_name = {
-        let mut coord = controller.coordinator.lock().await;
-        coord
-            .import_runes(&rune_page, Some(&cs))
-            .await
-            .map_err(|err| err.to_string())?
-    };
+    let imported_name = controller
+        .coordinator
+        .lock()
+        .await
+        .import_runes(&rune_page, Some(&cs))
+        .await
+        .map_err(|err| err.to_string())?;
 
-    let (snapshot, changed) = mark_live_champ_select_import(
+    info!(page = %imported_name, "page de runes importée sur clic explicite");
+    finish_live_import(
+        &app,
         &controller,
         cs.local_champion_id,
         format!("Runes importées dans le client : {imported_name}"),
@@ -1298,28 +1291,7 @@ async fn import_runes(
                 perk_ids: collect_valid_perks(&rune_page).unwrap_or_default(),
             });
         },
-    )?;
-    info!(page = %imported_name, "page de runes importée sur clic explicite");
-    if changed {
-        emit_snapshot(&app, &snapshot)?;
-    }
-    Ok(snapshot)
-}
-
-fn simulate_mock_item_set_import(
-    app: &AppHandle,
-    controller: &AppController,
-    cs_opt: Option<&ChampSelectState>,
-) -> Result<AppSnapshot, String> {
-    let title = cs_opt.map(|cs| format!("Scio • {}", cs.local_champion));
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.simulate_item_set_import(title.as_deref());
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(app, &snapshot)?;
-    Ok(snapshot)
+    )
 }
 
 #[tauri::command]
@@ -1332,7 +1304,10 @@ async fn import_item_set(
     let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
 
     if is_mock {
-        return simulate_mock_item_set_import(&app, &controller, cs_opt.as_ref());
+        let title = cs_opt.map(|cs| format!("Scio • {}", cs.local_champion));
+        return apply_mock_transition(&app, &controller, |m| {
+            m.simulate_item_set_import(title.as_deref())
+        });
     }
     import_live_item_set(&app, &controller, (mode, cs_opt, &pool), &req).await
 }
@@ -1351,15 +1326,17 @@ pub(crate) async fn import_live_item_set(
     )?;
     let item_sets = build_live_item_sets(controller, &cs, mode, pool, req).await?;
     ensure_same_live_champ_select(controller, cs.local_champion_id)?;
-    let imported_title = {
-        let mut coord = controller.coordinator.lock().await;
-        coord
-            .import_item_sets(&item_sets, Some(&cs))
-            .await
-            .map_err(|err| err.to_string())?
-    };
+    let imported_title = controller
+        .coordinator
+        .lock()
+        .await
+        .import_item_sets(&item_sets, Some(&cs))
+        .await
+        .map_err(|err| err.to_string())?;
 
-    let (snapshot, changed) = mark_live_champ_select_import(
+    info!(set = %imported_title, "set d'items importé");
+    finish_live_import(
+        app,
         controller,
         cs.local_champion_id,
         format!("Pages d'items importées dans la boutique : {imported_title}"),
@@ -1367,12 +1344,7 @@ pub(crate) async fn import_live_item_set(
             active_cs.item_set_imported = true;
             imported_title.clone_into(&mut active_cs.item_set_name);
         },
-    )?;
-    info!(set = %imported_title, "set d'items importé");
-    if changed {
-        emit_snapshot(app, &snapshot)?;
-    }
-    Ok(snapshot)
+    )
 }
 
 async fn build_live_item_sets(
@@ -1407,13 +1379,14 @@ async fn build_live_item_sets(
     .map_err(|err| err.to_string())
 }
 
-fn mark_live_champ_select_import(
+pub(crate) fn finish_live_import(
+    app: &AppHandle,
     controller: &AppController,
     champion_id: u32,
     note: String,
     apply: impl FnOnce(&mut ChampSelectState),
-) -> Result<(AppSnapshot, bool), String> {
-    controller
+) -> Result<AppSnapshot, String> {
+    let (snapshot, changed) = controller
         .with_runtime(|rt| {
             let current = rt.machine.snapshot();
             let same_session = rt.active_data_source == DataSourceMode::Live
@@ -1432,7 +1405,11 @@ fn mark_live_champ_select_import(
             next.last_event_note = Some(note);
             Ok((rt.machine.transition_to(next)?.clone(), true))
         })
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    if changed {
+        emit_snapshot(app, &snapshot)?;
+    }
+    Ok(snapshot)
 }
 
 async fn resolve_rune_page_for_import(
@@ -1478,7 +1455,7 @@ async fn mock_select_scenario(
             let was_live = rt.active_data_source == DataSourceMode::Live;
             rt.active_data_source = DataSourceMode::Mock;
             if was_live {
-                reset_overlay_runtime(rt);
+                reset_overlay_runtime(rt, true);
             }
             let next = rt.mock.load_scenario(scenario);
             if !StateMachine::can_transition(rt.machine.snapshot().phase, next.phase) {
@@ -1510,14 +1487,7 @@ fn mock_advance_time(
     controller: State<'_, AppController>,
     delta_sec: u32,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.advance_time(delta_sec);
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, |m| m.advance_time(delta_sec))
 }
 
 #[tauri::command]
@@ -1526,14 +1496,7 @@ fn mock_simulate_back(
     controller: State<'_, AppController>,
     gold: u32,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.simulate_back(gold);
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, |m| m.simulate_back(gold))
 }
 
 #[tauri::command]
@@ -1541,14 +1504,7 @@ fn mock_toggle_combat(
     app: AppHandle,
     controller: State<'_, AppController>,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.toggle_combat();
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, MockEngine::toggle_combat)
 }
 
 #[tauri::command]
@@ -1556,14 +1512,23 @@ fn mock_reroll_augments(
     app: AppHandle,
     controller: State<'_, AppController>,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.simulate_mayhem_reroll();
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, MockEngine::simulate_mayhem_reroll)
+}
+
+#[tauri::command]
+fn get_meta_health(controller: State<'_, AppController>) -> MetaHealthReport {
+    controller.meta_service.health_report()
+}
+
+#[tauri::command]
+fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt as _;
+    if text.chars().count() > 500 {
+        return Err(String::from("texte trop long pour le presse-papiers"));
+    }
+    app.clipboard()
+        .write_text(text)
+        .map_err(|err| format!("copie impossible : {err}"))
 }
 
 pub(crate) fn ensure_window(
@@ -1798,7 +1763,7 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = app.path().app_config_dir()?;
     let cache_dir = app.path().app_cache_dir()?;
     let log_dir = app.path().app_log_dir()?;
-    let log_guard = logging::init(&log_dir).ok();
+    let log_guard = init_logging(&log_dir).ok();
     let controller =
         AppController::new(config_dir.join("config.toml"), cache_dir.clone(), log_guard)
             .map_err(|err| std::io::Error::other(err.to_string()))?;
@@ -1889,8 +1854,7 @@ fn with_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
         get_secret_status,
         save_ai_api_key,
         clear_ai_api_key,
-        get_champion_meta,
-        meta_health::get_meta_health,
+        get_meta_health,
         explorer::explore_champion,
         get_match_decision,
         get_overlay_preview,
@@ -1913,7 +1877,7 @@ fn with_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
         mock_advance_time,
         mock_simulate_back,
         mock_toggle_combat,
-        clipboard::copy_text,
+        copy_text,
         mock_reroll_augments,
         memory::get_latest_debrief,
         memory::get_recent_matches,
@@ -1946,25 +1910,21 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use scio_core::ai::coordinator::AiCoordinator;
-    use scio_core::config::{AppConfig, DataSourceMode, EloBracket};
+    use scio_core::config::{DataSourceMode, EloBracket};
     use scio_core::connector::LiveConnectorCoordinator;
     use scio_core::data::DataSyncService;
     use scio_core::data::types::PatchDatabase;
-    use scio_core::engine::BuildChoice;
     use scio_core::error::CoreError;
     use scio_core::http::{
         AiHttpClient, BoxFuture, HttpClient, JsonHttpClient, LocalApiClient, LoopbackHttpClient,
         ReqwestHttpClient,
     };
-    use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetSync};
-    use scio_core::memory::recorder::MatchRecorder;
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
     use scio_core::mock::MockEngine;
@@ -1972,8 +1932,8 @@ mod tests {
     use tokio::sync::{Mutex as AsyncMutex, Notify};
 
     use super::{
-        AppController, AppRuntime, FALLBACK_META_MEMORY_TTL, OverlayRuntimeState, WindowLifecycle,
-        resolve_cached_meta,
+        AppController, AppRuntime, FALLBACK_META_MEMORY_TTL, ensure_same_live_champ_select,
+        reset_machine_for_mode, resolve_cached_meta,
     };
     use crate::connectors::{
         claim_auto_item_set_import, claim_lcu_patch_sync, sync_lcu_patch_if_needed,
@@ -1981,29 +1941,27 @@ mod tests {
     use crate::memory::MemoryState;
 
     #[derive(Debug, Default)]
-    struct FailingCountingHttp {
-        calls: AtomicUsize,
-    }
+    struct CountingOfflineHttp(AtomicUsize);
 
-    impl HttpClient for FailingCountingHttp {
+    impl HttpClient for CountingOfflineHttp {
         fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
-            let _ = self.calls.fetch_add(1, Ordering::Relaxed);
-            let url_owned = url.to_owned();
+            let _ = self.0.fetch_add(1, Ordering::Relaxed);
+            let url = url.to_owned();
             Box::pin(async move {
                 Err(CoreError::Http {
-                    url: url_owned,
+                    url,
                     message: String::from("hors-ligne"),
                 })
             })
         }
     }
 
-    fn make_test_controller(
-        http: Arc<dyn HttpClient>,
-        cache_dir: PathBuf,
-    ) -> Result<AppController, String> {
-        let sync_service = DataSyncService::new(cache_dir.clone(), Arc::clone(&http))
-            .map_err(|e| e.to_string())?;
+    fn test_controller(tag: &str) -> Result<(Arc<CountingOfflineHttp>, AppController), String> {
+        let http = Arc::new(CountingOfflineHttp::default());
+        let dyn_http: Arc<dyn HttpClient> = Arc::<CountingOfflineHttp>::clone(&http);
+        let dir = std::env::temp_dir().join(format!("scio_test_{tag}"));
+        let sync_service =
+            DataSyncService::new(dir.clone(), Arc::clone(&dyn_http)).map_err(|e| e.to_string())?;
         let local_http: Arc<dyn LocalApiClient> = Arc::new(
             LoopbackHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?,
         );
@@ -2011,28 +1969,12 @@ mod tests {
             Arc::new(AiHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?);
         let shared_http =
             ReqwestHttpClient::new(Duration::from_millis(500)).map_err(|e| e.to_string())?;
-        Ok(AppController {
+        let controller = AppController {
             runtime: Mutex::new(AppRuntime {
-                machine: StateMachine::default(),
-                mock: MockEngine::default(),
-                config: AppConfig::default(),
                 active_data_source: DataSourceMode::Mock,
-                overlay: OverlayRuntimeState::default(),
-                windows: WindowLifecycle::default(),
-                registered_hotkeys: Vec::new(),
                 config_path: PathBuf::from("config.toml"),
                 secrets_path: PathBuf::from("ai_secrets.json"),
-                patch_db: None,
-                patch_status: None,
-                last_lcu_patch_attempt: None,
-                item_set_sync: ItemSetSync::default(),
-                draft_overrides: (0, DraftOverrides::default()),
-                cached_meta: Vec::new(),
-                champ_select_build: None,
-                build_choice: BuildChoice::default(),
-                detected_augments: None,
-                recorder: MatchRecorder::default(),
-                _log_guard: None,
+                ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
@@ -2044,7 +1986,7 @@ mod tests {
             ai_http,
             sync_service,
             patch_sync_lock: AsyncMutex::new(()),
-            meta_service: MetaService::new(cache_dir, http),
+            meta_service: MetaService::new(dir, dyn_http),
             draft_stats: AsyncMutex::default(),
             overlay_notify: Arc::new(Notify::new()),
             hover_notify: Arc::new(Notify::new()),
@@ -2053,90 +1995,85 @@ mod tests {
             sync_notify: Arc::new(Notify::new()),
             window_lock: Mutex::new(()),
             cached_db_loaded: Mutex::new(false),
+        };
+        Ok((http, controller))
+    }
+
+    fn set_live_champ(ctrl: &AppController, champion_id: u32) -> Result<(), String> {
+        ctrl.with_runtime(|rt| {
+            rt.active_data_source = DataSourceMode::Live;
+            let champ_select = (champion_id > 0).then(|| ChampSelectState {
+                local_champion: String::from("Champion"),
+                local_champion_id: champion_id,
+                assigned_role: String::from("ARAM"),
+                ..ChampSelectState::default()
+            });
+            let phase = if champ_select.is_some() {
+                AppPhase::ChampSelect
+            } else {
+                AppPhase::Idle
+            };
+            let _ = rt.machine.transition_to(AppSnapshot {
+                phase,
+                is_mock: false,
+                champ_select,
+                ..AppSnapshot::default()
+            })?;
+            Ok(())
         })
-    }
-
-    fn enter_live_champ_select(controller: &AppController, champion_id: u32) -> Result<(), String> {
-        controller
-            .with_runtime(|rt| {
-                rt.active_data_source = DataSourceMode::Live;
-                let champ_select = (champion_id > 0).then(|| ChampSelectState {
-                    local_champion: String::from("Champion"),
-                    local_champion_id: champion_id,
-                    assigned_role: String::from("ARAM"),
-                    detected_opponent: String::new(),
-                    detected_opponent_id: None,
-                    rune_page_name: String::new(),
-                    runes_imported: false,
-                    item_set_name: String::new(),
-                    item_set_imported: false,
-                    allies: Vec::new(),
-                    enemies: Vec::new(),
-                    bans: Vec::new(),
-                    ..ChampSelectState::default()
-                });
-                let phase = if champ_select.is_some() {
-                    AppPhase::ChampSelect
-                } else {
-                    AppPhase::Idle
-                };
-                let _ = rt.machine.transition_to(AppSnapshot {
-                    phase,
-                    is_mock: false,
-                    champ_select,
-                    ..AppSnapshot::default()
-                })?;
-                Ok(())
-            })
-            .map_err(|err| err.to_string())
-    }
-
-    fn finish_auto_import(controller: &AppController) -> Result<(), String> {
-        controller
-            .with_runtime(|rt| {
-                rt.item_set_sync.finish(true);
-                Ok(())
-            })
-            .map_err(|err| err.to_string())
-    }
-
-    fn claimed_champion(controller: &AppController) -> Option<u32> {
-        claim_auto_item_set_import(controller).map(|(key, _)| key.champion_id)
+        .map_err(|e| e.to_string())
     }
 
     #[test]
-    fn auto_item_set_claims_once_per_champion_and_follows_swaps() -> Result<(), String> {
-        let http: Arc<dyn HttpClient> = Arc::new(FailingCountingHttp::default());
-        let controller =
-            make_test_controller(http, std::env::temp_dir().join("scio_test_auto_item_set"))?;
+    fn auto_item_set_toctou_and_mode_reset() -> Result<(), String> {
+        let (_, ctrl) = test_controller("auto_item_set")?;
+        let claim = || claim_auto_item_set_import(&ctrl).map(|(k, _)| k.champion_id);
+        let finish = || {
+            ctrl.with_runtime(|rt| {
+                rt.item_set_sync.finish(true);
+                Ok(())
+            })
+            .map_err(|e| e.to_string())
+        };
 
-        enter_live_champ_select(&controller, 103)?;
-        assert_eq!(claimed_champion(&controller), Some(103));
-        assert_eq!(claimed_champion(&controller), None);
-        finish_auto_import(&controller)?;
-        assert_eq!(claimed_champion(&controller), None);
+        set_live_champ(&ctrl, 103)?;
+        assert_eq!((claim(), claim()), (Some(103), None));
+        finish()?;
+        assert_eq!(claim(), None);
 
-        enter_live_champ_select(&controller, 16)?;
-        assert_eq!(claimed_champion(&controller), Some(16));
-        enter_live_champ_select(&controller, 103)?;
-        assert_eq!(claimed_champion(&controller), None);
-        finish_auto_import(&controller)?;
-        assert_eq!(claimed_champion(&controller), Some(103));
-        finish_auto_import(&controller)?;
+        set_live_champ(&ctrl, 16)?;
+        assert_eq!(claim(), Some(16));
+        set_live_champ(&ctrl, 103)?;
+        assert_eq!(claim(), None);
+        finish()?;
+        assert_eq!(claim(), Some(103));
+        finish()?;
 
-        enter_live_champ_select(&controller, 0)?;
-        assert_eq!(claimed_champion(&controller), None);
-        enter_live_champ_select(&controller, 103)?;
-        assert_eq!(claimed_champion(&controller), Some(103));
+        set_live_champ(&ctrl, 0)?;
+        assert_eq!(claim(), None);
+        set_live_champ(&ctrl, 103)?;
+        assert_eq!(claim(), Some(103));
+        assert!(ensure_same_live_champ_select(&ctrl, 103).is_ok());
+        assert!(ensure_same_live_champ_select(&ctrl, 150).is_err());
+
+        let mut sm = StateMachine::default();
+        let live =
+            reset_machine_for_mode(&mut sm, DataSourceMode::Live).map_err(|e| e.to_string())?;
+        let mock =
+            reset_machine_for_mode(&mut sm, DataSourceMode::Mock).map_err(|e| e.to_string())?;
+        assert_eq!(
+            (live.is_mock, live.phase, mock.is_mock, mock.phase),
+            (false, AppPhase::Idle, true, AppPhase::Idle)
+        );
+        let _ = MockEngine::default()
+            .load_scenario(scio_core::state::MockScenarioId::ChampSelectRanked);
         Ok(())
     }
 
     #[test]
-    fn resolve_cached_meta_hits_and_expires_memory_cache() -> Result<(), String> {
-        let http = Arc::new(FailingCountingHttp::default());
-        let http_dyn: Arc<dyn HttpClient> = Arc::<FailingCountingHttp>::clone(&http);
-        let cache_dir = std::env::temp_dir().join("scio_test_meta_cache_mem");
-        let controller = make_test_controller(http_dyn, cache_dir)?;
+    fn meta_memory_cache_hits_and_expires() -> Result<(), String> {
+        let (http, ctrl) = test_controller("meta_cache_mem")?;
+        let calls = || http.0.load(Ordering::Relaxed);
         let query = MetaQuery {
             patch: String::from("16.23.1"),
             champion_id: 103,
@@ -2145,119 +2082,70 @@ mod tests {
             elo: EloBracket::EmeraldPlus,
             opponent_id: Some(134),
         };
-        let mut next_query = query.clone();
-        next_query.opponent_id = Some(238);
-
+        let other = MetaQuery {
+            opponent_id: Some(238),
+            ..query.clone()
+        };
         tauri::async_runtime::block_on(async {
-            let _ = resolve_cached_meta(&controller, &query, None).await?;
-            let after_first = http.calls.load(Ordering::Relaxed);
-            assert!(after_first > 0);
-
-            let _ = resolve_cached_meta(&controller, &query, None).await?;
-            assert_eq!(http.calls.load(Ordering::Relaxed), after_first);
-
-            let expired_at = Instant::now()
+            let _ = resolve_cached_meta(&ctrl, &query, None).await?;
+            let first = calls();
+            assert!(first > 0);
+            let _ = resolve_cached_meta(&ctrl, &query, None).await?;
+            assert_eq!(calls(), first);
+            let expired = Instant::now()
                 .checked_sub(FALLBACK_META_MEMORY_TTL + Duration::from_secs(1))
                 .ok_or_else(|| String::from("horloge monotone insuffisante"))?;
-            controller
-                .with_runtime(|rt| {
-                    for (cached_query, _, stored_at) in &mut rt.cached_meta {
-                        if cached_query == &query {
-                            *stored_at = expired_at;
-                        }
+            ctrl.with_runtime(|rt| {
+                for (q, _, at) in &mut rt.cached_meta {
+                    if q == &query {
+                        *at = expired;
                     }
-                    Ok(())
-                })
-                .map_err(|e| e.to_string())?;
-
-            let _ = resolve_cached_meta(&controller, &query, None).await?;
-            let after_expired = http.calls.load(Ordering::Relaxed);
-            assert!(after_expired > after_first);
-
-            let _ = resolve_cached_meta(&controller, &next_query, None).await?;
-            let after_second = http.calls.load(Ordering::Relaxed);
-            assert!(after_second > after_expired);
-
-            let _ = resolve_cached_meta(&controller, &query, None).await?;
-            assert_eq!(http.calls.load(Ordering::Relaxed), after_second);
+                }
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?;
+            let _ = resolve_cached_meta(&ctrl, &query, None).await?;
+            let after_exp = calls();
+            assert!(after_exp > first);
+            let _ = resolve_cached_meta(&ctrl, &other, None).await?;
+            let after_other = calls();
+            assert!(after_other > after_exp);
+            let _ = resolve_cached_meta(&ctrl, &query, None).await?;
+            assert_eq!(calls(), after_other);
             Ok(())
         })
     }
 
     #[test]
-    fn lcu_patch_sync_deduplicates_and_rechecks_after_lock() -> Result<(), String> {
-        let http = Arc::new(FailingCountingHttp::default());
-        let http_dyn: Arc<dyn HttpClient> = Arc::<FailingCountingHttp>::clone(&http);
-        let cache_dir = std::env::temp_dir().join("scio_test_lcu_patch_sync");
-        let controller = make_test_controller(http_dyn, cache_dir)?;
-
-        assert!(claim_lcu_patch_sync(&controller, "16.24.714.2312"));
-        assert!(!claim_lcu_patch_sync(&controller, "16.24.714.2312"));
-
-        let loaded_db = PatchDatabase {
-            patch: String::from("16.24.1"),
-            locale: String::from("fr_FR"),
-            complete: true,
-            items: BTreeMap::new(),
-            champions: BTreeMap::new(),
-            augments: BTreeMap::new(),
-        };
-        controller
-            .with_runtime(|rt| {
-                rt.patch_db = Some(Arc::new(loaded_db));
-                Ok(())
-            })
-            .map_err(|e| e.to_string())?;
-
+    fn lcu_patch_sync_deduplicates_and_rechecks() -> Result<(), String> {
+        let (http, ctrl) = test_controller("lcu_patch_sync")?;
+        assert!(claim_lcu_patch_sync(&ctrl, "16.24.714.2312"));
+        assert!(!claim_lcu_patch_sync(&ctrl, "16.24.714.2312"));
+        ctrl.with_runtime(|rt| {
+            rt.patch_db = Some(Arc::new(PatchDatabase {
+                patch: String::from("16.24.1"),
+                locale: String::from("fr_FR"),
+                complete: true,
+                ..PatchDatabase::default()
+            }));
+            Ok(())
+        })
+        .map_err(|e| e.to_string())?;
         tauri::async_runtime::block_on(async {
-            let skipped = sync_lcu_patch_if_needed(&controller, "16.24.714.2312").await?;
-            assert!(skipped.is_none());
-            assert_eq!(http.calls.load(Ordering::Relaxed), 0);
-
-            assert!(claim_lcu_patch_sync(&controller, "16.25.100.1"));
             assert!(
-                sync_lcu_patch_if_needed(&controller, "16.25.100.1")
+                sync_lcu_patch_if_needed(&ctrl, "16.24.714.2312")
+                    .await?
+                    .is_none()
+            );
+            assert_eq!(http.0.load(Ordering::Relaxed), 0);
+            assert!(claim_lcu_patch_sync(&ctrl, "16.25.100.1"));
+            assert!(
+                sync_lcu_patch_if_needed(&ctrl, "16.25.100.1")
                     .await
                     .is_err()
             );
-            assert!(http.calls.load(Ordering::Relaxed) > 0);
+            assert!(http.0.load(Ordering::Relaxed) > 0);
             Ok(())
         })
-    }
-
-    #[test]
-    fn reset_machine_for_mode_sets_live_and_mock_idle_flags() -> Result<(), String> {
-        let mut sm = StateMachine::default();
-        let live = super::reset_machine_for_mode(&mut sm, DataSourceMode::Live)
-            .map_err(|e| e.to_string())?;
-        assert!(!live.is_mock);
-        assert_eq!(live.phase, AppPhase::Idle);
-
-        let mock = super::reset_machine_for_mode(&mut sm, DataSourceMode::Mock)
-            .map_err(|e| e.to_string())?;
-        assert!(mock.is_mock);
-        assert_eq!(mock.phase, AppPhase::Idle);
-        Ok(())
-    }
-
-    #[test]
-    fn toctou_guard_rejects_champ_change_during_live_import() -> Result<(), String> {
-        let http: Arc<dyn HttpClient> = Arc::new(FailingCountingHttp::default());
-        let cache_dir = std::env::temp_dir().join("scio_test_toctou_guard");
-        let controller = make_test_controller(http, cache_dir)?;
-        let mut cs_snap = MockEngine::default()
-            .load_scenario(scio_core::state::MockScenarioId::ChampSelectRanked);
-        cs_snap.is_mock = false;
-        controller
-            .with_runtime(|rt| {
-                rt.active_data_source = DataSourceMode::Live;
-                let _ = rt.machine.transition_to(cs_snap)?;
-                Ok(())
-            })
-            .map_err(|e| e.to_string())?;
-
-        assert!(super::ensure_same_live_champ_select(&controller, 103).is_ok());
-        assert!(super::ensure_same_live_champ_select(&controller, 150).is_err());
-        Ok(())
     }
 }

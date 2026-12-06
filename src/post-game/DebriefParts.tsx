@@ -2,35 +2,19 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatGameTime, formatMatchDate, formatModeLabel } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { ItemIcon } from "../shared/ItemIcon";
+import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { championIconUrl, championSplashUrl } from "../shared/icons";
-import { t } from "../shared/i18n";
-import type { Finding, MatchDebrief, MatchOutcome, MatchRecord, Purchase } from "../shared/memory-types";
+import { ItemIcon } from "../shared/ItemIcon";
+import type { Finding, MatchDebrief, MatchOutcome, MatchRecord, Purchase } from "../shared/types";
 
-export const OUTCOME_LABELS: Readonly<Record<MatchOutcome, string>> = {
-  win: "Victoire",
-  loss: "Défaite",
-  unknown: "Résultat inconnu",
-};
-
-export const OUTCOME_TONES: Readonly<Record<MatchOutcome, string>> = {
-  win: "text-success",
-  loss: "text-error",
-  unknown: "text-muted",
-};
-
-export function isAram(record: MatchRecord): boolean {
-  return record.mode === "aram" || record.mode === "aramMayhem";
-}
-
-export function formatKda(record: { readonly kills: number; readonly deaths: number; readonly assists: number }): string {
-  return `${String(record.kills)}/${String(record.deaths)}/${String(record.assists)}`;
-}
-
-function csPerMinute(record: MatchRecord): string {
-  return (record.creepScore / Math.max(1, record.durationSec / 60)).toFixed(1).replace(".", ",");
-}
+export const OUTCOME_LABELS: Readonly<Record<MatchOutcome, string>> = { win: "Victoire", loss: "Défaite", unknown: "Résultat inconnu" };
+export const OUTCOME_TONES: Readonly<Record<MatchOutcome, string>> = { win: "text-success", loss: "text-error", unknown: "text-muted" };
+export const isAram = (record: MatchRecord): boolean => record.mode === "aram" || record.mode === "aramMayhem";
+export const formatKda = (record: { readonly kills: number; readonly deaths: number; readonly assists: number }): string =>
+  `${String(record.kills)}/${String(record.deaths)}/${String(record.assists)}`;
+const csPerMinute = (record: MatchRecord): string =>
+  (record.creepScore / Math.max(1, record.durationSec / 60)).toFixed(1).replace(".", ",");
 
 export function DebriefPoster(props: { readonly record: MatchRecord; readonly compact?: boolean }): JSX.Element {
   const meta = (): string =>
@@ -63,9 +47,7 @@ export function DebriefPoster(props: { readonly record: MatchRecord; readonly co
         <span class="flex-1" />
         <div class="shrink-0 text-right">
           <p class="font-display text-2xl font-bold tabular-nums">{formatKda(props.record)}</p>
-          <p class="mt-0.5 text-xs tabular-nums text-base-content/70">
-            {props.record.creepScore}&nbsp;CS · {csPerMinute(props.record)}/min
-          </p>
+          <p class="mt-0.5 text-xs tabular-nums text-base-content/70">{props.record.creepScore}&nbsp;CS · {csPerMinute(props.record)}/min</p>
         </div>
       </div>
     </header>
@@ -86,22 +68,6 @@ export function FindingCard(props: { readonly finding: Finding }): JSX.Element {
   );
 }
 
-function PurchaseChip(props: { readonly purchase: Purchase }): JSX.Element {
-  return (
-    <li class="flex flex-col items-center gap-0.5">
-      <span class="relative">
-        <ItemIcon id={props.purchase.itemId} name={props.purchase.name} size={30} />
-        <Show when={props.purchase.recommended === false}>
-          <span class="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-warning text-base-100" role="img" aria-label={t("Hors plan")}>
-            <Icon name="close" size={9} />
-          </span>
-        </Show>
-      </span>
-      <span class="text-[10px] tabular-nums text-muted">{formatGameTime(props.purchase.sec)}</span>
-    </li>
-  );
-}
-
 export function PurchasesBlock(props: { readonly record: MatchRecord }): JSX.Element {
   const judged = (): readonly Purchase[] => props.record.timeline.purchases.filter((p) => p.recommended !== null);
   const followed = (): number => judged().filter((p) => p.recommended === true).length;
@@ -112,34 +78,38 @@ export function PurchasesBlock(props: { readonly record: MatchRecord }): JSX.Ele
           <div class="mb-2.5 flex items-baseline gap-3">
             <h3 class="scio-label">{t("Achats")}</h3>
             <span class="flex-1" />
-            <Show when={judged().length > 0}>
-              <span class="text-[11.5px] tabular-nums text-muted">
-                {followed()}/{judged().length} {t("dans le plan Scio")}
-              </span>
-            </Show>
+            <Show when={judged().length > 0}><span class="text-[11.5px] tabular-nums text-muted">{followed()}/{judged().length} {t("dans le plan Scio")}</span></Show>
           </div>
           <ul class="flex flex-wrap gap-2.5">
-            <For each={props.record.timeline.purchases}>{(purchase) => <PurchaseChip purchase={purchase} />}</For>
+            <For each={props.record.timeline.purchases}>
+              {(purchase) => (
+                <li class="flex flex-col items-center gap-0.5">
+                  <span class="relative">
+                    <ItemIcon id={purchase.itemId} name={purchase.name} size={30} />
+                    <Show when={purchase.recommended === false}>
+                      <span class="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-warning text-base-100" role="img" aria-label={t("Hors plan")}>
+                        <Icon name="close" size={9} />
+                      </span>
+                    </Show>
+                  </span>
+                  <span class="text-[10px] tabular-nums text-muted">{formatGameTime(purchase.sec)}</span>
+                </li>
+              )}
+            </For>
           </ul>
         </div>
       </Show>
       <Show when={props.record.augments.length > 0}>
         <div>
           <h3 class="scio-label mb-2.5">{t("Augments")}</h3>
-          <ul class="space-y-1 text-[12.5px]">
-            <For each={props.record.augments}>{(augment) => <li>{augment}</li>}</For>
-          </ul>
+          <ul class="space-y-1 text-[12.5px]"><For each={props.record.augments}>{(augment) => <li>{augment}</li>}</For></ul>
         </div>
       </Show>
     </section>
   );
 }
 
-export function LessonBlock(props: {
-  readonly debrief: MatchDebrief;
-  readonly summarizing: boolean;
-  readonly onSummarize: () => void;
-}): JSX.Element {
+export function LessonBlock(props: { readonly debrief: MatchDebrief; readonly summarizing: boolean; readonly onSummarize: () => void }): JSX.Element {
   return (
     <Show
       when={props.debrief.record.lesson}
@@ -149,12 +119,7 @@ export function LessonBlock(props: {
         </button>
       }
     >
-      {(lesson) => (
-        <div class="space-y-1">
-          <h3 class="scio-label">{t("Leçon IA")}</h3>
-          <p class="text-sm">{lesson()}</p>
-        </div>
-      )}
+      {(lesson) => <div class="space-y-1"><h3 class="scio-label">{t("Leçon IA")}</h3><p class="text-sm">{lesson()}</p></div>}
     </Show>
   );
 }

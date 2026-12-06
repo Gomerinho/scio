@@ -24,14 +24,14 @@ use scio_core::engine::{
 };
 use scio_core::http::{AiHttpClient, JsonHttpClient};
 use scio_core::lcu::types::ImportRunesRequest;
-use scio_core::meta::fallback::{NoopLcuRuneProvider, build_fallback_meta};
+use scio_core::meta::fallback::build_fallback_meta;
 use scio_core::meta::mayhem::{evaluate_offered_augments, synergies_for};
 use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery};
 use scio_core::mock::{MockEngine, overlay_preview};
 use scio_core::replay::{ReplayLocalClient, ReplayTape, default_replays_dir, latest_replay_file};
 use scio_core::secrets::{provider_secret_key, status_from_map};
 use scio_core::state::{
-    AppSnapshot, GameMode, MayhemAugmentSnapshot, MayhemStateSnapshot, MockScenarioId, StateMachine,
+    AppSnapshot, GameMode, MayhemAugmentSnapshot, MayhemStateSnapshot, StateMachine,
 };
 use serde::Deserialize;
 
@@ -109,42 +109,27 @@ impl DevRuntime {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ScenarioPayload {
-    scenario: MockScenarioId,
+fn err_400(err: impl std::fmt::Display) -> (u16, String) {
+    (400, format!(r#"{{"error":"{err}"}}"#))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AdvancePayload {
-    delta_sec: u32,
+fn parse_body<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, (u16, String)> {
+    serde_json::from_str(body).map_err(err_400)
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BackPayload {
-    gold: u32,
-}
-
-#[derive(Deserialize)]
-struct SpellsPayload {
-    spells: [u32; 2],
+fn field<T: serde::de::DeserializeOwned>(body: &str, key: &str) -> Result<T, (u16, String)> {
+    let mut map: serde_json::Map<String, serde_json::Value> = parse_body(body)?;
+    let val = map
+        .remove(key)
+        .ok_or_else(|| err_400(format!("champ manquant: {key}")))?;
+    serde_json::from_value(val).map_err(err_400)
 }
 
 #[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 struct ChampSelectPayload {
-    #[serde(default)]
     opponent_override: Option<String>,
-    #[serde(default)]
     role_override: Option<LaneRole>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AugmentSearchPayload {
-    query: String,
 }
 
 #[derive(Deserialize)]
@@ -155,39 +140,6 @@ struct MayhemEvalPayload {
     rerolls_remaining: u8,
     #[serde(default)]
     reroll_available: Vec<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretSetPayload {
-    provider: AiProvider,
-    api_key: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretClearPayload {
-    provider: AiProvider,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AiMatchPayload {
-    #[serde(default)]
-    force: bool,
-}
-
-#[derive(Deserialize)]
-struct OverlayPreviewPayload {
-    aram: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AiAugmentsPayload {
-    offered: Vec<MayhemAugmentSnapshot>,
-    picked: Vec<MayhemAugmentSnapshot>,
-    rerolls_remaining: u8,
     #[serde(default)]
     force: bool,
 }
@@ -209,26 +161,27 @@ fn apply_snapshot(rt: &mut DevRuntime, next: AppSnapshot) -> (u16, String) {
             let _ = rt.build_choice.reconcile(previous, snapshot);
             json_ok(snapshot)
         }
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(err) => err_400(err),
     }
 }
 
 fn handle_overlay_preview(rt: &DevRuntime, body: &str) -> (u16, String) {
-    match serde_json::from_str::<OverlayPreviewPayload>(body) {
-        Ok(payload) => json_ok(&overlay_preview(
-            payload.aram,
-            &rt.db,
-            rt.config.elo_bracket,
-        )),
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+    match field::<bool>(body, "aram") {
+        Ok(aram) => json_ok(&overlay_preview(aram, &rt.db, rt.config.elo_bracket)),
+        Err(resp) => resp,
     }
 }
 
-fn handle_decision(rt: &DevRuntime) -> (u16, String) {
+fn evaluate_in_game(
+    rt: &DevRuntime,
+    with_augments: bool,
+) -> Option<(
+    &scio_core::state::InGameState,
+    GameMode,
+    scio_core::engine::MatchDecision,
+)> {
     let snap = rt.machine.snapshot();
-    let Some(in_game) = snap.in_game.as_ref() else {
-        return json_ok(&Option::<()>::None);
-    };
+    let in_game = snap.in_game.as_ref()?;
     let mode = snap.game_mode.unwrap_or(GameMode::RankedSolo);
     let query = meta_query_for_match(
         in_game,
@@ -237,14 +190,20 @@ fn handle_decision(rt: &DevRuntime) -> (u16, String) {
         rt.config.elo_bracket,
         &rt.db,
     );
-    let mut meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
-    if query.role.is_aram_like() {
+    let mut meta = build_fallback_meta(&query, Some(&rt.db));
+    if with_augments && query.role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
     }
     let selection = rt.build_choice.selection(query.champion_id);
-    json_ok(&evaluate_match_for_target(
-        in_game, mode, &rt.db, &meta, selection,
-    ))
+    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
+    Some((in_game, mode, decision))
+}
+
+fn handle_decision(rt: &DevRuntime) -> (u16, String) {
+    evaluate_in_game(rt, true).map_or_else(
+        || json_ok(&Option::<()>::None),
+        |(_, _, decision)| json_ok(&decision),
+    )
 }
 
 fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
@@ -257,40 +216,25 @@ fn build_dev_advisor(rt: &DevRuntime) -> Option<Box<dyn DecisionAdvisor>> {
 }
 
 fn handle_ai_match(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    let payload: AiMatchPayload =
-        serde_json::from_str(body).unwrap_or(AiMatchPayload { force: false });
-    let snap = rt.machine.snapshot();
-    let Some(in_game) = snap.in_game.as_ref() else {
+    let force = field::<bool>(body, "force").unwrap_or(false);
+    let Some((in_game, mode, decision)) = evaluate_in_game(rt, false) else {
         return json_ok(&Option::<()>::None);
     };
-    let mode = snap.game_mode.unwrap_or(GameMode::RankedSolo);
-    let query = meta_query_for_match(
-        in_game,
-        mode,
-        rt.db.patch.clone(),
-        rt.config.elo_bracket,
-        &rt.db,
-    );
-    let meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
-    let selection = rt.build_choice.selection(query.champion_id);
-    let decision = evaluate_match_for_target(in_game, mode, &rt.db, &meta, selection);
     let ctx = build_match_context(in_game, mode, &decision, &rt.db);
     let advisor = build_dev_advisor(rt);
-    match rt.tokio_rt.block_on(rt.ai.advise_match(
-        &ctx,
-        &rt.config.ai,
-        advisor.as_deref(),
-        payload.force,
-    )) {
+    match rt.tokio_rt.block_on(
+        rt.ai
+            .advise_match(&ctx, &rt.config.ai, advisor.as_deref(), force),
+    ) {
         Ok(envelope) => json_ok(&envelope),
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(err) => err_400(err),
     }
 }
 
 fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    let payload: AiAugmentsPayload = match serde_json::from_str(body) {
+    let payload: MayhemEvalPayload = match parse_body(body) {
         Ok(parsed) => parsed,
-        Err(err) => return (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(resp) => return resp,
     };
     let snap = rt.machine.snapshot();
     let in_game = snap.in_game.as_ref();
@@ -322,7 +266,7 @@ fn handle_ai_augments(rt: &mut DevRuntime, body: &str) -> (u16, String) {
         payload.force,
     )) {
         Ok(envelope) => json_ok(&envelope),
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(err) => err_400(err),
     }
 }
 
@@ -344,7 +288,7 @@ fn fallback_meta_for(
     if champ_id == 0 {
         return MetaBuildData::empty_for(&query);
     }
-    let mut meta = build_fallback_meta(&query, Some(&rt.db), &NoopLcuRuneProvider);
+    let mut meta = build_fallback_meta(&query, Some(&rt.db));
     if role.is_aram_like() {
         meta.augment_synergies = synergies_for(&query.champion_key, Some(&rt.db));
     }
@@ -439,39 +383,23 @@ fn handle_champ_select_bundle(rt: &DevRuntime, body: &str) -> (u16, String) {
     ))
 }
 
-fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
-    match path {
-        "/mock/scenario" => Some(match serde_json::from_str::<ScenarioPayload>(body) {
-            Ok(payload) => {
-                rt.ai.reset();
-                rt.build_choice = BuildChoice::default();
-                let next = rt.mock.load_scenario(payload.scenario);
-                apply_snapshot(rt, next)
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+fn mock_next(
+    rt: &mut DevRuntime,
+    path: &str,
+    body: &str,
+) -> Option<Result<AppSnapshot, (u16, String)>> {
+    let res = match path {
+        "/mock/scenario" => field(body, "scenario").map(|scenario| {
+            rt.ai.reset();
+            rt.build_choice = BuildChoice::default();
+            rt.mock.load_scenario(scenario)
         }),
-        "/mock/advance" => Some(match serde_json::from_str::<AdvancePayload>(body) {
-            Ok(payload) => {
-                let next = rt.mock.advance_time(payload.delta_sec);
-                apply_snapshot(rt, next)
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/mock/back" => Some(match serde_json::from_str::<BackPayload>(body) {
-            Ok(payload) => {
-                let next = rt.mock.simulate_back(payload.gold);
-                apply_snapshot(rt, next)
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/mock/combat" => {
-            let next = rt.mock.toggle_combat();
-            Some(apply_snapshot(rt, next))
-        }
+        "/mock/advance" => field(body, "deltaSec").map(|delta| rt.mock.advance_time(delta)),
+        "/mock/back" => field(body, "gold").map(|gold| rt.mock.simulate_back(gold)),
+        "/mock/combat" => Ok(rt.mock.toggle_combat()),
         "/mock/import-runes" => {
             let parsed: ImportRunesRequest = serde_json::from_str(body).unwrap_or_default();
-            let next = rt.mock.simulate_rune_import(parsed.page.as_ref());
-            Some(apply_snapshot(rt, next))
+            Ok(rt.mock.simulate_rune_import(parsed.page.as_ref()))
         }
         "/mock/import-item-set" => {
             let title = rt
@@ -480,60 +408,56 @@ fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16,
                 .champ_select
                 .as_ref()
                 .map(|cs| format!("Scio • {}", cs.local_champion));
-            let next = rt.mock.simulate_item_set_import(title.as_deref());
-            Some(apply_snapshot(rt, next))
+            Ok(rt.mock.simulate_item_set_import(title.as_deref()))
         }
         "/mock/import-spells" => {
-            let payload: SpellsPayload = match serde_json::from_str(body) {
-                Ok(payload) => payload,
-                Err(err) => return Some((400, format!(r#"{{"error":"{err}"}}"#))),
-            };
-            let next = rt.mock.simulate_summoner_spells_import(payload.spells);
-            Some(apply_snapshot(rt, next))
+            field(body, "spells").map(|s| rt.mock.simulate_summoner_spells_import(s))
         }
-        "/mock/reroll-augments" => {
-            let next = rt.mock.simulate_mayhem_reroll();
-            Some(apply_snapshot(rt, next))
-        }
-        _ => None,
-    }
+        "/mock/reroll-augments" => Ok(rt.mock.simulate_mayhem_reroll()),
+        _ => return None,
+    };
+    Some(res)
+}
+
+fn handle_mock_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
+    mock_next(rt, path, body).map(|res| match res {
+        Ok(next) => apply_snapshot(rt, next),
+        Err(resp) => resp,
+    })
 }
 
 fn handle_secret_post(rt: &mut DevRuntime, path: &str, body: &str) -> Option<(u16, String)> {
-    match path {
-        "/secrets/set" => Some(match serde_json::from_str::<SecretSetPayload>(body) {
-            Ok(payload) => {
-                if let Some(slot) = provider_secret_key(payload.provider) {
-                    let _ = rt
-                        .secrets
-                        .insert(String::from(slot), payload.api_key.trim().to_owned());
-                }
-                rt.ai.invalidate_cache();
-                json_ok(&status_from_map(&rt.secrets))
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        "/secrets/clear" => Some(match serde_json::from_str::<SecretClearPayload>(body) {
-            Ok(payload) => {
-                if let Some(slot) = provider_secret_key(payload.provider) {
-                    let _ = rt.secrets.remove(slot);
-                }
-                rt.ai.invalidate_cache();
-                json_ok(&status_from_map(&rt.secrets))
-            }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
-        }),
-        _ => None,
+    let setting = match path {
+        "/secrets/set" => true,
+        "/secrets/clear" => false,
+        _ => return None,
+    };
+    let provider: AiProvider = match field(body, "provider") {
+        Ok(p) => p,
+        Err(resp) => return Some(resp),
+    };
+    if setting {
+        let key: String = match field(body, "apiKey") {
+            Ok(k) => k,
+            Err(resp) => return Some(resp),
+        };
+        if let Some(slot) = provider_secret_key(provider) {
+            let _ = rt.secrets.insert(String::from(slot), key.trim().to_owned());
+        }
+    } else if let Some(slot) = provider_secret_key(provider) {
+        let _ = rt.secrets.remove(slot);
     }
+    rt.ai.invalidate_cache();
+    Some(json_ok(&status_from_map(&rt.secrets)))
 }
 
 fn handle_build_choice(rt: &mut DevRuntime, body: &str) -> (u16, String) {
-    match serde_json::from_str::<BuildChoice>(body) {
+    match parse_body::<BuildChoice>(body) {
         Ok(choice) => {
             rt.build_choice = choice.for_match(rt.machine.snapshot(), &rt.db);
             json_ok(&rt.build_choice)
         }
-        Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+        Err(resp) => resp,
     }
 }
 
@@ -542,16 +466,16 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         return resp;
     }
     match path {
-        "/config" => match serde_json::from_str::<AppConfig>(body) {
+        "/config" => match parse_body::<AppConfig>(body) {
             Ok(mut next) => {
                 next.sanitize();
                 if let Err(err) = next.validate() {
-                    return (400, format!(r#"{{"error":"{err}"}}"#));
+                    return err_400(err);
                 }
                 rt.config = next;
                 json_ok(&rt.config)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+            Err(resp) => resp,
         },
         "/build-choice" => handle_build_choice(rt, body),
         "/decision" => handle_decision(rt),
@@ -560,21 +484,21 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
         "/ai/augments" => handle_ai_augments(rt, body),
         "/champ-select/bundle" => handle_champ_select_bundle(rt, body),
         "/draft-coach" => handle_draft_coach(rt, body),
-        "/augments/search" => match serde_json::from_str::<AugmentSearchPayload>(body) {
-            Ok(payload) => {
+        "/augments/search" => match field::<String>(body, "query") {
+            Ok(query) => {
                 let hits: Vec<_> = rt
                     .db
-                    .search_augments(&payload.query, Some(AugmentPool::Mayhem))
+                    .search_augments(&query, Some(AugmentPool::Mayhem))
                     .into_iter()
                     .take(12)
                     .cloned()
                     .collect();
                 json_ok(&hits)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+            Err(resp) => resp,
         },
         "/augments/ranking" => handle_augment_ranking(rt),
-        "/mayhem/evaluate" => match serde_json::from_str::<MayhemEvalPayload>(body) {
+        "/mayhem/evaluate" => match parse_body::<MayhemEvalPayload>(body) {
             Ok(payload) => {
                 let champ = rt
                     .machine
@@ -591,7 +515,7 @@ fn handle_data_post(rt: &mut DevRuntime, path: &str, body: &str) -> (u16, String
                 );
                 json_ok(&advice)
             }
-            Err(err) => (400, format!(r#"{{"error":"{err}"}}"#)),
+            Err(resp) => resp,
         },
         _ => (404, String::from(r#"{"error":"route inconnue"}"#)),
     }
@@ -742,6 +666,10 @@ struct ServerArgs {
     speed: f64,
 }
 
+fn invalid_arg(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, msg.into())
+}
+
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> io::Result<ServerArgs> {
     let mut out = ServerArgs {
         replay_path: None,
@@ -753,36 +681,26 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> io::Result<ServerArgs>
         match arg.as_str() {
             "--" => {}
             "--replay" => {
-                let value = iter.next().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "--replay requiert un chemin")
-                })?;
+                let value = iter
+                    .next()
+                    .ok_or_else(|| invalid_arg("--replay requiert un chemin"))?;
                 out.replay_path = Some(PathBuf::from(value));
                 out.replay_latest = false;
             }
-            "--replay-latest" => {
-                out.replay_latest = true;
-            }
+            "--replay-latest" => out.replay_latest = true,
             "--speed" => {
-                let raw = iter.next().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "--speed requiert un nombre")
-                })?;
+                let raw = iter
+                    .next()
+                    .ok_or_else(|| invalid_arg("--speed requiert un nombre"))?;
                 let speed = raw
                     .parse::<f64>()
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "--speed invalide"))?;
+                    .map_err(|_| invalid_arg("--speed invalide"))?;
                 if !speed.is_finite() || speed <= 0.0 || speed > 1000.0 {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "--speed doit être compris entre 0 et 1000",
-                    ));
+                    return Err(invalid_arg("--speed doit être compris entre 0 et 1000"));
                 }
                 out.speed = speed;
             }
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("argument inconnu : {arg}"),
-                ));
-            }
+            _ => return Err(invalid_arg(format!("argument inconnu : {arg}"))),
         }
     }
     Ok(out)
@@ -838,151 +756,75 @@ mod tests {
 
     use super::{DevRuntime, ReplaySession, parse_args, route, route_at};
 
+    const ROUTE_CASES: &str = "\
+POST|/mock/scenario|{\"scenario\":\"champSelectRanked\"}|
+POST|/champ-select/bundle|{\"opponentOverride\":\"Zed\",\"roleOverride\":\"top\"}|\"opponentName\":\"Zed\"^\"resolvedRole\":\"top\"^\"roleOverridden\":true
+POST|/mock/import-item-set|{\"variantLabel\":\"Alternative #2\"}|\"itemSetImported\":true
+POST|/build-choice|{\"championId\":103,\"pageId\":\"1-2-3\",\"targetItemId\":null}|
+GET|/build-choice||\"pageId\":\"1-2-3\"
+POST|/mock/scenario|{\"scenario\":\"inGameRift\"}|\"phase\":\"inGame\"
+POST|/decision|{\"targetItemId\":null}|\"backBasket\"^\"enemySummoners\"
+POST|/ai/match|{\"targetItemId\":null,\"force\":true}|\"advice\"^\"budget\"
+POST|/augments/search|{\"query\":\"claquettes\"}|Danseur de claquettes";
+
     #[test]
-    fn http_routes_drive_mock_scenarios_and_decisions() -> std::io::Result<()> {
+    fn http_routes_drive_scenarios_overrides_choices_and_decisions() -> std::io::Result<()> {
         let mut rt = DevRuntime::with_replay(None)?;
-        let (cs_status, _) = route(
-            &mut rt,
-            "POST",
-            "/mock/scenario",
-            r#"{"scenario":"champSelectRanked"}"#,
-        );
-        assert_eq!(cs_status, 200);
-        let (bundle_status, bundle_body) = route(
-            &mut rt,
-            "POST",
-            "/champ-select/bundle",
-            r#"{"opponentOverride":"Zed"}"#,
-        );
-        assert_eq!(bundle_status, 200);
-        assert!(bundle_body.contains(r#""opponentName":"Zed""#));
-
-        let (status, body) = route(
-            &mut rt,
-            "POST",
-            "/mock/scenario",
-            r#"{"scenario":"inGameRift"}"#,
-        );
-        assert_eq!(status, 200);
-        assert!(body.contains(r#""phase":"inGame""#));
-
-        let (dec_status, dec_body) =
-            route(&mut rt, "POST", "/decision", r#"{"targetItemId":null}"#);
-        assert_eq!(dec_status, 200);
-        assert!(dec_body.contains(r#""backBasket""#));
-        assert!(dec_body.contains(r#""enemySummoners""#));
-        let (ai_status, ai_body) = route(
-            &mut rt,
-            "POST",
-            "/ai/match",
-            r#"{"targetItemId":null,"force":true}"#,
-        );
-        assert_eq!(ai_status, 200);
-        assert!(ai_body.contains(r#""advice""#));
-        assert!(ai_body.contains(r#""budget""#));
-
-        let (aug_status, aug_body) = route(
-            &mut rt,
-            "POST",
-            "/augments/search",
-            r#"{"query":"claquettes"}"#,
-        );
-        assert_eq!(aug_status, 200);
-        assert!(aug_body.contains("Danseur de claquettes"));
-
-        let (missing_status, _) = route(&mut rt, "GET", "/unknown", "");
-        assert_eq!(missing_status, 404);
+        for line in ROUTE_CASES.lines() {
+            let mut p = line.split('|');
+            let (m, path, body, want) = (
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+            );
+            let (st, resp) = route(&mut rt, m, path, body);
+            assert_eq!(st, 200, "{m} {path}");
+            for needle in want.split('^').filter(|s| !s.is_empty()) {
+                assert!(resp.contains(needle), "{m} {path}: missing {needle}");
+            }
+        }
+        assert_eq!(route(&mut rt, "GET", "/unknown", "").0, 404);
         Ok(())
     }
 
     #[test]
-    fn http_routes_store_the_build_choice() -> std::io::Result<()> {
-        let mut rt = DevRuntime::with_replay(None)?;
-        let (set_status, _) = route(
-            &mut rt,
-            "POST",
-            "/build-choice",
-            r#"{"championId":103,"pageId":"1-2-3","targetItemId":null}"#,
+    fn cli_args_and_replay_mode_serve_timed_endpoints() -> std::io::Result<()> {
+        let args = parse_args(
+            ["--replay", "game.jsonl.gz", "--speed", "4"]
+                .into_iter()
+                .map(String::from),
+        )?;
+        assert!(
+            args.replay_path == Some(PathBuf::from("game.jsonl.gz"))
+                && (args.speed - 4.0).abs() < f64::EPSILON
         );
-        assert_eq!(set_status, 200);
-        let (_, stored) = route(&mut rt, "GET", "/build-choice", "");
-        assert!(stored.contains(r#""pageId":"1-2-3""#));
-        Ok(())
-    }
-
-    #[test]
-    fn http_routes_support_role_override_and_item_set_import() -> std::io::Result<()> {
-        let mut rt = DevRuntime::with_replay(None)?;
-        let (cs_status, _) = route(
-            &mut rt,
-            "POST",
-            "/mock/scenario",
-            r#"{"scenario":"champSelectRanked"}"#,
-        );
-        assert_eq!(cs_status, 200);
-        let (bundle_status, bundle_body) = route(
-            &mut rt,
-            "POST",
-            "/champ-select/bundle",
-            r#"{"opponentOverride":"Zed","roleOverride":"top"}"#,
-        );
-        assert_eq!(bundle_status, 200);
-        assert!(bundle_body.contains(r#""resolvedRole":"top""#));
-        assert!(bundle_body.contains(r#""roleOverridden":true"#));
-
-        let (set_status, set_body) = route(
-            &mut rt,
-            "POST",
-            "/mock/import-item-set",
-            r#"{"variantLabel":"Alternative #2"}"#,
-        );
-        assert_eq!(set_status, 200);
-        assert!(set_body.contains(r#""itemSetImported":true"#));
-        Ok(())
-    }
-
-    #[test]
-    fn cli_args_parse_replay_and_validate_speed() -> std::io::Result<()> {
-        let args = parse_args([
-            String::from("--replay"),
-            String::from("game.jsonl.gz"),
-            String::from("--speed"),
-            String::from("4"),
-        ])?;
-        assert_eq!(args.replay_path, Some(PathBuf::from("game.jsonl.gz")));
-        assert!((args.speed - 4.0).abs() < f64::EPSILON);
         assert!(parse_args([String::from("--speed"), String::from("0")]).is_err());
-        Ok(())
-    }
 
-    #[test]
-    fn replay_mode_serves_timed_endpoints_and_snapshots() -> std::io::Result<()> {
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/replays/sample-rift.jsonl.gz");
-        let tape =
-            ReplayTape::load(&fixture).map_err(|err| std::io::Error::other(err.to_string()))?;
-        let lock_dir = tempfile::tempdir()?;
+        let tape = ReplayTape::load(&fixture).map_err(|e| std::io::Error::other(e.to_string()))?;
+        let dir = tempfile::tempdir()?;
         let mut rt = DevRuntime::with_replay(Some(ReplaySession::new(
             tape,
             1.0,
-            lock_dir.path().join("lockfile"),
+            dir.path().join("lockfile"),
         )?))?;
-
-        let phase = route_at(
-            &mut rt,
-            "GET",
-            "/lol-gameflow/v1/gameflow-phase",
-            "",
-            Some(150),
+        assert_eq!(
+            route_at(
+                &mut rt,
+                "GET",
+                "/lol-gameflow/v1/gameflow-phase",
+                "",
+                Some(150)
+            ),
+            (200, String::from(r#""ChampSelect""#))
         );
-        assert_eq!((phase.0, phase.1.as_str()), (200, r#""ChampSelect""#));
         assert_eq!(
             route_at(&mut rt, "GET", "/liveclientdata/allgamedata", "", Some(150)).0,
             404
         );
-        let cs_snap = route_at(&mut rt, "GET", "/snapshot", "", Some(150));
-        assert!(cs_snap.0 == 200 && cs_snap.1.contains(r#""phase":"champSelect""#));
-
+        let cs = route_at(&mut rt, "GET", "/snapshot", "", Some(150));
         let live = route_at(
             &mut rt,
             "GET",
@@ -990,16 +832,15 @@ mod tests {
             "",
             Some(6000),
         );
-        assert!(live.0 == 200 && live.1.contains("780.0"));
-
         let ig = route_at(&mut rt, "GET", "/snapshot", "", Some(6000));
+        let dec = route_at(&mut rt, "POST", "/decision", "{}", Some(6000));
+        assert!(cs.0 == 200 && cs.1.contains(r#""phase":"champSelect""#));
+        assert!(live.0 == 200 && live.1.contains("780.0"));
         assert!(
             ig.0 == 200
                 && ig.1.contains(r#""phase":"inGame""#)
                 && ig.1.contains(r#""activeChampion":"Ahri""#)
         );
-
-        let dec = route_at(&mut rt, "POST", "/decision", "{}", Some(6000));
         assert!(dec.0 == 200 && dec.1.contains(r#""backBasket""#));
         Ok(())
     }

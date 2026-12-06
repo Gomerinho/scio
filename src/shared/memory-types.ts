@@ -1,23 +1,17 @@
-import type { GameMode, PoolRoleKey } from "./types";
+import type { AiProvider, GameMode, OverlayWidget, PoolRoleKey, SkillKey } from "./types";
 
+export type FocusPriority = "other" | "itemThreat" | "spikeOrBack" | "objectiveWindow" | "immediateDanger";
 export type MatchOutcome = "win" | "loss" | "unknown";
+export type RankTier = "iron" | "bronze" | "silver" | "gold" | "platinum" | "emerald" | "diamond";
+export type BadgeKind = "farm" | "kda" | "vision" | "lane" | "teamfight" | "damage";
+export type AdviceSource = "geminiFlashLite" | "openAiCompatible" | "jev" | "localHeuristic" | "mock";
+export type AugmentDecisionChoice = "augment1" | "augment2" | "augment3" | "reroll";
 
-export interface GoldPoint {
-  readonly sec: number;
-  readonly diff: number;
-}
-
-export interface Purchase {
-  readonly sec: number;
-  readonly itemId: number;
-  readonly name: string;
-  readonly recommended: boolean | null;
-}
-
-export interface DeathMark {
-  readonly sec: number;
-  readonly gold: number;
-}
+export interface GoldPoint { readonly sec: number; readonly diff: number }
+export interface Purchase { readonly sec: number; readonly itemId: number; readonly name: string; readonly recommended: boolean | null }
+export interface DeathMark { readonly sec: number; readonly gold: number }
+export interface CurveMark { readonly sec: number; readonly label: string; readonly ally: boolean }
+export interface Finding { readonly kind: "idleGold" | "lateBuffer" | "purchases" | "goldSwing" | "peakLead"; readonly text: string; readonly advice: string }
 
 export interface ScoreLine {
   readonly championId: number;
@@ -31,7 +25,6 @@ export interface ScoreLine {
   readonly assists: number;
   readonly creepScore: number;
   readonly damageToChampions: number;
-  readonly damageTaken: number;
   readonly gold: number;
   readonly visionScore: number;
   readonly items: readonly number[];
@@ -61,22 +54,6 @@ export interface MatchRecord {
   readonly lesson: string | null;
 }
 
-export interface CurveMark {
-  readonly sec: number;
-  readonly label: string;
-  readonly ally: boolean;
-}
-
-export interface Finding {
-  readonly kind: "idleGold" | "lateBuffer" | "purchases" | "goldSwing" | "peakLead";
-  readonly text: string;
-  readonly advice: string;
-}
-
-export type RankTier = "iron" | "bronze" | "silver" | "gold" | "platinum" | "emerald" | "diamond";
-
-export type BadgeKind = "farm" | "kda" | "vision" | "lane" | "teamfight" | "damage";
-
 export interface Badge {
   readonly kind: BadgeKind;
   readonly good: boolean;
@@ -89,11 +66,7 @@ export interface Badge {
   readonly reached: RankTier;
 }
 
-export interface RankBadges {
-  readonly rank: RankTier;
-  readonly badges: readonly Badge[];
-}
-
+export interface RankBadges { readonly rank: RankTier; readonly badges: readonly Badge[] }
 export interface MatchDebrief {
   readonly record: MatchRecord;
   readonly marks: readonly CurveMark[];
@@ -101,20 +74,8 @@ export interface MatchDebrief {
   readonly levels: readonly RankBadges[];
 }
 
-export interface WinRate {
-  readonly champion: string;
-  readonly subject: string;
-  readonly games: number;
-  readonly wins: number;
-}
-
-export interface PlanStats {
-  readonly followedGames: number;
-  readonly followedWins: number;
-  readonly ignoredGames: number;
-  readonly ignoredWins: number;
-}
-
+export interface WinRate { readonly champion: string; readonly subject: string; readonly games: number; readonly wins: number }
+export interface PlanStats { readonly followedGames: number; readonly followedWins: number; readonly ignoredGames: number; readonly ignoredWins: number }
 export interface StatGroup {
   readonly champions: readonly WinRate[];
   readonly matchups: readonly WinRate[];
@@ -122,41 +83,11 @@ export interface StatGroup {
   readonly augments: readonly WinRate[];
   readonly plan: PlanStats;
 }
-
-export interface PersonalStats {
-  readonly rift: StatGroup;
-  readonly aram: StatGroup;
-}
-
-export interface BuildPath {
-  readonly items: readonly number[];
-  readonly names: readonly string[];
-  readonly games: number;
-  readonly wins: number;
-}
-
-export interface ChampionBuilds {
-  readonly champion: string;
-  readonly games: number;
-  readonly wins: number;
-  readonly best: BuildPath | null;
-}
-
-export interface WinningDetour {
-  readonly champion: string;
-  readonly itemId: number;
-  readonly item: string;
-  readonly games: number;
-  readonly wins: number;
-}
-
-export interface FirstItem {
-  readonly itemId: number;
-  readonly item: string;
-  readonly sec: number;
-  readonly averageSec: number | null;
-}
-
+export interface PersonalStats { readonly rift: StatGroup; readonly aram: StatGroup }
+export interface BuildPath { readonly items: readonly number[]; readonly names: readonly string[]; readonly games: number; readonly wins: number }
+export interface ChampionBuilds { readonly champion: string; readonly games: number; readonly wins: number; readonly best: BuildPath | null }
+export interface WinningDetour { readonly champion: string; readonly itemId: number; readonly item: string; readonly games: number; readonly wins: number }
+export interface FirstItem { readonly itemId: number; readonly item: string; readonly sec: number; readonly averageSec: number | null }
 export interface BuildReview {
   readonly matchId: number | null;
   readonly champions: readonly ChampionBuilds[];
@@ -164,10 +95,68 @@ export interface BuildReview {
   readonly milestones: readonly Purchase[];
   readonly firstItem: FirstItem | null;
 }
+export interface PoolSuggestion { readonly role: PoolRoleKey; readonly champion: string; readonly games: number; readonly wins: number }
 
-export interface PoolSuggestion {
-  readonly role: PoolRoleKey;
-  readonly champion: string;
-  readonly games: number;
-  readonly wins: number;
+export interface MatchAdvice {
+  readonly source: AdviceSource;
+  readonly bestNextItemId: number;
+  readonly bestNextItemName: string;
+  readonly confidence: number;
+  readonly microReason: string;
+  readonly winConditionLabel: string;
+  readonly focusPriority: string | null;
+  readonly meetsConfidenceThreshold: boolean;
 }
+export interface AugmentScoreAdvice { readonly augmentId: string; readonly name: string; readonly score: number; readonly microReason: string }
+export interface AugmentAdvice {
+  readonly source: AdviceSource;
+  readonly decision: AugmentDecisionChoice;
+  readonly recommendedIndex: number | null;
+  readonly confidence: number;
+  readonly microReason: string;
+  readonly scores: readonly AugmentScoreAdvice[];
+}
+export interface AiBudgetStatus {
+  readonly provider: AiProvider;
+  readonly configured: boolean;
+  readonly callsUsed: number;
+  readonly maxCalls: number;
+  readonly augmentCallsUsed: number;
+  readonly fallbackReason: string | null;
+}
+export interface MatchAdviceEnvelope { readonly advice: MatchAdvice; readonly budget: AiBudgetStatus }
+export interface AugmentAdviceEnvelope { readonly advice: AugmentAdvice; readonly budget: AiBudgetStatus }
+export interface SummonerSpellCooldown { readonly name: string; readonly realCooldownSec: number }
+export interface EnemySummonerCooldowns {
+  readonly champion: string;
+  readonly role: string;
+  readonly hasLucidityBoots: boolean;
+  readonly hasCosmicInsight: boolean;
+  readonly totalSummonerHaste: number;
+  readonly spells: readonly [SummonerSpellCooldown, SummonerSpellCooldown];
+}
+export interface MayhemAugmentEvaluation {
+  readonly id: string;
+  readonly name: string;
+  readonly rarity: string;
+  readonly tier: string;
+  readonly score: number;
+  readonly rank: number | null;
+  readonly reason: string;
+}
+export interface MayhemPickAdvice {
+  readonly evaluations: readonly MayhemAugmentEvaluation[];
+  readonly bestIndex: number | null;
+  readonly shouldReroll: boolean;
+  readonly rerollIndices: readonly number[];
+  readonly rerollReason: string;
+}
+export interface BackWindow { readonly itemId: number; readonly itemName: string; readonly objective: string; readonly seconds: number }
+export interface FocusCue {
+  readonly widget: OverlayWidget;
+  readonly priority: FocusPriority;
+  readonly textKey: string;
+  readonly args: Readonly<Record<string, string>>;
+  readonly expiresAtSec: number;
+}
+export interface SkillStep { readonly level: number; readonly key: SkillKey }

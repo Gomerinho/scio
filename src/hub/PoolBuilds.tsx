@@ -1,7 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { POOL_ROLES } from "../explorer/champions-model";
-import type { ChampionPoolConfig } from "../shared/config-types";
+import type { ChampionPoolConfig } from "../shared/types";
 import { formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { ItemIcon } from "../shared/ItemIcon";

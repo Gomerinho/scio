@@ -111,104 +111,90 @@ impl HoverTracker {
 
 #[cfg(test)]
 mod tests {
-    use scio_core::config::OverlayWidget;
+    use scio_core::config::OverlayWidget::{GoldDiff, Summoners};
 
     use super::{HitRegion, HoverTracker, MouseState};
 
-    const REGIONS: [HitRegion; 2] = [
+    const fn rect(widget: scio_core::config::OverlayWidget, x: f64) -> HitRegion {
         HitRegion {
-            widget: OverlayWidget::GoldDiff,
-            x: 0.1,
+            widget,
+            x,
             y: 0.1,
             width: 0.2,
             height: 0.2,
-        },
-        HitRegion {
-            widget: OverlayWidget::Summoners,
-            x: 0.2,
-            y: 0.1,
-            width: 0.2,
-            height: 0.2,
-        },
-    ];
+        }
+    }
+    const REGIONS: [HitRegion; 2] = [rect(GoldDiff, 0.1), rect(Summoners, 0.2)];
     const ON_GOLD: Option<(f64, f64)> = Some((0.15, 0.2));
-    const ON_SUMMONERS: Option<(f64, f64)> = Some((0.35, 0.2));
+    const ON_SUMM: Option<(f64, f64)> = Some((0.35, 0.2));
     const ON_BOTH: Option<(f64, f64)> = Some((0.25, 0.2));
-    const OUTSIDE: Option<(f64, f64)> = Some((0.8, 0.8));
     const IDLE: MouseState = MouseState {
         left_pressed: false,
         any_down: false,
     };
-    const LEFT_HELD: MouseState = MouseState {
+    const HELD: MouseState = MouseState {
         left_pressed: true,
         any_down: true,
     };
-    const LEFT_TAP: MouseState = MouseState {
+    const TAP: MouseState = MouseState {
         left_pressed: true,
         any_down: false,
     };
 
-    fn settle(start: HoverTracker, cursor: Option<(f64, f64)>) -> HoverTracker {
-        (0..5).fold(start, |tracker, _| tracker.step(&REGIONS, cursor, IDLE))
+    fn run(start: HoverTracker, cursor: Option<(f64, f64)>, mouse: MouseState) -> HoverTracker {
+        (0..5).fold(start, |tracker, _| tracker.step(&REGIONS, cursor, mouse))
     }
 
     #[test]
-    fn hovers_only_after_dwell_and_leaves_at_once() {
-        let brief = HoverTracker::default().step(&REGIONS, ON_SUMMONERS, IDLE);
-        assert_eq!(brief.hovered(), None);
-        let settled = settle(HoverTracker::default(), ON_SUMMONERS);
-        assert_eq!(settled.hovered(), Some(OverlayWidget::Summoners));
-        assert_eq!(settled.step(&REGIONS, OUTSIDE, IDLE).hovered(), None);
+    fn dwell_freeze_overlap_and_press_semantics() {
+        let brief = HoverTracker::default().step(&REGIONS, ON_SUMM, IDLE);
+        assert_eq!(
+            (brief.hovered(), brief.press(&REGIONS, ON_SUMM, TAP)),
+            (None, None)
+        );
+        let settled = run(HoverTracker::default(), ON_SUMM, IDLE);
+        assert_eq!(settled.hovered(), Some(Summoners));
+        assert_eq!(
+            settled.step(&REGIONS, Some((0.8, 0.8)), IDLE).hovered(),
+            None
+        );
         assert_eq!(settled.step(&REGIONS, None, IDLE).hovered(), None);
-    }
 
-    #[test]
-    fn freezes_while_a_mouse_button_is_held() {
-        let dragging = (0..5).fold(HoverTracker::default(), |tracker, _| {
-            tracker.step(&REGIONS, ON_SUMMONERS, LEFT_HELD)
-        });
-        assert_eq!(dragging.hovered(), None);
-        let held = settle(HoverTracker::default(), ON_SUMMONERS).step(&REGIONS, OUTSIDE, LEFT_HELD);
-        assert_eq!(held.hovered(), Some(OverlayWidget::Summoners));
-    }
-
-    #[test]
-    fn overlap_hovers_topmost_widget_unless_already_hovering_one() {
-        let fresh = settle(HoverTracker::default(), ON_BOTH);
-        assert_eq!(fresh.hovered(), Some(OverlayWidget::Summoners));
-        let from_gold = settle(settle(HoverTracker::default(), ON_GOLD), ON_BOTH);
-        assert_eq!(from_gold.hovered(), Some(OverlayWidget::GoldDiff));
-    }
-
-    #[test]
-    fn press_fires_once_per_click_on_the_hovered_widget_only() {
-        let hovered = settle(HoverTracker::default(), ON_SUMMONERS);
+        let dragging = run(HoverTracker::default(), ON_SUMM, HELD);
         assert_eq!(
-            hovered.press(&REGIONS, ON_SUMMONERS, LEFT_TAP),
-            ON_SUMMONERS
+            (dragging.hovered(), dragging.press(&REGIONS, ON_SUMM, HELD)),
+            (None, None)
         );
-        assert_eq!(hovered.press(&REGIONS, ON_SUMMONERS, IDLE), None);
-        assert_eq!(hovered.press(&REGIONS, ON_GOLD, LEFT_TAP), None);
-
-        let pressed = hovered.step(&REGIONS, ON_SUMMONERS, LEFT_HELD);
-        assert_eq!(pressed.press(&REGIONS, ON_SUMMONERS, LEFT_HELD), None);
-        let released = pressed.step(&REGIONS, ON_SUMMONERS, IDLE);
         assert_eq!(
-            released.press(&REGIONS, ON_SUMMONERS, LEFT_TAP),
-            ON_SUMMONERS
+            dragging
+                .step(&REGIONS, ON_SUMM, IDLE)
+                .press(&REGIONS, ON_SUMM, TAP),
+            None
         );
-    }
+        assert_eq!(
+            settled.step(&REGIONS, Some((0.8, 0.8)), HELD).hovered(),
+            Some(Summoners)
+        );
 
-    #[test]
-    fn press_ignores_buttons_held_before_entering_and_clicks_without_dwell() {
-        let entering = (0..5).fold(HoverTracker::default(), |tracker, _| {
-            tracker.step(&REGIONS, ON_SUMMONERS, LEFT_HELD)
-        });
-        assert_eq!(entering.press(&REGIONS, ON_SUMMONERS, LEFT_HELD), None);
-        let released = entering.step(&REGIONS, ON_SUMMONERS, IDLE);
-        assert_eq!(released.press(&REGIONS, ON_SUMMONERS, LEFT_TAP), None);
+        assert_eq!(
+            run(HoverTracker::default(), ON_BOTH, IDLE).hovered(),
+            Some(Summoners)
+        );
+        assert_eq!(
+            run(run(HoverTracker::default(), ON_GOLD, IDLE), ON_BOTH, IDLE).hovered(),
+            Some(GoldDiff)
+        );
 
-        let brief = HoverTracker::default().step(&REGIONS, ON_SUMMONERS, IDLE);
-        assert_eq!(brief.press(&REGIONS, ON_SUMMONERS, LEFT_TAP), None);
+        assert_eq!(settled.press(&REGIONS, ON_SUMM, TAP), ON_SUMM);
+        assert_eq!(settled.press(&REGIONS, ON_SUMM, IDLE), None);
+        assert_eq!(settled.press(&REGIONS, ON_GOLD, TAP), None);
+        let pressed = settled.step(&REGIONS, ON_SUMM, HELD);
+        assert_eq!(pressed.press(&REGIONS, ON_SUMM, HELD), None);
+        assert_eq!(
+            pressed
+                .step(&REGIONS, ON_SUMM, IDLE)
+                .press(&REGIONS, ON_SUMM, TAP),
+            ON_SUMM
+        );
     }
 }

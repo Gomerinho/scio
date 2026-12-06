@@ -3,7 +3,7 @@ import { createResource, For, Show, type Accessor, type JSX } from "solid-js";
 import { formatPickRate, formatWinRate } from "../shared/format";
 import { fetchAugmentRanking } from "../shared/ipc";
 import type { AugmentSynergy, InGameState, MayhemAugmentSnapshot } from "../shared/types";
-import { HoverPanel } from "./HoverPanel";
+import { HoverPanel } from "./OverlayLayoutChrome";
 import { AugmentIcon, rarityLabel, scoreClass } from "./MayhemParts";
 
 const RARITIES = ["prismatic", "gold", "silver"] as const;

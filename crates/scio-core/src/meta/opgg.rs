@@ -36,35 +36,25 @@ struct OpGgEnvelope {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgData {
-    #[serde(default)]
     summary: Option<OpGgSummary>,
-    #[serde(default)]
     summoner_spells: Vec<OpGgItemCombo>,
-    #[serde(default)]
     core_items: Vec<OpGgItemCombo>,
-    #[serde(default)]
     boots: Vec<OpGgItemCombo>,
-    #[serde(default)]
     starter_items: Vec<OpGgItemCombo>,
-    #[serde(default)]
     last_items: Vec<OpGgItemCombo>,
-    #[serde(default)]
     rune_pages: Vec<OpGgRunePage>,
-    #[serde(default)]
     runes: Vec<OpGgRuneBuild>,
-    #[serde(default)]
     skill_masteries: Vec<OpGgSkillMastery>,
-    #[serde(default)]
     skills: Vec<OpGgSkillOrder>,
-    #[serde(default)]
     counters: Vec<OpGgCounter>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgSummary {
     average_stats: Option<OpGgAverageStats>,
-    #[serde(default)]
     positions: Option<Vec<OpGgPosition>>,
 }
 
@@ -73,15 +63,12 @@ struct OpGgPosition {
     name: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgAverageStats {
-    #[serde(default)]
     win_rate: Option<f32>,
-    #[serde(default)]
     play: Option<u32>,
-    #[serde(default)]
     tier: Option<u8>,
-    #[serde(default)]
     rank: Option<u16>,
 }
 
@@ -97,21 +84,18 @@ struct OpGgAramChampion {
     average_stats: Option<OpGgAverageStats>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgItemCombo {
-    #[serde(default)]
     ids: Vec<u32>,
-    #[serde(default)]
     play: u32,
-    #[serde(default)]
     win: u32,
-    #[serde(default)]
     pick_rate: f32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgRunePage {
-    #[serde(default)]
     builds: Vec<OpGgRuneBuild>,
 }
 
@@ -133,17 +117,16 @@ struct OpGgRuneBuild {
     pick_rate: f32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgSkillMastery {
-    #[serde(default)]
     ids: Vec<String>,
-    #[serde(default)]
     builds: Vec<OpGgSkillOrder>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct OpGgSkillOrder {
-    #[serde(default)]
     order: Vec<String>,
 }
 
@@ -534,24 +517,17 @@ fn build_opgg_slot_priors(
     baseline_wr: f32,
 ) -> BTreeMap<ItemSlot, Vec<SlotItemStat>> {
     let mut priors = BTreeMap::new();
-    let boot_stats = combos_to_single_slot(boots, 0, baseline_wr);
-    if !boot_stats.is_empty() {
-        let _ = priors.insert(ItemSlot::Boots, boot_stats);
+    for (slot, combos, idx) in [
+        (ItemSlot::Boots, boots, 0),
+        (ItemSlot::Slot1, cores, 0),
+        (ItemSlot::Slot2, cores, 1),
+        (ItemSlot::Slot3, cores, 2),
+    ] {
+        let stats = combos_to_single_slot(combos, idx, baseline_wr);
+        if !stats.is_empty() {
+            let _ = priors.insert(slot, stats);
+        }
     }
-
-    let slot1 = combos_to_single_slot(cores, 0, baseline_wr);
-    if !slot1.is_empty() {
-        let _ = priors.insert(ItemSlot::Slot1, slot1);
-    }
-    let slot2 = combos_to_single_slot(cores, 1, baseline_wr);
-    if !slot2.is_empty() {
-        let _ = priors.insert(ItemSlot::Slot2, slot2);
-    }
-    let slot3 = combos_to_single_slot(cores, 2, baseline_wr);
-    if !slot3.is_empty() {
-        let _ = priors.insert(ItemSlot::Slot3, slot3);
-    }
-
     let mut late = combos_to_single_slot(last_items, 0, baseline_wr);
     remove_early_picks(&mut late, &priors);
     if !late.is_empty() {

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, on, type Accessor, type Setter } from "solid-js";
 
-import type { ChampSelectTab } from "../champ-select/tabs";
+import type { ChampSelectTab } from "../champ-select/ChampSelectView";
 import { createChampionsShell, type ChampionsShell } from "../explorer/champions-model";
 import type { HistoryTab } from "../post-game/HistoryView";
 import { t } from "../shared/i18n";

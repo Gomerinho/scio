@@ -1,8 +1,7 @@
 import { createRoot, createSignal } from "solid-js";
 
-import { CDRAGON, DDRAGON } from "./icon-sources";
-import { normalizeKey, summonerSpellKeyById, summonerSpellKeyByName } from "./runes";
 import type { StatKind } from "./meta-types";
+import { CDRAGON, DDRAGON, normalizeKey, summonerSpellKeyById, summonerSpellKeyByName } from "./runes";
 import type { PoolRoleKey } from "./types";
 
 export interface IconManifest {
@@ -11,10 +10,7 @@ export interface IconManifest {
   readonly augments: Readonly<Record<string, string>>;
 }
 
-const FALLBACK_PATCH = "16.23.1";
-
 const [manifest, setManifest] = createRoot(() => createSignal<IconManifest | null>(null));
-
 export { setManifest as setIconManifest };
 
 let indexedManifest: IconManifest | null = null;
@@ -34,15 +30,12 @@ function championKeys(): ReadonlyMap<string, string> {
 }
 
 function patch(): string {
-  return manifest()?.patch ?? FALLBACK_PATCH;
+  return manifest()?.patch ?? "16.23.1";
 }
 
 function championKey(name: string): string | null {
   const norm = normalizeKey(name);
-  if (norm.length === 0) {
-    return null;
-  }
-  return championKeys().get(norm) ?? name.replaceAll(/[^A-Za-z0-9]/gu, "");
+  return norm.length === 0 ? null : (championKeys().get(norm) ?? name.replaceAll(/[^A-Za-z0-9]/gu, ""));
 }
 
 export function championIconUrl(name: string): string | null {
@@ -85,27 +78,13 @@ export function augmentIconUrl(idOrName: string, name: string): string | null {
 const TEXT_ICONS = `${CDRAGON}/plugins/rcp-be-lol-game-data/global/default/assets/ux/fonts/texticons/lol`;
 
 const STAT_ICON: Readonly<Record<StatKind, string>> = {
-  attackDamage: "statsicon/scalead",
-  abilityPower: "statsicon/scaleap",
-  adaptiveForce: "statsicon/scaleadaptiveforce",
-  health: "statsicon/scalehealth",
-  healthRegen: "statsicon/scalehpregen",
-  armor: "statsicon/scalearmor",
-  magicResist: "statsicon/scalemr",
-  attackSpeed: "statsicon/scaleas",
-  critChance: "statsicon/scalecrit",
-  critDamage: "statsicon/scalecritmult",
-  abilityHaste: "statsicon/scaleah",
-  armorPen: "statsicon/scaleapen",
-  magicPen: "statsicon/scalempen",
-  moveSpeed: "statsicon/scalems",
-  mana: "statsicon/scalemana",
-  manaRegen: "statsicon/scalemanaregen",
-  lifeSteal: "statsicon/scalels",
-  omnivamp: "statsicon/scalesv",
-  healShieldPower: "statsicon/scalehealshield",
-  tenacity: "statsicon/scaletenacity",
-  range: "statsicon/scalerange",
+  attackDamage: "statsicon/scalead", abilityPower: "statsicon/scaleap", adaptiveForce: "statsicon/scaleadaptiveforce",
+  health: "statsicon/scalehealth", healthRegen: "statsicon/scalehpregen", armor: "statsicon/scalearmor",
+  magicResist: "statsicon/scalemr", attackSpeed: "statsicon/scaleas", critChance: "statsicon/scalecrit",
+  critDamage: "statsicon/scalecritmult", abilityHaste: "statsicon/scaleah", armorPen: "statsicon/scaleapen",
+  magicPen: "statsicon/scalempen", moveSpeed: "statsicon/scalems", mana: "statsicon/scalemana",
+  manaRegen: "statsicon/scalemanaregen", lifeSteal: "statsicon/scalels", omnivamp: "statsicon/scalesv",
+  healShieldPower: "statsicon/scalehealshield", tenacity: "statsicon/scaletenacity", range: "statsicon/scalerange",
   gold: "gameplay/goldcoins",
 };
 
@@ -114,31 +93,20 @@ export function statIconUrl(kind: StatKind): string {
 }
 
 const ROLE_ICON: Readonly<Record<PoolRoleKey, string>> = {
-  top: "top",
-  jungle: "jungle",
-  mid: "middle",
-  bottom: "bottom",
-  support: "utility",
+  top: "top", jungle: "jungle", mid: "middle", bottom: "bottom", support: "utility",
 };
+
+const ROLE_PREFIXES: readonly (readonly [PoolRoleKey, readonly string[]])[] = [
+  ["top", ["top"]],
+  ["jungle", ["jung"]],
+  ["mid", ["mid"]],
+  ["bottom", ["bot", "adc"]],
+  ["support", ["util", "sup"]],
+];
 
 export function roleKey(role: string): PoolRoleKey | null {
   const norm = normalizeKey(role);
-  if (norm.startsWith("top")) {
-    return "top";
-  }
-  if (norm.startsWith("jung")) {
-    return "jungle";
-  }
-  if (norm.startsWith("mid")) {
-    return "mid";
-  }
-  if (norm.startsWith("bot") || norm === "adc") {
-    return "bottom";
-  }
-  if (norm.startsWith("util") || norm.startsWith("sup")) {
-    return "support";
-  }
-  return null;
+  return ROLE_PREFIXES.find(([, prefixes]) => prefixes.some((p) => (p === "adc" ? norm === p : norm.startsWith(p))))?.[0] ?? null;
 }
 
 export function roleIconUrl(role: PoolRoleKey): string {
@@ -150,28 +118,15 @@ const OBJECTIVE_ICONS: Readonly<Record<string, string>> = import.meta.glob<strin
   import: "default",
 });
 
-function objectiveAsset(file: string): string {
-  return OBJECTIVE_ICONS[`../assets/objectives/${file}.png`] ?? "";
-}
-
 const OBJECTIVE_KEYWORDS: readonly (readonly [string, string])[] = [
-  ["baron", "baron"],
-  ["heraut", "riftherald"],
-  ["herald", "riftherald"],
-  ["larve", "grub"],
-  ["grub", "grub"],
-  ["atakhan", "atakhan"],
-  ["ancestral", "dragon_elder"],
-  ["elder", "dragon_elder"],
-  ["infernal", "dragon_infernal"],
-  ["montagne", "dragon_mountain"],
-  ["ocean", "dragon_ocean"],
-  ["nuage", "dragon_cloud"],
-  ["hextech", "dragon_hextech"],
-  ["chimique", "dragon_chemtech"],
+  ["baron", "baron"], ["heraut", "riftherald"], ["herald", "riftherald"], ["larve", "grub"], ["grub", "grub"],
+  ["atakhan", "atakhan"], ["ancestral", "dragon_elder"], ["elder", "dragon_elder"], ["infernal", "dragon_infernal"],
+  ["montagne", "dragon_mountain"], ["ocean", "dragon_ocean"], ["nuage", "dragon_cloud"],
+  ["hextech", "dragon_hextech"], ["chimique", "dragon_chemtech"],
 ];
 
 export function objectiveIconUrl(name: string): string {
   const norm = normalizeKey(name);
-  return objectiveAsset(OBJECTIVE_KEYWORDS.find(([keyword]) => norm.includes(keyword))?.[1] ?? "dragon");
+  const file = OBJECTIVE_KEYWORDS.find(([keyword]) => norm.includes(keyword))?.[1] ?? "dragon";
+  return OBJECTIVE_ICONS[`../assets/objectives/${file}.png`] ?? "";
 }

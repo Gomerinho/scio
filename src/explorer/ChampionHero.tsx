@@ -6,9 +6,8 @@ import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { championSplashUrl } from "../shared/icons";
 import { createNoteState, MAX_NOTE_LENGTH } from "../shared/MatchupNote";
-import type { MatchOutcome, WinRate } from "../shared/memory-types";
 import { TierBadge } from "../shared/TierBadge";
-import type { ExploreResult } from "./ipc-explorer";
+import type { ExploreResult, MatchOutcome, WinRate } from "../shared/types";
 
 function ordinal(rank: number): string {
   return rank === 1 ? "1er" : `${String(rank)}e`;

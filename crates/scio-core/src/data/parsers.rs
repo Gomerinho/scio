@@ -83,21 +83,17 @@ struct RawDDragonChampion {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct RawChampionInfo {
-    #[serde(default)]
     attack: u8,
-    #[serde(default)]
     magic: u8,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 struct RawMerakiChampion {
-    #[serde(default)]
     adaptive_type: Option<String>,
-    #[serde(default)]
     positions: Vec<String>,
-    #[serde(default)]
     stats: Option<RawMerakiStats>,
 }
 
@@ -303,18 +299,19 @@ fn resolve_recipe_ids(ddragon: &[String], cdragon: Option<&[i64]>) -> Vec<u32> {
 }
 
 fn build_normalized_stats(raw: &BTreeMap<String, f32>, description: &str) -> NormalizedStats {
+    let g = |key: &str| raw.get(key).copied().unwrap_or(0.0);
     let mut stats = NormalizedStats {
-        ad: raw.get("FlatPhysicalDamageMod").copied().unwrap_or(0.0),
-        ap: raw.get("FlatMagicDamageMod").copied().unwrap_or(0.0),
-        hp: raw.get("FlatHPPoolMod").copied().unwrap_or(0.0),
-        armor: raw.get("FlatArmorMod").copied().unwrap_or(0.0),
-        mr: raw.get("FlatSpellBlockMod").copied().unwrap_or(0.0),
-        attack_speed: raw.get("PercentAttackSpeedMod").copied().unwrap_or(0.0),
-        crit_chance: raw.get("FlatCritChanceMod").copied().unwrap_or(0.0),
-        move_speed_flat: raw.get("FlatMovementSpeedMod").copied().unwrap_or(0.0),
-        move_speed_pct: raw.get("PercentMovementSpeedMod").copied().unwrap_or(0.0),
-        mana: raw.get("FlatMPPoolMod").copied().unwrap_or(0.0),
-        lifesteal: raw.get("PercentLifeStealMod").copied().unwrap_or(0.0),
+        ad: g("FlatPhysicalDamageMod"),
+        ap: g("FlatMagicDamageMod"),
+        hp: g("FlatHPPoolMod"),
+        armor: g("FlatArmorMod"),
+        mr: g("FlatSpellBlockMod"),
+        attack_speed: g("PercentAttackSpeedMod"),
+        crit_chance: g("FlatCritChanceMod"),
+        move_speed_flat: g("FlatMovementSpeedMod"),
+        move_speed_pct: g("PercentMovementSpeedMod"),
+        mana: g("FlatMPPoolMod"),
+        lifesteal: g("PercentLifeStealMod"),
         ..NormalizedStats::default()
     };
     apply_fr_description_stats(description, &mut stats);

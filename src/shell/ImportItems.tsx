@@ -1,6 +1,6 @@
 import { Show, type JSX } from "solid-js";
 
-import { activePage } from "../shared/BuildPageBoard";
+import { activePage } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { ItemIcon } from "../shared/ItemIcon";
 import { Icon } from "../shared/Icon";

@@ -1,6 +1,6 @@
 import { createEffect, createSignal, type Accessor } from "solid-js";
 
-import { fetchAiAugmentAdvice } from "../shared/ipc-ai";
+import { fetchAiAugmentAdvice } from "../shared/ipc";
 import type {
   AiProvider,
   AugmentAdvice,
