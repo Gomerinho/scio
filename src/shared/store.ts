@@ -1,54 +1,20 @@
 import { createSignal, type Accessor } from "solid-js";
 
 import {
-  advanceMockTime,
-  clearAiApiKey,
-  DEFAULT_CONFIG,
-  DEFAULT_OVERLAY_STATUS,
-  DEFAULT_SECRET_STATUS,
-  DEFAULT_SNAPSHOT,
-  fetchChampionNames,
-  importItemSet,
-  importRunes,
-  persistConfig,
-  rerollMockAugments,
-  saveAiApiKey,
-  selectMockScenario,
-  setDataSourceMode,
-  setOverlayInteractionMode,
-  simulateMockBack,
-  syncPatchData,
-  toggleOverlayWindow,
+  advanceMockTime, clearAiApiKey, DEFAULT_BUILD_CHOICE, DEFAULT_CONFIG, DEFAULT_OVERLAY_STATUS,
+  DEFAULT_SECRET_STATUS, DEFAULT_SNAPSHOT, fetchChampionNames, importItemSet, importRunes,
+  importSummonerSpells, persistConfig, rerollMockAugments, saveAiApiKey, saveBuildChoice,
+  selectMockScenario, setDataSourceMode, setOverlayInteractionMode, simulateMockBack,
+  syncPatchData, toggleMockCombat, toggleOverlayWindow,
 } from "./ipc";
-import { toggleMockCombat } from "./ipc";
-import { saveBuildChoice } from "./ipc";
-import { importSummonerSpells } from "./ipc";
-import { DEFAULT_BUILD_CHOICE } from "./ipc";
 import {
-  attachDerivedEffects,
-  attachInitialSubscriptions,
-  errorMessage,
-  type DerivedEffectHandles,
-  type StoreSignals,
+  attachDerivedEffects, attachInitialSubscriptions, errorMessage,
+  type DerivedEffectHandles, type StoreSignals,
 } from "./store-effects";
 import type {
-  AiProvider,
-  AppConfig,
-  AppSnapshot,
-  BuildChoice,
-  ChampSelectBundle,
-  DataSourceMode,
-  DataSyncStatus,
-  DraftCoach,
-  ImportItemSetRequest,
-  ImportRunesRequest,
-  MatchAdviceEnvelope,
-  MatchDecision,
-  MockScenarioId,
-  OverlayInteractionMode,
-  OverlayStatus,
-  PoolRoleKey,
-  SecretStatus,
+  AiProvider, AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSourceMode,
+  DataSyncStatus, DraftCoach, ImportItemSetRequest, ImportRunesRequest, MatchAdviceEnvelope,
+  MatchDecision, MockScenarioId, OverlayInteractionMode, OverlayStatus, PoolRoleKey, SecretStatus,
 } from "./types";
 
 export { createUpdater, type Updater } from "./updater";
@@ -106,10 +72,7 @@ async function runSyncPatch(s: StoreSignals): Promise<void> {
   }
 }
 
-async function runImportItemSet(
-  s: StoreSignals,
-  request: ImportItemSetRequest,
-): Promise<boolean> {
+async function runImportItemSet(s: StoreSignals, request: ImportItemSetRequest): Promise<boolean> {
   s.setError(null);
   s.setImportingItemSet(true);
   try {
@@ -133,9 +96,7 @@ async function runGuarded(s: StoreSignals, action: () => Promise<void>): Promise
 }
 
 function runSnap(s: StoreSignals, action: () => Promise<AppSnapshot>): Promise<void> {
-  return runGuarded(s, async () => {
-    s.setSnapshot(await action());
-  });
+  return runGuarded(s, async () => { s.setSnapshot(await action()); });
 }
 
 function currentChampionId(s: StoreSignals): number {
@@ -145,33 +106,18 @@ function currentChampionId(s: StoreSignals): number {
 }
 
 function saveChoice(s: StoreSignals, choice: BuildChoice): void {
-  void runGuarded(s, async () => {
-    s.setBuildChoice(await saveBuildChoice(choice));
-  });
+  void runGuarded(s, async () => { s.setBuildChoice(await saveBuildChoice(choice)); });
 }
 
 function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore {
   return {
-    snapshot: s.snapshot,
-    config: s.config,
-    overlayMode: () => s.overlayStatus().mode,
-    overlayStatus: s.overlayStatus,
-    decision: s.decision,
-    aiMatchAdvice: s.aiMatchAdvice,
-    aiPrefsKey: ai.aiPrefsKey,
-    aiLoading: s.aiLoading,
-    buildChoice: s.buildChoice,
-    championId: () => currentChampionId(s),
-    champSelectBundle: s.champSelectBundle,
-    opponentOverride: s.opponentOverride,
-    roleOverride: s.roleOverride,
-    draftCoach: s.draftCoach,
-    importingItemSet: s.importingItemSet,
-    championNames: s.championNames,
-    secretStatus: s.secretStatus,
-    patchStatus: s.patchStatus,
-    syncingPatch: s.syncingPatch,
-    error: s.error,
+    snapshot: s.snapshot, config: s.config, overlayMode: () => s.overlayStatus().mode,
+    overlayStatus: s.overlayStatus, decision: s.decision, aiMatchAdvice: s.aiMatchAdvice,
+    aiPrefsKey: ai.aiPrefsKey, aiLoading: s.aiLoading, buildChoice: s.buildChoice,
+    championId: () => currentChampionId(s), champSelectBundle: s.champSelectBundle,
+    opponentOverride: s.opponentOverride, roleOverride: s.roleOverride, draftCoach: s.draftCoach,
+    importingItemSet: s.importingItemSet, championNames: s.championNames, secretStatus: s.secretStatus,
+    patchStatus: s.patchStatus, syncingPatch: s.syncingPatch, error: s.error,
     loadScenario: (scenario) => {
       s.setOpponentOverride(null);
       s.setRoleOverride(null);
@@ -224,42 +170,13 @@ export function createScioStore(): ScioStore {
   const [patchStatus, setPatchStatus] = createSignal<DataSyncStatus | null>(null);
   const [syncingPatch, setSyncingPatch] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-
   const signals: StoreSignals = {
-    snapshot,
-    setSnapshot,
-    config,
-    setConfig,
-    overlayStatus,
-    setOverlayStatus,
-    decision,
-    setDecision,
-    aiMatchAdvice,
-    setAiMatchAdvice,
-    aiLoading,
-    setAiLoading,
-    buildChoice,
-    setBuildChoice,
-    champSelectBundle,
-    setChampSelectBundle,
-    opponentOverride,
-    setOpponentOverride,
-    roleOverride,
-    setRoleOverride,
-    draftCoach,
-    setDraftCoach,
-    importingItemSet,
-    setImportingItemSet,
-    championNames,
-    setChampionNames,
-    secretStatus,
-    setSecretStatus,
-    patchStatus,
-    setPatchStatus,
-    syncingPatch,
-    setSyncingPatch,
-    error,
-    setError,
+    snapshot, setSnapshot, config, setConfig, overlayStatus, setOverlayStatus, decision, setDecision,
+    aiMatchAdvice, setAiMatchAdvice, aiLoading, setAiLoading, buildChoice, setBuildChoice,
+    champSelectBundle, setChampSelectBundle, opponentOverride, setOpponentOverride,
+    roleOverride, setRoleOverride, draftCoach, setDraftCoach, importingItemSet, setImportingItemSet,
+    championNames, setChampionNames, secretStatus, setSecretStatus, patchStatus, setPatchStatus,
+    syncingPatch, setSyncingPatch, error, setError,
   };
   const aiHandles = attachDerivedEffects(signals);
   attachInitialSubscriptions(signals);

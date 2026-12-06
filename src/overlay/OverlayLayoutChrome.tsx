@@ -4,7 +4,7 @@ import type { FocusCue } from "../shared/decision-types";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { Icon } from "../shared/Icon";
 import { DEFAULT_WIDGET_LAYOUTS } from "../shared/ipc";
-import { ModeSwitch } from "../shared/LayoutControls";
+import { ModeSwitch } from "../shared/SegmentedControl";
 import { OpeningMatchupNote } from "../shared/MatchupNote";
 import type { InGameState, MatchDecision, OverlayConfig, OverlayInteractionMode, OverlayWidget, WidgetLayout } from "../shared/types";
 import { focusFrameClass, WidgetFocusHeader } from "./FocusHeader";

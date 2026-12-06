@@ -3,8 +3,7 @@ import { createEffect, For, Show, type JSX } from "solid-js";
 import { playObjectiveReminderTone, type AlertUrgency } from "../shared/audio";
 import { formatCooldown } from "../shared/format";
 import { objectiveIconUrl } from "../shared/icons";
-import type { ActiveTimerSnapshot } from "../shared/tempo-types";
-import type { InGameState, ObjectiveTimerSnapshot } from "../shared/types";
+import type { ActiveTimerSnapshot, InGameState, ObjectiveTimerSnapshot } from "../shared/types";
 import { HoverPanel } from "./HoverPanel";
 
 interface ObjectivesWidgetProps {

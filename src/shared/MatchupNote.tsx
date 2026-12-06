@@ -178,39 +178,29 @@ export function MatchupNoteEditor(
   );
 }
 
-function MatchupNoteBanner(props: NotePair): JSX.Element {
-  const [note] = createResource(
-    () => ({ champion: props.champion, opponent: props.opponent }),
-    (pair) => fetchMatchupNote(pair.champion, pair.opponent).catch(() => ""),
-  );
-
-  return (
-    <Show when={note()}>
-      {(text) => (
-        <p class="scio-surface rounded-box px-3 py-2 text-sm">
-          <span class="scio-label mr-2">Ta note</span>
-          {text()}
-        </p>
-      )}
-    </Show>
-  );
-}
-
 export function OpeningMatchupNote(props: {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
   readonly class?: string;
 }): JSX.Element {
-  const early = createMemo(() => props.game.gameTimeSec < OPENING_WINDOW_SEC);
-  const lane = createMemo(() => props.decision?.gold.laneDiff ?? null);
-  const champion = createMemo(() => lane()?.localChampion ?? "");
-  const opponent = createMemo(() => lane()?.opponentChampion ?? "");
+  const pair = createMemo<NotePair | null>(() => {
+    const lane = props.game.gameTimeSec < OPENING_WINDOW_SEC ? (props.decision?.gold.laneDiff ?? null) : null;
+    return lane !== null && lane.opponentChampion.length > 0
+      ? { champion: lane.localChampion, opponent: lane.opponentChampion }
+      : null;
+  });
+  const [note] = createResource(pair, (p) => fetchMatchupNote(p.champion, p.opponent).catch(() => ""));
 
   return (
-    <Show when={early() && opponent().length > 0}>
-      <div class={props.class}>
-        <MatchupNoteBanner champion={champion()} opponent={opponent()} />
-      </div>
+    <Show when={pair() === null ? undefined : note()}>
+      {(text) => (
+        <div class={props.class}>
+          <p class="scio-surface rounded-box px-3 py-2 text-sm">
+            <span class="scio-label mr-2">Ta note</span>
+            {text()}
+          </p>
+        </div>
+      )}
     </Show>
   );
 }

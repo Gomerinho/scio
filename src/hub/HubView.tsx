@@ -1,7 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { POOL_ROLES } from "../explorer/champions-model";
-import type { ChampionPoolConfig } from "../shared/config-types";
+import type { ChampionPoolConfig } from "../shared/types";
 import { formatEloLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";

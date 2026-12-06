@@ -1,36 +1,18 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 
-import { useEscape } from "../shared/escape";
 import { Icon } from "../shared/Icon";
 import { t } from "../shared/i18n";
 import type { Badge, BadgeKind, RankBadges, RankTier } from "../shared/memory-types";
 import type { EloBracket, GameMode } from "../shared/types";
 
 const RANK_LABELS: Readonly<Record<RankTier, string>> = {
-  iron: "Fer",
-  bronze: "Bronze",
-  silver: "Argent",
-  gold: "Or",
-  platinum: "Platine",
-  emerald: "Émeraude",
-  diamond: "Diamant",
+  iron: "Fer", bronze: "Bronze", silver: "Argent", gold: "Or", platinum: "Platine", emerald: "Émeraude", diamond: "Diamant",
 };
-
 const RANK_TEXT: Readonly<Record<RankTier, string>> = {
-  iron: "text-rank-iron",
-  bronze: "text-rank-bronze",
-  silver: "text-rank-silver",
-  gold: "text-rank-gold",
-  platinum: "text-rank-platinum",
-  emerald: "text-rank-emerald",
-  diamond: "text-rank-diamond",
+  iron: "text-rank-iron", bronze: "text-rank-bronze", silver: "text-rank-silver", gold: "text-rank-gold",
+  platinum: "text-rank-platinum", emerald: "text-rank-emerald", diamond: "text-rank-diamond",
 };
-
-const RANK_FROM_ELO: Readonly<Record<EloBracket, RankTier>> = {
-  emeraldPlus: "emerald",
-  gold: "gold",
-  allRanks: "platinum",
-};
+const RANK_FROM_ELO: Readonly<Record<EloBracket, RankTier>> = { emeraldPlus: "emerald", gold: "gold", allRanks: "platinum" };
 
 const TEETH = 72;
 const GAP_FROM_DEG = 18;
@@ -203,7 +185,11 @@ function EmblemChip(props: { readonly badge: Badge; readonly open: boolean; read
 }
 
 function EmblemDetail(props: { readonly badge: Badge; readonly onClose: () => void }): JSX.Element {
-  useEscape(() => { props.onClose(); });
+  const onKey = (event: { readonly key: string }): void => { if (event.key === "Escape") { props.onClose(); } };
+  onMount(() => {
+    document.addEventListener("keydown", onKey);
+    onCleanup(() => { document.removeEventListener("keydown", onKey); });
+  });
   return (
     <div class="mt-2.5 flex items-start gap-4 rounded-[10px] border border-line bg-panel px-3.5 py-3">
       <Seal badge={props.badge} size={76} />

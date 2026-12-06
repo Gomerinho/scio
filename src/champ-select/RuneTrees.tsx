@@ -1,7 +1,7 @@
 import { For, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
-import { RUNE_TREES, STAT_SHARD_ROWS } from "../shared/rune-trees";
+import { RUNE_TREES, STAT_SHARD_ROWS } from "../shared/runes";
 import { runeIconUrl, runeName } from "../shared/runes";
 import type { RunePageRecommendation } from "../shared/types";
 

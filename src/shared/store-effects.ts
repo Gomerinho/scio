@@ -2,12 +2,10 @@ import { createEffect, createMemo, onCleanup, onMount, type Accessor, type Sette
 
 import { setIconManifest } from "./icons";
 import {
-  fetchChampionNames, fetchChampSelectBundle, fetchConfig, fetchIconManifest, fetchMatchDecision,
-  fetchOverlayStatus, fetchPatchStatus, fetchSecretStatus, fetchSnapshot,
-  subscribeConfig, subscribeOverlayStatus, subscribeState,
+  fetchAiMatchAdvice, fetchBuildChoice, fetchChampionNames, fetchChampSelectBundle, fetchConfig,
+  fetchIconManifest, fetchMatchDecision, fetchOverlayStatus, fetchPatchStatus, fetchSecretStatus,
+  fetchSnapshot, subscribeBuildChoice, subscribeConfig, subscribeOverlayStatus, subscribeState,
 } from "./ipc";
-import { fetchBuildChoice, subscribeBuildChoice } from "./ipc";
-import { fetchAiMatchAdvice } from "./ipc";
 import { attachDraftEffect } from "./draft-effect";
 import type {
   AppConfig, AppSnapshot, BuildChoice, ChampSelectBundle, DataSyncStatus, DraftCoach,
@@ -244,13 +242,7 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     const unlisteners: (() => void)[] = [];
 
     const hydrate = <T>(promise: Promise<T>, apply: (value: T) => void): void => {
-      void promise
-        .then((value) => {
-          if (active) {
-            apply(value);
-          }
-        })
-        .catch(onError);
+      void promise.then((value) => { if (active) { apply(value); } }).catch(onError);
     };
 
     const syncChannel = <T>(
@@ -260,25 +252,14 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
     ): void => {
       let receivedLive = false;
       void subscribe((next) => {
-        if (!active) {
-          return;
+        if (active) {
+          receivedLive = true;
+          apply(next);
         }
-        receivedLive = true;
-        apply(next);
-      })
-        .then((unlisten) => {
-          if (active) {
-            unlisteners.push(unlisten);
-          } else {
-            unlisten();
-          }
-        })
-        .catch(onError);
-      hydrate(initial, (value) => {
-        if (!receivedLive) {
-          apply(value);
-        }
-      });
+      }).then((unlisten) => {
+        if (active) { unlisteners.push(unlisten); } else { unlisten(); }
+      }).catch(onError);
+      hydrate(initial, (value) => { if (!receivedLive) { apply(value); } });
     };
 
     syncChannel(subscribeState, fetchSnapshot(), (snap) => { s.setSnapshot(snap); });
@@ -291,9 +272,7 @@ export function attachInitialSubscriptions(s: StoreSignals): void {
 
     onCleanup(() => {
       active = false;
-      for (const unlisten of unlisteners) {
-        unlisten();
-      }
+      for (const unlisten of unlisteners) { unlisten(); }
     });
   });
 }

@@ -3,9 +3,8 @@ import { For, Index, Show, type JSX } from "solid-js";
 import { formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
-import type { AdaptedRunePage } from "../shared/draft-types";
 import { runeEffect, runeIconUrl, runeName } from "../shared/runes";
-import type { SkillKey } from "../shared/types";
+import type { AdaptedRunePage, SkillKey } from "../shared/types";
 
 const SKILL_KEYS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 const MAX_LEVEL = 18;

@@ -1,9 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { isTauriRuntime } from "../shared/ipc";
-import type { AdaptedRunePage } from "../shared/draft-types";
-import type { AugmentSynergy, BuildPage, ResolvedCounter } from "../shared/meta-types";
-import type { AramBalanceModifiers, PoolRoleKey, SkillKey } from "../shared/types";
+import type { AdaptedRunePage, AramBalanceModifiers, AugmentSynergy, BuildPage, PoolRoleKey, ResolvedCounter, SkillKey } from "../shared/types";
 
 export type ExploreRole = PoolRoleKey | "aramMayhem";
 

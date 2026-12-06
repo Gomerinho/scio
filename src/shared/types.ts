@@ -1,104 +1,24 @@
-export type {
-  AdviceSource,
-  AiBudgetStatus,
-  AugmentAdvice,
-  AugmentAdviceEnvelope,
-  AugmentDecisionChoice,
-  AugmentScoreAdvice,
-  MatchAdvice,
-  MatchAdviceEnvelope,
-  SittingComponentChoice,
-  WinCondition,
-} from "./ai-types";
-export type {
-  BackBasket,
-  BasketItem,
-  ComponentOrderPlan,
-  ComponentPriorityStep,
-  DamageProfile,
-  EnemyCounters,
-  EnemySummonerCooldowns,
-  EnemyThreatProfile,
-  EnemyThreatSummary,
-  ItemizationAdvice,
-  LaneGoldDiff,
-  MatchDecision,
-  MayhemAugmentEvaluation,
-  MayhemPickAdvice,
-  OfferedCard,
-  PlannedItem,
-  PlayerGoldBreakdown,
-  PurchaseKind,
-  ScoredItemRecommendation,
-  SellAdvice,
-  SittingComponentKind,
-  SittingComponentRecommendation,
-  SummonerSpellCooldown,
-  TeamGoldSummary,
-} from "./decision-types";
-export type { WinRate } from "./memory-types";
-export type { AiConfig, AppConfig, ChampionPoolConfig, HotkeyConfig, ModeLayout, OverlayConfig, WidgetLayout } from "./config-types";
-export type {
-  AdaptedRunePage,
-  BanSuggestion,
-  BenchPick,
-  ChampSelectState,
-  DraftPick,
-  DraftCoach,
-  ImportedRunes,
-  PoolPick,
-} from "./draft-types";
-export type {
-  AugmentEntry,
-  AugmentSynergy,
-  BuildInsight,
-  BuildChoice,
-  BuildPage,
-  ChampSelectBundle,
-  ImportItemSetRequest,
-  ImportRunesRequest,
-  MetaBuildData,
-  ResolvedCounter,
-  ResolvedItemRef,
-  RunePageRecommendation,
-} from "./meta-types";
+export type * from "./decision-types";
+export type * from "./memory-types";
+export type * from "./meta-types";
 
 import type { OfferedCard } from "./decision-types";
-import type { InGameTempo } from "./tempo-types";
-import type { ChampSelectState } from "./draft-types";
+import type { ChampSelectState } from "./meta-types";
 
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
-
-export type GameMode =
-  | "rankedSolo"
-  | "rankedFlex"
-  | "normalDraft"
-  | "aram"
-  | "aramMayhem";
-
-export type MockScenarioId =
-  | "idle"
-  | "champSelectRanked"
-  | "champSelectAram"
-  | "inGameRift"
-  | "inGameAram"
-  | "inGameMayhem";
-
+export type GameMode = "rankedSolo" | "rankedFlex" | "normalDraft" | "aram" | "aramMayhem";
+export type MockScenarioId = "idle" | "champSelectRanked" | "champSelectAram" | "inGameRift" | "inGameAram" | "inGameMayhem";
 export type EloBracket = "emeraldPlus" | "gold" | "allRanks";
-
 export type Language = "fr" | "en";
-
 export type FlashKey = "d" | "f";
-
 export type DataSourceMode = "live" | "mock";
-
 export type AiProvider = "off" | "geminiFlashLite" | "openAiCompatible" | "jev";
-
 export type OverlayWidget = "goldDiff" | "objectives" | "items" | "summoners" | "mayhem";
-
 export type OverlayInteractionMode = "locked" | "interactive" | "edit";
-
 export type OverlayVisibilityState = "visible" | "preview" | "hidden" | "waitingForGameFocus";
+export type SkillKey = "Q" | "W" | "E" | "R";
+export type ItemSlot = "boots" | "slot1" | "slot2" | "slot3" | "slot4" | "slot5";
+export type PoolRoleKey = "top" | "jungle" | "mid" | "bottom" | "support";
 
 export interface OverlayStatus {
   readonly visibility: OverlayVisibilityState;
@@ -107,11 +27,95 @@ export interface OverlayStatus {
   readonly hoveredWidget: OverlayWidget | null;
 }
 
-export type SkillKey = "Q" | "W" | "E" | "R";
+export interface WidgetLayout {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly opacity: number;
+}
 
-export type ItemSlot = "boots" | "slot1" | "slot2" | "slot3" | "slot4" | "slot5";
+export interface ChampionPoolConfig {
+  readonly top: readonly string[];
+  readonly jungle: readonly string[];
+  readonly mid: readonly string[];
+  readonly bottom: readonly string[];
+  readonly support: readonly string[];
+}
 
-export type PoolRoleKey = "top" | "jungle" | "mid" | "bottom" | "support";
+export interface HotkeyConfig {
+  readonly toggleOverlay: string;
+  readonly editLayout: string;
+  readonly interactiveUnlock: string;
+  readonly flashTimers: boolean;
+}
+
+export interface ModeLayout {
+  readonly enabledWidgets: readonly OverlayWidget[];
+  readonly widgets: Readonly<Record<OverlayWidget, WidgetLayout>>;
+}
+
+export interface OverlayConfig extends ModeLayout {
+  readonly opacity: number;
+  readonly soundAlerts: boolean;
+  readonly adaptiveHud: boolean;
+  readonly aram: ModeLayout;
+}
+
+export interface AiConfig {
+  readonly provider: AiProvider;
+  readonly maxCallsPerGame: number;
+  readonly model: string;
+  readonly baseUrl: string;
+}
+
+export interface AppConfig {
+  readonly language: Language;
+  readonly eloBracket: EloBracket;
+  readonly autostart: boolean;
+  readonly autoHideMainOnGameStart: boolean;
+  readonly autoCheckUpdates: boolean;
+  readonly dataSource: DataSourceMode;
+  readonly flashKey: FlashKey;
+  readonly lcuLockfilePath: string;
+  readonly championPool: ChampionPoolConfig;
+  readonly hotkeys: HotkeyConfig;
+  readonly overlay: OverlayConfig;
+  readonly ai: AiConfig;
+}
+
+export interface SkillRanks {
+  readonly q: number;
+  readonly w: number;
+  readonly e: number;
+  readonly r: number;
+}
+
+export type ActiveTimerKind = "inhibitor" | "baron" | "elder";
+
+export interface ActiveTimerSnapshot {
+  readonly kind: ActiveTimerKind;
+  readonly label: string;
+  readonly favorsAlly: boolean;
+  readonly secondsRemaining: number;
+}
+
+export type EnemySpikeEffect = "legendary" | "stasis" | "cleanse" | "antiHeal";
+
+export type EnemySpike =
+  | { readonly kind: "level"; readonly level: number }
+  | { readonly kind: "item"; readonly itemId: number; readonly name: string; readonly effect: EnemySpikeEffect };
+
+export interface EnemySpikeAlert {
+  readonly champion: string;
+  readonly spike: EnemySpike;
+  readonly expiresAtSec: number;
+}
+
+export interface InGameTempo {
+  readonly skillRanks: SkillRanks | null;
+  readonly activeTimers: readonly ActiveTimerSnapshot[];
+  readonly spikeAlerts: readonly EnemySpikeAlert[];
+}
 
 export interface ItemSnapshot {
   readonly id: number;
@@ -167,16 +171,10 @@ export interface AramModifiersSnapshot {
   readonly summonerHaste: number;
 }
 
-export interface AramBalanceModifiers {
-  readonly dmgDealt: number;
-  readonly dmgTaken: number;
-  readonly healing: number;
-  readonly shielding: number;
+export interface AramBalanceModifiers extends AramModifiersSnapshot {
   readonly tenacity: number;
-  readonly abilityHaste: number;
   readonly attackSpeed: number;
   readonly energyRegen: number;
-  readonly summonerHaste: number;
 }
 
 export interface MayhemAugmentSnapshot {

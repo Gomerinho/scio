@@ -2,57 +2,39 @@ import { t } from "./i18n";
 import type { AppPhase, EloBracket, GameMode, OverlayWidget, PoolRoleKey } from "./types";
 
 const PHASE_LABELS: Readonly<Record<AppPhase, string>> = {
-  idle: "Veille",
-  client: "Client LoL",
-  champSelect: "Champ Select",
-  inGame: "En partie",
+  idle: "Veille", client: "Client LoL", champSelect: "Champ Select", inGame: "En partie",
 };
 
 const MODE_LABELS: Readonly<Record<GameMode, string>> = {
-  rankedSolo: "Ranked Solo/Duo",
-  rankedFlex: "Ranked Flex",
-  normalDraft: "Draft Normale",
-  aram: "ARAM",
-  aramMayhem: "ARAM: Mayhem",
+  rankedSolo: "Ranked Solo/Duo", rankedFlex: "Ranked Flex", normalDraft: "Draft Normale", aram: "ARAM", aramMayhem: "ARAM: Mayhem",
 };
 
 const WIDGET_LABELS: Readonly<Record<OverlayWidget, string>> = {
-  goldDiff: "Or et menace",
-  objectives: "Objectifs",
-  items: "Achats",
-  summoners: "Sorts ennemis",
-  mayhem: "Équilibrage ARAM",
+  goldDiff: "Or et menace", objectives: "Objectifs", items: "Achats", summoners: "Sorts ennemis", mayhem: "Équilibrage ARAM",
 };
 
 const ROLE_LABELS: Readonly<Record<PoolRoleKey, string>> = {
-  top: "Top",
-  jungle: "Jungle",
-  mid: "Mid",
-  bottom: "ADC",
-  support: "Support",
+  top: "Top", jungle: "Jungle", mid: "Mid", bottom: "ADC", support: "Support",
 };
+
+const ELO_LABELS: Readonly<Record<EloBracket, string>> = {
+  emeraldPlus: "Émeraude+", gold: "Or", allRanks: "Tous rangs",
+};
+
+const PERCENT_SIGN = "\u202F%";
 
 export function formatGameTime(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
-  const minutes = Math.floor(safe / 60);
-  const seconds = safe % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
 export function formatMatchDate(epochMs: number): string {
-  return new Date(epochMs)
-    .toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-    .replace(",", "");
+  return new Date(epochMs).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 }
 
 export function formatCooldown(seconds: number): string {
   const safe = Math.max(0, Math.ceil(seconds));
-  if (safe >= 60) {
-    const mins = Math.floor(safe / 60);
-    const rem = safe % 60;
-    return `${String(mins)}:${String(rem).padStart(2, "0")}`;
-  }
-  return `${String(safe)}s`;
+  return safe >= 60 ? `${String(Math.floor(safe / 60))}:${String(safe % 60).padStart(2, "0")}` : `${String(safe)}s`;
 }
 
 export function formatGold(amount: number): string {
@@ -65,23 +47,18 @@ export function formatGoldCompact(amount: number): string {
 }
 
 export function formatGoldShort(diff: number): string {
-  let sign = "";
-  if (diff > 0) {
-    sign = "+";
-  } else if (diff < 0) {
-    sign = "−";
+  if (diff === 0) {
+    return formatGoldCompact(diff);
   }
-  return `${sign}${formatGoldCompact(diff)}`;
+  return `${diff > 0 ? "+" : "−"}${formatGoldCompact(diff)}`;
 }
 
 export function goldDiffTone(diff: number): string {
-  if (diff > 0) {
-    return "text-success";
+  if (diff === 0) {
+    return "text-base-content";
   }
-  return diff < 0 ? "text-error" : "text-base-content";
+  return diff > 0 ? "text-success" : "text-error";
 }
-
-const PERCENT_SIGN = "\u202F%";
 
 export function formatPercent(ratio: number): string {
   return `${String(Math.round(ratio * 100))}${PERCENT_SIGN}`;
@@ -96,17 +73,8 @@ export function formatWinRate(ratio: number): string {
 }
 
 export function formatPickRate(ratio: number): string {
-  if (ratio > 0 && ratio < 0.001) {
-    return `< 0,1${PERCENT_SIGN}`;
-  }
-  return formatDecimalPercent(ratio);
+  return ratio > 0 && ratio < 0.001 ? `< 0,1${PERCENT_SIGN}` : formatDecimalPercent(ratio);
 }
-
-const ELO_LABELS: Readonly<Record<EloBracket, string>> = {
-  emeraldPlus: "Émeraude+",
-  gold: "Or",
-  allRanks: "Tous rangs",
-};
 
 export function formatEloLabel(elo: EloBracket): string {
   return t(ELO_LABELS[elo]);
@@ -114,10 +82,7 @@ export function formatEloLabel(elo: EloBracket): string {
 
 export function formatGamesCount(games: number): string {
   const safe = Math.max(0, Math.floor(games));
-  if (safe >= 1000) {
-    return `${(safe / 1000).toFixed(1).replace(".", ",")}k parties`;
-  }
-  return `${String(safe)} ${safe <= 1 ? "partie" : "parties"}`;
+  return safe >= 1000 ? `${(safe / 1000).toFixed(1).replace(".", ",")}k parties` : `${String(safe)} ${safe <= 1 ? "partie" : "parties"}`;
 }
 
 export function formatGamesExact(games: number): string {
@@ -134,10 +99,7 @@ export function formatPhaseLabel(phase: AppPhase): string {
 }
 
 export function formatModeLabel(mode: GameMode | null): string {
-  if (mode === null) {
-    return t("Aucun mode");
-  }
-  return t(MODE_LABELS[mode]);
+  return mode === null ? t("Aucun mode") : t(MODE_LABELS[mode]);
 }
 
 export function formatWidgetLabel(widget: OverlayWidget): string {
@@ -150,10 +112,7 @@ export function formatRoleLabel(role: PoolRoleKey): string {
 
 export function formatModifierPercent(multiplier: number): string {
   const delta = Math.round((multiplier - 1) * 100);
-  if (delta === 0) {
-    return `0${PERCENT_SIGN}`;
-  }
-  return `${delta > 0 ? "+" : "−"}${String(Math.abs(delta))}${PERCENT_SIGN}`;
+  return delta === 0 ? `0${PERCENT_SIGN}` : `${delta > 0 ? "+" : "−"}${String(Math.abs(delta))}${PERCENT_SIGN}`;
 }
 
 export function formatWinRatio(wins: number, games: number): string {

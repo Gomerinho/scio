@@ -4,13 +4,9 @@ import { formatGold, formatGoldCompact, formatGoldShort, formatPercent, goldDiff
 import { GameIcon } from "../shared/GameIcon";
 import { ItemIcon } from "../shared/ItemIcon";
 import { championIconUrl } from "../shared/icons";
-import type { EnemySpike, EnemySpikeAlert, EnemySpikeEffect } from "../shared/tempo-types";
 import type {
-  EnemyThreatProfile,
-  EnemyThreatSummary,
-  InGameState,
-  MatchDecision,
-  PlayerGoldBreakdown,
+  EnemySpike, EnemySpikeAlert, EnemySpikeEffect, EnemyThreatProfile,
+  EnemyThreatSummary, InGameState, MatchDecision, PlayerGoldBreakdown,
 } from "../shared/types";
 
 import { HoverPanel } from "./HoverPanel";

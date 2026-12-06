@@ -1,8 +1,6 @@
 import { For, Index, Show, type JSX } from "solid-js";
 
-import type { SkillRanks } from "../shared/tempo-types";
-import type { SkillStep } from "../shared/decision-types";
-import type { SkillKey } from "../shared/types";
+import type { SkillKey, SkillRanks, SkillStep } from "../shared/types";
 
 const KEYS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 const PIPS = 5;
