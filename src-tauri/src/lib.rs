@@ -1,7 +1,6 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 pub mod augment_watcher;
-pub mod clipboard;
 pub mod connectors;
 pub mod draft;
 pub mod error;
@@ -9,7 +8,6 @@ pub mod explorer;
 pub mod icon_protocol;
 pub mod logging;
 pub mod memory;
-pub mod meta_health;
 pub mod ocr;
 pub mod updater;
 pub mod window;
@@ -47,6 +45,7 @@ use scio_core::memory::recorder::MatchRecorder;
 use scio_core::memory::store::MemoryStore;
 use scio_core::meta::MetaService;
 use scio_core::meta::fallback::build_fallback_meta;
+use scio_core::meta::health::{HealthStatus, MetaHealthReport};
 use scio_core::meta::mayhem::{
     MayhemPickAdvice, evaluate_offered_augments, has_augment_stats, synergies_for,
 };
@@ -372,6 +371,16 @@ fn persist_config(
     Ok(meta_scope_changed)
 }
 
+fn reset_runtime_for_source(
+    rt: &mut AppRuntime,
+    mode: DataSourceMode,
+) -> Result<AppSnapshot, AppError> {
+    rt.active_data_source = mode;
+    rt.recorder.clear();
+    reset_overlay_runtime(rt);
+    reset_machine_for_mode(&mut rt.machine, mode)
+}
+
 #[tauri::command]
 async fn save_config(
     app: AppHandle,
@@ -394,13 +403,7 @@ async fn save_config(
             let lockfile = optional_lockfile_path(&reloaded.lcu_lockfile_path);
             rt.config = reloaded.clone();
             let snap = if mode_changed {
-                rt.active_data_source = reloaded.data_source;
-                rt.recorder.clear();
-                reset_overlay_runtime(rt);
-                Some(reset_machine_for_mode(
-                    &mut rt.machine,
-                    reloaded.data_source,
-                )?)
+                Some(reset_runtime_for_source(rt, reloaded.data_source)?)
             } else {
                 None
             };
@@ -455,12 +458,7 @@ async fn set_data_source(
     mode: DataSourceMode,
 ) -> Result<AppSnapshot, String> {
     let snapshot = controller
-        .with_runtime(|rt| {
-            rt.active_data_source = mode;
-            rt.recorder.clear();
-            reset_overlay_runtime(rt);
-            reset_machine_for_mode(&mut rt.machine, mode)
-        })
+        .with_runtime(|rt| reset_runtime_for_source(rt, mode))
         .map_err(|err| err.to_string())?;
     controller.coordinator.lock().await.reset();
     controller.ai_coordinator.lock().await.reset();
@@ -646,7 +644,16 @@ async fn resolve_cached_meta(
         return Ok(meta);
     }
 
-    let resolved = meta_health::resolve_logged(&controller.meta_service, query, db).await;
+    let before = controller.meta_service.provider_health();
+    let resolved = controller.meta_service.resolve_meta(query, db).await;
+    for health in controller.meta_service.provider_health() {
+        let was_broken = before
+            .iter()
+            .any(|old| old.provider == health.provider && old.status == HealthStatus::Broken);
+        if health.status == HealthStatus::Broken && !was_broken {
+            warn!(provider = %health.provider, detail = %health.detail, "format de la source méta modifié");
+        }
+    }
     controller
         .with_runtime(|rt| {
             rt.cached_meta.retain(|(q, _, _)| q != query);
@@ -703,23 +710,27 @@ async fn resolve_augment_synergies(
     Ok((db, meta.augment_synergies))
 }
 
-#[tauri::command]
-async fn get_match_decision(controller: State<'_, AppController>) -> Result<MatchDecision, String> {
-    let (in_game, mode) = controller
+fn read_in_game_state(
+    controller: &AppController,
+) -> Result<(Option<InGameState>, Option<GameMode>), String> {
+    controller
         .with_runtime(|rt| {
             let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::RankedSolo),
-            ))
+            Ok((snap.in_game.clone(), snap.game_mode))
         })
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| err.to_string())
+}
+
+async fn evaluate_live_decision(
+    controller: &AppController,
+) -> Result<(InGameState, GameMode, Arc<PatchDatabase>, MatchDecision), String> {
+    let (in_game, mode) = read_in_game_state(controller)?;
     let Some(in_game) = in_game else {
         return Err(String::from("aucune partie active"));
     };
-
-    let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
-    let choice = current_build_choice(&controller)?;
+    let mode = mode.unwrap_or(GameMode::RankedSolo);
+    let (db, meta) = resolve_match_meta(controller, &in_game, mode).await?;
+    let choice = current_build_choice(controller)?;
     let decision = evaluate_match_for_target(
         &in_game,
         mode,
@@ -727,6 +738,12 @@ async fn get_match_decision(controller: State<'_, AppController>) -> Result<Matc
         &meta,
         choice.selection(meta.champion_id),
     );
+    Ok((in_game, mode, db, decision))
+}
+
+#[tauri::command]
+async fn get_match_decision(controller: State<'_, AppController>) -> Result<MatchDecision, String> {
+    let (_, _, _, decision) = evaluate_live_decision(&controller).await?;
     let _ = controller.with_runtime(|rt| {
         rt.recorder.note_decision(&decision);
         Ok(())
@@ -775,33 +792,52 @@ async fn get_ai_match_advice(
     controller: State<'_, AppController>,
     force: Option<bool>,
 ) -> Result<MatchAdviceEnvelope, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::RankedSolo),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let Some(in_game) = in_game else {
-        return Err(String::from("aucune partie active"));
-    };
-    let (db, meta) = resolve_match_meta(&controller, &in_game, mode).await?;
-    let choice = current_build_choice(&controller)?;
-    let decision = evaluate_match_for_target(
-        &in_game,
-        mode,
-        &db,
-        &meta,
-        choice.selection(meta.champion_id),
-    );
+    let (in_game, mode, db, decision) = evaluate_live_decision(&controller).await?;
     let ctx = build_match_context(&in_game, mode, &decision, &db);
     let (ai_cfg, advisor) = resolve_ai_runtime(&controller, &controller.ai_http)?;
     let mut ai = controller.ai_coordinator.lock().await;
     ai.advise_match(&ctx, &ai_cfg, advisor.as_deref(), force.unwrap_or(false))
         .await
         .map_err(|err| err.to_string())
+}
+
+async fn eval_mayhem_local(
+    controller: &AppController,
+    offered: &[MayhemAugmentSnapshot],
+    picked: &[MayhemAugmentSnapshot],
+    rerolls_remaining: u8,
+    reroll_available: Option<&[bool]>,
+) -> Result<
+    (
+        Option<InGameState>,
+        Arc<PatchDatabase>,
+        Option<scio_core::engine::threat::EnemyThreatProfile>,
+        MayhemPickAdvice,
+    ),
+    String,
+> {
+    let (in_game, mode) = read_in_game_state(controller)?;
+    let mode = mode.unwrap_or(GameMode::AramMayhem);
+    let (db, synergies) = resolve_augment_synergies(controller, in_game.as_ref(), mode).await?;
+    let threat = in_game
+        .as_ref()
+        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
+    let champion = in_game
+        .as_ref()
+        .map_or("Jinx", |ig| ig.active_champion.as_str());
+    let fallback_avail = in_game
+        .as_ref()
+        .and_then(|ig| ig.mayhem.as_ref())
+        .map_or_default(MayhemStateSnapshot::available_rerolls);
+    let available = reroll_available.unwrap_or(&fallback_avail);
+    let local = evaluate_offered_augments(
+        champion,
+        offered,
+        picked,
+        (rerolls_remaining, available),
+        (threat.as_ref(), Some(&db), &synergies),
+    );
+    Ok((in_game, db, threat, local))
 }
 
 #[tauri::command]
@@ -812,33 +848,8 @@ async fn get_ai_augment_advice(
     rerolls_remaining: u8,
     force: Option<bool>,
 ) -> Result<AugmentAdviceEnvelope, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::AramMayhem),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let (db, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
-    let threat = in_game
-        .as_ref()
-        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
-    let champion = in_game
-        .as_ref()
-        .map_or("Jinx", |ig| ig.active_champion.as_str());
-    let available = in_game
-        .as_ref()
-        .and_then(|ig| ig.mayhem.as_ref())
-        .map_or_default(MayhemStateSnapshot::available_rerolls);
-    let local = evaluate_offered_augments(
-        champion,
-        &offered,
-        &picked,
-        (rerolls_remaining, &available),
-        (threat.as_ref(), Some(&db), &synergies),
-    );
+    let (in_game, db, threat, local) =
+        eval_mayhem_local(&controller, &offered, &picked, rerolls_remaining, None).await?;
     let ctx = build_augment_context(
         in_game.as_ref(),
         &offered,
@@ -1018,17 +1029,15 @@ fn search_augments(
 async fn get_augment_ranking(
     controller: State<'_, AppController>,
 ) -> Result<Vec<AugmentSynergy>, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((snap.in_game.clone(), snap.game_mode))
-        })
-        .map_err(|err| err.to_string())?;
+    let (in_game, mode) = read_in_game_state(&controller)?;
     let Some(mode) = mode.filter(|mode| mode.augment_pool().is_some()) else {
         return Ok(Vec::new());
     };
-    let (_, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
-    Ok(synergies)
+    Ok(
+        resolve_augment_synergies(&controller, in_game.as_ref(), mode)
+            .await?
+            .1,
+    )
 }
 
 #[tauri::command]
@@ -1039,29 +1048,16 @@ async fn evaluate_mayhem_augments(
     rerolls_remaining: u8,
     reroll_available: Option<Vec<bool>>,
 ) -> Result<MayhemPickAdvice, String> {
-    let (in_game, mode) = controller
-        .with_runtime(|rt| {
-            let snap = rt.machine.snapshot();
-            Ok((
-                snap.in_game.clone(),
-                snap.game_mode.unwrap_or(GameMode::AramMayhem),
-            ))
-        })
-        .map_err(|err| err.to_string())?;
-    let (db, synergies) = resolve_augment_synergies(&controller, in_game.as_ref(), mode).await?;
-    let threat = in_game
-        .as_ref()
-        .map(|ig| compute_enemy_threat(ig, &db, GameMap::from_game_mode(mode)));
-    let champion = in_game
-        .as_ref()
-        .map_or("Jinx", |ig| ig.active_champion.as_str());
-    Ok(evaluate_offered_augments(
-        champion,
+    let avail = reroll_available.unwrap_or_default();
+    Ok(eval_mayhem_local(
+        &controller,
         &offered,
         &picked,
-        (rerolls_remaining, &reroll_available.unwrap_or_default()),
-        (threat.as_ref(), Some(&db), &synergies),
-    ))
+        rerolls_remaining,
+        Some(&avail),
+    )
+    .await?
+    .3)
 }
 
 #[tauri::command]
@@ -1151,6 +1147,21 @@ fn validate_live_import_target(
     Ok(cs)
 }
 
+pub(crate) fn apply_mock_transition(
+    app: &AppHandle,
+    controller: &AppController,
+    build: impl FnOnce(&mut MockEngine) -> AppSnapshot,
+) -> Result<AppSnapshot, String> {
+    let snapshot = controller
+        .with_runtime(|rt| {
+            let next = build(&mut rt.mock);
+            Ok(rt.machine.transition_to(next)?.clone())
+        })
+        .map_err(|err| err.to_string())?;
+    emit_snapshot(app, &snapshot)?;
+    Ok(snapshot)
+}
+
 #[tauri::command]
 async fn import_runes(
     app: AppHandle,
@@ -1161,14 +1172,9 @@ async fn import_runes(
     let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
 
     if is_mock {
-        let snapshot = controller
-            .with_runtime(|rt| {
-                let next = rt.mock.simulate_rune_import(req.page.as_ref());
-                Ok(rt.machine.transition_to(next)?.clone())
-            })
-            .map_err(|err| err.to_string())?;
-        emit_snapshot(&app, &snapshot)?;
-        return Ok(snapshot);
+        return apply_mock_transition(&app, &controller, |m| {
+            m.simulate_rune_import(req.page.as_ref())
+        });
     }
 
     let cs = validate_live_import_target(
@@ -1178,15 +1184,17 @@ async fn import_runes(
     )?;
     let rune_page = resolve_rune_page_for_import(&controller, &cs, mode, &pool, &req).await?;
     ensure_same_live_champ_select(&controller, cs.local_champion_id)?;
-    let imported_name = {
-        let mut coord = controller.coordinator.lock().await;
-        coord
-            .import_runes(&rune_page, Some(&cs))
-            .await
-            .map_err(|err| err.to_string())?
-    };
+    let imported_name = controller
+        .coordinator
+        .lock()
+        .await
+        .import_runes(&rune_page, Some(&cs))
+        .await
+        .map_err(|err| err.to_string())?;
 
-    let (snapshot, changed) = mark_live_champ_select_import(
+    info!(page = %imported_name, "page de runes importée sur clic explicite");
+    finish_live_import(
+        &app,
         &controller,
         cs.local_champion_id,
         format!("Runes importées dans le client : {imported_name}"),
@@ -1200,28 +1208,7 @@ async fn import_runes(
                 perk_ids: collect_valid_perks(&rune_page).unwrap_or_default(),
             });
         },
-    )?;
-    info!(page = %imported_name, "page de runes importée sur clic explicite");
-    if changed {
-        emit_snapshot(&app, &snapshot)?;
-    }
-    Ok(snapshot)
-}
-
-fn simulate_mock_item_set_import(
-    app: &AppHandle,
-    controller: &AppController,
-    cs_opt: Option<&ChampSelectState>,
-) -> Result<AppSnapshot, String> {
-    let title = cs_opt.map(|cs| format!("Scio • {}", cs.local_champion));
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.simulate_item_set_import(title.as_deref());
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(app, &snapshot)?;
-    Ok(snapshot)
+    )
 }
 
 #[tauri::command]
@@ -1234,7 +1221,10 @@ async fn import_item_set(
     let (is_mock, mode, cs_opt, pool) = read_champ_select_import_state(&controller)?;
 
     if is_mock {
-        return simulate_mock_item_set_import(&app, &controller, cs_opt.as_ref());
+        let title = cs_opt.map(|cs| format!("Scio • {}", cs.local_champion));
+        return apply_mock_transition(&app, &controller, |m| {
+            m.simulate_item_set_import(title.as_deref())
+        });
     }
     import_live_item_set(&app, &controller, (mode, cs_opt, &pool), &req).await
 }
@@ -1253,15 +1243,17 @@ pub(crate) async fn import_live_item_set(
     )?;
     let item_sets = build_live_item_sets(controller, &cs, mode, pool, req).await?;
     ensure_same_live_champ_select(controller, cs.local_champion_id)?;
-    let imported_title = {
-        let mut coord = controller.coordinator.lock().await;
-        coord
-            .import_item_sets(&item_sets, Some(&cs))
-            .await
-            .map_err(|err| err.to_string())?
-    };
+    let imported_title = controller
+        .coordinator
+        .lock()
+        .await
+        .import_item_sets(&item_sets, Some(&cs))
+        .await
+        .map_err(|err| err.to_string())?;
 
-    let (snapshot, changed) = mark_live_champ_select_import(
+    info!(set = %imported_title, "set d'items importé");
+    finish_live_import(
+        app,
         controller,
         cs.local_champion_id,
         format!("Pages d'items importées dans la boutique : {imported_title}"),
@@ -1269,12 +1261,7 @@ pub(crate) async fn import_live_item_set(
             active_cs.item_set_imported = true;
             imported_title.clone_into(&mut active_cs.item_set_name);
         },
-    )?;
-    info!(set = %imported_title, "set d'items importé");
-    if changed {
-        emit_snapshot(app, &snapshot)?;
-    }
-    Ok(snapshot)
+    )
 }
 
 async fn build_live_item_sets(
@@ -1309,13 +1296,14 @@ async fn build_live_item_sets(
     .map_err(|err| err.to_string())
 }
 
-fn mark_live_champ_select_import(
+pub(crate) fn finish_live_import(
+    app: &AppHandle,
     controller: &AppController,
     champion_id: u32,
     note: String,
     apply: impl FnOnce(&mut ChampSelectState),
-) -> Result<(AppSnapshot, bool), String> {
-    controller
+) -> Result<AppSnapshot, String> {
+    let (snapshot, changed) = controller
         .with_runtime(|rt| {
             let current = rt.machine.snapshot();
             let same_session = rt.active_data_source == DataSourceMode::Live
@@ -1334,7 +1322,11 @@ fn mark_live_champ_select_import(
             next.last_event_note = Some(note);
             Ok((rt.machine.transition_to(next)?.clone(), true))
         })
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    if changed {
+        emit_snapshot(app, &snapshot)?;
+    }
+    Ok(snapshot)
 }
 
 async fn resolve_rune_page_for_import(
@@ -1410,14 +1402,7 @@ fn mock_advance_time(
     controller: State<'_, AppController>,
     delta_sec: u32,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.advance_time(delta_sec);
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, |m| m.advance_time(delta_sec))
 }
 
 #[tauri::command]
@@ -1426,14 +1411,7 @@ fn mock_simulate_back(
     controller: State<'_, AppController>,
     gold: u32,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.simulate_back(gold);
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, |m| m.simulate_back(gold))
 }
 
 #[tauri::command]
@@ -1441,14 +1419,7 @@ fn mock_toggle_combat(
     app: AppHandle,
     controller: State<'_, AppController>,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.toggle_combat();
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, MockEngine::toggle_combat)
 }
 
 #[tauri::command]
@@ -1456,14 +1427,23 @@ fn mock_reroll_augments(
     app: AppHandle,
     controller: State<'_, AppController>,
 ) -> Result<AppSnapshot, String> {
-    let snapshot = controller
-        .with_runtime(|rt| {
-            let next = rt.mock.simulate_mayhem_reroll();
-            Ok(rt.machine.transition_to(next)?.clone())
-        })
-        .map_err(|err| err.to_string())?;
-    emit_snapshot(&app, &snapshot)?;
-    Ok(snapshot)
+    apply_mock_transition(&app, &controller, MockEngine::simulate_mayhem_reroll)
+}
+
+#[tauri::command]
+fn get_meta_health(controller: State<'_, AppController>) -> MetaHealthReport {
+    controller.meta_service.health_report()
+}
+
+#[tauri::command]
+fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt as _;
+    if text.chars().count() > 500 {
+        return Err(String::from("texte trop long pour le presse-papiers"));
+    }
+    app.clipboard()
+        .write_text(text)
+        .map_err(|err| format!("copie impossible : {err}"))
 }
 
 fn focus_main_window(app: &AppHandle) {
@@ -1625,7 +1605,7 @@ pub fn run() {
             get_secret_status,
             save_ai_api_key,
             clear_ai_api_key,
-            meta_health::get_meta_health,
+            get_meta_health,
             explorer::explore_champion,
             get_match_decision,
             get_overlay_preview,
@@ -1648,7 +1628,7 @@ pub fn run() {
             mock_advance_time,
             mock_simulate_back,
             mock_toggle_combat,
-            clipboard::copy_text,
+            copy_text,
             mock_reroll_augments,
             memory::get_latest_debrief,
             memory::get_recent_matches,

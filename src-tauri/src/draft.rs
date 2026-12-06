@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 use tracing::info;
 
 use crate::{
-    AppController, ResolvedChampSelectMeta, emit_snapshot, mark_live_champ_select_import,
+    AppController, ResolvedChampSelectMeta, apply_mock_transition, finish_live_import,
     read_champ_select_import_state, resolve_champ_select_context, validate_live_import_target,
 };
 
@@ -194,14 +194,9 @@ pub(crate) async fn import_summoner_spells(
 ) -> Result<AppSnapshot, String> {
     let (is_mock, _, cs_opt, _) = read_champ_select_import_state(&controller)?;
     if is_mock {
-        let snapshot = controller
-            .with_runtime(|rt| {
-                let next = rt.mock.simulate_summoner_spells_import(spells);
-                Ok(rt.machine.transition_to(next)?.clone())
-            })
-            .map_err(|err| err.to_string())?;
-        emit_snapshot(&app, &snapshot)?;
-        return Ok(snapshot);
+        return apply_mock_transition(&app, &controller, |m| {
+            m.simulate_summoner_spells_import(spells)
+        });
     }
 
     let cs = validate_live_import_target(
@@ -216,15 +211,12 @@ pub(crate) async fn import_summoner_spells(
         .import_summoner_spells(spells)
         .await
         .map_err(|err| err.to_string())?;
-    let (snapshot, changed) = mark_live_champ_select_import(
+    info!(?spells, "sorts d'invocateur importés sur clic explicite");
+    finish_live_import(
+        &app,
         &controller,
         cs.local_champion_id,
         String::from("Sorts d'invocateur importés dans le client"),
         |active_cs| active_cs.spells = spells,
-    )?;
-    info!(?spells, "sorts d'invocateur importés sur clic explicite");
-    if changed {
-        emit_snapshot(&app, &snapshot)?;
-    }
-    Ok(snapshot)
+    )
 }
