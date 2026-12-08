@@ -6,6 +6,7 @@ use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::LocalApiClient;
 use crate::lcu::item_sets::LcuItemSetPayload;
+use crate::lcu::lobby::Lobby;
 use crate::lcu::profile::{PlayerProfile, RiotId};
 use crate::lcu::records::PersonalRecord;
 use crate::lcu::{LcuClient, LcuPollResult, collect_valid_perks};
@@ -67,6 +68,10 @@ impl LiveConnectorCoordinator {
 
     pub async fn match_history(&mut self) -> Result<Vec<HistoryGame>, CoreError> {
         self.lcu.match_history().await
+    }
+
+    pub async fn lobby(&mut self) -> Result<Option<Lobby>, CoreError> {
+        self.lcu.lobby().await
     }
 
     pub async fn player_profile(
@@ -336,6 +341,8 @@ mod tests {
     use crate::error::CoreError;
     use crate::http::FakeLocalApi;
     use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_sets};
+    use crate::lcu::lobby::Party;
+    use crate::lcu::profile::Tier;
     use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::{LaneRole, MetaQuery, RunePageRecommendation};
     use crate::state::{
@@ -967,6 +974,96 @@ mod tests {
         let active = coord.poll_next_with_live(&idle, Some(&db), false).await;
         assert_eq!(active.phase, AppPhase::InGame);
         assert!(api.calls().iter().any(|call| call.url == LIVE_URL));
+        Ok(())
+    }
+
+    fn seed_lobby_teams(api: &FakeLocalApi, b: &str) {
+        let seat = |puuid: &str, champion: u32| {
+            format!(
+                r#"{{"puuid":"{puuid}","championId":{champion},"gameName":"{puuid}","tagLine":"EUW"}}"#
+            )
+        };
+        let enemies = ["e1", "e2", "e3", "e4", "e5"]
+            .map(|p| seat(p, 238))
+            .join(",");
+        let allies = ["me", "duo", "t3", "t4", "t5"]
+            .map(|p| seat(p, 103))
+            .join(",");
+        api.set(
+            "GET",
+            &format!("{b}/lol-gameflow/v1/session"),
+            200,
+            &format!(r#"{{"gameData":{{"gameId":42,"queue":{{"id":420}},"teamOne":[{enemies}],"teamTwo":[{allies}]}}}}"#),
+        );
+        api.set(
+            "GET",
+            &format!("{b}/lol-summoner/v1/current-summoner"),
+            200,
+            r#"{"puuid":"me","gameName":"me","tagLine":"EUW"}"#,
+        );
+        for (puuid, games) in [("me", "1,2,3"), ("duo", "1,2"), ("t3", "3,9")] {
+            let list = games
+                .split(',')
+                .map(|id| format!(r#"{{"gameId":{id}}}"#))
+                .collect::<Vec<_>>()
+                .join(",");
+            api.set(
+                "GET",
+                &format!(
+                    "{b}/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19"
+                ),
+                200,
+                &format!(r#"{{"games":{{"games":[{list}]}}}}"#),
+            );
+        }
+        api.set(
+            "GET",
+            &format!("{b}/lol-ranked/v1/ranked-stats/me"),
+            200,
+            r#"{"queues":[{"queueType":"RANKED_SOLO_5x5","tier":"GOLD","division":"II","leaguePoints":45,"wins":3,"losses":2},{"queueType":"RANKED_FLEX_SR","tier":"IRON","division":"IV"}]}"#,
+        );
+    }
+
+    #[tokio::test]
+    async fn lobby_reads_both_teams_once_per_game_with_ranks_and_parties() -> Result<(), CoreError>
+    {
+        let (_dir, api, mut coord) = mk_lcu(50_001, "pw", false)?;
+        let b = "https://127.0.0.1:50001";
+        seed_lobby_teams(&api, b);
+        let phase = format!("{b}/lol-gameflow/v1/gameflow-phase");
+        api.set("GET", &phase, 200, r#""ChampSelect""#);
+        assert_eq!(coord.lobby().await?, None);
+        api.set("GET", &phase, 200, r#""InProgress""#);
+        let lobby = coord
+            .lobby()
+            .await?
+            .ok_or(CoreError::OfflineCacheUnavailable)?;
+        let me = &lobby.allies[0];
+        assert_eq!(
+            (me.riot_id.as_str(), me.local, me.champion_id),
+            ("me#EUW", true, 103)
+        );
+        assert_eq!(
+            me.rank.map(|rank| (rank.tier, rank.division)),
+            Some((Tier::Gold, Some(2)))
+        );
+        let parties: Vec<_> = lobby.allies.iter().map(|player| player.party).collect();
+        let duo = Some(Party { id: 0, size: 2 });
+        assert_eq!(parties, [duo, duo, None, None, None]);
+        assert!(
+            lobby
+                .enemies
+                .iter()
+                .all(|p| p.rank.is_none() && p.party.is_none() && !p.local)
+        );
+        assert_eq!(lobby.enemies[0].champion_id, 238);
+
+        let calls = api.calls().len();
+        assert_eq!(coord.lobby().await?.as_ref(), Some(&lobby));
+        assert_eq!(api.calls().len(), calls + 2);
+
+        api.set("GET", &format!("{b}/lol-gameflow/v1/session"), 200, "{}");
+        assert_eq!(coord.lobby().await?, None);
         Ok(())
     }
 }

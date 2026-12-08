@@ -1,5 +1,6 @@
 pub mod item_set_sync;
 pub mod item_sets;
+pub mod lobby;
 pub mod lockfile;
 pub mod post_game;
 pub mod profile;
@@ -18,6 +19,7 @@ use crate::engine::gold::normalize_role;
 use crate::error::CoreError;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
+use crate::lcu::lobby::{Lobby, SESSION_ENDPOINT, Scouted, SeatWire, SessionWire, build_lobby};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
 use crate::lcu::post_game::{EOG_ENDPOINT, EogWire, HISTORY_ENDPOINT, HistoryWire};
 use crate::lcu::profile::{
@@ -58,6 +60,7 @@ pub struct LcuClient {
     override_lockfile: Option<PathBuf>,
     cached: Option<(PathBuf, Lockfile)>,
     client_patch: Option<String>,
+    lobby: Option<Lobby>,
 }
 
 impl LcuClient {
@@ -68,6 +71,7 @@ impl LcuClient {
             override_lockfile: override_lockfile.filter(|p| !p.as_os_str().is_empty()),
             cached: None,
             client_patch: None,
+            lobby: None,
         }
     }
 
@@ -300,6 +304,67 @@ impl LcuClient {
             .await?
             .unwrap_or_default();
         Ok(summoner.into_profile(&ranked, history.into_games()))
+    }
+
+    pub async fn lobby(&mut self) -> Result<Option<Lobby>, CoreError> {
+        let Some((lockfile, phase)) = self.fetch_phase().await else {
+            return Err(CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            });
+        };
+        if !matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect") {
+            return Ok(None);
+        }
+        let Some(teams) = self
+            .get_optional_json::<SessionWire>(&lockfile, SESSION_ENDPOINT)
+            .await?
+            .and_then(SessionWire::into_teams)
+        else {
+            return Ok(None);
+        };
+        if let Some(lobby) = self.lobby.as_ref().filter(|l| l.game_id == teams.game_id) {
+            return Ok(Some(lobby.clone()));
+        }
+        let me = self
+            .get_optional_json::<SummonerWire>(&lockfile, CURRENT_SUMMONER_ENDPOINT)
+            .await?
+            .unwrap_or_default();
+        let mut scouted: [Vec<Scouted>; 2] = [Vec::new(), Vec::new()];
+        for (side, seats) in scouted.iter_mut().zip(teams.seats) {
+            for seat in seats {
+                side.push(self.scout(&lockfile, seat, teams.flex).await);
+            }
+        }
+        let lobby = build_lobby(teams.game_id, &me.puuid, scouted);
+        self.lobby = Some(lobby.clone());
+        Ok(Some(lobby))
+    }
+
+    async fn scout(&mut self, lockfile: &Lockfile, seat: SeatWire, flex: bool) -> Scouted {
+        let Some(puuid) = seat.puuid().map(str::to_owned) else {
+            return Scouted {
+                seat,
+                rank: None,
+                recent_games: BTreeSet::new(),
+            };
+        };
+        let ranked = self
+            .get_optional_json::<RankedWire>(lockfile, &ranked_endpoint(&puuid))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let history = self
+            .get_optional_json::<HistoryWire>(lockfile, &history_endpoint(&puuid))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        Scouted {
+            seat,
+            rank: if flex { ranked.flex() } else { ranked.solo() },
+            recent_games: history.game_ids(),
+        }
     }
 
     pub async fn import_runes(

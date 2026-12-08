@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
+use scio_core::lcu::lobby::Lobby;
 use scio_core::lcu::profile::{Rank, RiotId};
 use scio_core::memory::audit::debrief;
 use scio_core::memory::builds::{BuildReview, review};
@@ -214,6 +215,14 @@ pub(crate) struct ProfileGame {
     #[serde(flatten)]
     game: HistoryGame,
     champion: String,
+}
+
+#[tauri::command]
+pub(crate) async fn get_lobby(
+    controller: State<'_, AppController>,
+) -> Result<Option<Lobby>, String> {
+    let mut coord = controller.coordinator.lock().await;
+    coord.lobby().await.map_err(|err| err.to_string())
 }
 
 #[tauri::command]
