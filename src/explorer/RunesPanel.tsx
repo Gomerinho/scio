@@ -54,7 +54,7 @@ export function RunesWide(props: {
         return (
           <div class="grid grid-cols-2 gap-x-3.5 gap-y-3 min-[1000px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)] min-[1000px]:gap-x-[22px]">
             <div class="col-span-2 min-w-0 min-[1000px]:col-span-1">
-              <div class="mb-1 flex min-h-8 items-center gap-2.5">
+              <div class="mb-1 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
                 <span class="scio-label">{t("Runes")}</span>
                 <Show when={props.pages.length > 1} fallback={<span class="text-xs text-muted tabular-nums">{formatWinRate(entry().page.winRate)} WR</span>}>
                   <div role="tablist" aria-label={t("Page de runes")} class="inline-flex shrink-0 gap-0.5 rounded-full border border-line bg-panel p-[3px]">
@@ -62,7 +62,7 @@ export function RunesWide(props: {
                       {(item, idx) => (
                         <button
                           type="button" role="tab" aria-selected={idx() === props.selected} aria-label={item.page.name} title={item.page.name}
-                          class="inline-flex h-[26px] items-center gap-1.5 rounded-full px-[11px] max-[999px]:px-2"
+                          class="inline-flex h-[26px] items-center gap-1 rounded-full px-2"
                           classList={{ "bg-base-300 ring-1 ring-frame ring-inset": idx() === props.selected, "hover:bg-base-200": idx() !== props.selected }}
                           onClick={() => { props.onSelect(idx()); }}
                         >
