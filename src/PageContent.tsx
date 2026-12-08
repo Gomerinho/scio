@@ -65,6 +65,7 @@ export function PageContent(props: {
             aiProvider={props.store.config().ai.provider}
             elo={props.store.config().eloBracket}
             tab={props.historyTab}
+            onOpenDebrief={(matchId) => { props.onOpenHistory("games", matchId); }}
           />
         </Match>
         <Match when={props.page === "overlay"}>

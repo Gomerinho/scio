@@ -20,7 +20,7 @@ const FILTERS: readonly Segment<ModeFilter>[] = [
 
 const DAY_MS = 86_400_000;
 
-function dayLabel(epochMs: number, now: Date): string {
+export function dayLabel(epochMs: number, now: Date): string {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const day = new Date(epochMs);
   const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
@@ -33,7 +33,7 @@ function dayLabel(epochMs: number, now: Date): string {
   return day.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
 }
 
-function hourOf(epochMs: number): string {
+export function hourOf(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 }
 

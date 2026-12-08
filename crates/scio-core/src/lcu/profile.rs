@@ -57,8 +57,7 @@ pub struct Rank {
     pub losses: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerProfile {
     pub riot_id: String,
     pub solo: Option<Rank>,
