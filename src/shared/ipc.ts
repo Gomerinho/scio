@@ -147,6 +147,22 @@ function callOrReject<T>(cmd: string, args: IpcArgs | undefined, msg: string): P
   return isTauriRuntime() ? invoke<T>(cmd, args) : Promise.reject(new Error(msg));
 }
 
+function isExploreResult(value: unknown): value is ExploreResult {
+  return typeof value === "object" && value !== null && "buildPages" in value;
+}
+
+async function devExplore(body: IpcArgs, msg: string): Promise<ExploreResult> {
+  if (!import.meta.env.DEV) {
+    throw new Error(msg);
+  }
+  const response = await fetch("/__mock/explore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const parsed: unknown = await response?.json().catch(() => null);
+  if (response?.ok === true && isExploreResult(parsed)) {
+    return parsed;
+  }
+  throw new Error(typeof parsed === "object" && parsed !== null && "error" in parsed && typeof parsed.error === "string" ? parsed.error : msg);
+}
+
 function callGet<T>(cmd: string, mockPath: string, fallback: T): Promise<T> {
   return isTauriRuntime() ? invoke<T>(cmd) : devMock(mockPath, "GET", fallback);
 }
@@ -277,4 +293,6 @@ export const installUpdate = (onProgress: (progress: UpdateProgress) => void): P
   isTauriRuntime() ? invoke("install_update", { onProgress: new Channel<UpdateProgress>(onProgress) }) : Promise.reject(new Error(NO_UPD));
 export type { ExploreResult, ExploreRole };
 export const exploreChampion = (champion: string, opponent: string | null, role: ExploreRole): Promise<ExploreResult> =>
-  callOrReject("explore_champion", { champion, opponent, role }, "Fiche champion disponible dans l'application Scio");
+  isTauriRuntime()
+    ? invoke<ExploreResult>("explore_champion", { champion, opponent, role })
+    : devExplore({ champion, opponent, role }, "Fiche champion disponible dans l'application Scio");
