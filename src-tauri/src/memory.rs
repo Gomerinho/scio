@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
+use scio_core::lcu::profile::{PlayerProfile, RiotId};
 use scio_core::memory::audit::debrief;
 use scio_core::memory::builds::{BuildReview, review};
 use scio_core::memory::store::{MemoryStore, pool_suggestions};
@@ -195,6 +196,23 @@ pub(crate) async fn import_match_history(
         "historique LCU synchronisé"
     );
     Ok(pool_suggestions(&games, &db))
+}
+
+#[tauri::command]
+pub(crate) async fn player_profile(
+    controller: State<'_, AppController>,
+    riot_id: Option<String>,
+) -> Result<PlayerProfile, String> {
+    let riot_id = riot_id
+        .as_deref()
+        .map(RiotId::parse)
+        .transpose()
+        .map_err(|err| err.to_string())?;
+    let mut coord = controller.coordinator.lock().await;
+    coord
+        .player_profile(riot_id.as_ref())
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]

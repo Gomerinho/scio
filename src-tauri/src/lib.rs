@@ -1888,6 +1888,7 @@ fn with_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
         memory::get_personal_stats,
         memory::get_build_review,
         memory::import_match_history,
+        memory::player_profile,
         memory::summarize_debrief,
         updater::check_for_update,
         updater::install_update

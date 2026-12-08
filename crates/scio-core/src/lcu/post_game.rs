@@ -197,6 +197,9 @@ struct HistoryParticipant {
 #[serde(default)]
 struct HistoryStats {
     win: Option<bool>,
+    kills: u16,
+    deaths: u16,
+    assists: u16,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -241,6 +244,9 @@ impl HistoryEntry {
             role,
             outcome,
             duration_sec,
+            kills: me.stats.kills,
+            deaths: me.stats.deaths,
+            assists: me.stats.assists,
         })
     }
 }
