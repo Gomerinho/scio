@@ -161,9 +161,8 @@ export function toTierLetter(raw: string | null): TierLetter | null {
 const lowerFirst = (text: string): string => (/^\p{Lu}\p{Ll}/u.test(text) ? `${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
 
 function insightParts(page: BuildPage): readonly string[] {
-  const { style, pros, cons } = page.insight;
-  const reasons = [...pros.slice(0, 2), ...cons.slice(0, 1).map((con) => `${t("mais")} ${lowerFirst(con)}`)];
-  return reasons.length > 0 ? reasons : [style];
+  const { pros, cons } = page.insight;
+  return [...pros.slice(0, 2), ...cons.slice(0, 1).map((con) => `${t("mais")} ${lowerFirst(con)}`)];
 }
 
 export function pageLabel(name: string): string {

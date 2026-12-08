@@ -51,7 +51,7 @@ export function ChampionHero(props: {
       <Show when={splash()}>
         {(src) => <img src={src()} alt="" draggable={false} class="absolute top-0 right-0 h-full w-[62%] object-cover object-[50%_22%]" />}
       </Show>
-      <div class="absolute inset-0 bg-[linear-gradient(90deg,#0a0b0d_38%,rgb(10_11_13/0.6)_52%,rgb(10_11_13/0.25)_80%,rgb(10_11_13/0.55))]" />
+      <div class="absolute inset-0 bg-[linear-gradient(90deg,#0a0b0d_38%,rgb(10_11_13/0.6)_52%,rgb(10_11_13/0.45)_78%,rgb(10_11_13/0.7))]" />
       <div class="relative flex h-full items-center gap-7 px-6 max-[999px]:gap-[18px] max-[999px]:px-[18px]">
         <h2 class="font-display text-[40px] leading-none max-[999px]:text-[32px] font-bold tracking-[-0.05em] whitespace-nowrap">{props.result.champion}</h2>
         <div class="flex items-center gap-6">
