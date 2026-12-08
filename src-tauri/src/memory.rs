@@ -5,12 +5,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
-use scio_core::lcu::profile::{PlayerProfile, RiotId};
+use scio_core::lcu::profile::{Rank, RiotId};
 use scio_core::memory::audit::debrief;
 use scio_core::memory::builds::{BuildReview, review};
 use scio_core::memory::store::{MemoryStore, pool_suggestions};
-use scio_core::memory::{MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion};
+use scio_core::memory::{HistoryGame, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion};
 use scio_core::state::AppPhase;
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tracing::{info, warn};
 
@@ -198,21 +199,57 @@ pub(crate) async fn import_match_history(
     Ok(pool_suggestions(&games, &db))
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProfileView {
+    riot_id: String,
+    solo: Option<Rank>,
+    flex: Option<Rank>,
+    games: Vec<ProfileGame>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProfileGame {
+    #[serde(flatten)]
+    game: HistoryGame,
+    champion: String,
+}
+
 #[tauri::command]
 pub(crate) async fn player_profile(
     controller: State<'_, AppController>,
     riot_id: Option<String>,
-) -> Result<PlayerProfile, String> {
+) -> Result<ProfileView, String> {
     let riot_id = riot_id
         .as_deref()
         .map(RiotId::parse)
         .transpose()
         .map_err(|err| err.to_string())?;
-    let mut coord = controller.coordinator.lock().await;
-    coord
-        .player_profile(riot_id.as_ref())
-        .await
-        .map_err(|err| err.to_string())
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let profile = {
+        let mut coord = controller.coordinator.lock().await;
+        coord
+            .player_profile(riot_id.as_ref())
+            .await
+            .map_err(|err| err.to_string())?
+    };
+    let games = profile
+        .games
+        .into_iter()
+        .map(|game| ProfileGame {
+            champion: db
+                .champion_by_id(game.champion_id)
+                .map_or_default(|champion| champion.name.clone()),
+            game,
+        })
+        .collect();
+    Ok(ProfileView {
+        riot_id: profile.riot_id,
+        solo: profile.solo,
+        flex: profile.flex,
+        games,
+    })
 }
 
 #[tauri::command]
