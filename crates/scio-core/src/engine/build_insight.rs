@@ -250,11 +250,17 @@ struct Comparison<'a> {
 impl Comparison<'_> {
     fn win_rate(&self, pros: &mut Vec<String>, cons: &mut Vec<String>) {
         let delta = self.variant.win_rate - mean(self.others.iter().map(|o| o.win_rate));
-        let pts = decimal_fr((delta * 100.0).abs(), 1);
+        let gap = (delta * 100.0).abs();
+        let pts = decimal_fr(gap, 1);
+        let unit = if gap < 2.0 { "pt" } else { "pts" };
         if delta >= WIN_RATE_GAP {
-            pros.push(format!("Winrate +{pts} pts vs les autres builds"));
+            pros.push(format!(
+                "+{pts}\u{a0}{unit} de victoire face aux autres builds"
+            ));
         } else if delta <= -WIN_RATE_GAP {
-            cons.push(format!("Winrate −{pts} pts vs les autres builds"));
+            cons.push(format!(
+                "−{pts}\u{a0}{unit} de victoire face aux autres builds"
+            ));
         }
     }
 
@@ -262,12 +268,12 @@ impl Comparison<'_> {
         let pick = self.variant.pick_rate;
         let pct = decimal_fr(pick * 100.0, 1);
         if pick > 0.0 && self.others.iter().all(|o| o.pick_rate < pick) {
-            pros.push(format!("Le plus joué ({pct}\u{202f}%) : build éprouvé"));
+            pros.push(format!("Le plus joué ({pct}\u{202f}%), donc éprouvé"));
         } else if pick > 0.0 && pick < RARE_PICK_RATE {
-            cons.push(format!("Peu joué ({pct}\u{202f}%) : moins éprouvé"));
+            cons.push(format!("Peu joué ({pct}\u{202f}%), moins éprouvé"));
         }
         if self.variant.games > 0 && self.variant.games < LOW_SAMPLE_THRESHOLD {
-            cons.push(String::from("Échantillon faible : winrate peu fiable"));
+            cons.push(String::from("Échantillon faible, victoires peu fiables"));
         }
     }
 
@@ -287,12 +293,12 @@ impl Comparison<'_> {
         let delta = own - others.iter().sum::<i64>() / count;
         if delta <= -GOLD_GAP {
             pros.push(format!(
-                "Moins cher (−{} po) : pics de puissance plus tôt",
+                "Moins cher (−{} po), pics de puissance plus tôt",
                 -delta
             ));
         } else if delta >= GOLD_GAP {
             cons.push(format!(
-                "Plus cher (+{delta} po) : pics de puissance plus tard"
+                "Plus cher (+{delta} po), pics de puissance plus tard"
             ));
         }
     }
@@ -427,7 +433,11 @@ mod tests {
         };
         assert_eq!(crit.style, "Critique / DPS");
         assert_eq!(tank.style, "Tank");
-        assert!(crit.pros.iter().any(|p| p.starts_with("Winrate +3,0 pts")));
+        assert!(
+            crit.pros
+                .iter()
+                .any(|p| p.starts_with("+3,0\u{a0}pts de victoire"))
+        );
         assert!(crit.pros.iter().any(|p| p.starts_with("Plus de dégâts")));
         assert!(crit.cons.iter().any(|c| c == "Plus fragile"));
         assert!(tank.pros.iter().any(|p| p.starts_with("Plus résistant")));
