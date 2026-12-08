@@ -68,7 +68,7 @@ function RailEntry(props: {
   return (
     <button
       type="button"
-      class="relative flex h-14 w-[58px] flex-col items-center justify-center gap-[5px] rounded-xl text-[11px] font-semibold transition-colors"
+      class="relative flex h-14 w-[62px] flex-col items-center justify-center gap-[5px] rounded-xl text-[11px] font-semibold transition-colors"
       classList={{
         "bg-base-200 text-base-content ring-1 ring-line ring-inset": props.active,
         "text-muted hover:text-base-content": !props.active,
