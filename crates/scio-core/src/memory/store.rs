@@ -559,6 +559,9 @@ mod tests {
             role: Some(role),
             outcome: MatchOutcome::Win,
             duration_sec: 1800,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
         }
     }
 

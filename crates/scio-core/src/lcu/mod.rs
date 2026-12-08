@@ -2,6 +2,7 @@ pub mod item_set_sync;
 pub mod item_sets;
 pub mod lockfile;
 pub mod post_game;
+pub mod profile;
 pub mod records;
 pub mod spells;
 pub mod types;
@@ -19,6 +20,10 @@ use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
 use crate::lcu::post_game::{EOG_ENDPOINT, EogWire, HISTORY_ENDPOINT, HistoryWire};
+use crate::lcu::profile::{
+    CURRENT_SUMMONER_ENDPOINT, PlayerProfile, RankedWire, RiotId, SummonerWire, history_endpoint,
+    ranked_endpoint,
+};
 use crate::lcu::records::{PersonalRecord, parse_personal_records};
 use crate::lcu::spells::{launch_imminent, local_spells, validate_spells};
 use crate::lcu::types::{
@@ -259,6 +264,44 @@ impl LcuClient {
         Ok(wire.into_games())
     }
 
+    pub async fn player_profile(
+        &mut self,
+        riot_id: Option<&RiotId>,
+    ) -> Result<PlayerProfile, CoreError> {
+        let lockfile = self
+            .refresh_lockfile()
+            .ok_or_else(|| CoreError::LcuUnavailable {
+                reason: String::from("lockfile introuvable (client LoL fermé)"),
+            })?;
+        let lookup = riot_id.map_or_else(
+            || String::from(CURRENT_SUMMONER_ENDPOINT),
+            RiotId::lookup_endpoint,
+        );
+        let summoner = self
+            .get_optional_json::<SummonerWire>(&lockfile, &lookup)
+            .await?
+            .filter(|summoner| !summoner.puuid.is_empty())
+            .ok_or_else(|| {
+                riot_id.map_or_else(
+                    || CoreError::LcuUnavailable {
+                        reason: String::from("invocateur courant introuvable dans le client LoL"),
+                    },
+                    |id| CoreError::PlayerNotFound {
+                        riot_id: id.to_string(),
+                    },
+                )
+            })?;
+        let ranked: RankedWire = self
+            .get_optional_json(&lockfile, &ranked_endpoint(&summoner.puuid))
+            .await?
+            .unwrap_or_default();
+        let history: HistoryWire = self
+            .get_optional_json(&lockfile, &history_endpoint(&summoner.puuid))
+            .await?
+            .unwrap_or_default();
+        Ok(summoner.into_profile(&ranked, history.into_games()))
+    }
+
     pub async fn import_runes(
         &mut self,
         page: &RunePageRecommendation,
@@ -364,7 +407,7 @@ impl LcuClient {
                 reason: String::from("lockfile introuvable (client LoL fermé)"),
             })?;
         let summoner: LcuCurrentSummoner = self
-            .get_optional_json(&lockfile, "/lol-summoner/v1/current-summoner")
+            .get_optional_json(&lockfile, CURRENT_SUMMONER_ENDPOINT)
             .await?
             .ok_or_else(|| CoreError::LcuUnavailable {
                 reason: String::from("invocateur courant introuvable dans le client LoL"),

@@ -35,4 +35,8 @@ pub enum CoreError {
     MemorySchemaTooNew { found: i64, known: i64 },
     #[error("sorts d'invocateur invalides : {reason}")]
     InvalidSummonerSpells { reason: String },
+    #[error("Riot ID invalide « {raw} » : attendu Nom#TAG")]
+    InvalidRiotId { raw: String },
+    #[error("joueur introuvable : {riot_id}")]
+    PlayerNotFound { riot_id: String },
 }

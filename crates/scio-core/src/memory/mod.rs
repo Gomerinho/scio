@@ -192,7 +192,8 @@ pub struct PersonalStats {
     pub aram: StatGroup,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryGame {
     pub game_id: i64,
     pub ended_at_ms: i64,
@@ -201,6 +202,9 @@ pub struct HistoryGame {
     pub role: Option<LaneRole>,
     pub outcome: MatchOutcome,
     pub duration_sec: u32,
+    pub kills: u16,
+    pub deaths: u16,
+    pub assists: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

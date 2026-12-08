@@ -6,6 +6,7 @@ use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::LocalApiClient;
 use crate::lcu::item_sets::LcuItemSetPayload;
+use crate::lcu::profile::{PlayerProfile, RiotId};
 use crate::lcu::records::PersonalRecord;
 use crate::lcu::{LcuClient, LcuPollResult, collect_valid_perks};
 use crate::live_client::{LiveClientConnector, LivePollResult};
@@ -66,6 +67,13 @@ impl LiveConnectorCoordinator {
 
     pub async fn match_history(&mut self) -> Result<Vec<HistoryGame>, CoreError> {
         self.lcu.match_history().await
+    }
+
+    pub async fn player_profile(
+        &mut self,
+        riot_id: Option<&RiotId>,
+    ) -> Result<PlayerProfile, CoreError> {
+        self.lcu.player_profile(riot_id).await
     }
 
     pub fn reset(&mut self) {
