@@ -49,15 +49,15 @@ export function ChampionHero(props: {
   return (
     <div class="relative h-[92px] shrink-0 overflow-hidden border-b border-line max-[999px]:h-[78px]">
       <Show when={splash()}>
-        {(src) => <img src={src()} alt="" draggable={false} class="absolute top-0 right-0 h-full w-[70%] object-cover object-[50%_20%]" />}
+        {(src) => <img src={src()} alt="" draggable={false} class="absolute top-0 right-0 h-full w-[62%] object-cover object-[50%_22%]" />}
       </Show>
-      <div class="absolute inset-0 bg-[linear-gradient(90deg,#0a0b0d_30%,rgb(10_11_13/0.8)_50%,rgb(10_11_13/0.45)_78%,rgb(10_11_13/0.7))]" />
+      <div class="absolute inset-0 bg-[linear-gradient(90deg,#0a0b0d_38%,rgb(10_11_13/0.6)_52%,rgb(10_11_13/0.45)_78%,rgb(10_11_13/0.7))]" />
       <div class="relative flex h-full items-center gap-7 px-6 max-[999px]:gap-[18px] max-[999px]:px-[18px]">
         <h2 class="font-display text-[40px] leading-none max-[999px]:text-[32px] font-bold tracking-[-0.05em] whitespace-nowrap">{props.result.champion}</h2>
         <div class="flex items-center gap-6">
           <Figure
             value={formatWinRate(props.result.winRate)}
-            label={props.result.games > 0 ? `${t("Victoire")} · ${props.result.games.toLocaleString("fr-FR")} p.` : t("Victoire")}
+            label={props.result.games > 0 ? `${t("Taux de victoire")} · ${formatGamesExact(props.result.games)}` : t("Taux de victoire")}
           />
           <TierFigure result={props.result} scope={props.scope} />
           <Show when={props.personal}>
@@ -79,7 +79,7 @@ export function NoteBar(props: {
   const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
   let input: HTMLInputElement | undefined;
   return (
-    <div class="flex h-12 shrink-0 items-center gap-3.5 border-b border-line px-6 max-[999px]:px-[18px]">
+    <div class="mt-auto flex shrink-0 items-center gap-2.5 border-t border-line pt-3">
       <span class="scio-label">{t("Ta note")}</span>
       <input
         ref={(el) => { input = el; }}
@@ -87,7 +87,7 @@ export function NoteBar(props: {
         value={note.draft()}
         maxLength={MAX_NOTE_LENGTH}
         disabled={note.loading() && !note.failed()}
-        placeholder={`${t("Rien encore. Écris ce qui marche contre")} ${props.opponent}.`}
+        placeholder={`${t("Ce qui marche contre")} ${props.opponent}…`}
         aria-label={`${t("Note")} ${props.champion} vs ${props.opponent}`}
         class="h-8 min-w-0 flex-1 rounded-md bg-transparent px-2 text-[13px] outline-none placeholder:text-muted focus:bg-panel"
         onInput={(event) => { note.edit(event.currentTarget.value); }}

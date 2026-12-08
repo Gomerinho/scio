@@ -5,6 +5,7 @@ use crate::data::types::{
     AugmentEntry, AugmentRarity, ChampionArchetype, ChampionProfile, PatchDatabase,
     normalize_lookup,
 };
+use crate::engine::build_insight::decimal_fr;
 use crate::engine::threat::EnemyThreatProfile;
 use crate::meta::opgg::OpGgAugment;
 use crate::meta::types::AugmentSynergy;
@@ -134,12 +135,11 @@ fn rank_by_rarity(synergies: &mut [AugmentSynergy]) {
             .collect();
         let total = played.len();
         for (rank, syn) in (1_u16..).zip(&mut played) {
-            let wr = syn.win_rate.unwrap_or_default() * 100.0;
             syn.rank = Some(rank);
             syn.reason = format!(
-                "N° {rank}/{total} en {} · WR {wr:.1}\u{202f}% · {:.1}\u{202f}% des choix",
+                "N° {rank}/{total} en {} · {}\u{202f}% joué",
                 rarity.label(),
-                syn.pick_rate
+                decimal_fr(syn.pick_rate, 1)
             );
         }
     }

@@ -15,18 +15,15 @@ const isAdapted = (id: number, adaptations: readonly string[]): boolean =>
 
 function RuneRow(props: { readonly id: number; readonly adaptations: readonly string[]; readonly opponent: string | null }): JSX.Element {
   const adapted = (): boolean => props.opponent !== null && isAdapted(props.id, props.adaptations);
-  const effect = (): string | null => runeEffect(props.id);
-  const detail = (): string => {
-    const name = effect() === null ? "" : runeName(props.id);
-    return adapted() ? [name, `${t("contre")} ${props.opponent ?? ""}`].filter((part) => part !== "").join(" · ") : name;
-  };
+  const effect = (): string => runeEffect(props.id) ?? "";
+  const detail = (): string => [adapted() ? `${t("contre")} ${props.opponent ?? ""}` : "", effect()].filter((part) => part !== "").join(" · ");
   return (
     <div class="grid grid-cols-[22px_minmax(0,1fr)] items-center gap-x-2.5 py-[3px]">
       <GameIcon src={runeIconUrl(props.id)} label={runeName(props.id)} size={22} round class="bg-transparent!" />
       <div class="min-w-0 text-[12.5px] leading-tight font-medium">
-        <p class="truncate" title={effect() ?? runeName(props.id)}>{effect() ?? runeName(props.id)}</p>
+        <p class="truncate">{runeName(props.id)}</p>
         <Show when={detail() !== ""}>
-          <p class="truncate text-[11px]" classList={{ "font-semibold text-base-content": adapted(), "font-normal text-muted": !adapted() }}>{detail()}</p>
+          <p class="truncate text-[11px]" title={effect()} classList={{ "font-semibold text-base-content": adapted(), "font-normal text-muted": !adapted() }}>{detail()}</p>
         </Show>
       </div>
     </div>
@@ -57,20 +54,21 @@ export function RunesWide(props: {
         return (
           <div class="grid grid-cols-2 gap-x-3.5 gap-y-3 min-[1000px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)] min-[1000px]:gap-x-[22px]">
             <div class="col-span-2 min-w-0 min-[1000px]:col-span-1">
-              <div class="mb-1 flex min-h-8 items-center gap-2.5">
+              <div class="mb-1 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
                 <span class="scio-label">{t("Runes")}</span>
-                <Show when={props.pages.length > 1} fallback={<span class="text-xs text-muted tabular-nums">{formatWinRate(entry().page.winRate)}</span>}>
+                <Show when={props.pages.length > 1} fallback={<span class="text-xs text-muted tabular-nums">{formatWinRate(entry().page.winRate)} WR</span>}>
                   <div role="tablist" aria-label={t("Page de runes")} class="inline-flex shrink-0 gap-0.5 rounded-full border border-line bg-panel p-[3px]">
                     <For each={props.pages.slice(0, SHOWN_PAGES)}>
                       {(item, idx) => (
                         <button
                           type="button" role="tab" aria-selected={idx() === props.selected} aria-label={item.page.name} title={item.page.name}
-                          class="inline-flex h-[26px] items-center gap-1.5 rounded-full px-[11px] max-[999px]:px-2"
+                          class="inline-flex h-[26px] items-center gap-1 rounded-full px-2"
                           classList={{ "bg-base-300 ring-1 ring-frame ring-inset": idx() === props.selected, "hover:bg-base-200": idx() !== props.selected }}
                           onClick={() => { props.onSelect(idx()); }}
                         >
                           <GameIcon src={runeIconUrl(item.page.selectedPerkIds[0] ?? 0)} label={item.page.name} size={16} round class="bg-transparent!" />
-                          <small class="text-xs font-medium text-muted tabular-nums">{formatWinRate(item.page.winRate)}</small>
+                          <GameIcon src={runeIconUrl(item.page.subStyleId)} label={runeName(item.page.subStyleId)} size={12} round class="-ml-1 bg-transparent!" />
+                          <small class="text-xs font-medium text-muted tabular-nums">{formatWinRate(item.page.winRate)} WR</small>
                         </button>
                       )}
                     </For>
@@ -111,16 +109,16 @@ export function SkillOrderGrid(props: { readonly order: readonly SkillKey[] }): 
         <div class="mt-2 grid grid-cols-[22px_repeat(18,minmax(0,1fr))] gap-[3px]">
           <For each={SKILL_KEYS}>
             {(key) => (
-              <>
+              <div class="col-span-full grid grid-cols-subgrid rounded-[5px] bg-panel">
                 <b class="text-center font-display text-xs leading-5 font-bold">{key}</b>
                 <Index each={Array.from({ length: MAX_LEVEL }, (_, level) => props.order[level] === key)}>
                   {(on, level) => (
-                    <i class="h-[18px] rounded-[4px] text-center text-[10.5px] leading-[18px] font-semibold not-italic tabular-nums" classList={{ "bg-base-300 text-base-content ring-1 ring-frame ring-inset": on(), "bg-panel text-transparent": !on() }}>
+                    <i class="my-px h-[18px] rounded-[4px] text-center text-[10.5px] leading-[18px] font-semibold not-italic tabular-nums" classList={{ "bg-base-300 text-base-content ring-1 ring-frame ring-inset": on(), "text-transparent": !on() }}>
                       {level + 1}
                     </i>
                   )}
                 </Index>
-              </>
+              </div>
             )}
           </For>
         </div>

@@ -105,7 +105,7 @@ export function ChampionsBar(props: {
         align="left"
         leading={() => (
           <Show when={props.champion} fallback={<span class="w-1" />}>
-            {(name) => <GameIcon src={championIconUrl(name())} label={name()} size={28} round />}
+            {(name) => <GameIcon src={championIconUrl(name())} label={name()} size={24} round />}
           </Show>
         )}
         hint={(name) => formatPoolRole(props.pool, name)}

@@ -22,7 +22,7 @@ const RARITIES: readonly (readonly [Rarity, string])[] = [
 function AugmentRow(props: { readonly augment: AugmentSynergy; readonly rarityLabel: string }): JSX.Element {
   const tier = (): ReturnType<typeof toTierLetter> => toTierLetter(props.augment.tier);
   return (
-    <div class="grid h-10 grid-cols-[34px_minmax(0,1fr)_56px_22px] items-center gap-2.5 pr-1.5 pl-0.5">
+    <div class="grid h-10 grid-cols-[34px_minmax(0,1fr)_auto_22px] items-center gap-2.5 pr-1.5 pl-0.5">
       <AugmentIcon augment={{ id: String(props.augment.augmentId ?? props.augment.apiName), name: props.augment.name, tier: props.rarityLabel }} size={32} />
       <div class="min-w-0 leading-tight">
         <p class="truncate text-[13px] font-semibold">{props.augment.name}</p>
@@ -30,7 +30,7 @@ function AugmentRow(props: { readonly augment: AugmentSynergy; readonly rarityLa
           <p class="truncate text-[11.5px] text-muted">{props.augment.reason}</p>
         </Show>
       </div>
-      <span class="text-right text-[13px] font-bold tabular-nums">{props.augment.winRate === null ? "" : formatWinRate(props.augment.winRate)}</span>
+      <span class="text-right text-[13px] font-bold whitespace-nowrap tabular-nums">{props.augment.winRate === null ? "" : formatWinRate(props.augment.winRate)}<Show when={props.augment.winRate !== null}> <span class="text-[11px] font-medium text-muted">WR</span></Show></span>
       <span class="flex justify-center"><Show when={tier()}>{(letter) => <TierBadge tier={letter()} size={22} />}</Show></span>
     </div>
   );

@@ -11,7 +11,6 @@ export type CounterList = "hard" | "easy";
 
 export const POOL_ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
 
-const QUICK_COUNT = 5;
 const RECENT_RESULTS = 5;
 
 export interface ChampionsState {
@@ -150,15 +149,6 @@ export function counterList(matchups: readonly ResolvedCounter[], list: CounterL
   return list === "hard" ? sorted : sorted.toReversed();
 }
 
-export function quickOpponents(recent: readonly string[], matchups: readonly ResolvedCounter[], selected: string | null): readonly string[] {
-  const hardest = counterList(matchups, "hard").slice(0, QUICK_COUNT).map((entry) => entry.championName);
-  const quick = [...new Set([...recent, ...hardest])].slice(0, QUICK_COUNT);
-  if (selected === null || quick.some((name) => sameName(name, selected))) {
-    return quick;
-  }
-  return [selected, ...quick.slice(0, QUICK_COUNT - 1)];
-}
-
 export function findMatchup(matchups: readonly ResolvedCounter[], name: string): ResolvedCounter | null {
   return matchups.find((entry) => sameName(entry.championName, name)) ?? null;
 }
@@ -168,10 +158,11 @@ export function toTierLetter(raw: string | null): TierLetter | null {
   return letter === "S" || letter === "A" || letter === "B" || letter === "C" || letter === "D" ? letter : null;
 }
 
-function insightText(page: BuildPage): string {
-  const { style, pros, cons } = page.insight;
-  const reasons = [...pros.slice(0, 2), ...cons.slice(0, 1).map((con) => `${t("mais")} ${con.charAt(0).toLowerCase()}${con.slice(1)}`)];
-  return reasons.join(" · ") || style;
+const lowerFirst = (text: string): string => (/^\p{Lu}\p{Ll}/u.test(text) ? `${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
+
+function insightParts(page: BuildPage): readonly string[] {
+  const { pros, cons } = page.insight;
+  return [...pros.slice(0, 2), ...cons.slice(0, 1).map((con) => `${t("mais")} ${lowerFirst(con)}`)];
 }
 
 export function pageLabel(name: string): string {
@@ -184,10 +175,10 @@ export function pageLabel(name: string): string {
 }
 
 export function whyText(page: BuildPage, opponent: string | null, adaptations: readonly string[]): string | null {
-  const tail = [insightText(page), ...(opponent === null ? [] : adaptations)].filter((part) => part.length > 0).join(" · ");
+  const tail = [...insightParts(page), ...(opponent === null ? [] : adaptations)].filter((part) => part.length > 0).map((part) => lowerFirst(part)).join(" · ");
   if (tail.length === 0) {
     return null;
   }
   const label = pageLabel(page.name);
-  return opponent === null ? `${label} : ${tail}` : `${t("Contre")} ${opponent} : ${label}, ${tail.charAt(0).toLowerCase()}${tail.slice(1)}`;
+  return opponent === null ? `${label} : ${tail}` : `${t("Contre")} ${opponent} : ${label}, ${tail}`;
 }

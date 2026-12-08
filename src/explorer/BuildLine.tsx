@@ -28,7 +28,7 @@ function situational(page: BuildPage): readonly PageAlternative[] {
 function Spells(props: { readonly spells: readonly [number, number]; readonly base: readonly [number, number] | null; readonly opponent: string | null }): JSX.Element {
   const changed = (id: number): boolean => props.opponent !== null && props.base !== null && !props.base.includes(id);
   return (
-    <div class="flex gap-2">
+    <div class="flex items-center gap-2">
       <For each={props.spells}>
         {(id) => (
           <GameIcon
@@ -38,6 +38,7 @@ function Spells(props: { readonly spells: readonly [number, number]; readonly ba
           />
         )}
       </For>
+      <span class="text-[11px] text-muted">{t("Sorts")}</span>
     </div>
   );
 }
@@ -72,7 +73,7 @@ export function BuildLine(props: {
           <div class="flex items-start gap-2">
             <For each={core()}>
               {(item) => (
-                <div class="flex w-[68px] flex-col gap-1 text-[11px] leading-tight text-base-content/70">
+                <div class="flex w-[68px] flex-col items-center gap-1 text-center text-[11px] leading-tight text-base-content/70">
                   <ItemIcon id={item.id} name={item.name} size={40} radius={8} class="ring-1 ring-frame" />
                   <span class="line-clamp-2" title={item.name}>{item.name}</span>
                 </div>

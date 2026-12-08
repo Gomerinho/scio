@@ -48,6 +48,7 @@ export function PageDetails(props: { readonly result: ExploreResult; readonly pa
 export function BottomSplit(props: {
   readonly result: ExploreResult;
   readonly state: ChampionsState;
+  readonly note: () => JSX.Element;
   readonly onOpenMatchups: () => void;
 }): JSX.Element {
   const [noted] = createResource(
@@ -69,10 +70,12 @@ export function BottomSplit(props: {
       <Show when={props.state.mode() === "rift"} fallback={<AugmentCard augments={props.result.augments} />}>
         <MatchupCard
           matchups={props.result.matchups}
+          base={props.result.winRate}
           selected={props.state.opponent()}
           noted={noted.error === undefined ? noted.latest : []}
           onPick={props.state.pickOpponent}
           onOpenAll={props.onOpenMatchups}
+          note={props.note}
         />
       </Show>
     </div>

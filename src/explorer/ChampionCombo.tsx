@@ -73,7 +73,7 @@ export function ChampionCombo(props: {
   });
   return (
     <div class="relative shrink-0 max-[999px]:w-[180px]" classList={{ "w-[250px]": props.align === "left", "w-[220px]": props.align === "right" }} onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { close(); } }}>
-      <label class="flex h-[38px] items-center gap-[9px] rounded-[10px] border bg-panel pr-2.5 pl-1.5" classList={{ "border-frame": !open(), "border-base-content/30": open() }}>
+      <label class="flex h-[34px] items-center gap-[9px] rounded-[10px] border bg-panel pr-2.5 pl-1.5" classList={{ "border-frame": !open(), "border-base-content/30": open() }}>
         {props.leading()}
         <input
           ref={(el) => { input = el; }}
@@ -99,7 +99,7 @@ export function ChampionCombo(props: {
       </label>
       <Show when={open()}>
         <div
-          class="absolute top-11 z-20 w-[330px] rounded-xl border border-frame bg-base-200 p-1.5"
+          class="absolute top-10 z-20 w-[330px] rounded-xl border border-frame bg-base-200 p-1.5"
           classList={{ "left-0": props.align === "left", "right-0": props.align === "right" }}
           onMouseDown={(event) => { event.preventDefault(); }}
         >
