@@ -75,7 +75,7 @@ export function MatchupCard(props: {
         </button>
       </div>
       <Show when={faces().length > 0} fallback={<p class="text-xs text-muted">{t("Pas assez de parties pour classer les matchups.")}</p>}>
-        <div class="mt-1 grid grid-cols-4 gap-x-2 gap-y-3">
+        <div class="mt-1 grid grid-cols-4 gap-x-2 gap-y-3 max-[999px]:grid-cols-3">
           <For each={faces()}>
             {(entry) => (
               <Face
