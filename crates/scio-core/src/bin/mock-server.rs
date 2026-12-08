@@ -15,7 +15,7 @@ use scio_core::config::{AiProvider, AppConfig};
 use scio_core::connector::{LiveConnectorCoordinator, apply_live_snapshot};
 use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::icon_manifest;
-use scio_core::data::types::{AugmentPool, GameMap, PatchDatabase};
+use scio_core::data::types::{AugmentPool, GameMap, PatchDatabase, normalize_lookup};
 use scio_core::engine::draft::{DraftInputs, DraftStats, build_draft_coach};
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
@@ -115,6 +115,60 @@ fn err_400(err: impl std::fmt::Display) -> (u16, String) {
 
 fn parse_body<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, (u16, String)> {
     serde_json::from_str(body).map_err(err_400)
+}
+
+const EXPLORE_FIXTURES: &str = "fixtures/explore";
+
+fn recorded(name: &str) -> Option<(u16, String)> {
+    std::fs::read_to_string(format!("fixtures/{name}.json"))
+        .ok()
+        .map(|json| (200, json))
+}
+
+#[derive(Deserialize)]
+struct ExploreKey {
+    champion: String,
+    opponent: Option<String>,
+    role: LaneRole,
+}
+
+impl ExploreKey {
+    fn matches(&self, other: &Self) -> bool {
+        let norm = |name: Option<&String>| name.map(|value| normalize_lookup(value));
+        self.role == other.role
+            && normalize_lookup(&self.champion) == normalize_lookup(&other.champion)
+            && norm(self.opponent.as_ref()) == norm(other.opponent.as_ref())
+    }
+}
+
+fn explore_fixture(body: &str) -> (u16, String) {
+    let wanted: ExploreKey = match parse_body(body) {
+        Ok(key) => key,
+        Err(resp) => return resp,
+    };
+    let found = std::fs::read_dir(EXPLORE_FIXTURES)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| std::fs::read_to_string(entry.path()).ok())
+        .find(|json| {
+            serde_json::from_str::<ExploreKey>(json).is_ok_and(|key| key.matches(&wanted))
+        });
+    found.map_or_else(
+        || {
+            let error = format!(
+                "fiche absente de {EXPLORE_FIXTURES} : pnpm fixtures:record {}/{}{}",
+                wanted.champion,
+                wanted.role.cache_slug(),
+                wanted
+                    .opponent
+                    .as_deref()
+                    .map_or_else(String::new, |name| format!("/{name}"))
+            );
+            (404, serde_json::json!({ "error": error }).to_string())
+        },
+        |json| (200, json),
+    )
 }
 
 fn field<T: serde::de::DeserializeOwned>(body: &str, key: &str) -> Result<T, (u16, String)> {
@@ -573,7 +627,8 @@ fn route_at(
         ("GET", "/config") => json_ok(&rt.config),
         ("GET", "/build-choice") => json_ok(&rt.build_choice),
         ("GET", "/secrets") => json_ok(&status_from_map(&rt.secrets)),
-        ("GET", "/icons") => json_ok(&icon_manifest(&rt.db)),
+        ("GET", "/icons") => recorded("icons").unwrap_or_else(|| json_ok(&icon_manifest(&rt.db))),
+        ("GET", "/champions") if let Some(resp) = recorded("champions") => resp,
         ("GET", "/champions") => {
             let mut names: Vec<String> = rt
                 .db
@@ -584,6 +639,7 @@ fn route_at(
             names.sort();
             json_ok(&names)
         }
+        ("POST", "/explore") => explore_fixture(body),
         ("POST", _) => {
             handle_mock_post(rt, path, body).unwrap_or_else(|| handle_data_post(rt, path, body))
         }

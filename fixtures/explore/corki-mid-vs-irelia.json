@@ -1,0 +1,746 @@
+{
+  "opponent": "Irelia",
+  "tierRank": null,
+  "skillPriority": [
+    "Q",
+    "E",
+    "W"
+  ],
+  "aramModifiers": null,
+  "buildPages": [
+    {
+      "winRate": 0.5423729,
+      "boots": {
+        "alternatives": [
+          {
+            "reason": "Anti-AP",
+            "item": {
+              "id": 3111,
+              "name": "Sandales de Mercure",
+              "totalGold": 1250
+            }
+          },
+          {
+            "reason": "Variante · 10 % joué",
+            "item": {
+              "id": 3006,
+              "name": "Jambières du berzerker",
+              "totalGold": 1100
+            }
+          }
+        ],
+        "item": {
+          "id": 3008,
+          "name": "Jambières gloutonnes",
+          "totalGold": 1100
+        }
+      },
+      "items": [
+        {
+          "alternatives": [],
+          "item": {
+            "id": 3508,
+            "name": "Faux spectrale",
+            "totalGold": 3050
+          }
+        },
+        {
+          "alternatives": [],
+          "item": {
+            "id": 6676,
+            "name": "Percepteur",
+            "totalGold": 3000
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-AD",
+              "item": {
+                "id": 6673,
+                "name": "Arc-bouclier immortel",
+                "totalGold": 3000
+              }
+            },
+            {
+              "reason": "Variante · 5 % joué",
+              "item": {
+                "id": 2523,
+                "name": "Lunettes Hextech C44",
+                "totalGold": 2800
+              }
+            }
+          ],
+          "item": {
+            "id": 3031,
+            "name": "Lame d'infini",
+            "totalGold": 3500
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-AD",
+              "item": {
+                "id": 3026,
+                "name": "Ange gardien",
+                "totalGold": 3200
+              }
+            },
+            {
+              "reason": "Anti-AP",
+              "item": {
+                "id": 3156,
+                "name": "Gueule de Malmortius",
+                "totalGold": 3100
+              }
+            }
+          ],
+          "item": {
+            "id": 3036,
+            "name": "Salutations de Dominik",
+            "totalGold": 3300
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Sustain",
+              "item": {
+                "id": 3072,
+                "name": "Soif-de-sang",
+                "totalGold": 3400
+              }
+            },
+            {
+              "reason": "Anti-bouclier",
+              "item": {
+                "id": 6695,
+                "name": "Crochet de serpent",
+                "totalGold": 2500
+              }
+            }
+          ],
+          "item": {
+            "id": 3004,
+            "name": "Manamune",
+            "totalGold": 2900
+          }
+        }
+      ],
+      "summonerSpells": [
+        4,
+        3
+      ],
+      "starterItems": [
+        {
+          "id": 1083,
+          "name": "Abatteur",
+          "totalGold": 450
+        },
+        {
+          "id": 2003,
+          "name": "Potion de soin",
+          "totalGold": 50
+        }
+      ],
+      "games": 59,
+      "id": "3508-6676-3031",
+      "insight": {
+        "signatureItems": [],
+        "cons": [],
+        "style": "Critique / DPS",
+        "pros": []
+      },
+      "name": "CRITIQUE",
+      "pickRate": 0.6210526
+    }
+  ],
+  "matchups": [
+    {
+      "winRate": 0.4485042,
+      "inPool": false,
+      "score": 0.5864864,
+      "championId": 39,
+      "games": 203,
+      "championName": "Irelia",
+      "pickRate": 0.014141414
+    },
+    {
+      "winRate": 0.45061785,
+      "inPool": false,
+      "score": 0.5878208,
+      "championId": 910,
+      "games": 281,
+      "championName": "Hwei",
+      "pickRate": 0.019575061
+    },
+    {
+      "winRate": 0.4513389,
+      "inPool": false,
+      "score": 0.5796739,
+      "championId": 91,
+      "games": 134,
+      "championName": "Talon",
+      "pickRate": 0.009334726
+    },
+    {
+      "winRate": 0.45183375,
+      "inPool": false,
+      "score": 0.5858369,
+      "championId": 101,
+      "games": 262,
+      "championName": "Xerath",
+      "pickRate": 0.01825148
+    },
+    {
+      "winRate": 0.45410466,
+      "inPool": false,
+      "score": 0.59718466,
+      "championId": 103,
+      "games": 786,
+      "championName": "Ahri",
+      "pickRate": 0.05475444
+    },
+    {
+      "winRate": 0.45533305,
+      "inPool": false,
+      "score": 0.5833401,
+      "championId": 105,
+      "games": 287,
+      "championName": "Fizz",
+      "pickRate": 0.019993033
+    },
+    {
+      "winRate": 0.45722216,
+      "inPool": false,
+      "score": 0.5783556,
+      "championId": 99,
+      "games": 215,
+      "championName": "Lux",
+      "pickRate": 0.01497736
+    },
+    {
+      "winRate": 0.45758784,
+      "inPool": false,
+      "score": 0.5769973,
+      "championId": 893,
+      "games": 195,
+      "championName": "Aurora",
+      "pickRate": 0.013584117
+    },
+    {
+      "winRate": 0.4581848,
+      "inPool": false,
+      "score": 0.5837258,
+      "championId": 7,
+      "games": 380,
+      "championName": "LeBlanc",
+      "pickRate": 0.026471613
+    },
+    {
+      "winRate": 0.45900044,
+      "inPool": false,
+      "score": 0.57741493,
+      "championId": 163,
+      "games": 233,
+      "championName": "Taliyah",
+      "pickRate": 0.016231278
+    },
+    {
+      "winRate": 0.46021307,
+      "inPool": false,
+      "score": 0.5822226,
+      "championId": 245,
+      "games": 397,
+      "championName": "Ekko",
+      "pickRate": 0.02765587
+    },
+    {
+      "winRate": 0.46120152,
+      "inPool": false,
+      "score": 0.5787716,
+      "championId": 127,
+      "games": 322,
+      "championName": "Lissandra",
+      "pickRate": 0.022431208
+    },
+    {
+      "winRate": 0.4612787,
+      "inPool": false,
+      "score": 0.57256675,
+      "championId": 34,
+      "games": 181,
+      "championName": "Anivia",
+      "pickRate": 0.012608847
+    },
+    {
+      "winRate": 0.46130285,
+      "inPool": false,
+      "score": 0.57451254,
+      "championId": 142,
+      "games": 220,
+      "championName": "Zoé",
+      "pickRate": 0.01532567
+    },
+    {
+      "winRate": 0.46172515,
+      "inPool": false,
+      "score": 0.5657337,
+      "championId": 161,
+      "games": 94,
+      "championName": "Vel'Koz",
+      "pickRate": 0.0065482412
+    },
+    {
+      "winRate": 0.4624511,
+      "inPool": false,
+      "score": 0.5670583,
+      "championId": 69,
+      "games": 113,
+      "championName": "Cassiopeia",
+      "pickRate": 0.0078718215
+    },
+    {
+      "winRate": 0.46471396,
+      "inPool": false,
+      "score": 0.5816558,
+      "championId": 4,
+      "games": 544,
+      "championName": "Twisted Fate",
+      "pickRate": 0.037896205
+    },
+    {
+      "winRate": 0.46603778,
+      "inPool": false,
+      "score": 0.57342863,
+      "championId": 8,
+      "games": 308,
+      "championName": "Vladimir",
+      "pickRate": 0.021455938
+    },
+    {
+      "winRate": 0.46770927,
+      "inPool": false,
+      "score": 0.5632359,
+      "championId": 800,
+      "games": 133,
+      "championName": "Mel",
+      "pickRate": 0.009265064
+    },
+    {
+      "winRate": 0.46898997,
+      "inPool": false,
+      "score": 0.56474656,
+      "championId": 711,
+      "games": 179,
+      "championName": "Vex",
+      "pickRate": 0.012469523
+    },
+    {
+      "winRate": 0.473233,
+      "inPool": false,
+      "score": 0.55729884,
+      "championId": 136,
+      "games": 127,
+      "championName": "Aurelion Sol",
+      "pickRate": 0.008847091
+    },
+    {
+      "winRate": 0.47411165,
+      "inPool": false,
+      "score": 0.5727028,
+      "championId": 777,
+      "games": 563,
+      "championName": "Yone",
+      "pickRate": 0.039219785
+    },
+    {
+      "winRate": 0.47604617,
+      "inPool": false,
+      "score": 0.57074517,
+      "championId": 84,
+      "games": 562,
+      "championName": "Akali",
+      "pickRate": 0.039150123
+    },
+    {
+      "winRate": 0.4761667,
+      "inPool": false,
+      "score": 0.56692326,
+      "championId": 805,
+      "games": 419,
+      "championName": "Locke",
+      "pickRate": 0.029188436
+    },
+    {
+      "winRate": 0.47918907,
+      "inPool": false,
+      "score": 0.5685673,
+      "championId": 112,
+      "games": 605,
+      "championName": "Viktor",
+      "pickRate": 0.042145595
+    },
+    {
+      "winRate": 0.4798712,
+      "inPool": false,
+      "score": 0.55546486,
+      "championId": 131,
+      "games": 210,
+      "championName": "Diana",
+      "pickRate": 0.014629049
+    },
+    {
+      "winRate": 0.4801138,
+      "inPool": false,
+      "score": 0.4892755,
+      "championId": 115,
+      "games": 39,
+      "championName": "Ziggs",
+      "pickRate": 0.0027168235
+    },
+    {
+      "winRate": 0.48348263,
+      "inPool": false,
+      "score": 0.5605132,
+      "championId": 238,
+      "games": 451,
+      "championName": "Zed",
+      "pickRate": 0.031417623
+    },
+    {
+      "winRate": 0.48440975,
+      "inPool": false,
+      "score": 0.5487683,
+      "championId": 1,
+      "games": 169,
+      "championName": "Annie",
+      "pickRate": 0.011772902
+    },
+    {
+      "winRate": 0.48610815,
+      "inPool": false,
+      "score": 0.56460935,
+      "championId": 3,
+      "games": 754,
+      "championName": "Galio",
+      "pickRate": 0.052525252
+    },
+    {
+      "winRate": 0.48688388,
+      "inPool": false,
+      "score": 0.49815673,
+      "championId": 14,
+      "games": 48,
+      "championName": "Sion",
+      "pickRate": 0.0033437826
+    },
+    {
+      "winRate": 0.4876198,
+      "inPool": false,
+      "score": 0.5578471,
+      "championId": 157,
+      "games": 507,
+      "championName": "Yasuo",
+      "pickRate": 0.035318702
+    },
+    {
+      "winRate": 0.4878847,
+      "inPool": false,
+      "score": 0.5598717,
+      "championId": 38,
+      "games": 605,
+      "championName": "Kassadin",
+      "pickRate": 0.042145595
+    },
+    {
+      "winRate": 0.48844144,
+      "inPool": false,
+      "score": 0.5572002,
+      "championId": 517,
+      "games": 514,
+      "championName": "Sylas",
+      "pickRate": 0.03580634
+    },
+    {
+      "winRate": 0.49177808,
+      "inPool": false,
+      "score": 0.5248205,
+      "championId": 80,
+      "games": 74,
+      "championName": "Pantheon",
+      "pickRate": 0.005154998
+    },
+    {
+      "winRate": 0.49307194,
+      "inPool": false,
+      "score": 0.49959558,
+      "championId": 10,
+      "games": 53,
+      "championName": "Kayle",
+      "pickRate": 0.0036920933
+    },
+    {
+      "winRate": 0.49310073,
+      "inPool": false,
+      "score": 0.5416886,
+      "championId": 166,
+      "games": 199,
+      "championName": "Akshan",
+      "pickRate": 0.013862765
+    },
+    {
+      "winRate": 0.4939762,
+      "inPool": false,
+      "score": 0.5514656,
+      "championId": 134,
+      "games": 506,
+      "championName": "Syndra",
+      "pickRate": 0.035249043
+    },
+    {
+      "winRate": 0.49499375,
+      "inPool": false,
+      "score": 0.5421705,
+      "championId": 90,
+      "games": 250,
+      "championName": "Malzahar",
+      "pickRate": 0.017415535
+    },
+    {
+      "winRate": 0.49556252,
+      "inPool": false,
+      "score": 0.5390226,
+      "championId": 45,
+      "games": 195,
+      "championName": "Veigar",
+      "pickRate": 0.013584117
+    },
+    {
+      "winRate": 0.4970245,
+      "inPool": false,
+      "score": 0.49564308,
+      "championId": 50,
+      "games": 53,
+      "championName": "Swain",
+      "pickRate": 0.0036920933
+    },
+    {
+      "winRate": 0.49937424,
+      "inPool": false,
+      "score": 0.5356663,
+      "championId": 268,
+      "games": 204,
+      "championName": "Azir",
+      "pickRate": 0.014211076
+    },
+    {
+      "winRate": 0.5008797,
+      "inPool": false,
+      "score": 0.5208331,
+      "championId": 18,
+      "games": 81,
+      "championName": "Tristana",
+      "pickRate": 0.0056426334
+    },
+    {
+      "winRate": 0.5021976,
+      "inPool": false,
+      "score": 0.5292131,
+      "championId": 246,
+      "games": 140,
+      "championName": "Qiyana",
+      "pickRate": 0.009752699
+    },
+    {
+      "winRate": 0.5030374,
+      "inPool": false,
+      "score": 0.47874045,
+      "championId": 950,
+      "games": 46,
+      "championName": "Naafiri",
+      "pickRate": 0.0032044584
+    },
+    {
+      "winRate": 0.50376415,
+      "inPool": false,
+      "score": 0.5386715,
+      "championId": 55,
+      "games": 397,
+      "championName": "Katarina",
+      "pickRate": 0.02765587
+    },
+    {
+      "winRate": 0.50480276,
+      "inPool": false,
+      "score": 0.53685457,
+      "championId": 61,
+      "games": 372,
+      "championName": "Orianna",
+      "pickRate": 0.025914315
+    },
+    {
+      "winRate": 0.505229,
+      "inPool": false,
+      "score": 0.53791916,
+      "championId": 81,
+      "games": 421,
+      "championName": "Ezreal",
+      "pickRate": 0.02932776
+    },
+    {
+      "winRate": 0.5093245,
+      "inPool": false,
+      "score": 0.46375966,
+      "championId": 63,
+      "games": 41,
+      "championName": "Brand",
+      "pickRate": 0.0028561477
+    },
+    {
+      "winRate": 0.5105661,
+      "inPool": false,
+      "score": 0.49152228,
+      "championId": 54,
+      "games": 60,
+      "championName": "Malphite",
+      "pickRate": 0.004179728
+    },
+    {
+      "winRate": 0.5131466,
+      "inPool": false,
+      "score": 0.4702779,
+      "championId": 92,
+      "games": 47,
+      "championName": "Riven",
+      "pickRate": 0.0032741206
+    },
+    {
+      "winRate": 0.5199462,
+      "inPool": false,
+      "score": 0.44754854,
+      "championId": 901,
+      "games": 38,
+      "championName": "Smolder",
+      "pickRate": 0.0026471613
+    },
+    {
+      "winRate": 0.52883786,
+      "inPool": false,
+      "score": 0.50244164,
+      "championId": 13,
+      "games": 138,
+      "championName": "Ryze",
+      "pickRate": 0.009613375
+    }
+  ],
+  "winRate": 0.498736,
+  "skillOrder": [
+    "E",
+    "Q",
+    "W",
+    "Q",
+    "Q",
+    "R",
+    "Q",
+    "E",
+    "Q",
+    "E",
+    "R",
+    "E",
+    "E",
+    "W",
+    "W"
+  ],
+  "tier": null,
+  "matchupBuild": true,
+  "champion": "Corki",
+  "baseSpells": [
+    4,
+    3
+  ],
+  "role": "mid",
+  "games": 256380,
+  "augments": [],
+  "runePages": [
+    {
+      "page": {
+        "winRate": 0.3888889,
+        "primaryStyleId": 8000,
+        "matchupSpecific": true,
+        "score": 0.5069382,
+        "selectedPerkIds": [
+          8010,
+          8009,
+          9104,
+          8017,
+          8313,
+          8321
+        ],
+        "games": 54,
+        "subStyleId": 8300,
+        "name": "OP.GG Corki (mid) vs #39",
+        "statShardIds": [
+          5005,
+          5008,
+          5011
+        ],
+        "pickRate": 0.6067
+      },
+      "adaptations": []
+    },
+    {
+      "page": {
+        "winRate": 0.42857143,
+        "primaryStyleId": 8000,
+        "matchupSpecific": true,
+        "score": 0.5012712,
+        "selectedPerkIds": [
+          8010,
+          8009,
+          9104,
+          8017,
+          8451,
+          8473
+        ],
+        "games": 42,
+        "subStyleId": 8400,
+        "name": "OP.GG Corki (mid) vs #39 #2",
+        "statShardIds": [
+          5005,
+          5008,
+          5011
+        ],
+        "pickRate": 0.7241
+      },
+      "adaptations": []
+    },
+    {
+      "page": {
+        "winRate": 0.2857143,
+        "primaryStyleId": 8000,
+        "matchupSpecific": true,
+        "score": 0.43946075,
+        "selectedPerkIds": [
+          8021,
+          9101,
+          9104,
+          8017,
+          8345,
+          8347
+        ],
+        "games": 14,
+        "subStyleId": 8300,
+        "name": "OP.GG Corki (mid) vs #39 #3",
+        "statShardIds": [
+          5005,
+          5008,
+          5011
+        ],
+        "pickRate": 0.875
+      },
+      "adaptations": []
+    }
+  ]
+}

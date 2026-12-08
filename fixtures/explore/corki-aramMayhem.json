@@ -1,0 +1,2884 @@
+{
+  "opponent": null,
+  "tierRank": 85,
+  "skillPriority": [
+    "Q",
+    "E",
+    "W"
+  ],
+  "aramModifiers": {
+    "energyRegen": 1,
+    "shielding": 1,
+    "dmgDealt": 1,
+    "dmgTaken": 0.9,
+    "healing": 1,
+    "tenacity": 1,
+    "attackSpeed": 1,
+    "abilityHaste": -20,
+    "summonerHaste": 70
+  },
+  "buildPages": [
+    {
+      "winRate": 0.5088757,
+      "boots": {
+        "alternatives": [
+          {
+            "reason": "Variante · 23 % joué",
+            "item": {
+              "id": 3006,
+              "name": "Jambières du berzerker",
+              "totalGold": 1100
+            }
+          },
+          {
+            "reason": "Sustain",
+            "item": {
+              "id": 3008,
+              "name": "Jambières gloutonnes",
+              "totalGold": 1100
+            }
+          }
+        ],
+        "item": {
+          "id": 3111,
+          "name": "Sandales de Mercure",
+          "totalGold": 1250
+        }
+      },
+      "items": [
+        {
+          "alternatives": [],
+          "item": {
+            "id": 3078,
+            "name": "Force de la trinité",
+            "totalGold": 3333
+          }
+        },
+        {
+          "alternatives": [],
+          "item": {
+            "id": 3004,
+            "name": "Manamune",
+            "totalGold": 2900
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-AP",
+              "item": {
+                "id": 3156,
+                "name": "Gueule de Malmortius",
+                "totalGold": 3100
+              }
+            },
+            {
+              "reason": "Sustain",
+              "item": {
+                "id": 3072,
+                "name": "Soif-de-sang",
+                "totalGold": 3400
+              }
+            }
+          ],
+          "item": {
+            "id": 6676,
+            "name": "Percepteur",
+            "totalGold": 3000
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-AD",
+              "item": {
+                "id": 6673,
+                "name": "Arc-bouclier immortel",
+                "totalGold": 3000
+              }
+            },
+            {
+              "reason": "Anti-soin",
+              "item": {
+                "id": 3033,
+                "name": "Rappel mortel",
+                "totalGold": 3000
+              }
+            }
+          ],
+          "item": {
+            "id": 3031,
+            "name": "Lame d'infini",
+            "totalGold": 3500
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-CC",
+              "item": {
+                "id": 3139,
+                "name": "Cimeterre mercuriel",
+                "totalGold": 3200
+              }
+            },
+            {
+              "reason": "Anti-tanks PV",
+              "item": {
+                "id": 3153,
+                "name": "Lame du roi déchu",
+                "totalGold": 3200
+              }
+            }
+          ],
+          "item": {
+            "id": 3036,
+            "name": "Salutations de Dominik",
+            "totalGold": 3300
+          }
+        }
+      ],
+      "summonerSpells": [
+        4,
+        21
+      ],
+      "starterItems": [
+        {
+          "id": 2003,
+          "name": "Potion de soin",
+          "totalGold": 50
+        },
+        {
+          "id": 2003,
+          "name": "Potion de soin",
+          "totalGold": 50
+        },
+        {
+          "id": 3057,
+          "name": "Brillance",
+          "totalGold": 900
+        },
+        {
+          "id": 3070,
+          "name": "Larme de la déesse",
+          "totalGold": 400
+        }
+      ],
+      "games": 26533,
+      "id": "3078-3004-6676",
+      "insight": {
+        "signatureItems": [
+          "Force de la trinité",
+          "Manamune"
+        ],
+        "cons": [
+          "−2,9 pts de victoire face aux autres builds",
+          "Moins de dégâts",
+          "Moins de sustain"
+        ],
+        "style": "Dégâts physiques",
+        "pros": [
+          "Le plus joué (79,6 %), donc éprouvé",
+          "Plus résistant (PV / armure / RM)"
+        ]
+      },
+      "name": "SORTS AD",
+      "pickRate": 0.7962846
+    },
+    {
+      "winRate": 0.5377136,
+      "boots": {
+        "alternatives": [
+          {
+            "reason": "Variante · 23 % joué",
+            "item": {
+              "id": 3006,
+              "name": "Jambières du berzerker",
+              "totalGold": 1100
+            }
+          },
+          {
+            "reason": "Sustain",
+            "item": {
+              "id": 3008,
+              "name": "Jambières gloutonnes",
+              "totalGold": 1100
+            }
+          }
+        ],
+        "item": {
+          "id": 3111,
+          "name": "Sandales de Mercure",
+          "totalGold": 1250
+        }
+      },
+      "items": [
+        {
+          "alternatives": [],
+          "item": {
+            "id": 3508,
+            "name": "Faux spectrale",
+            "totalGold": 3050
+          }
+        },
+        {
+          "alternatives": [],
+          "item": {
+            "id": 6676,
+            "name": "Percepteur",
+            "totalGold": 3000
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-AD",
+              "item": {
+                "id": 6673,
+                "name": "Arc-bouclier immortel",
+                "totalGold": 3000
+              }
+            },
+            {
+              "reason": "Anti-AP",
+              "item": {
+                "id": 3156,
+                "name": "Gueule de Malmortius",
+                "totalGold": 3100
+              }
+            }
+          ],
+          "item": {
+            "id": 3031,
+            "name": "Lame d'infini",
+            "totalGold": 3500
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-soin",
+              "item": {
+                "id": 3033,
+                "name": "Rappel mortel",
+                "totalGold": 3000
+              }
+            },
+            {
+              "reason": "Anti-CC",
+              "item": {
+                "id": 3139,
+                "name": "Cimeterre mercuriel",
+                "totalGold": 3200
+              }
+            }
+          ],
+          "item": {
+            "id": 3036,
+            "name": "Salutations de Dominik",
+            "totalGold": 3300
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "reason": "Anti-tanks PV",
+              "item": {
+                "id": 3153,
+                "name": "Lame du roi déchu",
+                "totalGold": 3200
+              }
+            },
+            {
+              "reason": "Anti-bouclier",
+              "item": {
+                "id": 6695,
+                "name": "Crochet de serpent",
+                "totalGold": 2500
+              }
+            }
+          ],
+          "item": {
+            "id": 3072,
+            "name": "Soif-de-sang",
+            "totalGold": 3400
+          }
+        }
+      ],
+      "summonerSpells": [
+        4,
+        21
+      ],
+      "starterItems": [
+        {
+          "id": 1036,
+          "name": "Épée longue",
+          "totalGold": 350
+        },
+        {
+          "id": 2031,
+          "name": "Potion rechargeable",
+          "totalGold": 150
+        },
+        {
+          "id": 3057,
+          "name": "Brillance",
+          "totalGold": 900
+        }
+      ],
+      "games": 6788,
+      "id": "3508-6676-3031",
+      "insight": {
+        "signatureItems": [
+          "Faux spectrale",
+          "Soif-de-sang"
+        ],
+        "cons": [
+          "Plus fragile"
+        ],
+        "style": "Critique / DPS",
+        "pros": [
+          "+2,9 pts de victoire face aux autres builds",
+          "Plus de dégâts",
+          "Plus de sustain (vol de vie / omnivamp)"
+        ]
+      },
+      "name": "CRITIQUE",
+      "pickRate": 0.20371537
+    }
+  ],
+  "matchups": [],
+  "winRate": 0.501679,
+  "skillOrder": [
+    "Q",
+    "W",
+    "E",
+    "Q",
+    "Q",
+    "R",
+    "Q",
+    "E",
+    "Q",
+    "E",
+    "R",
+    "E",
+    "E",
+    "W",
+    "W"
+  ],
+  "tier": "B",
+  "matchupBuild": false,
+  "champion": "Corki",
+  "baseSpells": [
+    4,
+    21
+  ],
+  "role": "aramMayhem",
+  "games": 80713,
+  "augments": [
+    {
+      "apiName": "ARAM_DrawYourSword",
+      "winRate": 0.615,
+      "rarity": "prismatic",
+      "tier": "S+",
+      "synergyScore": 10,
+      "reason": "N° 1/41 en Prismatique · 2,6 % joué",
+      "rank": 1,
+      "augmentId": 1134,
+      "name": "Combat rapproché",
+      "pickRate": 2.57
+    },
+    {
+      "apiName": "WeaponOfDestiny",
+      "winRate": 0.566,
+      "rarity": "gold",
+      "tier": "S+",
+      "synergyScore": 8.63168,
+      "reason": "N° 1/57 en Or · 1,5 % joué",
+      "rank": 1,
+      "augmentId": 3081,
+      "name": "Arme de la destinée",
+      "pickRate": 1.55
+    },
+    {
+      "apiName": "FinalForm",
+      "winRate": 0.564,
+      "rarity": "prismatic",
+      "tier": "S+",
+      "synergyScore": 8.492708,
+      "reason": "N° 2/41 en Prismatique · 1,3 % joué",
+      "rank": 2,
+      "augmentId": 1344,
+      "name": "Forme finale",
+      "pickRate": 1.31
+    },
+    {
+      "apiName": "ARAM_JeweledGauntlet",
+      "winRate": 0.55700004,
+      "rarity": "prismatic",
+      "tier": "S+",
+      "synergyScore": 8.45068,
+      "reason": "N° 3/41 en Prismatique · 3,6 % joué",
+      "rank": 3,
+      "augmentId": 1048,
+      "name": "Gantelet précieux",
+      "pickRate": 3.57
+    },
+    {
+      "apiName": "StillHere",
+      "winRate": 0.544,
+      "rarity": "gold",
+      "tier": "S",
+      "synergyScore": 7.837617,
+      "reason": "N° 2/57 en Or · 1,6 % joué",
+      "rank": 2,
+      "augmentId": 3131,
+      "name": "Toujours là",
+      "pickRate": 1.59
+    },
+    {
+      "apiName": "Quest_UltraHydra",
+      "winRate": 0.549,
+      "rarity": "prismatic",
+      "tier": "S",
+      "synergyScore": 7.7184677,
+      "reason": "N° 4/41 en Prismatique · 0,7 % joué",
+      "rank": 4,
+      "augmentId": 2141,
+      "name": "Hydre ultra",
+      "pickRate": 0.67
+    },
+    {
+      "apiName": "TheBoomAndTheBass",
+      "winRate": 0.537,
+      "rarity": "gold",
+      "tier": "S",
+      "synergyScore": 7.6714406,
+      "reason": "N° 3/57 en Or · 2,8 % joué",
+      "rank": 3,
+      "augmentId": 3078,
+      "name": "Ça va faire boum",
+      "pickRate": 2.76
+    },
+    {
+      "apiName": "JeweledBracelet",
+      "winRate": 0.533,
+      "rarity": "gold",
+      "tier": "S",
+      "synergyScore": 7.5436916,
+      "reason": "N° 4/57 en Or · 6,2 % joué",
+      "rank": 4,
+      "augmentId": 3123,
+      "name": "Bracelet précieux",
+      "pickRate": 6.16
+    },
+    {
+      "apiName": "ARAM_MadScientist",
+      "winRate": 0.5470588,
+      "rarity": "prismatic",
+      "tier": "S",
+      "synergyScore": 7.5238304,
+      "reason": "N° 5/41 en Prismatique · 0,5 % joué",
+      "rank": 5,
+      "augmentId": 1053,
+      "name": "Savant fou",
+      "pickRate": 0.47
+    },
+    {
+      "apiName": "BlueBarrier",
+      "winRate": 0.55711764,
+      "rarity": "silver",
+      "tier": "S",
+      "synergyScore": 7.5198655,
+      "reason": "N° 1/37 en Argent · 0,2 % joué",
+      "rank": 1,
+      "augmentId": 3051,
+      "name": "Barrière bleue",
+      "pickRate": 0.25
+    },
+    {
+      "apiName": "BEES",
+      "winRate": 0.534,
+      "rarity": "gold",
+      "tier": "S",
+      "synergyScore": 7.5156603,
+      "reason": "N° 5/57 en Or · 1,8 % joué",
+      "rank": 5,
+      "augmentId": 3086,
+      "name": "ABEILLES !!!",
+      "pickRate": 1.84
+    },
+    {
+      "apiName": "ARAM_GiantSlayer",
+      "winRate": 0.534,
+      "rarity": "prismatic",
+      "tier": "S",
+      "synergyScore": 7.49884,
+      "reason": "N° 6/41 en Prismatique · 1,7 % joué",
+      "rank": 6,
+      "augmentId": 1195,
+      "name": "Tueur de géants",
+      "pickRate": 1.74
+    },
+    {
+      "apiName": "HeavyIsTheCrown",
+      "winRate": 0.55017644,
+      "rarity": "gold",
+      "tier": "S",
+      "synergyScore": 7.412838,
+      "reason": "N° 6/57 en Or · 0,3 % joué",
+      "rank": 6,
+      "augmentId": 3132,
+      "name": "Lourde est la couronne",
+      "pickRate": 0.29
+    },
+    {
+      "apiName": "BurstingTeeth",
+      "winRate": 0.534,
+      "rarity": "gold",
+      "tier": "S",
+      "synergyScore": 7.4093857,
+      "reason": "N° 7/57 en Or · 1,3 % joué",
+      "rank": 7,
+      "augmentId": 2083,
+      "name": "Petite souris",
+      "pickRate": 1.28
+    },
+    {
+      "apiName": "ARAM_BluntForce",
+      "winRate": 0.529,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 7.37203,
+      "reason": "N° 2/37 en Argent · 3,1 % joué",
+      "rank": 2,
+      "augmentId": 1007,
+      "name": "Force brute",
+      "pickRate": 3.13
+    },
+    {
+      "apiName": "ARAM_Goredrink",
+      "winRate": 0.532,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 7.229697,
+      "reason": "N° 3/37 en Argent · 0,9 % joué",
+      "rank": 3,
+      "augmentId": 1138,
+      "name": "Éviscération",
+      "pickRate": 0.86
+    },
+    {
+      "apiName": "ARAM_escAPADe",
+      "winRate": 0.528,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 7.2163715,
+      "reason": "N° 4/37 en Argent · 1,4 % joué",
+      "rank": 4,
+      "augmentId": 1206,
+      "name": "Conversion physique",
+      "pickRate": 1.39
+    },
+    {
+      "apiName": "ARAM_Vulnerability",
+      "winRate": 0.524,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 7.1841736,
+      "reason": "N° 8/57 en Or · 3,6 % joué",
+      "rank": 8,
+      "augmentId": 1092,
+      "name": "Vulnérabilité",
+      "pickRate": 3.62
+    },
+    {
+      "apiName": "ARAM_CantTouchThis",
+      "winRate": 0.5310588,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 7.1509695,
+      "reason": "N° 7/41 en Prismatique · 0,7 % joué",
+      "rank": 7,
+      "augmentId": 1011,
+      "name": "Invulnérabilité ultime",
+      "pickRate": 0.72
+    },
+    {
+      "apiName": "ARAM_SoulSiphon",
+      "winRate": 0.523,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 7.1411786,
+      "reason": "N° 9/57 en Or · 2,9 % joué",
+      "rank": 9,
+      "augmentId": 1077,
+      "name": "Siphon d'âme",
+      "pickRate": 2.87
+    },
+    {
+      "apiName": "Totentanz",
+      "winRate": 0.55629414,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 7.120698,
+      "reason": "N° 8/41 en Prismatique · 0,1 % joué",
+      "rank": 8,
+      "augmentId": 3079,
+      "name": "Danse avec la mort",
+      "pickRate": 0.12
+    },
+    {
+      "apiName": "HandOfBaron",
+      "winRate": 0.56441176,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 7.0376368,
+      "reason": "N° 9/41 en Prismatique · 0,1 % joué",
+      "rank": 9,
+      "augmentId": 1389,
+      "name": "Main du baron",
+      "pickRate": 0.08
+    },
+    {
+      "apiName": "ARAM_Upgrade_Sheen",
+      "winRate": 0.52,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 7.013358,
+      "reason": "N° 10/57 en Or · 2,0 % joué",
+      "rank": 10,
+      "augmentId": 1996,
+      "name": "Brillance améliorée",
+      "pickRate": 1.95
+    },
+    {
+      "apiName": "ARAM_TankItOrLeaveIt",
+      "winRate": 0.5219412,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.931433,
+      "reason": "N° 5/37 en Argent · 1,0 % joué",
+      "rank": 5,
+      "augmentId": 1080,
+      "name": "Défenses critiques",
+      "pickRate": 1.05
+    },
+    {
+      "apiName": "ARAM_FromBeginningToEnd",
+      "winRate": 0.523,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 6.8987875,
+      "reason": "N° 11/57 en Or · 0,8 % joué",
+      "rank": 11,
+      "augmentId": 1038,
+      "name": "Du début à la fin",
+      "pickRate": 0.77
+    },
+    {
+      "apiName": "ARAM_OmniSoul",
+      "winRate": 0.53688234,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 6.887399,
+      "reason": "N° 10/41 en Prismatique · 0,2 % joué",
+      "rank": 10,
+      "augmentId": 1062,
+      "name": "Âmes draconiques",
+      "pickRate": 0.17
+    },
+    {
+      "apiName": "ARAM_Quest_UrfsChampion",
+      "winRate": 0.52711767,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 6.875031,
+      "reason": "N° 11/41 en Prismatique · 0,4 % joué",
+      "rank": 11,
+      "augmentId": 1154,
+      "name": "Champion d'Urf",
+      "pickRate": 0.39
+    },
+    {
+      "apiName": "ARAM_Zealot",
+      "winRate": 0.519,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.8741045,
+      "reason": "N° 6/37 en Argent · 1,3 % joué",
+      "rank": 6,
+      "augmentId": 2009,
+      "name": "Zélote",
+      "pickRate": 1.29
+    },
+    {
+      "apiName": "ARAM_MindtoMatter",
+      "winRate": 0.5472353,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.8436847,
+      "reason": "N° 7/37 en Argent · 0,1 % joué",
+      "rank": 7,
+      "augmentId": 1056,
+      "name": "De l'esprit à la matière",
+      "pickRate": 0.09
+    },
+    {
+      "apiName": "ARAM_TransmutePrismatic",
+      "winRate": 0.51500005,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 6.796349,
+      "reason": "N° 12/57 en Or · 1,7 % joué",
+      "rank": 12,
+      "augmentId": 1238,
+      "name": "Transmutation : Prismatique",
+      "pickRate": 1.72
+    },
+    {
+      "apiName": "Twinfire",
+      "winRate": 0.512,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.722697,
+      "reason": "N° 8/37 en Argent · 2,2 % joué",
+      "rank": 8,
+      "augmentId": 1415,
+      "name": "Boum boum",
+      "pickRate": 2.21
+    },
+    {
+      "apiName": "ARAM_Homeguard",
+      "winRate": 0.51600003,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.657325,
+      "reason": "N° 9/37 en Argent · 0,7 % joué",
+      "rank": 9,
+      "augmentId": 1105,
+      "name": "Doux foyer",
+      "pickRate": 0.74
+    },
+    {
+      "apiName": "ARAM_Hellbent",
+      "winRate": 0.53705883,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 6.6570745,
+      "reason": "N° 12/41 en Prismatique · 0,1 % joué",
+      "rank": 12,
+      "augmentId": 2107,
+      "name": "Reviviscence",
+      "pickRate": 0.08
+    },
+    {
+      "apiName": "ARAM_DontBlink",
+      "winRate": 0.52535295,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.5867114,
+      "reason": "N° 10/37 en Argent · 0,1 % joué",
+      "rank": 10,
+      "augmentId": 1026,
+      "name": "Rapidité létale",
+      "pickRate": 0.13
+    },
+    {
+      "apiName": "Donation",
+      "winRate": 0.5171177,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 6.573739,
+      "reason": "N° 13/57 en Or · 0,4 % joué",
+      "rank": 13,
+      "augmentId": 1384,
+      "name": "Pactole",
+      "pickRate": 0.36
+    },
+    {
+      "apiName": "KillSecured",
+      "winRate": 0.5231765,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.5319395,
+      "reason": "N° 11/37 en Argent · 0,1 % joué",
+      "rank": 11,
+      "augmentId": 2026,
+      "name": "Élimination réussie",
+      "pickRate": 0.12
+    },
+    {
+      "apiName": "ARAM_Upgrade_Collector",
+      "winRate": 0.506,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.498947,
+      "reason": "N° 12/37 en Argent · 2,0 % joué",
+      "rank": 12,
+      "augmentId": 1320,
+      "name": "Percepteur amélioré",
+      "pickRate": 2.05
+    },
+    {
+      "apiName": "BigShot",
+      "winRate": 0.506,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 6.4934044,
+      "reason": "N° 13/41 en Prismatique · 3,4 % joué",
+      "rank": 13,
+      "augmentId": 3018,
+      "name": "Super critique",
+      "pickRate": 3.38
+    },
+    {
+      "apiName": "ARAM_DivineDomain",
+      "winRate": 0.5191765,
+      "rarity": "prismatic",
+      "tier": "A",
+      "synergyScore": 6.448962,
+      "reason": "N° 14/41 en Prismatique · 0,1 % joué",
+      "rank": 14,
+      "augmentId": 2099,
+      "name": "Rituel d'ascension",
+      "pickRate": 0.11
+    },
+    {
+      "apiName": "ARAM_LegDay",
+      "winRate": 0.5099412,
+      "rarity": "silver",
+      "tier": "A",
+      "synergyScore": 6.4120955,
+      "reason": "N° 13/37 en Argent · 0,5 % joué",
+      "rank": 13,
+      "augmentId": 1305,
+      "name": "Jambes en béton",
+      "pickRate": 0.53
+    },
+    {
+      "apiName": "GoH_PentakillAug_E",
+      "winRate": 0.509,
+      "rarity": "gold",
+      "tier": "A",
+      "synergyScore": 6.407236,
+      "reason": "N° 14/57 en Or · 0,6 % joué",
+      "rank": 14,
+      "augmentId": 3172,
+      "name": "BRUTALITÉ",
+      "pickRate": 0.65
+    },
+    {
+      "apiName": "GoH_PentakillAug_Generic",
+      "winRate": 0.502,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.33907,
+      "reason": "N° 15/57 en Or · 1,9 % joué",
+      "rank": 15,
+      "augmentId": 3176,
+      "name": "   ",
+      "pickRate": 1.9
+    },
+    {
+      "apiName": "ARAM_StatsOnStats",
+      "winRate": 0.5089412,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.318057,
+      "reason": "N° 16/57 en Or · 0,3 % joué",
+      "rank": 16,
+      "augmentId": 1403,
+      "name": "Stats, stats !",
+      "pickRate": 0.26
+    },
+    {
+      "apiName": "ARAM_Stats",
+      "winRate": 0.5115882,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.3149095,
+      "reason": "N° 14/37 en Argent · 0,1 % joué",
+      "rank": 14,
+      "augmentId": 1404,
+      "name": "Stats !",
+      "pickRate": 0.1
+    },
+    {
+      "apiName": "CriticalMissile",
+      "winRate": 0.54264706,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.313488,
+      "reason": "N° 17/57 en Or · 0,0 % joué",
+      "rank": 17,
+      "augmentId": 1356,
+      "name": "Missile critique",
+      "pickRate": 0.01
+    },
+    {
+      "apiName": "ARAM_Deft",
+      "winRate": 0.5030588,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.2909327,
+      "reason": "N° 15/37 en Argent · 1,2 % joué",
+      "rank": 15,
+      "augmentId": 1022,
+      "name": "Zèle",
+      "pickRate": 1.2
+    },
+    {
+      "apiName": "Overextender",
+      "winRate": 0.5097059,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.231135,
+      "reason": "N° 18/57 en Or · 0,0 % joué",
+      "rank": 18,
+      "augmentId": 2119,
+      "name": "Surextension",
+      "pickRate": 0.01
+    },
+    {
+      "apiName": "ARAM_FanTheHammer",
+      "winRate": 0.50817645,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 6.227311,
+      "reason": "N° 15/41 en Prismatique · 0,0 % joué",
+      "rank": 15,
+      "augmentId": 1220,
+      "name": "Projectiles cardinaux",
+      "pickRate": 0.01
+    },
+    {
+      "apiName": "ARAM_Snowday",
+      "winRate": 0.5,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.1852765,
+      "reason": "N° 16/37 en Argent · 0,0 % joué",
+      "rank": 16,
+      "augmentId": 2088,
+      "name": "Jour de neige",
+      "pickRate": 0.03
+    },
+    {
+      "apiName": "GoH_PentakillAug_Q",
+      "winRate": 0.5,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.179695,
+      "reason": "N° 19/57 en Or · 1,2 % joué",
+      "rank": 19,
+      "augmentId": 3170,
+      "name": "LOURD",
+      "pickRate": 1.18
+    },
+    {
+      "apiName": "GiftoftheDrowned",
+      "winRate": 0.50288236,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.1690288,
+      "reason": "N° 17/37 en Argent · 0,3 % joué",
+      "rank": 17,
+      "augmentId": 3063,
+      "name": "Don des noyés",
+      "pickRate": 0.33
+    },
+    {
+      "apiName": "ARAM_BacktoBasics",
+      "winRate": 0.5029412,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 6.165163,
+      "reason": "N° 16/41 en Prismatique · 0,2 % joué",
+      "rank": 16,
+      "augmentId": 1004,
+      "name": "Retour aux bases",
+      "pickRate": 0.19
+    },
+    {
+      "apiName": "Goldrend",
+      "winRate": 0.50282353,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 6.1636496,
+      "reason": "N° 17/41 en Prismatique · 0,2 % joué",
+      "rank": 17,
+      "augmentId": 1335,
+      "name": "Coûte que coûte",
+      "pickRate": 0.17
+    },
+    {
+      "apiName": "ARAM_Upgrade_IE",
+      "winRate": 0.49699998,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.148564,
+      "reason": "N° 20/57 en Or · 3,4 % joué",
+      "rank": 20,
+      "augmentId": 1336,
+      "name": "Lame d'infini améliorée",
+      "pickRate": 3.4
+    },
+    {
+      "apiName": "ARAM_WithHaste",
+      "winRate": 0.5017647,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.142621,
+      "reason": "N° 21/57 en Or · 0,2 % joué",
+      "rank": 21,
+      "augmentId": 1098,
+      "name": "Pied au plancher",
+      "pickRate": 0.16
+    },
+    {
+      "apiName": "ARAM_StatsOnStatsOnStats",
+      "winRate": 0.50041175,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 6.127233,
+      "reason": "N° 18/41 en Prismatique · 0,1 % joué",
+      "rank": 18,
+      "augmentId": 1402,
+      "name": "Stats, stats, stats !",
+      "pickRate": 0.12
+    },
+    {
+      "apiName": "SwiftAndSafe",
+      "winRate": 0.4979412,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.122323,
+      "reason": "N° 18/37 en Argent · 0,1 % joué",
+      "rank": 18,
+      "augmentId": 1315,
+      "name": "Mobilité et sécurité",
+      "pickRate": 0.07
+    },
+    {
+      "apiName": "GetJinxed",
+      "winRate": 0.5008235,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.1211486,
+      "reason": "N° 22/57 en Or · 0,2 % joué",
+      "rank": 22,
+      "augmentId": 3004,
+      "name": "Super roquette de la mort",
+      "pickRate": 0.17
+    },
+    {
+      "apiName": "ARAM_OceanSoul",
+      "winRate": 0.5003529,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.116107,
+      "reason": "N° 19/37 en Argent · 0,2 % joué",
+      "rank": 19,
+      "augmentId": 1060,
+      "name": "Âme des océans",
+      "pickRate": 0.15
+    },
+    {
+      "apiName": "ARAM_EndlessHunt",
+      "winRate": 0.4992353,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 6.1016693,
+      "reason": "N° 19/41 en Prismatique · 0,1 % joué",
+      "rank": 19,
+      "augmentId": 2098,
+      "name": "Points vitaux",
+      "pickRate": 0.13
+    },
+    {
+      "apiName": "ARAM_ScopierWeapons",
+      "winRate": 0.495,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.0853934,
+      "reason": "N° 23/57 en Or · 2,2 % joué",
+      "rank": 23,
+      "augmentId": 1071,
+      "name": "Armes à grosse lunette",
+      "pickRate": 2.24
+    },
+    {
+      "apiName": "Poltergeist",
+      "winRate": 0.49894118,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.0811496,
+      "reason": "N° 20/37 en Argent · 0,2 % joué",
+      "rank": 20,
+      "augmentId": 1347,
+      "name": "Poltergeist",
+      "pickRate": 0.17
+    },
+    {
+      "apiName": "ARAM_TransmuteGold",
+      "winRate": 0.49805883,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.0804834,
+      "reason": "N° 21/37 en Argent · 0,9 % joué",
+      "rank": 21,
+      "augmentId": 1237,
+      "name": "Transmutation : Or",
+      "pickRate": 0.92
+    },
+    {
+      "apiName": "ARAM_ItsKillingTime",
+      "winRate": 0.49800003,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.076185,
+      "reason": "N° 24/57 en Or · 0,9 % joué",
+      "rank": 24,
+      "augmentId": 1211,
+      "name": "Coups de grâce",
+      "pickRate": 0.9
+    },
+    {
+      "apiName": "GoH_PentakillAug_R",
+      "winRate": 0.4725294,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 6.067107,
+      "reason": "N° 25/57 en Or · 0,0 % joué",
+      "rank": 25,
+      "augmentId": 3173,
+      "name": "FIN",
+      "pickRate": 0.02
+    },
+    {
+      "apiName": "ARAM_ShadowRunner",
+      "winRate": 0.49629414,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.0470476,
+      "reason": "N° 22/37 en Argent · 0,1 % joué",
+      "rank": 22,
+      "augmentId": 1073,
+      "name": "Plus rapide que son ombre",
+      "pickRate": 0.13
+    },
+    {
+      "apiName": "ARAM_TransmuteChaos",
+      "winRate": 0.49800003,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 6.044408,
+      "reason": "N° 20/41 en Prismatique · 0,6 % joué",
+      "rank": 20,
+      "augmentId": 1243,
+      "name": "Transmutation : Chaos",
+      "pickRate": 0.59
+    },
+    {
+      "apiName": "ARAM_Erosion",
+      "winRate": 0.49805883,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 6.043094,
+      "reason": "N° 23/37 en Argent · 0,6 % joué",
+      "rank": 23,
+      "augmentId": 1028,
+      "name": "Érosion",
+      "pickRate": 0.55
+    },
+    {
+      "apiName": "ARAM_Juiced",
+      "winRate": 0.49505883,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.9853706,
+      "reason": "N° 24/37 en Argent · 1,0 % joué",
+      "rank": 24,
+      "augmentId": 2016,
+      "name": "À plein gaz",
+      "pickRate": 1
+    },
+    {
+      "apiName": "YouSpinMeRightRound",
+      "winRate": 0.4759412,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.97216,
+      "reason": "N° 25/37 en Argent · 0,0 % joué",
+      "rank": 25,
+      "augmentId": 1386,
+      "name": "Envolée héroïque",
+      "pickRate": 0.04
+    },
+    {
+      "apiName": "EndlessDecimation",
+      "winRate": 0.48017645,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.9668803,
+      "reason": "N° 26/57 en Or · 0,1 % joué",
+      "rank": 26,
+      "augmentId": 2091,
+      "name": "Décimation sans fin",
+      "pickRate": 0.05
+    },
+    {
+      "apiName": "ARAM_ThreadtheNeedle",
+      "winRate": 0.495,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.9565234,
+      "reason": "N° 27/57 en Or · 0,7 % joué",
+      "rank": 27,
+      "augmentId": 1084,
+      "name": "Résistances futiles",
+      "pickRate": 0.71
+    },
+    {
+      "apiName": "ARAM_DualWield",
+      "winRate": 0.4929412,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.9281874,
+      "reason": "N° 21/41 en Prismatique · 1,2 % joué",
+      "rank": 21,
+      "augmentId": 1225,
+      "name": "Ambidextrie",
+      "pickRate": 1.17
+    },
+    {
+      "apiName": "ARAM_OutlawsGrit",
+      "winRate": 0.45805883,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.9056687,
+      "reason": "N° 28/57 en Or · 0,0 % joué",
+      "rank": 28,
+      "augmentId": 1063,
+      "name": "Nerfs d'acier",
+      "pickRate": 0.03
+    },
+    {
+      "apiName": "ARAM_EtherealWeapon",
+      "winRate": 0.491,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.9033685,
+      "reason": "N° 29/57 en Or · 1,6 % joué",
+      "rank": 29,
+      "augmentId": 1029,
+      "name": "Arme éthérée",
+      "pickRate": 1.62
+    },
+    {
+      "apiName": "ARAM_InfernoTriggered",
+      "winRate": 0.49194115,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.898592,
+      "reason": "N° 22/41 en Prismatique · 0,2 % joué",
+      "rank": 22,
+      "augmentId": 2005,
+      "name": "Gâchette infernale",
+      "pickRate": 0.23
+    },
+    {
+      "apiName": "ForgedByTheMaster",
+      "winRate": 0.49305883,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.890146,
+      "reason": "N° 26/37 en Argent · 0,7 % joué",
+      "rank": 26,
+      "augmentId": 2127,
+      "name": "Forgés par le maître",
+      "pickRate": 0.67
+    },
+    {
+      "apiName": "ARAM_ItsCritical",
+      "winRate": 0.49205884,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.8892684,
+      "reason": "N° 30/57 en Or · 1,1 % joué",
+      "rank": 30,
+      "augmentId": 1047,
+      "name": "État critique",
+      "pickRate": 1.09
+    },
+    {
+      "apiName": "ARAM_UltimateUnstoppable",
+      "winRate": 0.49305883,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.888721,
+      "reason": "N° 27/37 en Argent · 0,4 % joué",
+      "rank": 27,
+      "augmentId": 1112,
+      "name": "Ultimement inarrêtable",
+      "pickRate": 0.42
+    },
+    {
+      "apiName": "ARAM_OkBoomerang",
+      "winRate": 0.48135296,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.882036,
+      "reason": "N° 31/57 en Or · 0,1 % joué",
+      "rank": 31,
+      "augmentId": 1061,
+      "name": "Ça boomerang ?",
+      "pickRate": 0.08
+    },
+    {
+      "apiName": "ARAM_Firefox",
+      "winRate": 0.48270586,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.875743,
+      "reason": "N° 28/37 en Argent · 0,1 % joué",
+      "rank": 28,
+      "augmentId": 1308,
+      "name": "Lucioles",
+      "pickRate": 0.09
+    },
+    {
+      "apiName": "ARAM_ScopiestWeapons",
+      "winRate": 0.491,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.873679,
+      "reason": "N° 23/41 en Prismatique · 1,3 % joué",
+      "rank": 23,
+      "augmentId": 1115,
+      "name": "Armes à très grosse lunette",
+      "pickRate": 1.32
+    },
+    {
+      "apiName": "Nightstalking",
+      "winRate": 0.48982352,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.8528013,
+      "reason": "N° 32/57 en Or · 0,2 % joué",
+      "rank": 32,
+      "augmentId": 1326,
+      "name": "Traque nocturne",
+      "pickRate": 0.22
+    },
+    {
+      "apiName": "GoldenSnowball",
+      "winRate": 0.46841174,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.849233,
+      "reason": "N° 24/41 en Prismatique · 0,1 % joué",
+      "rank": 24,
+      "augmentId": 1392,
+      "name": "Boule de neige divine",
+      "pickRate": 0.05
+    },
+    {
+      "apiName": "ARAM_Overflow",
+      "winRate": 0.4889412,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.838117,
+      "reason": "N° 33/57 en Or · 0,2 % joué",
+      "rank": 33,
+      "augmentId": 1311,
+      "name": "Surcharge",
+      "pickRate": 0.21
+    },
+    {
+      "apiName": "GoH_PentakillAug_W",
+      "winRate": 0.47782356,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.8329315,
+      "reason": "N° 34/57 en Or · 0,1 % joué",
+      "rank": 34,
+      "augmentId": 3171,
+      "name": "PUISSANCE",
+      "pickRate": 0.08
+    },
+    {
+      "apiName": "ShrinkEngine",
+      "winRate": 0.49094117,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.8200645,
+      "reason": "N° 35/57 en Or · 0,6 % joué",
+      "rank": 35,
+      "augmentId": 1373,
+      "name": "Machine à rétrécir",
+      "pickRate": 0.64
+    },
+    {
+      "apiName": "ARAM_MountainSoul",
+      "winRate": 0.45611766,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.805225,
+      "reason": "N° 29/37 en Argent · 0,0 % joué",
+      "rank": 29,
+      "augmentId": 1057,
+      "name": "Âme des montagnes",
+      "pickRate": 0.04
+    },
+    {
+      "apiName": "ARAM_Earthwake",
+      "winRate": 0.4424706,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.8017473,
+      "reason": "N° 25/41 en Prismatique · 0,0 % joué",
+      "rank": 25,
+      "augmentId": 1027,
+      "name": "Traînée tellurique",
+      "pickRate": 0.03
+    },
+    {
+      "apiName": "HextechSoul",
+      "winRate": 0.489,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.7583833,
+      "reason": "N° 30/37 en Argent · 0,7 % joué",
+      "rank": 30,
+      "augmentId": 1416,
+      "name": "Âme Hextech",
+      "pickRate": 0.71
+    },
+    {
+      "apiName": "PinballSnowball",
+      "winRate": 0.4497647,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.751726,
+      "reason": "N° 36/57 en Or · 0,0 % joué",
+      "rank": 36,
+      "augmentId": 1358,
+      "name": "Flipper",
+      "pickRate": 0.04
+    },
+    {
+      "apiName": "ARAM_Dashing",
+      "winRate": 0.46423528,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.747645,
+      "reason": "N° 26/41 en Prismatique · 0,1 % joué",
+      "rank": 26,
+      "augmentId": 1019,
+      "name": "Ruée des braves",
+      "pickRate": 0.06
+    },
+    {
+      "apiName": "TakeemDownDownDown",
+      "winRate": 0.488,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.7253604,
+      "reason": "N° 37/57 en Or · 0,7 % joué",
+      "rank": 37,
+      "augmentId": 3116,
+      "name": "Guerre d'usure",
+      "pickRate": 0.71
+    },
+    {
+      "apiName": "ARAM_ApexInventor",
+      "winRate": 0.45423532,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.707469,
+      "reason": "N° 38/57 en Or · 0,1 % joué",
+      "rank": 38,
+      "augmentId": 1002,
+      "name": "Super-inventeur",
+      "pickRate": 0.05
+    },
+    {
+      "apiName": "BiggestSnowballEver",
+      "winRate": 0.48123527,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.704899,
+      "reason": "N° 27/41 en Prismatique · 0,2 % joué",
+      "rank": 27,
+      "augmentId": 1329,
+      "name": "Boule de neige géante",
+      "pickRate": 0.17
+    },
+    {
+      "apiName": "ARAM_GetExcited",
+      "winRate": 0.48394117,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.61999,
+      "reason": "N° 39/57 en Or · 0,4 % joué",
+      "rank": 39,
+      "augmentId": 1322,
+      "name": "Enthousiasme !",
+      "pickRate": 0.42
+    },
+    {
+      "apiName": "CriticalRhythm",
+      "winRate": 0.484,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.6034913,
+      "reason": "N° 40/57 en Or · 1,0 % joué",
+      "rank": 40,
+      "augmentId": 1328,
+      "name": "Rythme critique",
+      "pickRate": 1.05
+    },
+    {
+      "apiName": "DoubleTime",
+      "winRate": 0.47882354,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.5714684,
+      "reason": "N° 41/57 en Or · 0,2 % joué",
+      "rank": 41,
+      "augmentId": 3036,
+      "name": "Explosion de mana",
+      "pickRate": 0.24
+    },
+    {
+      "apiName": "ArcaneAxiom",
+      "winRate": 0.47217646,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.552578,
+      "reason": "N° 42/57 en Or · 0,2 % joué",
+      "rank": 42,
+      "augmentId": 3118,
+      "name": "Axiome arcanique",
+      "pickRate": 0.15
+    },
+    {
+      "apiName": "ARAM_TapDancer",
+      "winRate": 0.48005882,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.5413814,
+      "reason": "N° 28/41 en Prismatique · 0,3 % joué",
+      "rank": 28,
+      "augmentId": 1081,
+      "name": "Danse effrénée",
+      "pickRate": 0.33
+    },
+    {
+      "apiName": "ARAM_LightemUp",
+      "winRate": 0.47811764,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.5280313,
+      "reason": "N° 31/37 en Argent · 0,3 % joué",
+      "rank": 31,
+      "augmentId": 1051,
+      "name": "Allumez-les !",
+      "pickRate": 0.27
+    },
+    {
+      "apiName": "ARAM_InfernalSoul",
+      "winRate": 0.47788233,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.5000024,
+      "reason": "N° 32/37 en Argent · 0,3 % joué",
+      "rank": 32,
+      "augmentId": 1046,
+      "name": "Âme infernale",
+      "pickRate": 0.3
+    },
+    {
+      "apiName": "BouncingBees",
+      "winRate": 0.47905883,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.4272304,
+      "reason": "N° 29/41 en Prismatique · 0,8 % joué",
+      "rank": 29,
+      "augmentId": 3048,
+      "name": "Abeilles bondissantes",
+      "pickRate": 0.79
+    },
+    {
+      "apiName": "ARAM_BreadAndJam",
+      "winRate": 0.46888235,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.422471,
+      "reason": "N° 43/57 en Or · 0,2 % joué",
+      "rank": 43,
+      "augmentId": 1150,
+      "name": "Maîtrise du Z",
+      "pickRate": 0.18
+    },
+    {
+      "apiName": "ARAM_ScopedWeapons",
+      "winRate": 0.4779412,
+      "rarity": "silver",
+      "tier": "B",
+      "synergyScore": 5.395892,
+      "reason": "N° 33/37 en Argent · 1,2 % joué",
+      "rank": 33,
+      "augmentId": 1170,
+      "name": "Armes à lunette",
+      "pickRate": 1.16
+    },
+    {
+      "apiName": "ARAM_Recursion",
+      "winRate": 0.47599998,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.321848,
+      "reason": "N° 44/57 en Or · 0,9 % joué",
+      "rank": 44,
+      "augmentId": 1068,
+      "name": "Récursivité",
+      "pickRate": 0.91
+    },
+    {
+      "apiName": "InfiniteRecursion",
+      "winRate": 0.47394118,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.3100643,
+      "reason": "N° 30/41 en Prismatique · 0,5 % joué",
+      "rank": 30,
+      "augmentId": 1388,
+      "name": "Récursivité infinie",
+      "pickRate": 0.46
+    },
+    {
+      "apiName": "BrassBlast",
+      "winRate": 0.43600002,
+      "rarity": "gold",
+      "tier": "B",
+      "synergyScore": 5.251039,
+      "reason": "N° 45/57 en Or · 0,1 % joué",
+      "rank": 45,
+      "augmentId": 3071,
+      "name": "Atomisation cuivrée",
+      "pickRate": 0.08
+    },
+    {
+      "apiName": "ARAM_PandorasBox",
+      "winRate": 0.4690588,
+      "rarity": "prismatic",
+      "tier": "B",
+      "synergyScore": 5.2311354,
+      "reason": "N° 31/41 en Prismatique · 0,3 % joué",
+      "rank": 31,
+      "augmentId": 12317,
+      "name": "Boîte de Pandore",
+      "pickRate": 0.34
+    },
+    {
+      "apiName": "ARAM_BreadAndButter",
+      "winRate": 0.45423532,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 5.193755,
+      "reason": "N° 46/57 en Or · 0,2 % joué",
+      "rank": 46,
+      "augmentId": 1103,
+      "name": "Maîtrise du A",
+      "pickRate": 0.15
+    },
+    {
+      "apiName": "ARAM_UltimateRevolution",
+      "winRate": 0.41441175,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 5.178233,
+      "reason": "N° 32/41 en Prismatique · 0,1 % joué",
+      "rank": 32,
+      "augmentId": 1088,
+      "name": "Révolution ultime",
+      "pickRate": 0.06
+    },
+    {
+      "apiName": "ARAM_BreadAndCheese",
+      "winRate": 0.4569412,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 5.136928,
+      "reason": "N° 47/57 en Or · 0,2 % joué",
+      "rank": 47,
+      "augmentId": 1151,
+      "name": "Maîtrise du E",
+      "pickRate": 0.19
+    },
+    {
+      "apiName": "UltimateRecursion",
+      "winRate": 0.47005886,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 5.1174936,
+      "reason": "N° 34/37 en Argent · 0,9 % joué",
+      "rank": 34,
+      "augmentId": 3055,
+      "name": "Récursivité ultime",
+      "pickRate": 0.92
+    },
+    {
+      "apiName": "ARAM_MagicMissile",
+      "winRate": 0.468,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 5.044005,
+      "reason": "N° 48/57 en Or · 1,0 % joué",
+      "rank": 48,
+      "augmentId": 1133,
+      "name": "Projectiles magiques",
+      "pickRate": 1.01
+    },
+    {
+      "apiName": "ARAM_ShrinkRay",
+      "winRate": 0.46211764,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 5.0384827,
+      "reason": "N° 49/57 en Or · 0,3 % joué",
+      "rank": 49,
+      "augmentId": 1074,
+      "name": "Attaques affaiblissantes",
+      "pickRate": 0.34
+    },
+    {
+      "apiName": "HandsOffTheTalent",
+      "winRate": 0.4559412,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4.9427285,
+      "reason": "N° 35/37 en Argent · 0,3 % joué",
+      "rank": 35,
+      "augmentId": 3052,
+      "name": "Pas touche",
+      "pickRate": 0.28
+    },
+    {
+      "apiName": "ARAM_SymphonyofWar",
+      "winRate": 0.45905882,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.901126,
+      "reason": "N° 33/41 en Prismatique · 0,4 % joué",
+      "rank": 33,
+      "augmentId": 1079,
+      "name": "Symphonie martiale",
+      "pickRate": 0.4
+    },
+    {
+      "apiName": "ThirdTimesTheHarm",
+      "winRate": 0.43717647,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.8091865,
+      "reason": "N° 34/41 en Prismatique · 0,2 % joué",
+      "rank": 34,
+      "augmentId": 3016,
+      "name": "Et de trois",
+      "pickRate": 0.16
+    },
+    {
+      "apiName": "UltimateAwakening",
+      "winRate": 0.45611766,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.8075747,
+      "reason": "N° 35/41 en Prismatique · 0,4 % joué",
+      "rank": 35,
+      "augmentId": 1349,
+      "name": "Éveil ultime",
+      "pickRate": 0.41
+    },
+    {
+      "apiName": "ARAM_Typhoon",
+      "winRate": 0.45805883,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4.781885,
+      "reason": "N° 36/37 en Argent · 0,6 % joué",
+      "rank": 36,
+      "augmentId": 1087,
+      "name": "Typhon",
+      "pickRate": 0.56
+    },
+    {
+      "apiName": "ARAM_Firebrand",
+      "winRate": 0.45188236,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.779255,
+      "reason": "N° 50/57 en Or · 0,3 % joué",
+      "rank": 50,
+      "augmentId": 1036,
+      "name": "Brasier",
+      "pickRate": 0.32
+    },
+    {
+      "apiName": "ARAM_DoubleTap",
+      "winRate": 0.4600588,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.7691655,
+      "reason": "N° 36/41 en Prismatique · 1,0 % joué",
+      "rank": 36,
+      "augmentId": 2010,
+      "name": "Maléfices de zone",
+      "pickRate": 0.98
+    },
+    {
+      "apiName": "OneHitWonder",
+      "winRate": 0.45011762,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.671036,
+      "reason": "N° 51/57 en Or · 0,4 % joué",
+      "rank": 51,
+      "augmentId": 3060,
+      "name": "Tube unique",
+      "pickRate": 0.37
+    },
+    {
+      "apiName": "SpecializedEmpowerment",
+      "winRate": 0.44788235,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.6433806,
+      "reason": "N° 52/57 en Or · 0,3 % joué",
+      "rank": 52,
+      "augmentId": 2116,
+      "name": "Quête de puissance",
+      "pickRate": 0.34
+    },
+    {
+      "apiName": "ARAM_MysticPunch",
+      "winRate": 0.453,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.6368694,
+      "reason": "N° 37/41 en Prismatique · 0,5 % joué",
+      "rank": 37,
+      "augmentId": 1058,
+      "name": "Coups accélérants",
+      "pickRate": 0.53
+    },
+    {
+      "apiName": "ARAM_BangBang",
+      "winRate": 0.449,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.618298,
+      "reason": "N° 53/57 en Or · 0,4 % joué",
+      "rank": 53,
+      "augmentId": 2103,
+      "name": "Sniper explosif",
+      "pickRate": 0.39
+    },
+    {
+      "apiName": "ARAM_SpecializedRecursion",
+      "winRate": 0.42517647,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.612578,
+      "reason": "N° 54/57 en Or · 0,2 % joué",
+      "rank": 54,
+      "augmentId": 2100,
+      "name": "Quête de hâte",
+      "pickRate": 0.15
+    },
+    {
+      "apiName": "GlassCannon",
+      "winRate": 0.43005884,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.5754128,
+      "reason": "N° 38/41 en Prismatique · 0,2 % joué",
+      "rank": 38,
+      "augmentId": 1325,
+      "name": "Canon de verre",
+      "pickRate": 0.18
+    },
+    {
+      "apiName": "CrimsonCobalt",
+      "winRate": 0.4480588,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.4828205,
+      "reason": "N° 55/57 en Or · 0,5 % joué",
+      "rank": 55,
+      "augmentId": 3088,
+      "name": "ROUGE COBALT",
+      "pickRate": 0.53
+    },
+    {
+      "apiName": "ARAM_SkilledSniper",
+      "winRate": 0.4390588,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.356285,
+      "reason": "N° 56/57 en Or · 0,4 % joué",
+      "rank": 56,
+      "augmentId": 1113,
+      "name": "Sniper",
+      "pickRate": 0.37
+    },
+    {
+      "apiName": "ARAM_Archmage",
+      "winRate": 0.442,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.3222933,
+      "reason": "N° 39/41 en Prismatique · 0,5 % joué",
+      "rank": 39,
+      "augmentId": 2087,
+      "name": "Archimage",
+      "pickRate": 0.49
+    },
+    {
+      "apiName": "Overloaded",
+      "winRate": 0.423,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4.1973505,
+      "reason": "N° 40/41 en Prismatique · 0,2 % joué",
+      "rank": 40,
+      "augmentId": 2123,
+      "name": "Réinitialisation",
+      "pickRate": 0.24
+    },
+    {
+      "apiName": "Recoil",
+      "winRate": 0.43105882,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4.128593,
+      "reason": "N° 57/57 en Or · 0,4 % joué",
+      "rank": 57,
+      "augmentId": 3075,
+      "name": "Recul",
+      "pickRate": 0.37
+    },
+    {
+      "apiName": "ARAM_TheBrutalizer",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1082,
+      "name": "Brutaliseur",
+      "pickRate": 0
+    },
+    {
+      "apiName": "CritNCast",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2024,
+      "name": "Accélération critique",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_LightningStrikes",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1052,
+      "name": "Véritable vitesse d'attaque",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Executioner",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1032,
+      "name": "Bourreau",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_SlowAndSteady",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1250,
+      "name": "Lentement mais sûrement",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_MasterofDuality",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1054,
+      "name": "Dualité",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_FeyMagic",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1194,
+      "name": "Féerie",
+      "pickRate": 0
+    },
+    {
+      "apiName": "Vampirism",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1346,
+      "name": "Vampirisme",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_SpiritualPurification",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1345,
+      "name": "Purification spirituelle",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ReEnergize",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1330,
+      "name": "Rentabilité énergétique",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Upgrade_Hubris",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1338,
+      "name": "Orgueil amélioré",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_BuffBuddies",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1009,
+      "name": "Meilleurs buffs pour la vie",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_CriticalHealing",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1118,
+      "name": "Soins critiques",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_TwiceThrice",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1107,
+      "name": "Double impact",
+      "pickRate": 0
+    },
+    {
+      "apiName": "Upgrade_Ravenous",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2140,
+      "name": "Hydre vorace améliorée",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_BladeWaltz",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1006,
+      "name": "Valse de l'épée",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_RabbleRousing",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1067,
+      "name": "Rajeunissement",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_TrueshotProdigy",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1086,
+      "name": "Sniper ultime",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_HeavyHitter",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1181,
+      "name": "Gros bras",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_WitchfulThinking",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1097,
+      "name": "Héritage de Rabadon",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Recall",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1313,
+      "name": "Triche",
+      "pickRate": 0
+    },
+    {
+      "apiName": "WindBeneathBlade",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1316,
+      "name": "Vitesse létale",
+      "pickRate": 0
+    },
+    {
+      "apiName": "EscapePlan",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1333,
+      "name": "Plan d'évasion",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Cerberus",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1397,
+      "name": "Cerbère",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_HighRoller",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2095,
+      "name": "Flambeur",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Goliath",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1041,
+      "name": "Goliath",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Flashy",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1116,
+      "name": "Sauts éclair",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_DivineIntervention",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1301,
+      "name": "Intervention divine",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_PhenomenalEvil",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1390,
+      "name": "Pouvoir maléfique phénoménal",
+      "pickRate": 0
+    },
+    {
+      "apiName": "VeilOfWarding",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1034,
+      "name": "Protection antisorts",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_TankEngine",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1353,
+      "name": "Moteur de tank",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_InfernalConduit",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1045,
+      "name": "Conduit infernal",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Marksmage",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1129,
+      "name": "Tireur magique",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Dropkick",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2006,
+      "name": "Coup de pied",
+      "pickRate": 0
+    },
+    {
+      "apiName": "PoroCharge_Active",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2046,
+      "name": "Ruée de Poros",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_DiveBomber",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1025,
+      "name": "Kamikaze",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Repulsor",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1069,
+      "name": "Repoussement",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_SearingDawn",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1072,
+      "name": "Aube ardente",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Flashbang",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1187,
+      "name": "Grenade éclair",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_ADAPt",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1205,
+      "name": "Adaptation",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_OrbitalLaser_Active",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1208,
+      "name": "Laser orbital",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_ClownCollege",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1310,
+      "name": "Université des clowns",
+      "pickRate": 0
+    },
+    {
+      "apiName": "SkipTheBasics",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2118,
+      "name": "Accélération ultime",
+      "pickRate": 0
+    },
+    {
+      "apiName": "SurgeField",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2134,
+      "name": "Champ de surcharge",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_FrostWraith",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1039,
+      "name": "Spectre gelé",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_QuantumComputing",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1066,
+      "name": "Balayages tactiques",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_RestlessRestoration",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1070,
+      "name": "Restauration tourmentée",
+      "pickRate": 0
+    },
+    {
+      "apiName": "HatOnAHat",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1341,
+      "name": "Chapeau bas",
+      "pickRate": 0
+    },
+    {
+      "apiName": "Flash2",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1348,
+      "name": "Saut éclair 2",
+      "pickRate": 0
+    },
+    {
+      "apiName": "Dropybara_Active",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1414,
+      "name": "Capybara",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_YowchMyCoins",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2089,
+      "name": "Aïe, mes pièces !",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_DawnbringersResolve",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1020,
+      "name": "Détermination du héraut de l'aube",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_FeeltheBurn",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1035,
+      "name": "Chaud bouillant",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Perseverance",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1064,
+      "name": "Persévérance",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Quest_SteelYourHeart",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1152,
+      "name": "Un cœur d'acier",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_BigBrain",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1180,
+      "name": "Gros cerveau",
+      "pickRate": 0
+    },
+    {
+      "apiName": "OminousPact",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1332,
+      "name": "Pacte sinistre",
+      "pickRate": 0
+    },
+    {
+      "apiName": "SnowballUpgrade",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1334,
+      "name": "Boule de neige améliorée",
+      "pickRate": 0
+    },
+    {
+      "apiName": "RedEnvelopes",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1391,
+      "name": "Enveloppes rouges",
+      "pickRate": 0
+    },
+    {
+      "apiName": "TrainOfTheDead",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1400,
+      "name": "Ultime cité Express",
+      "pickRate": 0
+    },
+    {
+      "apiName": "GrowthSpurt",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1401,
+      "name": "Croissance",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_Poro_Blast",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 1409,
+      "name": "Atomiseur Poro",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_VoidRift",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2002,
+      "name": "Faille du Néant",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_LittleDevil",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2007,
+      "name": "Murmures du démon",
+      "pickRate": 0
+    },
+    {
+      "apiName": "ARAM_WeightedPopoffs",
+      "winRate": null,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2008,
+      "name": "Efficacité redoutable",
+      "pickRate": 0
+    },
+    {
+      "apiName": "FishBait",
+      "winRate": null,
+      "rarity": "gold",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2032,
+      "name": "Appât à requin",
+      "pickRate": 0
+    },
+    {
+      "apiName": "DimensionShift_Active",
+      "winRate": null,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 4,
+      "reason": "Presque jamais choisie sur ce champion",
+      "rank": null,
+      "augmentId": 2063,
+      "name": "Distorsion dimensionnelle",
+      "pickRate": 0
+    },
+    {
+      "apiName": "KingMe",
+      "winRate": 0.32682353,
+      "rarity": "prismatic",
+      "tier": "C",
+      "synergyScore": 3.9444618,
+      "reason": "N° 41/41 en Prismatique · 0,1 % joué",
+      "rank": 41,
+      "augmentId": 1337,
+      "name": "Jeu de la reine",
+      "pickRate": 0.07
+    },
+    {
+      "apiName": "ARAM_Purist_Caster",
+      "winRate": 0.40211764,
+      "rarity": "silver",
+      "tier": "C",
+      "synergyScore": 3.6833227,
+      "reason": "N° 37/37 en Argent · 0,2 % joué",
+      "rank": 37,
+      "augmentId": 2018,
+      "name": "Puriste - Lanceur de compétence",
+      "pickRate": 0.24
+    }
+  ],
+  "runePages": [
+    {
+      "page": {
+        "winRate": 0.49981368,
+        "primaryStyleId": 8100,
+        "matchupSpecific": false,
+        "score": 0.59612197,
+        "selectedPerkIds": [
+          9923,
+          8139,
+          8140,
+          8135,
+          8009,
+          8014
+        ],
+        "games": 16100,
+        "subStyleId": 8000,
+        "name": "OP.GG Corki (mayhem)",
+        "statShardIds": [
+          5005,
+          5008,
+          5001
+        ],
+        "pickRate": 0.8905
+      },
+      "adaptations": []
+    },
+    {
+      "page": {
+        "winRate": 0.5541562,
+        "primaryStyleId": 8000,
+        "matchupSpecific": false,
+        "score": 0.59277284,
+        "selectedPerkIds": [
+          8010,
+          8009,
+          9103,
+          8014,
+          8135,
+          8139
+        ],
+        "games": 397,
+        "subStyleId": 8100,
+        "name": "OP.GG Corki (mayhem) #2",
+        "statShardIds": [
+          5005,
+          5008,
+          5001
+        ],
+        "pickRate": 0.1386
+      },
+      "adaptations": []
+    },
+    {
+      "page": {
+        "winRate": 0.4920872,
+        "primaryStyleId": 8100,
+        "matchupSpecific": false,
+        "score": 0.59173733,
+        "selectedPerkIds": [
+          8128,
+          8139,
+          8140,
+          8135,
+          8009,
+          8014
+        ],
+        "games": 30836,
+        "subStyleId": 8000,
+        "name": "OP.GG Corki (mayhem) #3",
+        "statShardIds": [
+          5005,
+          5008,
+          5001
+        ],
+        "pickRate": 0.8728
+      },
+      "adaptations": []
+    }
+  ]
+}

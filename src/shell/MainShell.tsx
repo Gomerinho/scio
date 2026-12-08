@@ -25,7 +25,7 @@ function DebugBar(props: { readonly store: ScioStore; readonly phase: AppPhase }
   const active = (): MockScenarioId => props.store.snapshot().activeScenario;
   const disabled = (): boolean => !isMock() || props.phase !== "inGame";
   return (
-    <footer class="border-t border-base-300 bg-base-200 px-4 py-2.5">
+    <footer data-dev-bar class="border-t border-base-300 bg-base-200 px-4 py-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5">
           <button type="button" class="btn btn-xs" classList={{ "btn-success": !isMock(), "btn-outline": isMock() }} onClick={() => void props.store.setDataSource("live")}>

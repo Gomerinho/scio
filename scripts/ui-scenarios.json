@@ -1,0 +1,49 @@
+[
+  {
+    "name": "champions-corki",
+    "viewport": [1366, 720],
+    "measure": {
+      "zoneDefilante": "main .overflow-y-auto",
+      "rechercheAdversaire": "[aria-label='Chercher un adversaire']"
+    },
+    "stable": ["zoneDefilante", "rechercheAdversaire"],
+    "steps": [
+      { "open": "/" },
+      { "click": "button[aria-keyshortcuts='Control+2']" },
+      { "type": ["input[aria-label='Chercher un champion']", "Corki"] },
+      { "key": "Enter" },
+      { "waitFor": "h2" },
+      { "shot": "fiche" },
+      { "clickText": "Irelia" },
+      { "waitFor": "[aria-label=\"Retirer l'adversaire\"]" },
+      { "shot": "adversaire" }
+    ]
+  },
+  {
+    "name": "champions-corki-etroit",
+    "viewport": [960, 680],
+    "steps": [
+      { "open": "/" },
+      { "click": "button[aria-keyshortcuts='Control+2']" },
+      { "type": ["input[aria-label='Chercher un champion']", "Corki"] },
+      { "key": "Enter" },
+      { "waitFor": "h2" },
+      { "shot": "fiche" }
+    ]
+  },
+  {
+    "name": "champions-corki-aram",
+    "viewport": [1366, 720],
+    "steps": [
+      { "open": "/" },
+      { "click": "button[aria-keyshortcuts='Control+2']" },
+      { "type": ["input[aria-label='Chercher un champion']", "Corki"] },
+      { "key": "Enter" },
+      { "waitFor": "h2" },
+      { "clickText": "ARAM du Chaos" },
+      { "wait": 800 },
+      { "waitFor": "h2" },
+      { "shot": "fiche" }
+    ]
+  }
+]
