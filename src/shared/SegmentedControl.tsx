@@ -52,7 +52,6 @@ export function SegmentedControl<T extends string>(props: {
                   alt=""
                   draggable={false}
                   class={props.dense === true ? "size-[15px]" : "size-4"}
-                  classList={{ "opacity-80": props.dense === true && props.value !== segment.id }}
                 />
               )}
             </Show>

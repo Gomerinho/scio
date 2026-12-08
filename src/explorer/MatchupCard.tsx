@@ -1,6 +1,5 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
@@ -8,6 +7,7 @@ import { championIconUrl } from "../shared/icons";
 import type { ResolvedCounter } from "../shared/meta-types";
 import { normalizeKey } from "../shared/runes";
 import { SegmentedControl } from "../shared/SegmentedControl";
+import { DuelRate } from "./BuildBar";
 import { counterList, type CounterList } from "./champions-model";
 
 const GRID_SIZE = 8;
@@ -18,7 +18,7 @@ export function CardShell(props: { readonly children: () => JSX.Element }): JSX.
 
 function Face(props: {
   readonly entry: ResolvedCounter;
-  readonly list: CounterList;
+  readonly base: number;
   readonly selected: boolean;
   readonly noted: boolean;
   readonly onClick: () => void;
@@ -32,9 +32,7 @@ function Face(props: {
       onClick={() => { props.onClick(); }}
     >
       <GameIcon src={championIconUrl(props.entry.championName)} label={props.entry.championName} size={38} round />
-      <b class="text-[12.5px] font-bold tabular-nums" classList={{ "text-error": props.list === "hard", "text-success": props.list === "easy" }}>
-        {formatWinRate(props.entry.winRate)}
-      </b>
+      <DuelRate entry={props.entry} base={props.base} class="text-[12.5px]" />
       <span class="w-full truncate text-center text-[11.5px] text-base-content/70">{props.entry.championName}</span>
       <Show when={props.noted}>
         <span class="absolute top-1.5 right-2.5 text-muted" title={t("Tu as une note")}>
@@ -47,8 +45,10 @@ function Face(props: {
 
 export function MatchupCard(props: {
   readonly matchups: readonly ResolvedCounter[];
+  readonly base: number;
   readonly selected: string | null;
   readonly noted: readonly string[];
+  readonly note: () => JSX.Element;
   readonly onPick: (name: string | null) => void;
   readonly onOpenAll: () => void;
 }): JSX.Element {
@@ -80,7 +80,7 @@ export function MatchupCard(props: {
             {(entry) => (
               <Face
                 entry={entry}
-                list={list()}
+                base={props.base}
                 selected={entry.championName === props.selected}
                 noted={props.noted.includes(normalizeKey(entry.championName))}
                 onClick={() => { props.onPick(entry.championName === props.selected ? null : entry.championName); }}
@@ -89,6 +89,7 @@ export function MatchupCard(props: {
           </For>
         </div>
       </Show>
+      {props.note()}
       </>)}
     </CardShell>
   );

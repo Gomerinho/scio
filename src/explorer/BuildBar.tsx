@@ -10,15 +10,20 @@ import { ChampionCombo, ComboHeading, ComboRow } from "./ChampionCombo";
 import { counterList, findMatchup, pageLabel } from "./champions-model";
 
 const HINT_FACES = 4;
+const QUICK_FACES = 5;
 
 export function DuelRate(props: { readonly entry: ResolvedCounter | null; readonly base: number; readonly class?: string }): JSX.Element {
   return (
     <Show when={props.entry}>
-      {(entry) => (
-        <span class={`font-bold tabular-nums ${props.class ?? ""}`} classList={{ "text-error": entry().winRate < props.base, "text-success": entry().winRate >= props.base }}>
-          {formatWinRate(entry().winRate)}
-        </span>
-      )}
+      {(entry) => {
+        const below = (): boolean => entry().winRate < props.base;
+        return (
+          <span class={`inline-flex items-center gap-[3px] font-bold tabular-nums ${props.class ?? ""}`} title={`${below() ? t("Sous la moyenne") : t("Au-dessus de la moyenne")} (${formatWinRate(props.base)})`}>
+            <Icon name="chevronDown" size={11} class={below() ? "text-error" : "rotate-180 text-success"} />
+            {formatWinRate(entry().winRate)}
+          </span>
+        );
+      }}
     </Show>
   );
 }
@@ -53,7 +58,6 @@ function BuildTypes(props: {
 
 export interface OpponentProps {
   readonly names: readonly string[];
-  readonly quick: readonly string[];
   readonly recent: readonly string[];
   readonly matchups: readonly ResolvedCounter[];
   readonly base: number;
@@ -87,22 +91,6 @@ function OpponentPicker(props: { readonly opponent: OpponentProps }): JSX.Elemen
       when={searching()}
       fallback={
         <>
-          <div class="flex items-center gap-1.5">
-            <For each={props.opponent.quick}>
-              {(name) => (
-                <button
-                  type="button" class="rounded-full transition-opacity" aria-pressed={name === props.opponent.selected} title={name}
-                  classList={{ "opacity-100 ring-2 ring-base-content ring-offset-2 ring-offset-base-100": name === props.opponent.selected, "opacity-55 hover:opacity-100": name !== props.opponent.selected }}
-                  onClick={() => { props.opponent.onPick(name === props.opponent.selected ? null : name); }}
-                >
-                  <GameIcon src={championIconUrl(name)} label={name} size={30} round class="max-[999px]:size-[26px]!" />
-                </button>
-              )}
-            </For>
-            <button type="button" class="grid size-[30px] place-items-center rounded-full border border-dashed border-frame text-muted hover:text-base-content" aria-label={t("Chercher un adversaire")} title={t("Chercher un adversaire")} onClick={() => { setSearching(true); }}>
-              <Icon name="search" size={13} />
-            </button>
-          </div>
           <Show when={props.opponent.selected}>
             {(name) => (
               <span class="flex items-center gap-2 text-sm font-semibold whitespace-nowrap">
@@ -114,6 +102,22 @@ function OpponentPicker(props: { readonly opponent: OpponentProps }): JSX.Elemen
               </span>
             )}
           </Show>
+          <div class="flex items-center gap-1.5">
+            <For each={props.opponent.recent.slice(0, QUICK_FACES)}>
+              {(name) => (
+                <button
+                  type="button" class="grid place-items-center rounded-full transition-opacity" aria-pressed={name === props.opponent.selected} title={name}
+                  classList={{ "opacity-100 ring-1 ring-base-content/80 ring-offset-2 ring-offset-base-100": name === props.opponent.selected, "opacity-55 hover:opacity-100": name !== props.opponent.selected }}
+                  onClick={() => { props.opponent.onPick(name === props.opponent.selected ? null : name); }}
+                >
+                  <GameIcon src={championIconUrl(name)} label={name} size={30} round class="max-[999px]:size-[26px]!" />
+                </button>
+              )}
+            </For>
+            <button type="button" class="grid size-[30px] place-items-center rounded-full border border-dashed border-frame text-muted hover:text-base-content" aria-label={t("Chercher un adversaire")} title={t("Chercher un adversaire")} onClick={() => { setSearching(true); }}>
+              <Icon name="search" size={13} />
+            </button>
+          </div>
         </>
       }
     >

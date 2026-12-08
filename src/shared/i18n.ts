@@ -3,6 +3,9 @@ import { createRoot, createSignal } from "solid-js";
 import type { Language } from "./types";
 
 const EN: Readonly<Record<string, string>> = {
+  "Sous la moyenne": "Below average",
+  "Au-dessus de la moyenne": "Above average",
+  "Taux de victoire": "Win rate",
   "Partie": "Game",
   "Passif": "Passive",
   "Actif": "Active",

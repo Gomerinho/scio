@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @plugin "daisyui" {
   themes: scio-dark --default;
+  exclude: scrollbar;
 }
 
 @plugin "daisyui/theme" {

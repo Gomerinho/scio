@@ -7,7 +7,7 @@ import type { BuildPage, ExploreResult } from "../shared/types";
 import { BuildBar, type OpponentProps } from "./BuildBar";
 import { ChampionHero, NoteBar } from "./ChampionHero";
 import { BottomSplit, PageDetails } from "./ChampionDetails";
-import { lastOutcomes, quickOpponents, recentOpponents, type ChampionsState } from "./champions-model";
+import { lastOutcomes, recentOpponents, type ChampionsState } from "./champions-model";
 
 const SHOWN_PAGES = 2;
 
@@ -26,7 +26,6 @@ function opponentProps(sheet: SheetProps): OpponentProps | null {
   const recent = recentOpponents(sheet.memory.matches(), sheet.result.champion);
   return {
     names: sheet.names.filter((name) => name !== sheet.result.champion),
-    quick: quickOpponents(recent, sheet.result.matchups, sheet.result.opponent),
     recent,
     matchups: sheet.result.matchups,
     base: sheet.result.winRate,
@@ -44,15 +43,6 @@ export function ChampionSheet(props: SheetProps): JSX.Element {
   return (
     <>
       <ChampionHero result={props.result} scope={aram() ? t("ARAM du Chaos") : formatRoleLabel(props.state.role())} personal={personal()} />
-      <Show when={props.result.opponent}>
-        {(opponent) => (
-          <NoteBar
-            champion={props.result.champion}
-            opponent={opponent()}
-            outcomes={lastOutcomes(props.memory.matches(), props.result.champion, opponent())}
-          />
-        )}
-      </Show>
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <BuildBar
           pages={pages()}
@@ -64,7 +54,22 @@ export function ChampionSheet(props: SheetProps): JSX.Element {
         <Show when={page()}>
           {(active) => <PageDetails result={props.result} page={active()} runeIdx={props.state.runeIdx()} />}
         </Show>
-        <BottomSplit result={props.result} state={props.state} onOpenMatchups={props.onOpenMatchups} />
+        <BottomSplit
+          result={props.result}
+          state={props.state}
+          onOpenMatchups={props.onOpenMatchups}
+          note={() => (
+            <Show when={props.result.opponent}>
+              {(opponent) => (
+                <NoteBar
+                  champion={props.result.champion}
+                  opponent={opponent()}
+                  outcomes={lastOutcomes(props.memory.matches(), props.result.champion, opponent())}
+                />
+              )}
+            </Show>
+          )}
+        />
       </div>
     </>
   );
