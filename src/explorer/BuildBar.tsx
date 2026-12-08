@@ -21,6 +21,7 @@ export function DuelRate(props: { readonly entry: ResolvedCounter | null; readon
           <span class={`inline-flex items-center gap-[3px] font-bold tabular-nums ${props.class ?? ""}`} title={`${below() ? t("Sous la moyenne") : t("Au-dessus de la moyenne")} (${formatWinRate(props.base)})`}>
             <Icon name="chevronDown" size={11} class={below() ? "text-error" : "rotate-180 text-success"} />
             {formatWinRate(entry().winRate)}
+            <span class="font-medium text-muted">WR</span>
           </span>
         );
       }}
@@ -45,7 +46,7 @@ function BuildTypes(props: {
             onClick={() => { props.onSelect(page.id); }}
           >
             {pageLabel(page.name)}
-            <Show when={page.games > 0}><span class="text-xs font-medium text-muted tabular-nums">{formatWinRate(page.winRate)}</span></Show>
+            <Show when={page.games > 0}><span class="text-xs font-medium text-muted tabular-nums">{formatWinRate(page.winRate)} WR</span></Show>
             <Show when={page.id === props.recommendedId}>
               <span class="inline-flex items-center gap-[3px] text-[11px] text-success"><Icon name="check" size={12} />{t("conseillé")}</span>
             </Show>

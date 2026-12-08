@@ -30,7 +30,7 @@ function AugmentRow(props: { readonly augment: AugmentSynergy; readonly rarityLa
           <p class="truncate text-[11.5px] text-muted">{props.augment.reason}</p>
         </Show>
       </div>
-      <span class="text-right text-[13px] font-bold tabular-nums">{props.augment.winRate === null ? "" : formatWinRate(props.augment.winRate)}</span>
+      <span class="text-right text-[13px] font-bold tabular-nums">{props.augment.winRate === null ? "" : `${formatWinRate(props.augment.winRate)} WR`}</span>
       <span class="flex justify-center"><Show when={tier()}>{(letter) => <TierBadge tier={letter()} size={22} />}</Show></span>
     </div>
   );

@@ -56,7 +56,7 @@ export function RunesWide(props: {
             <div class="col-span-2 min-w-0 min-[1000px]:col-span-1">
               <div class="mb-1 flex min-h-8 items-center gap-2.5">
                 <span class="scio-label">{t("Runes")}</span>
-                <Show when={props.pages.length > 1} fallback={<span class="text-xs text-muted tabular-nums">{formatWinRate(entry().page.winRate)}</span>}>
+                <Show when={props.pages.length > 1} fallback={<span class="text-xs text-muted tabular-nums">{formatWinRate(entry().page.winRate)} WR</span>}>
                   <div role="tablist" aria-label={t("Page de runes")} class="inline-flex shrink-0 gap-0.5 rounded-full border border-line bg-panel p-[3px]">
                     <For each={props.pages.slice(0, SHOWN_PAGES)}>
                       {(item, idx) => (
@@ -68,7 +68,7 @@ export function RunesWide(props: {
                         >
                           <GameIcon src={runeIconUrl(item.page.selectedPerkIds[0] ?? 0)} label={item.page.name} size={16} round class="bg-transparent!" />
                           <GameIcon src={runeIconUrl(item.page.subStyleId)} label={runeName(item.page.subStyleId)} size={12} round class="-ml-1 bg-transparent!" />
-                          <small class="text-xs font-medium text-muted tabular-nums">{formatWinRate(item.page.winRate)}</small>
+                          <small class="text-xs font-medium text-muted tabular-nums">{formatWinRate(item.page.winRate)} WR</small>
                         </button>
                       )}
                     </For>

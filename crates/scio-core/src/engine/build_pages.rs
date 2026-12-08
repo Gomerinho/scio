@@ -303,7 +303,7 @@ fn reason_label(db: &PatchDatabase, id: u32) -> Option<&'static str> {
 
 fn alternative(db: &PatchDatabase, id: u32, share: f32) -> PageAlternative {
     let reason = reason_label(db, id).map_or_else(
-        || format!("Variante · {:.0}\u{202f}%", (share * 100.0).round()),
+        || format!("Variante · {:.0}\u{202f}% joué", (share * 100.0).round()),
         String::from,
     );
     PageAlternative {
