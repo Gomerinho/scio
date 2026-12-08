@@ -2,7 +2,7 @@ import { createEffect, createResource, createSignal, For, Match, Show, Switch, u
 
 import { formatGameTime, formatModeLabel, formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl } from "../shared/icons";
+import { championIconUrl, rankEmblemUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import { fetchPlayerProfile } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
@@ -22,11 +22,6 @@ const ROMAN = ["", "I", "II", "III", "IV"] as const;
 const TIER_LABELS: Readonly<Record<LadderTier, string>> = {
   iron: "Fer", bronze: "Bronze", silver: "Argent", gold: "Or", platinum: "Platine", emerald: "Émeraude",
   diamond: "Diamant", master: "Maître", grandmaster: "Grand Maître", challenger: "Challenger",
-};
-const TIER_TONES: Readonly<Record<LadderTier, string>> = {
-  iron: "text-rank-iron", bronze: "text-rank-bronze", silver: "text-rank-silver", gold: "text-rank-gold",
-  platinum: "text-rank-platinum", emerald: "text-rank-emerald", diamond: "text-rank-diamond",
-  master: "text-base-content", grandmaster: "text-base-content", challenger: "text-base-content",
 };
 
 function isRecentPlayer(value: unknown): value is RecentPlayer {
@@ -68,17 +63,29 @@ function errorText(error: unknown): string {
   return message.charAt(0).toUpperCase() + message.slice(1);
 }
 
+const EMBLEM_ZOOM = 4.6;
+
 function RankSeal(props: { readonly rank: Rank | null; readonly size: number }): JSX.Element {
+  const box = (): JSX.CSSProperties => ({ width: `${String(props.size)}px`, height: `${String(props.size)}px` });
   return (
-    <svg
-      viewBox="0 0 44 44" width={props.size} height={props.size} aria-hidden="true"
-      class={`shrink-0 ${props.rank === null ? "text-muted" : TIER_TONES[props.rank.tier]}`}
+    <Show
+      when={props.rank}
+      fallback={
+        <svg viewBox="-10 -10 64 64" width={props.size} height={props.size} aria-hidden="true" class="shrink-0 text-muted">
+          <path d="M22 2 39 12v20L22 42 5 32V12Z" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="2" />
+        </svg>
+      }
     >
-      <path d="M22 2 39 12v20L22 42 5 32V12Z" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="2" />
-      <Show when={props.rank !== null}>
-        <path d="M22 11 31 16.5v11L22 33l-9-5.5v-11Z" fill="currentColor" />
-      </Show>
-    </svg>
+      {(rank) => (
+        <span class="relative shrink-0 overflow-hidden" style={box()} aria-hidden="true">
+          <img
+            src={rankEmblemUrl(rank().tier)} alt="" draggable={false}
+            class="absolute top-1/2 left-1/2 max-w-none -translate-x-1/2 -translate-y-1/2"
+            style={{ width: `${String(props.size * EMBLEM_ZOOM)}px` }}
+          />
+        </span>
+      )}
+    </Show>
   );
 }
 
@@ -99,7 +106,7 @@ function PlayerRow(props: { readonly riotId: string; readonly rank: Rank | null;
       classList={{ "border-frame bg-base-200": props.active, "border-transparent hover:bg-base-200": !props.active }}
       onClick={() => { props.onSelect(); }}
     >
-      <RankSeal rank={props.rank} size={30} />
+      <RankSeal rank={props.rank} size={36} />
       <span class="min-w-0 flex-1">
         <span class="block truncate text-[13px] font-semibold"><RiotIdText riotId={props.riotId} /></span>
         <span class="block truncate text-[11.5px] tabular-nums text-muted">
@@ -113,7 +120,7 @@ function PlayerRow(props: { readonly riotId: string; readonly rank: Rank | null;
 function RankBlock(props: { readonly queue: string; readonly rank: Rank | null }): JSX.Element {
   return (
     <div class="flex items-center gap-3">
-      <RankSeal rank={props.rank} size={44} />
+      <RankSeal rank={props.rank} size={60} />
       <div>
         <div class="scio-label text-muted">{props.queue}</div>
         <div class="font-display text-[17px] font-bold">{rankLabel(props.rank)}</div>

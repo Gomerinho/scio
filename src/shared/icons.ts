@@ -53,6 +53,10 @@ export function championLoadingUrl(name: string): string | null {
   return key === null ? null : `${DDRAGON}/img/champion/loading/${key}_0.jpg`;
 }
 
+export function rankEmblemUrl(tier: string): string {
+  return `${CDRAGON}/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-${tier}.png`;
+}
+
 export function itemIconUrl(itemId: number): string | null {
   return itemId > 0 ? `${DDRAGON}/${patch()}/img/item/${String(itemId)}.png` : null;
 }
