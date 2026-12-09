@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
-use scio_core::lcu::lobby::Lobby;
+use scio_core::lcu::lobby::LobbyPlayer;
 use scio_core::lcu::profile::{Rank, RiotId};
 use scio_core::memory::audit::debrief;
 use scio_core::memory::builds::{BuildReview, review};
@@ -217,12 +217,47 @@ pub(crate) struct ProfileGame {
     champion: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LobbyView {
+    game_id: i64,
+    allies: Vec<LobbySeat>,
+    enemies: Vec<LobbySeat>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LobbySeat {
+    #[serde(flatten)]
+    player: LobbyPlayer,
+    champion: String,
+}
+
 #[tauri::command]
 pub(crate) async fn get_lobby(
     controller: State<'_, AppController>,
-) -> Result<Option<Lobby>, String> {
-    let mut coord = controller.coordinator.lock().await;
-    coord.lobby().await.map_err(|err| err.to_string())
+) -> Result<Option<LobbyView>, String> {
+    let (_, _, db, _) = resolve_active_db(&controller)?;
+    let lobby = {
+        let mut coord = controller.coordinator.lock().await;
+        coord.lobby().await.map_err(|err| err.to_string())?
+    };
+    let seats = |players: Vec<LobbyPlayer>| -> Vec<LobbySeat> {
+        players
+            .into_iter()
+            .map(|player| LobbySeat {
+                champion: db
+                    .champion_by_id(player.champion_id)
+                    .map_or_default(|champion| champion.name.clone()),
+                player,
+            })
+            .collect()
+    };
+    Ok(lobby.map(|lobby| LobbyView {
+        game_id: lobby.game_id,
+        allies: seats(lobby.allies),
+        enemies: seats(lobby.enemies),
+    }))
 }
 
 #[tauri::command]

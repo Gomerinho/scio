@@ -189,3 +189,20 @@ export interface PlayerProfile {
   readonly flex: Rank | null;
   readonly games: readonly ProfileGame[];
 }
+
+export interface Party { readonly id: number; readonly size: number }
+
+export interface LobbySeat {
+  readonly riotId: string;
+  readonly championId: number;
+  readonly champion: string;
+  readonly rank: Rank | null;
+  readonly party: Party | null;
+  readonly local: boolean;
+}
+
+export interface Lobby {
+  readonly gameId: number;
+  readonly allies: readonly LobbySeat[];
+  readonly enemies: readonly LobbySeat[];
+}

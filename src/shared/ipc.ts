@@ -9,7 +9,7 @@ import type {
   ExploreResult, ExploreRole, ImportItemSetRequest, ImportRunesRequest, InGameState,
   MatchAdviceEnvelope, MatchDebrief, MatchDecision, MatchRecord, MayhemAugmentSnapshot,
   MayhemPickAdvice, MockScenarioId, ModeLayout, OverlayInteractionMode, OverlayStatus,
-  OverlayWidget, PersonalStats, PlayerProfile, PoolRoleKey, PoolSuggestion, SecretStatus, UpdateInfo,
+  Lobby, OverlayWidget, PersonalStats, PlayerProfile, PoolRoleKey, PoolSuggestion, SecretStatus, UpdateInfo,
   UpdateProgress, WidgetLayout,
 } from "./types";
 
@@ -255,6 +255,7 @@ export const fetchBuildReview = (): Promise<BuildReview> => call("get_build_revi
 export const importMatchHistory = (): Promise<readonly PoolSuggestion[]> => callOrReject("import_match_history", undefined, NO_MEM);
 export const fetchPlayerProfile = (riotId: string | null): Promise<PlayerProfile> =>
   callOrReject("player_profile", { riotId }, "Profils indisponibles hors application Tauri.");
+export const fetchLobby = (): Promise<Lobby | null> => callOrReject("get_lobby", undefined, "Joueurs indisponibles hors application Tauri.");
 
 const NOOP_UNLISTEN: UnlistenFn = () => {};
 export const subscribeState = (cb: (snapshot: AppSnapshot) => void): Promise<UnlistenFn> =>
