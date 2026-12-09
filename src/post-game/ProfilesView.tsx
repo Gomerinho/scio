@@ -1,14 +1,11 @@
 import { createEffect, createResource, createSignal, For, Match, Show, Switch, untrack, type JSX } from "solid-js";
 
-import { formatGameTime, formatModeLabel, formatWinRate } from "../shared/format";
-import { GameIcon } from "../shared/GameIcon";
-import { championIconUrl, rankEmblemUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import { fetchPlayerProfile } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
-import type { LadderTier, PlayerProfile, ProfileGame, Rank } from "../shared/memory-types";
-import { formatKda, OUTCOME_LABELS, OUTCOME_TONES } from "./DebriefParts";
-import { dayLabel, hourOf } from "./MatchList";
+import type { PlayerProfile, Rank } from "../shared/memory-types";
+import { rankLabel, RankSeal, rankWinRate, RiotIdText } from "../shared/RankSeal";
+import { GameRow, GamesSummary } from "./ProfileGames";
 
 interface RecentPlayer { readonly riotId: string; readonly solo: Rank | null }
 type ProfileState =
@@ -18,11 +15,6 @@ type ProfileState =
 
 const RECENTS_KEY = "scio.profiles.recent";
 const MAX_RECENTS = 6;
-const ROMAN = ["", "I", "II", "III", "IV"] as const;
-const TIER_LABELS: Readonly<Record<LadderTier, string>> = {
-  iron: "Fer", bronze: "Bronze", silver: "Argent", gold: "Or", platinum: "Platine", emerald: "Émeraude",
-  diamond: "Diamant", master: "Maître", grandmaster: "Grand Maître", challenger: "Challenger",
-};
 
 function isRecentPlayer(value: unknown): value is RecentPlayer {
   return typeof value === "object" && value !== null && "riotId" in value && typeof value.riotId === "string" && "solo" in value;
@@ -46,55 +38,10 @@ function saveRecents(recents: readonly RecentPlayer[]): boolean {
   }
 }
 
-function rankLabel(rank: Rank | null): string {
-  if (rank === null) { return t("Non classé"); }
-  const tier = t(TIER_LABELS[rank.tier]);
-  return rank.division === null ? tier : `${tier} ${ROMAN[rank.division] ?? ""}`;
-}
-
-function rankWinRate(rank: Rank): string {
-  const games = rank.wins + rank.losses;
-  return games === 0 ? "" : ` · ${formatWinRate(rank.wins / games)} WR`;
-}
-
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("client LoL")) { return t("Ouvre le client LoL pour lire les profils."); }
   return message.charAt(0).toUpperCase() + message.slice(1);
-}
-
-const EMBLEM_ZOOM = 4.6;
-
-function RankSeal(props: { readonly rank: Rank | null; readonly size: number }): JSX.Element {
-  const box = (): JSX.CSSProperties => ({ width: `${String(props.size)}px`, height: `${String(props.size)}px` });
-  return (
-    <Show
-      when={props.rank}
-      fallback={
-        <svg viewBox="-10 -10 64 64" width={props.size} height={props.size} aria-hidden="true" class="shrink-0 text-muted">
-          <path d="M22 2 39 12v20L22 42 5 32V12Z" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="2" />
-        </svg>
-      }
-    >
-      {(rank) => (
-        <span class="relative shrink-0 overflow-hidden" style={box()} aria-hidden="true">
-          <img
-            src={rankEmblemUrl(rank().tier)} alt="" draggable={false}
-            class="absolute top-1/2 left-1/2 max-w-none -translate-x-1/2 -translate-y-1/2"
-            style={{ width: `${String(props.size * EMBLEM_ZOOM)}px` }}
-          />
-        </span>
-      )}
-    </Show>
-  );
-}
-
-function RiotIdText(props: { readonly riotId: string }): JSX.Element {
-  const parts = (): readonly [string, string] => {
-    const at = props.riotId.lastIndexOf("#");
-    return at < 0 ? [props.riotId, ""] : [props.riotId.slice(0, at), props.riotId.slice(at)];
-  };
-  return <>{parts()[0]}<span class="text-muted">{parts()[1]}</span></>;
 }
 
 function PlayerRow(props: { readonly riotId: string; readonly rank: Rank | null; readonly active: boolean; readonly onSelect: () => void }): JSX.Element {
@@ -133,59 +80,6 @@ function RankBlock(props: { readonly queue: string; readonly rank: Rank | null }
         </Show>
       </div>
     </div>
-  );
-}
-
-function GamesSummary(props: { readonly games: readonly ProfileGame[] }): JSX.Element {
-  const wins = (): number => props.games.filter((game) => game.outcome === "win").length;
-  const losses = (): number => props.games.filter((game) => game.outcome === "loss").length;
-  const kda = (): string => {
-    const total = props.games.reduce((sum, game) => ({ ka: sum.ka + game.kills + game.assists, d: sum.d + game.deaths }), { ka: 0, d: 0 });
-    return (total.ka / Math.max(total.d, 1)).toFixed(1).replace(".", ",");
-  };
-  return (
-    <span class="text-[13px] tabular-nums">
-      <b class="text-success">{String(wins())} V</b> · <b class="text-error">{String(losses())} D</b>
-      <Show when={wins() + losses() > 0}> · {formatWinRate(wins() / (wins() + losses()))} WR</Show> · KDA {kda()}
-    </span>
-  );
-}
-
-function GameRow(props: { readonly game: ProfileGame; readonly debriefId: number | null; readonly onOpen: (matchId: number) => void }): JSX.Element {
-  const champion = (): string => props.game.champion === "" ? t("Champion inconnu") : props.game.champion;
-  const body = (): JSX.Element => (
-    <>
-      <GameIcon src={championIconUrl(props.game.champion)} label={champion()} size={34} round />
-      <span class="min-w-0 flex-1">
-        <span class="flex items-center gap-2 truncate text-[13px] font-semibold">
-          {champion()}
-          <Show when={props.debriefId !== null}>
-            <span class="rounded-md border border-frame px-1.5 text-[11px] font-medium">{t("débrief")}</span>
-          </Show>
-        </span>
-        <span class="block truncate text-[11.5px] tabular-nums text-muted">
-          {formatModeLabel(props.game.mode)} · {dayLabel(props.game.endedAtMs, new Date())} {hourOf(props.game.endedAtMs)} · {formatGameTime(props.game.durationSec)}
-        </span>
-      </span>
-      <span class="shrink-0 text-right">
-        <span class="block text-[12.5px] font-semibold tabular-nums">{formatKda(props.game)}</span>
-        <span class={`block text-[11.5px] font-semibold ${OUTCOME_TONES[props.game.outcome]}`}>{t(OUTCOME_LABELS[props.game.outcome])}</span>
-      </span>
-    </>
-  );
-  return (
-    <Show when={props.debriefId} fallback={<div class="flex items-center gap-2.5 px-2.5 py-2">{body()}</div>}>
-      {(matchId) => (
-        <button
-          type="button"
-          title={t("Ouvrir le débrief")}
-          class="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors hover:bg-base-200"
-          onClick={() => { props.onOpen(matchId()); }}
-        >
-          {body()}
-        </button>
-      )}
-    </Show>
   );
 }
 
