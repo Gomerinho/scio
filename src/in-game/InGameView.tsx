@@ -8,6 +8,7 @@ import type { InGameState, MatchDecision, SkillKey, SkillRanks, SkillStep, WinRa
 import { BuildList } from "./BuildList";
 import { ChampionColumn, EnemyBand } from "./EnemyBand";
 import { LaneOpponent } from "./LaneOpponent";
+import { PlayersBlock } from "./PlayersBlock";
 
 interface InGameViewProps {
   readonly game: InGameState;
@@ -115,6 +116,7 @@ function InGameView(props: InGameViewProps): JSX.Element {
           <Show when={props.decision} fallback={<p class="py-6 text-sm text-muted">Calcul des recommandations…</p>}>
             {(decision) => <GamePane view={props} decision={decision()} />}
           </Show>
+          <PlayersBlock />
         </Show>
       </div>
     </div>
