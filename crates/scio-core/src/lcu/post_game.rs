@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer};
 
@@ -210,6 +210,10 @@ struct HistoryTimeline {
 }
 
 impl HistoryWire {
+    pub(super) fn game_ids(&self) -> BTreeSet<i64> {
+        self.games.games.iter().map(|game| game.game_id).collect()
+    }
+
     #[must_use]
     pub fn into_games(self) -> Vec<HistoryGame> {
         self.games

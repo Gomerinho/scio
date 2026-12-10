@@ -13,6 +13,7 @@ import type { Page } from "./Rail";
 const HISTORY_TABS: readonly Segment<HistoryTab>[] = [
   { id: "games", label: "Parties" },
   { id: "progress", label: "Progression" },
+  { id: "profiles", label: "Profils" },
 ];
 
 const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, readonly [string, string]>> = {
@@ -141,7 +142,7 @@ export function PageTopBar(props: {
       <h1 class="scio-label shrink-0 text-[11px] text-base-content">{heading().title}</h1>
       <Show when={heading().subtitle}>{(subtitle) => <span class="min-w-0 truncate text-[13px] text-muted">{subtitle()}</span>}</Show>
       <div class="shrink-0">
-        <Show when={props.page === "history" && props.matchCount > 0}>
+        <Show when={props.page === "history"}>
           <SegmentedControl ariaLabel={t("Onglets de l'historique")} segments={HISTORY_TABS} value={props.historyTab} onChange={props.onSelectHistoryTab} />
         </Show>
         <Show when={bundle()}>

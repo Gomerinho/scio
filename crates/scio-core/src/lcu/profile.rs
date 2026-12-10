@@ -57,8 +57,7 @@ pub struct Rank {
     pub losses: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerProfile {
     pub riot_id: String,
     pub solo: Option<Rank>,
@@ -140,8 +139,8 @@ impl SummonerWire {
     ) -> PlayerProfile {
         PlayerProfile {
             riot_id: format!("{}#{}", self.game_name, self.tag_line),
-            solo: ranked.rank(SOLO_QUEUE),
-            flex: ranked.rank(FLEX_QUEUE),
+            solo: ranked.solo(),
+            flex: ranked.flex(),
             games,
         }
     }
@@ -165,6 +164,14 @@ struct QueueWire {
 }
 
 impl RankedWire {
+    pub(super) fn solo(&self) -> Option<Rank> {
+        self.rank(SOLO_QUEUE)
+    }
+
+    pub(super) fn flex(&self) -> Option<Rank> {
+        self.rank(FLEX_QUEUE)
+    }
+
     fn rank(&self, queue_type: &str) -> Option<Rank> {
         self.queues
             .iter()

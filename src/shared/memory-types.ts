@@ -3,6 +3,7 @@ import type { AiProvider, GameMode, OverlayWidget, PoolRoleKey, SkillKey } from 
 export type FocusPriority = "other" | "itemThreat" | "spikeOrBack" | "objectiveWindow" | "immediateDanger";
 export type MatchOutcome = "win" | "loss" | "unknown";
 export type RankTier = "iron" | "bronze" | "silver" | "gold" | "platinum" | "emerald" | "diamond";
+export type LadderTier = RankTier | "master" | "grandmaster" | "challenger";
 export type BadgeKind = "farm" | "kda" | "vision" | "lane" | "teamfight" | "damage";
 export type AdviceSource = "geminiFlashLite" | "openAiCompatible" | "jev" | "localHeuristic" | "mock";
 export type AugmentDecisionChoice = "augment1" | "augment2" | "augment3" | "reroll";
@@ -32,6 +33,7 @@ export interface ScoreLine {
 
 export interface MatchRecord {
   readonly id: number;
+  readonly gameId: number | null;
   readonly mode: GameMode;
   readonly endedAtMs: number;
   readonly champion: string;
@@ -160,3 +162,30 @@ export interface FocusCue {
   readonly expiresAtSec: number;
 }
 export interface SkillStep { readonly level: number; readonly key: SkillKey }
+
+export interface Rank {
+  readonly tier: LadderTier;
+  readonly division: number | null;
+  readonly lp: number;
+  readonly wins: number;
+  readonly losses: number;
+}
+
+export interface ProfileGame {
+  readonly gameId: number;
+  readonly endedAtMs: number;
+  readonly mode: GameMode;
+  readonly champion: string;
+  readonly outcome: MatchOutcome;
+  readonly durationSec: number;
+  readonly kills: number;
+  readonly deaths: number;
+  readonly assists: number;
+}
+
+export interface PlayerProfile {
+  readonly riotId: string;
+  readonly solo: Rank | null;
+  readonly flex: Rank | null;
+  readonly games: readonly ProfileGame[];
+}
