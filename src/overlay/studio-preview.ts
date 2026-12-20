@@ -25,6 +25,7 @@ export interface StudioPreview {
   readonly warningsFor: (widget: OverlayWidget) => readonly HudZone[];
   readonly hits: Accessor<ReadonlySet<string>>;
   readonly opacityFor: (widget: OverlayWidget) => number;
+  readonly fillFor: (widget: OverlayWidget) => number;
   readonly note: Accessor<string>;
 }
 
@@ -87,7 +88,8 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
     setBox: (widget, box) => { setBoxes((prev) => ({ ...prev, [widget]: box })); },
     warningsFor,
     hits,
-    opacityFor: (widget) => layout.view().opacity * layout.layoutFor(widget).opacity * (dimmed(widget) ? DIMMED_FACTOR : 1),
+    opacityFor: (widget) => (dimmed(widget) ? DIMMED_FACTOR : 1),
+    fillFor: (widget) => layout.view().opacity * layout.layoutFor(widget).opacity,
     note,
   };
 }

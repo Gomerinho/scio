@@ -7,7 +7,7 @@ import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecisio
 import { AugmentRankingPanel, createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
 export { AugmentRankingPanel, createAugmentRanking };
 import { createMayhemAiController } from "./mayhem-ai";
-import { AramModifiersBar, AugmentSearchBox, MayhemStatusBanner, OfferedAugmentCard, rarityLabel } from "./MayhemParts";
+import { AramModifiersBar, AugmentSearchBox, formatScore, MayhemStatusBanner, OfferedAugmentCard, rarityLabel } from "./MayhemParts";
 
 interface MayhemWidgetProps {
   readonly game: InGameState;
@@ -40,14 +40,16 @@ function AugmentCardBadges(props: { readonly cards: readonly OfferedCard[]; read
                         const best = (): boolean => advice().bestIndex === idx() && !advice().shouldReroll;
                         return (
                           <div
-                            class="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center gap-0.5 rounded-md border px-2 py-1 text-center font-semibold"
-                            classList={{ "border-gold bg-black/85 text-gold": best(), "border-white/20 bg-black/75 text-white/90": !best() }}
+                            class="scio-toast absolute flex -translate-x-1/2 -translate-y-full flex-col items-center gap-1 rounded-box border bg-base-100/90 px-2 py-1 text-center"
+                            classList={{ "border-success/80": best(), "border-frame": !best() }}
                             style={{ ...cardAnchor(card), top: `${String(BADGE_BOTTOM_VH)}vh` }}
                           >
-                            <Show when={best()}><span class="text-xs font-bold uppercase leading-none tracking-[0.08em]">Meilleur</span></Show>
-                            <span class="tabular-nums leading-none" classList={{ "text-base": best(), "text-xs": !best() }}>{ev().tier} {ev().score.toFixed(1)}</span>
-                            <Show when={props.aiPick === idx()}><span class="rounded-sm bg-secondary px-1 text-[10px] font-bold leading-4 text-secondary-content">Choix IA</span></Show>
-                            <span class="line-clamp-2 w-full text-[10px] font-normal leading-tight text-white/70">{ev().reason}</span>
+                            <span class="flex items-baseline gap-2 leading-none font-semibold tabular-nums">
+                              <span classList={{ "text-[16px] text-success": best(), "text-[12px]": !best() }}>{ev().tier} {formatScore(ev().score)}</span>
+                              <Show when={best()}><span class="text-[12px] text-success">Meilleur</span></Show>
+                            </span>
+                            <Show when={props.aiPick === idx()}><span class="text-[10px] font-semibold text-secondary">Choix IA</span></Show>
+                            <span class="line-clamp-2 w-full text-[10px] leading-tight text-base-content/70">{ev().reason}</span>
                           </div>
                         );
                       })()}
@@ -55,7 +57,7 @@ function AugmentCardBadges(props: { readonly cards: readonly OfferedCard[]; read
                   )}
                 </Show>
                 <Show when={advice().rerollIndices.includes(idx())}>
-                  <span class="absolute inline-flex -translate-x-1/2 items-center gap-1 rounded-md border border-warning/80 bg-black/80 px-2 py-0.5 text-xs font-bold text-warning" style={{ ...cardAnchor(card), top: `${String(REROLL_CHIP_TOP_VH)}vh` }}>
+                  <span class="absolute inline-flex -translate-x-1/2 items-center gap-1 rounded-box border border-warning/80 bg-base-100/90 px-2 py-0.5 text-[12px] font-semibold text-warning" style={{ ...cardAnchor(card), top: `${String(REROLL_CHIP_TOP_VH)}vh` }}>
                     <Icon name="reroll" size={12} />Relance
                   </span>
                 </Show>
@@ -188,7 +190,7 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
       when={!props.badges}
       fallback={<Portal><AugmentCardBadges cards={props.game.mayhem?.cards ?? []} advice={activeAdvice()} aiPick={aiAdvice()?.recommendedIndex ?? null} /></Portal>}
     >
-      <section class="scio-surface relative w-max space-y-1.5 rounded-box px-2 py-1.5">
+      <section class="scio-surface relative w-max max-w-full space-y-2 rounded-box p-2">
         <Show
           when={props.game.mayhem !== null}
           fallback={
@@ -201,12 +203,12 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
           <MayhemStatusBanner
             picked={s.picked()} rerolls={s.rerolls()} advice={activeAdvice()} aiAdvice={aiAdvice()}
             aiFallback={ai.fallbackReason()} aiExhausted={ai.exhausted()} aiProvider={props.aiProvider}
-            aiLoading={ai.loading()} mods={props.game.aramModifiers} onRequestAi={ai.requestManual} onReroll={props.onRerollAugments}
+            aiLoading={ai.loading()} onRequestAi={ai.requestManual} onReroll={props.onRerollAugments}
           />
           <Show when={s.offered().length === 0 && props.game.mayhem?.detectionNote}>
-            {(note) => <p class="max-w-[25.5rem] text-[11px] leading-snug text-warning">{note()}</p>}
+            {(note) => <p class="max-w-[25.5rem] text-[12px] leading-snug text-warning">{note()}</p>}
           </Show>
-          <div class="grid grid-cols-[repeat(3,8.5rem)] gap-1.5 pt-1">
+          <div class="grid grid-cols-[repeat(3,8.5rem)] gap-2">
             <For each={s.offered()}>
               {(aug, idx) => (
                 <OfferedAugmentCard
@@ -224,6 +226,7 @@ export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
               )}
             </For>
           </div>
+          <Show when={props.game.aramModifiers}>{(mods) => <AramModifiersBar mods={mods()} />}</Show>
           <Show when={props.showTopAugments && props.expanded}>
             <TopOfferedRarity synergies={ranking()} offered={s.offered()} picked={s.picked()} />
           </Show>

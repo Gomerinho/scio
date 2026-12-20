@@ -4,7 +4,7 @@ import { formatPickRate, formatWinRate } from "../shared/format";
 import { fetchAugmentRanking } from "../shared/ipc";
 import type { AugmentSynergy, InGameState, MayhemAugmentSnapshot } from "../shared/types";
 import { HoverPanel } from "./OverlayLayoutChrome";
-import { AugmentIcon, rarityLabel, scoreClass } from "./MayhemParts";
+import { AugmentIcon, formatScore, rarityLabel, scoreClass } from "./MayhemParts";
 
 const RARITIES = ["prismatic", "gold", "silver"] as const;
 const OVERLAY_TOP_SIZE = 5;
@@ -32,22 +32,22 @@ function synergyRarity(syn: AugmentSynergy): string {
 
 function RankingRow(props: { readonly synergy: AugmentSynergy; readonly rank: number; readonly iconSize: number }): JSX.Element {
   return (
-    <div class="flex items-center gap-2 px-1 py-1" title={`${props.synergy.name} — ${props.synergy.reason}`}>
-      <span class="w-6 shrink-0 text-right text-[11px] font-bold text-muted tabular-nums">{props.rank}</span>
+    <div class="flex items-center gap-2 px-1 py-1" title={`${props.synergy.name} : ${props.synergy.reason}`}>
+      <span class="w-6 shrink-0 text-right text-[10px] font-semibold text-muted tabular-nums">{props.rank}</span>
       <AugmentIcon
         augment={{ id: props.synergy.apiName, name: props.synergy.name, tier: synergyRarity(props.synergy) }}
         size={props.iconSize}
       />
-      <span class="min-w-0 flex-1 truncate text-xs font-semibold">{props.synergy.name}</span>
+      <span class="min-w-0 flex-1 truncate text-[12px] font-semibold">{props.synergy.name}</span>
       <Show when={props.synergy.winRate}>
         {(wr) => (
-          <span class="shrink-0 text-[11px] text-base-content/70 tabular-nums" title={`Win rate, ${formatPickRate(props.synergy.pickRate / 100)} des choix`}>
-            {formatWinRate(wr())}
+          <span class="shrink-0 text-[10px] text-base-content/70 tabular-nums" title={`${formatPickRate(props.synergy.pickRate / 100)} joué`}>
+            {formatWinRate(wr())} WR
           </span>
         )}
       </Show>
-      <span class={`w-11 shrink-0 rounded-sm px-1 text-center text-[10px] font-bold leading-4 tabular-nums ${scoreClass(props.synergy.synergyScore)}`}>
-        {props.synergy.tier} {props.synergy.synergyScore.toFixed(1)}
+      <span class={`w-11 shrink-0 text-right text-[10px] font-semibold tabular-nums ${scoreClass(props.synergy.synergyScore)}`}>
+        {props.synergy.tier} {formatScore(props.synergy.synergyScore)}
       </span>
     </div>
   );

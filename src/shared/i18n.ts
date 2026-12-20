@@ -9,6 +9,7 @@ const EN: Readonly<Record<string, string>> = {
   "Partie": "Game",
   "Passif": "Passive",
   "Actif": "Active",
+  "or": "gold",
   "Historique": "History",
   "Réglages": "Settings",
   "Ouvrir": "Open",

@@ -27,8 +27,8 @@ function SpellButton(props: {
   return (
     <button
       type="button"
-      class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1"
-      classList={{ "ring-error/80": running() && !props.reminder, "ring-2 ring-warning animate-pulse": props.reminder, "ring-frame hover:ring-accent": !running() }}
+      class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1 transition-shadow duration-300"
+      classList={{ "ring-error/80": running() && !props.reminder, "ring-2 ring-warning": props.reminder, "ring-frame hover:ring-accent": !running() }}
       onClick={() => { if (running()) { props.onReset(); } else { props.onStart(); } }}
       onContextMenu={(event) => { event.preventDefault(); props.onReset(); }}
       onWheel={(event) => { if (running()) { event.preventDefault(); props.onAdjust(event.deltaY > 0 ? -10 : 10); } }}
@@ -36,7 +36,7 @@ function SpellButton(props: {
       <GameIcon src={summonerIconByName(props.spell.name)} label={props.spell.name} size={24} class={running() ? "grayscale" : ""} />
       <Show when={running()}>
         <span class="scio-cooldown absolute inset-0" style={{ "--cd": sweep() }} />
-        <span class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white tabular-nums [text-shadow:0_1px_2px_#000]">
+        <span class="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-white tabular-nums [text-shadow:0_1px_2px_#000]">
           {formatCooldown(props.remainingSec)}
         </span>
       </Show>
@@ -123,7 +123,7 @@ export function SummonersWidget(props: {
   });
 
   return (
-    <section class="scio-surface relative w-max space-y-1 rounded-box px-2 py-1.5">
+    <section class="scio-surface relative w-max space-y-1 rounded-box p-2">
       <For each={enemies()}>
         {(enemy) => <EnemySummonerRow enemy={enemy} controls={controls} soundAlerts={props.soundAlerts} onQuickAction={props.onQuickAction} />}
       </For>
@@ -135,16 +135,15 @@ export function SummonersWidget(props: {
             <>
               <For each={enemies()}>
                 {(enemy) => (
-                  <p>
+                  <p class="flex gap-2">
                     <span class="font-semibold">{enemy.champion}</span>
-                    <span class="text-base-content/70">
-                      {" "}— {enemy.spells.map((spell) => `${spell.name} ${formatCooldown(spell.realCooldownSec)}`).join(" · ")}
-                      <Show when={enemy.totalSummonerHaste > 0}> · hâte +{enemy.totalSummonerHaste}</Show>
-                    </span>
+                    <For each={enemy.spells}>{(spell) => <span class="text-muted">{spell.name} {formatCooldown(spell.realCooldownSec)}</span>}</For>
+                    <Show when={enemy.totalSummonerHaste > 0}><span class="text-muted">hâte +{enemy.totalSummonerHaste}</span></Show>
                   </p>
                 )}
               </For>
-              <p class="text-muted">Clic : lancer / annuler · Interactif : clic droit annuler, molette ±10 s</p>
+              <p class="pt-1 text-muted">Clic : lancer ou annuler</p>
+              <p class="text-muted">Clic droit annule, molette ajuste de 10 s</p>
             </>
           )}
         />

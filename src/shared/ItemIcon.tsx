@@ -3,6 +3,7 @@ import { createEffect, createSignal, createUniqueId, For, onCleanup, Show, type 
 import { Portal } from "solid-js/web";
 
 import { GameIcon } from "./GameIcon";
+import { Gold } from "./Gold";
 import { t } from "./i18n";
 import { itemIconUrl, statIconUrl } from "./icons";
 import { isTauriRuntime } from "./ipc";
@@ -74,20 +75,23 @@ function ItemCardPopup(props: { readonly domId: string; readonly itemId: number;
         <div
           id={props.domId}
           role="tooltip"
-          class="pointer-events-none fixed z-50 rounded-[10px] border border-frame bg-base-200 px-3.5 py-3 text-base-content shadow-[0_12px_32px_rgb(0_0_0/0.55)]"
+          class="scio-toast pointer-events-none fixed z-50 rounded-box border border-frame bg-base-100/[0.97] p-3 text-base-content shadow-[0_12px_32px_rgb(0_0_0/0.55)]"
           style={cardPosition(props.anchor)}
         >
-          <div class="flex items-baseline justify-between gap-2">
-            <span class="text-[14px] font-semibold">{name()}</span>
-            <Show when={(card()?.totalGold ?? 0) > 0}>
-              <span class="text-[13px] font-semibold text-gold tabular-nums">{card()?.totalGold.toLocaleString("fr-FR")}</span>
-            </Show>
+          <div class="flex items-center gap-2">
+            <GameIcon src={itemIconUrl(props.itemId)} label={name()} size={32} radius={4} title="" class="ring-1 ring-base-content/25" />
+            <div class="min-w-0 space-y-1">
+              <p class="truncate text-[16px] leading-none font-semibold">{name()}</p>
+              <Show when={(card()?.totalGold ?? 0) > 0}>
+                <Gold amount={card()?.totalGold ?? 0} role="price" class="text-[12px] leading-none" />
+              </Show>
+            </div>
           </div>
           <Show when={card()}>
             {(loaded) => (
               <>
                 <Show when={loaded().stats.length > 0}>
-                  <ul class="mt-2.5 grid gap-1 text-[12.5px] tabular-nums">
+                  <ul class="mt-3 grid gap-1 text-[12px] tabular-nums">
                     <For each={loaded().stats}>
                       {(line) => (
                         <li class="flex items-center gap-2">
@@ -95,23 +99,23 @@ function ItemCardPopup(props: { readonly domId: string; readonly itemId: number;
                             <Show when={line.kind}>{(kind) => <img src={statIconUrl(kind())} alt="" class="size-4" />}</Show>
                           </span>
                           <b class="min-w-10 font-semibold">{line.value}</b>
-                          <span class="text-base-content/70">{line.label}</span>
+                          <span class="text-muted">{line.label}</span>
                         </li>
                       )}
                     </For>
                   </ul>
                 </Show>
                 <Show when={loaded().effects.length > 0}>
-                  <div class="mt-2.5 grid gap-2 border-t border-line pt-2.5">
+                  <div class="mt-3 grid gap-2">
                     <For each={loaded().effects}>
                       {(effect) => (
-                        <p class="text-[12px] leading-[1.45] text-base-content/65">
-                          <span class="mb-px flex items-baseline gap-1.5 text-[12.5px] font-semibold text-base-content">
+                        <div class="space-y-1">
+                          <p class="flex items-baseline gap-2 text-[12px] font-semibold">
                             {effect.name}
-                            <span class="text-[10px] tracking-[0.12em] text-muted uppercase">{effect.active ? t("Actif") : t("Passif")}</span>
-                          </span>
-                          {effect.text}
-                        </p>
+                            <span class="text-[10px] font-normal text-muted">{effect.active ? t("Actif") : t("Passif")}</span>
+                          </p>
+                          <p class="text-[12px] leading-[1.45] text-base-content/80">{effect.text}</p>
+                        </div>
                       )}
                     </For>
                   </div>

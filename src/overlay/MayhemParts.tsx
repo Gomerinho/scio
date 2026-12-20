@@ -17,6 +17,8 @@ export function rarityLabel(rarity: AugmentEntry["rarity"]): string {
   return RARITY_LABELS[rarity];
 }
 
+export const formatScore = (score: number): string => score.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 function rarityRing(tier: string): string {
   const norm = tier.toLowerCase();
   if (norm.startsWith("pris")) { return "ring-2 ring-prismatic"; }
@@ -38,13 +40,13 @@ export function AugmentIcon(props: { readonly augment: Pick<MayhemAugmentSnapsho
 
 export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }): JSX.Element {
   const items = (): readonly (readonly [string, number, boolean])[] => [
-    ["DGT", props.mods.dmgDealt, false],
-    ["SUBIS", props.mods.dmgTaken, true],
-    ["SOINS", props.mods.healing, false],
-    ["BOUCL.", props.mods.shielding, false],
+    ["Dégâts", props.mods.dmgDealt, false],
+    ["Subis", props.mods.dmgTaken, true],
+    ["Soins", props.mods.healing, false],
+    ["Boucliers", props.mods.shielding, false],
   ];
   return (
-    <div class="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] font-semibold" title="Équilibrage ARAM du champion">
+    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-semibold" title="Équilibrage ARAM du champion">
       <For each={items()}>
         {([label, value, lowerIsBetter]) => {
           const delta = Math.round((value - 1) * 100);
@@ -60,7 +62,10 @@ export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }
         }}
       </For>
       <Show when={props.mods.abilityHaste !== 0}>
-        <span class="tabular-nums"><span class="text-muted">HÂTE</span> <span class="text-info">{props.mods.abilityHaste}</span></span>
+        <span class="tabular-nums">
+          <span class="text-muted">Hâte</span>{" "}
+          <span classList={{ "text-success": props.mods.abilityHaste > 0, "text-error": props.mods.abilityHaste < 0 }}>{props.mods.abilityHaste > 0 ? "+" : ""}{props.mods.abilityHaste}</span>
+        </span>
       </Show>
     </div>
   );
@@ -75,22 +80,21 @@ export function MayhemStatusBanner(props: {
   readonly aiExhausted: boolean;
   readonly aiProvider: AiProvider;
   readonly aiLoading: boolean;
-  readonly mods: AramModifiersSnapshot | null;
   readonly onRequestAi: () => void;
   readonly onReroll: () => void;
 }): JSX.Element {
   const reroll = (): boolean => props.advice?.shouldReroll === true;
   return (
     <div class="flex items-center gap-2">
-      <div class="flex items-center gap-1" title="Augments acquises">
-        <For each={props.picked} fallback={<span class="text-[11px] text-muted">Aucune augment</span>}>
+      <div class="flex shrink-0 items-center gap-1" title="Augments acquises">
+        <For each={props.picked} fallback={<span class="text-[10px] text-muted">Aucune augment</span>}>
           {(aug) => <AugmentIcon augment={aug} size={22} />}
         </For>
       </div>
       <Show when={props.advice}>
         {(adv) => (
           <span
-            class="max-w-[17rem] truncate text-[11px] font-semibold"
+            class="min-w-0 flex-1 truncate text-[12px] font-semibold"
             classList={{ "text-warning": reroll() || adv().rerollIndices.length > 0, "text-success": !reroll() && adv().rerollIndices.length === 0 }}
             title={adv().rerollReason}
           >
@@ -98,8 +102,7 @@ export function MayhemStatusBanner(props: {
           </span>
         )}
       </Show>
-      <div class="ml-auto flex items-center gap-2">
-        <Show when={props.mods}>{(mods) => <AramModifiersBar mods={mods()} />}</Show>
+      <div class="ml-auto flex shrink-0 items-center gap-2">
         <Show when={props.aiProvider !== "off"}>
           <button
             type="button"
@@ -113,7 +116,7 @@ export function MayhemStatusBanner(props: {
         </Show>
         <button
           type="button"
-          class="inline-flex items-center gap-[3px] rounded-sm border px-1.5 text-[10px] font-bold leading-5 tabular-nums disabled:opacity-40"
+          class="inline-flex items-center gap-1 rounded-sm border px-1.5 text-[10px] font-semibold leading-5 tabular-nums disabled:opacity-40"
           classList={{ "border-warning/70 bg-warning/15 text-warning": reroll(), "border-line text-base-content/80 hover:border-accent": !reroll() }}
           aria-label={`Relance ${String(props.rerolls)}`}
           title={`Relance ${String(props.rerolls)}`}
@@ -129,8 +132,8 @@ export function MayhemStatusBanner(props: {
 }
 
 export function scoreClass(score: number): string {
-  if (score >= 8) { return "bg-success/20 text-success"; }
-  return score >= 7 ? "bg-info/15 text-info" : "bg-base-300 text-base-content/70";
+  if (score >= 8) { return "text-success"; }
+  return score >= 7 ? "text-base-content" : "text-muted";
 }
 
 export function OfferedAugmentCard(props: {
@@ -148,46 +151,41 @@ export function OfferedAugmentCard(props: {
   const reason = (): string => props.aiScore?.microReason ?? props.evaluation?.reason ?? props.augment.summary;
   return (
     <div
-      class="relative flex flex-col gap-1 rounded-sm border p-1.5"
+      class="flex flex-col gap-2 rounded-[2px] border p-2 transition-colors duration-200"
       title={reason()}
       classList={{
         "border-success/70 bg-success/10": props.isBest,
         "border-primary/60": !props.isBest && props.activeSlot,
-        "border-line bg-base-200/60": !props.isBest && !props.activeSlot,
+        "border-line bg-base-content/[0.03]": !props.isBest && !props.activeSlot,
       }}
     >
-      <Show when={props.isBest}>
-        <span class="absolute -top-2 left-2 rounded-sm bg-success px-1 text-[9px] font-bold leading-4 text-success-content">MEILLEUR</span>
-      </Show>
-      <Show when={props.rerollHint}>
-        <span class="absolute -top-2 right-2 inline-flex items-center gap-[3px] rounded-sm bg-warning px-1 text-[9px] font-bold leading-4 text-warning-content">
-          <Icon name="reroll" size={9} />
-          Relance
-        </span>
-      </Show>
       <button type="button" class="flex items-center gap-2 text-left" onClick={() => { props.onFocusSlot(); }}>
         <AugmentIcon augment={props.augment} size={28} />
-        <div class="min-w-0 flex-1">
-          <div class="truncate text-xs font-semibold leading-tight">{props.augment.name}</div>
-          <div class="mt-0.5 flex items-center gap-1">
-            <Show when={props.evaluation}>
-              {(ev) => <span class={`rounded-sm px-1 text-[10px] font-bold leading-4 tabular-nums ${scoreClass(ev().score)}`}>{ev().tier} {ev().score.toFixed(1)}</span>}
-            </Show>
-            <Show when={props.evaluation?.rank}>
-              {(rank) => <span class="text-[10px] font-semibold text-muted tabular-nums" title="Rang dans sa rareté pour ton champion">n°{rank()}</span>}
-            </Show>
-            <Show when={props.aiScore}>
-              {(ai) => (
-                <span class="rounded-sm px-1 text-[10px] font-bold leading-4 tabular-nums" classList={{ "bg-secondary text-secondary-content": props.isAiPick, "text-secondary ring-1 ring-secondary/50": !props.isAiPick }}>
-                  IA {ai().score.toFixed(1)}
-                </span>
-              )}
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="truncate text-[12px] font-semibold leading-none">{props.augment.name}</div>
+          <div class="flex items-baseline gap-2 text-[10px] leading-none font-semibold whitespace-nowrap tabular-nums">
+            <Show when={props.evaluation}>{(ev) => <span class={scoreClass(ev().score)}>{ev().tier} {formatScore(ev().score)}</span>}</Show>
+            <Show
+              when={props.isBest}
+              fallback={
+                <Show
+                  when={props.rerollHint}
+                  fallback={<Show when={props.evaluation?.rank}>{(rank) => <span class="text-muted" title="Rang dans sa rareté pour ton champion">n°{rank()}</span>}</Show>}
+                >
+                  <span class="text-warning">Relance</span>
+                </Show>
+              }
+            >
+              <span class="text-success">Meilleur</span>
             </Show>
           </div>
+          <Show when={props.aiScore}>
+            {(ai) => <div class="text-[10px] leading-none font-semibold text-secondary tabular-nums">{props.isAiPick ? "Choix IA" : "IA"} {formatScore(ai().score)}</div>}
+          </Show>
         </div>
       </button>
       <Show when={props.expanded}>
-        <p class="line-clamp-2 text-[10px] leading-snug text-base-content/65">{reason()}</p>
+        <p class="line-clamp-2 text-[10px] leading-snug text-muted">{reason()}</p>
         <button type="button" class="self-end rounded-sm px-1.5 text-[10px] font-semibold leading-5 text-base-content/70 hover:bg-base-content/10 hover:text-base-content" onClick={() => { props.onPick(); }}>
           Choisir
         </button>
@@ -205,13 +203,13 @@ export function AugmentSearchBox(props: {
   readonly onPickResult: (entry: AugmentEntry) => void;
 }): JSX.Element {
   return (
-    <div class="space-y-1.5">
+    <div class="space-y-2">
       <div class="flex items-center gap-1">
         <For each={[0, 1, 2]}>
           {(idx) => (
             <button
               type="button"
-              class="h-6 w-6 rounded-sm text-[10px] font-bold"
+              class="h-6 w-6 rounded-sm text-[10px] font-semibold"
               classList={{ "bg-primary text-primary-content": props.activeSlot === idx, "text-base-content/70 ring-1 ring-line hover:ring-accent": props.activeSlot !== idx }}
               title={`Remplacer l'offre n°${String(idx + 1)}`}
               onClick={() => { props.onSelectSlot(idx); }}
@@ -236,7 +234,7 @@ export function AugmentSearchBox(props: {
         <div class="flex flex-wrap gap-1">
           <For each={props.results.slice(0, 6)}>
             {(entry) => (
-              <button type="button" class="flex items-center gap-1 rounded-sm py-0.5 pr-1.5 pl-0.5 text-[11px] ring-1 ring-line hover:ring-accent" onClick={() => { props.onPickResult(entry); }}>
+              <button type="button" class="flex items-center gap-1 rounded-sm py-0.5 pr-1.5 pl-0.5 text-[10px] ring-1 ring-line hover:ring-accent" onClick={() => { props.onPickResult(entry); }}>
                 <AugmentIcon augment={{ id: entry.apiName, name: entry.name, tier: rarityLabel(entry.rarity) }} size={18} />
                 {entry.name}
               </button>
