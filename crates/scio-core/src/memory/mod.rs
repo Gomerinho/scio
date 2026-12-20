@@ -145,6 +145,15 @@ pub struct Finding {
     pub kind: FindingKind,
     pub text: String,
     pub advice: String,
+    #[serde(default)]
+    pub moment: Option<Moment>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Moment {
+    pub from_sec: u32,
+    pub to_sec: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

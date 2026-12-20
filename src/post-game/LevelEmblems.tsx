@@ -99,22 +99,42 @@ function Seal(props: { readonly badge: Badge; readonly size: number }): JSX.Elem
   );
 }
 
-function EmblemChip(props: { readonly badge: Badge; readonly open: boolean; readonly compact: boolean; readonly onToggle: () => void }): JSX.Element {
+function BulletChip(props: { readonly badge: Badge; readonly open: boolean; readonly onToggle: () => void }): JSX.Element {
+  const fill = (): number => Math.min(100, Math.max(2, props.badge.ratioPct / 2));
   return (
     <button
       type="button"
       aria-expanded={props.open}
-      title={`${props.badge.title} · ${t("niveau")} ${RANK_LABELS[props.badge.reached]}`}
-      class="flex items-center rounded-[10px] border transition-colors"
-      classList={{
-        "border-frame bg-base-200": props.open, "border-transparent hover:bg-base-200": !props.open,
-        "gap-2 py-[5px] pr-2.5 pl-[5px] text-left": !props.compact, "min-w-[60px] flex-col gap-1 px-1.5 py-1 text-center": props.compact,
-      }}
+      title={`${props.badge.title}, ${props.badge.detail}`}
+      class="flex w-28 flex-col gap-2 rounded-lg px-2 py-2 text-left transition-colors"
+      classList={{ "bg-base-200": props.open, "hover:bg-base-200": !props.open }}
       onClick={() => { props.onToggle(); }}
     >
-      <Seal badge={props.badge} size={props.compact ? 28 : 36} />
+      <span class="flex items-baseline justify-between gap-2 text-[12px] whitespace-nowrap">
+        <span class="text-muted">{props.badge.label}</span>
+        <span class="tabular-nums text-base-content">{props.badge.value}</span>
+      </span>
+      <span class="relative block h-1.5 w-full rounded-full bg-base-300" aria-hidden="true">
+        <span class="absolute inset-y-0 left-0 rounded-full" classList={{ "bg-base-content/70": props.badge.good, "bg-base-content/30": !props.badge.good }} style={{ width: `${String(fill())}%` }} />
+        <span class="absolute -top-1 left-1/2 h-3.5 w-px bg-base-content" />
+      </span>
+    </button>
+  );
+}
+
+function EmblemChip(props: { readonly badge: Badge; readonly open: boolean; readonly onToggle: () => void }): JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-expanded={props.open}
+      title={`${props.badge.title}, ${t("niveau")} ${RANK_LABELS[props.badge.reached]}`}
+      class="flex items-center gap-2 rounded-[10px] border py-[5px] pr-2.5 pl-[5px] text-left transition-colors"
+      classList={{ "border-frame bg-base-200": props.open, "border-transparent hover:bg-base-200": !props.open }}
+      onClick={() => { props.onToggle(); }}
+    >
+      <Seal badge={props.badge} size={36} />
       <span>
-        <span class="block font-semibold whitespace-nowrap" classList={{ "text-[12.5px]": !props.compact, "text-[12px]": props.compact }}>{props.badge.label}</span>
+        <span class="block text-[12.5px] font-semibold whitespace-nowrap">{props.badge.label}</span>
         <span class={`block text-[11.5px] whitespace-nowrap tabular-nums ${RANK_TEXT[props.badge.reached]}`}>{props.badge.value}</span>
       </span>
     </button>
@@ -130,9 +150,9 @@ function EmblemDetail(props: { readonly badge: Badge; readonly onClose: () => vo
       <Seal badge={props.badge} size={76} />
       <div class="min-w-0 flex-1 pt-1">
         <div class="flex items-center gap-2.5">
-          <b class="text-[13.5px]">{props.badge.title}</b>
-          <span class="text-[12.5px] tabular-nums text-base-content/70">{props.badge.value}</span>
-          <span class={`text-[11.5px] font-semibold ${RANK_TEXT[props.badge.reached]}`}>{t("niveau")} {RANK_LABELS[props.badge.reached]}</span>
+          <span class="text-[14px] font-medium">{props.badge.title}</span>
+          <span class="text-[12px] tabular-nums text-base-content/70">{props.badge.value}</span>
+          <span class={`text-[12px] font-medium ${RANK_TEXT[props.badge.reached]}`}>{t("niveau")} {RANK_LABELS[props.badge.reached]}</span>
           <span class="flex-1" />
           <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label={t("Fermer")} onClick={() => { props.onClose(); }}><Icon name="close" size={13} /></button>
         </div>
@@ -142,7 +162,7 @@ function EmblemDetail(props: { readonly badge: Badge; readonly onClose: () => vo
           <span class="absolute top-px left-1/2 h-2.5 w-px bg-muted" />
           <span class={`absolute top-0.5 h-2 w-2 rounded-full bg-current ${RANK_TEXT[props.badge.reached]}`} style={{ left: `calc(${String(pos())}% - 4px)` }} />
         </span>
-        <Show when={props.badge.advice}>{(advice) => <p class="mt-1.5 text-[12.5px] text-base-content/85">→ {advice()}</p>}</Show>
+        <Show when={props.badge.advice}>{(advice) => <p class="mt-2 text-[14px] text-base-content">{advice()}</p>}</Show>
       </div>
     </div>
   );
@@ -164,29 +184,43 @@ export function LevelEmblems(props: { readonly levels: readonly RankBadges[]; re
     rememberedRank = next;
     setChosen(next);
   };
+  const toggle = (badge: Badge): void => { setOpen(open() === badge.kind ? null : badge.kind); };
   const chip = (badge: Badge): JSX.Element => (
-    <EmblemChip badge={badge} open={open() === badge.kind} compact={props.compact === true} onToggle={() => { setOpen(open() === badge.kind ? null : badge.kind); }} />
+    <EmblemChip badge={badge} open={open() === badge.kind} onToggle={() => { toggle(badge); }} />
+  );
+  const rankPicker = (): JSX.Element => (
+    <label class="relative inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-base-content has-focus-visible:outline-2 has-focus-visible:outline-base-content">
+      vs <span class="text-base-content">{RANK_LABELS[rank()]}</span>
+      <Icon name="chevronDown" size={12} />
+      <select class="absolute inset-0 cursor-pointer appearance-none opacity-0" aria-label={t("Rang de comparaison")} title={t("Changer le rang de comparaison")} value={rank()} onChange={(event) => { pickRank(event.currentTarget.value); }}>
+        <For each={props.levels}>{(level) => <option value={level.rank}>{RANK_LABELS[level.rank]}</option>}</For>
+      </select>
+    </label>
   );
   return (
     <Show when={badges().length > 0}>
       <section>
-        <div class="mb-2.5 flex items-baseline gap-2.5">
-          <h3 class="font-display text-[15px] font-bold">{t("Face à ton niveau")}</h3>
-          <Show when={!aram()} fallback={<span class="text-[11.5px] text-muted">{t("comparé à ta partie")}</span>}>
-            <label class="relative inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-base-content has-focus-visible:outline-2 has-focus-visible:outline-base-content">
-              vs <b class="font-semibold text-base-content">{RANK_LABELS[rank()]}</b>
-              <Icon name="chevronDown" size={12} />
-              <select class="absolute inset-0 cursor-pointer appearance-none opacity-0" aria-label={t("Rang de comparaison")} title={t("Changer le rang de comparaison")} value={rank()} onChange={(event) => { pickRank(event.currentTarget.value); }}>
-                <For each={props.levels}>{(level) => <option value={level.rank}>{RANK_LABELS[level.rank]}</option>}</For>
-              </select>
-            </label>
-          </Show>
-        </div>
-        <div class="flex flex-wrap items-center gap-1">
-          <For each={good()}>{chip}</For>
-          <Show when={good().length > 0 && bad().length > 0}><span class="mx-1.5 h-9 w-px bg-line" /></Show>
-          <For each={bad()}>{chip}</For>
-        </div>
+        <Show
+          when={props.compact === true}
+          fallback={
+            <>
+              <div class="mb-2.5 flex items-baseline gap-2.5">
+                <h3 class="font-display text-[15px] font-bold">{t("Face à ton niveau")}</h3>
+                <Show when={!aram()} fallback={<span class="text-[11.5px] text-muted">{t("comparé à ta partie")}</span>}>{rankPicker()}</Show>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">
+                <For each={good()}>{chip}</For>
+                <Show when={good().length > 0 && bad().length > 0}><span class="mx-1.5 h-9 w-px bg-line" /></Show>
+                <For each={bad()}>{chip}</For>
+              </div>
+            </>
+          }
+        >
+          <div class="-mx-2 flex flex-wrap items-center gap-2">
+            <For each={[...good(), ...bad()]}>{(badge) => <BulletChip badge={badge} open={open() === badge.kind} onToggle={() => { toggle(badge); }} />}</For>
+            <Show when={!aram()}><span class="ml-auto px-2">{rankPicker()}</span></Show>
+          </div>
+        </Show>
         <Show when={opened()}>{(badge) => <EmblemDetail badge={badge()} onClose={() => { setOpen(null); }} />}</Show>
       </section>
     </Show>

@@ -1,20 +1,27 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { DebriefPoster } from "../post-game/DebriefParts";
+import { diffAt } from "../post-game/DebriefView";
 import { LevelEmblems } from "../post-game/LevelEmblems";
-import { formatGameTime, formatGold } from "../shared/format";
+import { formatGold } from "../shared/format";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { ItemIcon } from "../shared/ItemIcon";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
-import type { BuildReview, DeathMark, EloBracket, FirstItem, MatchDebrief, Purchase } from "../shared/types";
+import type { BuildReview, DeathMark, EloBracket, Finding, FirstItem, GoldPoint, MatchDebrief, Moment, Purchase } from "../shared/types";
 
 const TIMING_SLACK_SEC = 30;
-const MAX_FINDINGS = 2;
-const ICON = 28;
+const ICON = 24;
 const CLUSTER_SHARE = 0.045;
 const TICK_SEC = 300;
-const LOUD_DEATH_GOLD = 1500;
+const LABEL_CHAR_SHARE = 0.008;
+const LABEL_GAP_SHARE = 0.04;
+const CURVE_HEIGHT = 40;
+
+function clock(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(safe / 60))}:${String(safe % 60).padStart(2, "0")}`;
+}
 
 function formatGap(sec: number): string {
   const minutes = Math.floor(sec / 60);
@@ -23,13 +30,13 @@ function formatGap(sec: number): string {
   return rest === 0 ? `${String(minutes)} min` : `${String(minutes)} min ${String(rest)} s`;
 }
 
-function timingText(first: FirstItem, champion: string): { readonly text: string; readonly late: boolean } {
-  const head = `${first.item} ${t("à")} ${formatGameTime(first.sec)}`;
-  if (first.averageSec === null) { return { text: head, late: false }; }
+function timingText(first: FirstItem, champion: string): string {
+  const head = `${first.item} ${t("à")} ${clock(first.sec)}`;
+  if (first.averageSec === null) { return head; }
   const gap = first.averageSec - first.sec;
-  if (Math.abs(gap) < TIMING_SLACK_SEC) { return { text: `${head}, ${t("dans ta moyenne sur")} ${champion}.`, late: false }; }
+  if (Math.abs(gap) < TIMING_SLACK_SEC) { return `${head}, ${t("dans ta moyenne sur")} ${champion}`; }
   const way = gap > 0 ? t("plus tôt") : t("plus tard");
-  return { text: `${head}, ${formatGap(Math.abs(gap))} ${way} ${t("que ta moyenne sur")} ${champion}.`, late: gap < 0 };
+  return `${head}, ${formatGap(Math.abs(gap))} ${way} ${t("que ta moyenne sur")} ${champion}`;
 }
 
 function place(purchases: readonly Purchase[], duration: number): readonly { readonly purchase: Purchase; readonly shift: number }[] {
@@ -42,58 +49,75 @@ function place(purchases: readonly Purchase[], duration: number): readonly { rea
   });
 }
 
-function PlanMark(props: { readonly recommended: boolean | null }): JSX.Element {
+function momentLabel(moment: Moment): string {
+  return moment.fromSec === moment.toSec ? clock(moment.fromSec) : `${clock(moment.fromSec)}–${clock(moment.toSec)}`;
+}
+
+interface KeyMoment { readonly finding: Finding; readonly moment: Moment; readonly signal: boolean }
+
+const isPraise = (finding: Finding, gold: readonly GoldPoint[]): boolean => finding.kind === "peakLead" && gold.some((point) => point.diff > 0);
+
+function keyMoments(findings: readonly Finding[], gold: readonly GoldPoint[]): readonly KeyMoment[] {
+  return findings.slice(0, 2).flatMap((finding, index) => (finding.moment === null ? [] : [{ finding, moment: finding.moment, signal: index === 0 && !isPraise(finding, gold) }]));
+}
+
+function Headline(props: { readonly finding: Finding | null; readonly gold: readonly GoldPoint[]; readonly fallback: string | null }): JSX.Element {
+  const keep = (): boolean => props.finding !== null && isPraise(props.finding, props.gold);
   return (
-    <Show when={props.recommended !== null}>
-      <span
-        class="mt-1 flex size-[15px] items-center justify-center rounded-full"
-        classList={{ "bg-base-content/12 text-base-content": props.recommended === true, "border-[1.5px] border-warning text-warning": props.recommended === false }}
-        role="img"
-        aria-label={props.recommended === true ? t("Dans le plan Scio") : t("Hors plan")}
-      >
-        <Show when={props.recommended === true} fallback={<span class="text-[11px] leading-none font-bold">≠</span>}>
-          <Icon name="check" size={10} />
-        </Show>
-      </span>
+    <Show
+      when={props.finding}
+      fallback={<Show when={props.fallback}>{(text) => <p class="text-[14px] text-base-content">{text()}</p>}</Show>}
+    >
+      {(finding) => (
+        <div class="flex items-start gap-3">
+          <Icon name={keep() ? "check" : "alert"} size={16} class={keep() ? "mt-0.5 shrink-0 text-base-content/70" : "mt-0.5 shrink-0 text-warning"} />
+          <div class="min-w-0">
+            <p class="text-[14px] text-base-content">{finding().text}</p>
+            <p class="mt-1 text-[14px] text-base-content/70">{finding().advice}</p>
+          </div>
+        </div>
+      )}
     </Show>
   );
 }
 
-function BuildTimeline(props: { readonly purchases: readonly Purchase[]; readonly deaths: readonly DeathMark[]; readonly durationSec: number }): JSX.Element {
-  const duration = (): number => Math.max(60, props.durationSec);
-  const pct = (sec: number): string => `${String((Math.min(sec, duration()) / duration()) * 100)}%`;
-  const ticks = (): readonly number[] =>
-    Array.from({ length: Math.floor(duration() / TICK_SEC) }, (_, i) => (i + 1) * TICK_SEC).filter((sec) => sec < duration());
+function curvePath(points: readonly GoldPoint[], duration: number, top: number): { readonly line: string; readonly area: string } {
+  const x = (sec: number): string => ((Math.min(sec, duration) / duration) * 1000).toFixed(1);
+  const y = (diff: number): string => (CURVE_HEIGHT / 2 - (diff / top) * (CURVE_HEIGHT / 2 - 2)).toFixed(1);
+  const line = points.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.sec)},${y(p.diff)}`).join(" ");
+  const first = points[0];
+  const last = points.at(-1);
+  const zero = String(CURVE_HEIGHT / 2);
+  const area = first === undefined || last === undefined ? "" : `${line} L${x(last.sec)},${zero} L${x(first.sec)},${zero} Z`;
+  return { line, area };
+}
+
+interface FirstNote { readonly sec: number; readonly itemId: number; readonly text: string }
+type Share = (sec: number) => number;
+const pctOf = (share: Share, sec: number): string => `${String(share(sec) * 100)}%`;
+
+function ItemTrack(props: { readonly purchases: readonly Purchase[]; readonly duration: number; readonly share: Share; readonly firstNote: FirstNote | null }): JSX.Element {
+  const itemTitle = (purchase: Purchase): string => {
+    const note = props.firstNote;
+    if (note !== null && note.itemId === purchase.itemId && note.sec === purchase.sec) { return note.text; }
+    const head = purchase.recommended === false ? `${purchase.name}, ${t("hors plan Scio")}` : purchase.name;
+    return `${head} ${t("à")} ${clock(purchase.sec)}`;
+  };
   return (
-    <div class="relative mx-1.5 h-[84px]">
-      <span class="absolute inset-x-0 top-[40px] h-0.5 rounded-[1px] bg-base-300" />
-      <For each={ticks()}>
-        {(sec) => <span class="absolute top-[50px] -translate-x-1/2 text-[10.5px] tabular-nums text-muted" style={{ left: pct(sec) }}>{String(sec / 60)}</span>}
-      </For>
-      <For each={props.deaths}>
-        {(death) => (
-          <span class="absolute top-[35px] flex -translate-x-1/2 flex-col items-center text-error" style={{ left: pct(death.sec) }} title={`${t("Mort à")} ${formatGameTime(death.sec)} · ${formatGold(death.gold)}`}>
-            <Icon name="close" size={11} />
-            <Show when={death.gold >= LOUD_DEATH_GOLD}>
-              <span class="mt-3 text-[10.5px] whitespace-nowrap tabular-nums">{formatGameTime(death.sec)} · {formatGold(death.gold)}</span>
-            </Show>
-          </span>
-        )}
-      </For>
-      <For each={place(props.purchases, duration())}>
+    <div class="relative h-6">
+      <For each={place(props.purchases, props.duration)}>
         {(placed) => (
           <span
-            class="absolute top-1 flex flex-col items-center"
-            style={{ left: `calc(${pct(placed.purchase.sec)} - ${String(ICON / 2 - placed.shift * (ICON + 2))}px)` }}
-            title={`${placed.purchase.name} · ${formatGameTime(placed.purchase.sec)}`}
+            class="absolute top-0"
+            style={{ left: `calc(${pctOf(props.share, placed.purchase.sec)} - ${String(ICON / 2 - placed.shift * (ICON + 4))}px)` }}
+            title={itemTitle(placed.purchase)}
           >
             <ItemIcon
               id={placed.purchase.itemId}
               name={placed.purchase.name}
               size={ICON}
-              class={placed.purchase.recommended === false ? "outline-[1.5px] outline-offset-2 outline-warning outline-dashed" : ""}
+              class={placed.purchase.recommended === false ? "outline-1 outline-offset-2 outline-base-content/60 outline-dashed" : ""}
             />
-            <PlanMark recommended={placed.purchase.recommended} />
           </span>
         )}
       </For>
@@ -101,35 +125,104 @@ function BuildTimeline(props: { readonly purchases: readonly Purchase[]; readonl
   );
 }
 
-function Callout(props: { readonly debrief: MatchDebrief; readonly first: FirstItem | null }): JSX.Element {
-  const findings = (): MatchDebrief["findings"] => props.debrief.findings.slice(0, MAX_FINDINGS);
+function CurveTrack(props: { readonly gold: readonly GoldPoint[]; readonly deaths: readonly DeathMark[]; readonly moments: readonly KeyMoment[]; readonly duration: number; readonly share: Share }): JSX.Element {
+  const top = (): number => Math.max(1000, ...props.gold.map((p) => Math.abs(p.diff)));
+  const path = (): { readonly line: string; readonly area: string } => curvePath(props.gold, props.duration, top());
+  const deathTop = (sec: number): string =>
+    props.gold.length === 0 ? "50%" : `${String(50 - (diffAt(props.gold, sec) / top()) * 45)}%`;
   return (
-    <Show when={props.first !== null || findings().length > 0}>
-      <div class="space-y-1.5 rounded-[10px] bg-base-200 px-3 py-2.5 text-[12.5px] leading-[1.45] text-base-content/70 @max-[560px]:hidden">
-        <Show when={props.first}>
-          {(first) => {
-            const timing = (): { readonly text: string; readonly late: boolean } => timingText(first(), props.debrief.record.champion);
-            return <p classList={{ "text-warning": timing().late, "text-base-content": !timing().late }}>{timing().text}</p>;
-          }}
+    <div class="relative mt-2" style={{ height: `${String(CURVE_HEIGHT)}px` }}>
+      <For each={props.moments}>
+        {(key) => (
+          <span
+            class="absolute inset-y-0 min-w-0.5 border-x"
+            classList={{ "border-warning/60 bg-warning/15": key.signal, "border-base-content/30 bg-base-content/5": !key.signal }}
+            style={{ left: pctOf(props.share, key.moment.fromSec), width: `${String((props.share(key.moment.toSec) - props.share(key.moment.fromSec)) * 100)}%` }}
+            title={key.finding.text}
+          />
+        )}
+      </For>
+      <svg viewBox={`0 0 1000 ${String(CURVE_HEIGHT)}`} preserveAspectRatio="none" class="absolute inset-0 size-full overflow-visible" aria-hidden="true">
+        <line x1="0" x2="1000" y1={CURVE_HEIGHT / 2} y2={CURVE_HEIGHT / 2} class="stroke-base-300" stroke-width="1" vector-effect="non-scaling-stroke" />
+        <Show when={props.gold.length > 1}>
+          <path d={path().area} class="fill-base-content/8" />
+          <path d={path().line} class="fill-none stroke-base-content/70" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
         </Show>
-        <For each={findings()}>
-          {(finding) => (
-            <p class="flex items-start gap-2">
-              <Icon name={finding.kind === "peakLead" ? "check" : "alert"} size={13} class={finding.kind === "peakLead" ? "mt-0.5 shrink-0" : "mt-0.5 shrink-0 text-warning"} />
-              <span>{finding.text}</span>
-            </p>
-          )}
-        </For>
-      </div>
-    </Show>
+      </svg>
+      <For each={props.deaths}>
+        {(death) => (
+          <span
+            class="absolute size-2 -translate-1/2 rounded-full border-2 border-base-100 bg-base-content"
+            style={{ left: pctOf(props.share, death.sec), top: deathTop(death.sec) }}
+            title={`${t("Mort à")} ${clock(death.sec)} ${t("avec")} ${formatGold(death.gold)} ${t("en poche")}`}
+          />
+        )}
+      </For>
+    </div>
+  );
+}
+
+function anchor(at: number): string {
+  if (at < 0.08) { return "translate-x-0"; }
+  return at > 0.92 ? "-translate-x-full" : "-translate-x-1/2";
+}
+
+function AxisTrack(props: { readonly moments: readonly KeyMoment[]; readonly duration: number; readonly share: Share }): JSX.Element {
+  const center = (key: KeyMoment): number => props.share((key.moment.fromSec + key.moment.toSec) / 2);
+  const reach = (key: KeyMoment): number => momentLabel(key.moment).length * LABEL_CHAR_SHARE + LABEL_GAP_SHARE;
+  const labelled = (): readonly KeyMoment[] => {
+    const [lead, other] = props.moments;
+    if (lead === undefined) { return []; }
+    return other === undefined || Math.abs(center(other) - center(lead)) < reach(other) + reach(lead) - LABEL_GAP_SHARE ? [lead] : [lead, other];
+  };
+  const ticks = (): readonly number[] =>
+    Array.from({ length: Math.floor(props.duration / TICK_SEC) }, (_, i) => (i + 1) * TICK_SEC)
+      .filter((sec) => sec < props.duration)
+      .filter((sec) => labelled().every((key) => Math.abs(props.share(sec) - center(key)) > reach(key)));
+  return (
+    <div class="relative mt-1 h-4 text-[12px] leading-4 tabular-nums">
+      <For each={ticks()}>
+        {(sec) => <span class="absolute -translate-x-1/2 text-muted" style={{ left: pctOf(props.share, sec) }}>{String(sec / 60)}</span>}
+      </For>
+      <For each={labelled()}>
+        {(key) => (
+          <span
+            class={`absolute whitespace-nowrap ${anchor(center(key))}`}
+            classList={{ "text-warning": key.signal, "text-base-content/70": !key.signal }}
+            style={{ left: `${String(center(key) * 100)}%` }}
+          >
+            {momentLabel(key.moment)}
+          </span>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function BuildTimeline(props: {
+  readonly purchases: readonly Purchase[];
+  readonly deaths: readonly DeathMark[];
+  readonly gold: readonly GoldPoint[];
+  readonly durationSec: number;
+  readonly moments: readonly KeyMoment[];
+  readonly firstNote: FirstNote | null;
+}): JSX.Element {
+  const duration = (): number => Math.max(60, props.durationSec);
+  const share: Share = (sec) => Math.min(Math.max(0, sec), duration()) / duration();
+  return (
+    <div class="mx-3">
+      <ItemTrack purchases={props.purchases} duration={duration()} share={share} firstNote={props.firstNote} />
+      <CurveTrack gold={props.gold} deaths={props.deaths} moments={props.moments} duration={duration()} share={share} />
+      <AxisTrack moments={props.moments} duration={duration()} share={share} />
+    </div>
   );
 }
 
 function DebriefLink(props: { readonly onOpen: () => void }): JSX.Element {
   return (
-    <button type="button" class="inline-flex items-center gap-1 text-[12px] font-semibold text-base-content/70 hover:text-base-content" onClick={() => { props.onOpen(); }}>
+    <button type="button" class="inline-flex items-center gap-1 text-[12px] font-medium text-base-content/70 hover:text-base-content" onClick={() => { props.onOpen(); }}>
       {t("Ouvrir le débrief complet")}
-      <Icon name="chevronRight" size={13} />
+      <Icon name="chevronRight" size={12} />
     </button>
   );
 }
@@ -142,30 +235,37 @@ export function LastGameCard(props: {
 }): JSX.Element {
   const record = (): MatchDebrief["record"] => props.debrief.record;
   const sameGame = (): boolean => props.review.matchId === record().id;
+  const lead = (): Finding | null => props.debrief.findings[0] ?? null;
+  const first = (): FirstItem | null => (sameGame() ? props.review.firstItem : null);
+  const firstText = (): string | null => {
+    const item = first();
+    return item === null ? null : timingText(item, record().champion);
+  };
+  const firstNote = (): FirstNote | null => {
+    const item = first();
+    const text = firstText();
+    return item === null || text === null ? null : { sec: item.sec, itemId: item.itemId, text };
+  };
   return (
     <section class="@container min-w-0 overflow-hidden rounded-xl border border-line">
       <DebriefPoster record={record()} compact />
-      <div class="space-y-3 px-4 pt-3 pb-1">
-        <LevelEmblems levels={props.debrief.levels} mode={record().mode} elo={props.elo} compact />
+      <div class="space-y-4 p-4">
+        <Headline finding={lead()} gold={record().timeline.gold} fallback={firstText()} />
         <Show when={sameGame() && props.review.milestones.length > 0}>
-          <div>
-            <div class="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h3 class="scio-label">{t("Ton build, minute par minute")}</h3>
-              <span class="flex-1" />
-              <span class="flex items-center gap-3.5 text-[11.5px] text-muted @max-[560px]:hidden">
-                <span class="flex items-center gap-1.5"><PlanMark recommended={true} />{t("dans le plan Scio")}</span>
-                <span class="flex items-center gap-1.5"><PlanMark recommended={false} />{t("hors plan")}</span>
-                <span class="flex items-center gap-1.5"><Icon name="close" size={11} class="text-error" />{t("mort")}</span>
-              </span>
-            </div>
-            <BuildTimeline purchases={props.review.milestones} deaths={record().timeline.deaths} durationSec={record().durationSec} />
-          </div>
+          <BuildTimeline
+            purchases={props.review.milestones}
+            deaths={record().timeline.deaths}
+            gold={record().timeline.gold}
+            durationSec={record().durationSec}
+            moments={keyMoments(props.debrief.findings, record().timeline.gold)}
+            firstNote={firstNote()}
+          />
         </Show>
-        <Callout debrief={props.debrief} first={sameGame() ? props.review.firstItem : null} />
+        <LevelEmblems levels={props.debrief.levels} mode={record().mode} elo={props.elo} compact />
       </div>
-      <Show when={record().opponent} fallback={<div class="px-4 pt-1 pb-3"><DebriefLink onOpen={props.onOpenDebrief} /></div>}>
+      <Show when={record().opponent} fallback={<div class="px-4 pb-4"><DebriefLink onOpen={props.onOpenDebrief} /></div>}>
         {(opponent) => (
-          <div class="pb-3.5">
+          <div class="pb-4">
             <MatchupNoteEditor champion={record().champion} opponent={opponent()} withSave rows={2} extra={() => <DebriefLink onOpen={props.onOpenDebrief} />} />
           </div>
         )}

@@ -32,7 +32,7 @@ function makeScale(width: number, points: readonly GoldPoint[], maxSec: number):
   return { x: (sec) => PAD_LEFT + (Math.max(0, sec) / maxSec) * (width - PAD_LEFT - PAD_RIGHT), y: (diff) => zero - (diff / top) * (inner / 2), zero, top };
 }
 
-function diffAt(points: readonly GoldPoint[], sec: number): number {
+export function diffAt(points: readonly GoldPoint[], sec: number): number {
   const next = points.findIndex((p) => p.sec >= sec);
   if (next === -1) { return points.at(-1)?.diff ?? 0; }
   const after = points[next];
