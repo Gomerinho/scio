@@ -35,7 +35,7 @@ function ThreatLine(props: { readonly threat: EnemyThreatProfile }): JSX.Element
   const isAp = (): boolean => props.threat.magicShare >= props.threat.physicalShare;
   const share = (): string => formatPercent(isAp() ? props.threat.magicShare : props.threat.physicalShare);
   return (
-    <Show when={props.threat.primaryThreat}>
+    <Show when={props.threat.primaryThreat} fallback={<div class="mt-3"><DamageBar threat={props.threat} /></div>}>
       {(primary) => (
         <div class="mt-3 flex items-center gap-2" title={`Menace n°1 : ${primary().champion} (niv. ${String(primary().level)})`}>
           <GameIcon src={championIconUrl(primary().champion)} label={primary().champion} size={24} round class="ring-[1.5px] ring-error" />
@@ -84,7 +84,7 @@ function ExpandedThreat(props: { readonly players: readonly PlayerGoldBreakdown[
                 <GameIcon src={championIconUrl(enemy.champion)} label={enemy.champion} size={20} round />
                 <Show when={enemy.unspentAlert}><span class="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-gold" /></Show>
               </div>
-              <Gold amount={enemy.equippedGold} role="price" class="text-[10px] leading-none text-base-content/70" />
+              <Gold amount={enemy.equippedGold} role="price" tone="text-base-content/70" class="text-[10px] leading-none" />
             </div>
           )}
         </For>

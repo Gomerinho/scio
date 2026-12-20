@@ -27,7 +27,7 @@ export function ComponentChain(props: { readonly order: ComponentOrderPlan; read
       </For>
       <Show when={props.order.combineCost > 0}>
         <Icon name="chevronRight" size={10} class="text-muted" />
-        <span class="text-[10px] text-muted tabular-nums" title="Coût de fusion">+<Gold amount={props.order.combineCost} role="price" class="text-muted" /></span>
+        <span class="text-[10px] text-muted tabular-nums" title="Coût de fusion">+<Gold amount={props.order.combineCost} role="price" tone="text-muted" /></span>
       </Show>
     </div>
   );

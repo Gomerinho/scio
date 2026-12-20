@@ -29,7 +29,7 @@ function bootsTiming(itemization: MatchDecision["itemization"]): string {
 }
 
 function situationalReason(reason: string): string | null {
-  return reason.startsWith(GENERIC_REASON_PREFIX) ? null : reason;
+  return reason.length === 0 || reason.startsWith(GENERIC_REASON_PREFIX) ? null : reason;
 }
 
 function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {

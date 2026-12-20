@@ -14,7 +14,8 @@ const FORMATS = {
   compactSigned: new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1, signDisplay: "exceptZero" }),
 } as const;
 
-export function formatGoldAmount(amount: number, signed: boolean): string {
+export function formatGoldAmount(raw: number, signed: boolean): string {
+  const amount = Number.isFinite(raw) ? Math.round(raw) : 0;
   const compact = Math.abs(amount) >= COMPACT_FROM;
   const key: keyof typeof FORMATS = `${compact ? "compact" : "plain"}${signed ? "Signed" : ""}`;
   return FORMATS[key].format(signed ? amount : Math.abs(amount)).replace("-", "\u2212");
@@ -44,8 +45,8 @@ function Coin(props: { readonly hollow: boolean }): JSX.Element {
   );
 }
 
-export function Gold(props: { readonly amount: number; readonly role: GoldRole; readonly class?: string }): JSX.Element {
-  const tone = (): string => (props.role === "diff" ? goldDiffTone(props.amount) : ROLE_CLASS[props.role]);
+export function Gold(props: { readonly amount: number; readonly role: GoldRole; readonly tone?: string; readonly class?: string }): JSX.Element {
+  const tone = (): string => props.tone ?? (props.role === "diff" ? goldDiffTone(props.amount) : ROLE_CLASS[props.role]);
   return (
     <span class={`inline-flex items-center gap-[0.2em] whitespace-nowrap tabular-nums ${tone()} ${props.class ?? ""}`}>
       {formatGoldAmount(props.amount, props.role === "diff")}
