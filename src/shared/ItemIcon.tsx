@@ -19,6 +19,11 @@ interface Anchor {
 }
 
 const cards = new Map<number, Promise<ItemCard | null>>();
+const cardClosers = new Set<() => void>();
+
+export function closeItemCards(): void {
+  for (const close of cardClosers) { close(); }
+}
 
 function fetchItemCard(id: number): Promise<ItemCard | null> {
   return isTauriRuntime() ? invoke<ItemCard | null>("get_item_card", { id }) : Promise.resolve(null);
@@ -145,7 +150,11 @@ export function ItemIcon(props: {
     clearTimeout(hoverTimer);
     setAnchor(null);
   };
-  onCleanup(() => { clearTimeout(hoverTimer); });
+  cardClosers.add(close);
+  onCleanup(() => {
+    clearTimeout(hoverTimer);
+    cardClosers.delete(close);
+  });
   return (
     <span
       ref={(el) => { trigger = el; }}

@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 
 import { configForMode, isAramGame, mergeModeConfig } from "../shared/format";
+import { closeItemCards } from "../shared/ItemIcon";
 import { setOverlayHitRegions, subscribeOverlayClick, type HitRegion } from "../shared/ipc";
 import type { FocusCue, InGameState, OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
 import { DIMMED_FACTOR, isBasketHighlighted, isWidgetDimmed, mergeFocusCandidate, stabilizeFocus } from "./adaptive-hud";
@@ -151,6 +152,9 @@ function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
       onCleanup(publishHitRegions());
       onCleanup(forwardOverlayClicks(() => props.viewProps.mode === "locked"));
     }
+  });
+  createEffect(() => {
+    if (props.viewProps.isStandaloneWindow && props.viewProps.mode === "locked") { closeItemCards(); }
   });
 
   const triggerTransform = (widget: OverlayWidget, kind: "drag" | "resize", origin: PointerOrigin): void => {
