@@ -158,10 +158,67 @@ html.overlay-window body {
     color: var(--color-muted);
   }
 
-  .scio-overlay .scio-label {
+  .scio-overlay .scio-label,
+  [data-widget] .scio-label {
     font-family: var(--font-sans);
     font-size: 10px;
     font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  [data-widget] .scio-surface {
+    background: rgb(10 11 13 / calc(0.3 + 0.66 * var(--scio-fill, 1)));
+    border-color: rgb(255 255 255 / 0.1);
+    transition: border-color 200ms ease-out;
+  }
+
+  .scio-focus-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    max-width: 100%;
+    margin-bottom: 4px;
+    padding: 4px 12px 4px 8px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    border-radius: 999px;
+    background: rgb(10 11 13 / calc(0.3 + 0.67 * var(--scio-fill, 1)));
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #fff;
+    animation: scio-cue-in 160ms ease-out;
+  }
+
+  [data-accent="danger"] {
+    --accent: var(--color-error);
+  }
+
+  [data-accent="signal"] {
+    --accent: var(--color-signal);
+  }
+
+  [data-accent="gold"] {
+    --accent: var(--color-gold);
+  }
+
+  [data-accent] > section.scio-surface {
+    border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+
+  .scio-keycap {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    border-radius: 4px;
+    border-bottom: 2px solid rgb(0 0 0 / 0.35);
+    padding: 0 5px;
+    background: var(--color-signal);
+    color: var(--color-signal-ink);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
   }
 
   .scio-kbd {
@@ -191,6 +248,13 @@ html.overlay-window body {
 
   .scio-toast {
     animation: scio-toast-in 160ms ease-out;
+  }
+}
+
+@keyframes scio-cue-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }
 

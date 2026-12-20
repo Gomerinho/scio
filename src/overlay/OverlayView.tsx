@@ -172,7 +172,7 @@ function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
   const canvas = (): JSX.Element => (
     <div
       ref={(el) => { canvasRef = el; }}
-      style={{ opacity: String(props.viewProps.config.opacity) }}
+      style={{ "--scio-canvas-fill": String(props.viewProps.config.opacity) }}
       classList={{
         "relative w-full": freePositioned(),
         "h-full": scaled(),

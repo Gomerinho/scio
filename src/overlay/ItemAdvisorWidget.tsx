@@ -1,13 +1,17 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { activePage, formatGold, formatWinRate, localOwnedIds, pageSlots } from "../shared/format";
+import { Gold } from "../shared/Gold";
+import { Icon } from "../shared/Icon";
 import { ItemIcon } from "../shared/ItemIcon";
 import type { BuildPage, InGameState, MatchDecision, ScoredItemRecommendation } from "../shared/types";
 import { AiIndicativeFooter, type ItemAdvisorAiProps } from "./ItemAdvisorAi";
-import { BackBasketRow, compactGold, ComponentChain, SellRow, SittingHint } from "./ItemAdvisorRows";
+import { BackBasketRow, ComponentChain, SellRow, SittingHint } from "./ItemAdvisorRows";
 import { HoverPanel } from "./OverlayLayoutChrome";
 
 export type { ItemAdvisorAiProps } from "./ItemAdvisorAi";
+
+const GENERIC_REASON_PREFIX = "Suite du build ";
 
 interface TargetInfo {
   readonly itemId: number;
@@ -24,6 +28,10 @@ function bootsTiming(itemization: MatchDecision["itemization"]): string {
     : "Bottes : à finir dès que l'item en cours est fini";
 }
 
+function situationalReason(reason: string): string | null {
+  return reason.length === 0 || reason.startsWith(GENERIC_REASON_PREFIX) ? null : reason;
+}
+
 function resolveTarget(decision: MatchDecision, activeId: number | null): TargetInfo | null {
   const { recommendedItems, bootsCandidates } = decision.itemization;
   const boots = bootsCandidates.find((item) => item.itemId === activeId);
@@ -31,7 +39,7 @@ function resolveTarget(decision: MatchDecision, activeId: number | null): Target
   if (scored !== undefined) {
     return {
       itemId: scored.itemId, name: scored.name, remaining: scored.remainingCost, total: scored.totalGold,
-      reason: boots === undefined ? scored.shortReason : bootsTiming(decision.itemization),
+      reason: boots === undefined ? situationalReason(scored.shortReason) : bootsTiming(decision.itemization),
     };
   }
   const order = decision.componentOrder;
@@ -74,7 +82,7 @@ function PageProgress(props: {
                 {(candidate) => (
                   <button
                     type="button" role="tab" aria-selected={candidate.id === page().id}
-                    class="rounded-sm px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+                    class="rounded-sm px-1 py-0.5 text-[10px] font-semibold"
                     classList={{ "bg-accent/25 text-accent": candidate.id === page().id, "bg-base-content/10 text-base-content/70": candidate.id !== page().id }}
                     onClick={() => { props.onSelectPage(candidate.id); }}
                   >
@@ -90,23 +98,41 @@ function PageProgress(props: {
   );
 }
 
-function TargetRow(props: { readonly target: TargetInfo }): JSX.Element {
+function TargetRow(props: { readonly target: TargetInfo; readonly skillUp: string | null }): JSX.Element {
   const progress = (): number | null => {
     const total = props.target.total;
     return total === null || total <= 0 ? null : Math.min(100, Math.max(0, ((total - props.target.remaining) / total) * 100));
   };
+  const missing = (): boolean => props.target.remaining > 0 && props.target.remaining !== props.target.total;
   return (
     <div class="flex items-center gap-2" title={`Objectif : ${props.target.name} — ${formatGold(props.target.remaining)} manquants`}>
-      <ItemIcon id={props.target.itemId} name={props.target.name} size={28} class="ring-1 ring-primary" />
-      <div class="min-w-0 flex-1">
-        <div class="flex items-baseline gap-2">
-          <span class="truncate text-xs font-semibold">{props.target.name}</span>
-          <span class="ml-auto shrink-0 text-[11px] font-bold text-gold tabular-nums">{compactGold(props.target.remaining)}</span>
+      <ItemIcon id={props.target.itemId} name={props.target.name} size={32} radius={4} class="ring-1 ring-base-content/30" />
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex items-baseline gap-2 leading-none">
+          <span class="truncate text-[12px] font-semibold">{props.target.name}</span>
+          <Show when={props.target.total}>
+            {(total) => <Gold amount={total()} role="price" class="ml-auto shrink-0 text-[12px] font-semibold" />}
+          </Show>
         </div>
-        <Show when={props.target.reason}>{(reason) => <p class="truncate text-[10px] text-base-content/70">{reason()}</p>}</Show>
-        <Show when={progress() !== null}>
-          <div class="mt-1 h-[3px] overflow-hidden rounded-full bg-base-content/15">
-            <div class="h-full bg-primary" style={{ width: `${String(progress() ?? 0)}%` }} />
+        <Show when={props.target.reason ?? props.skillUp}>
+          <div class="flex items-center gap-2">
+            <span class="min-w-0 flex-1 truncate text-[10px] leading-none text-muted">{props.target.reason}</span>
+            <Show when={props.skillUp}>
+              {(key) => <span class="scio-keycap shrink-0" title="Point de compétence à dépenser">+{key()}</span>}
+            </Show>
+          </div>
+        </Show>
+        <Show when={missing()}>
+          <div class="flex items-center gap-2">
+            <Show when={progress() !== null}>
+              <div class="h-1 flex-1 overflow-hidden rounded-full bg-base-content/10">
+                <div class="h-full rounded-full bg-gold transition-[width] duration-500" style={{ width: `${String(progress() ?? 0)}%` }} />
+              </div>
+            </Show>
+            <span class="ml-auto flex shrink-0 items-baseline gap-1">
+              <span class="scio-label">Manque</span>
+              <Gold amount={props.target.remaining} role="missing" class="text-[12px] font-semibold" />
+            </span>
           </div>
         </Show>
       </div>
@@ -132,18 +158,20 @@ function DecisionBody(props: {
   const topThree = (): readonly ScoredItemRecommendation[] => props.decision.itemization.recommendedItems.slice(0, 3);
   const pickTarget = (itemId: number): void => { props.onSelectTarget(itemId); props.onQuickAction(); };
   return (
-    <div class="space-y-1.5">
-      <Show when={activePage(props.decision.buildPages, props.decision.activePageId)}>
-        {(page) => <span class="block truncate text-[10px] font-semibold uppercase tracking-wider text-accent">{page().name}</span>}
+    <div class="space-y-3">
+      <Show
+        when={resolveTarget(props.decision, props.decision.targetItemId)}
+        fallback={<Show when={props.decision.skillUp}>{(key) => <span class="scio-keycap" title="Point de compétence à dépenser">+{key()}</span>}</Show>}
+      >
+        {(target) => <TargetRow target={target()} skillUp={props.decision.skillUp} />}
       </Show>
-      <Show when={resolveTarget(props.decision, props.decision.targetItemId)}>{(target) => <TargetRow target={target()} />}</Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
       <Show when={props.showDetails || props.highlightedBack || props.decision.backWindow !== null ? props.decision.backBasket : null}>
         {(basket) => <BackBasketRow basket={basket()} window={props.decision.backWindow} highlighted={props.highlightedBack} />}
       </Show>
       <Show when={props.showDetails}>
         <HoverPanel
-          class="w-full space-y-1.5"
+          class="w-full space-y-2"
           renderBody={() => (
             <>
               <PageProgress
@@ -155,8 +183,8 @@ function DecisionBody(props: {
               <SittingHint items={props.decision.itemization.sittingComponents} basket={props.decision.backBasket} />
               <Show when={props.decision.itemization.bootsRecommendation}>
                 {(boots) => (
-                  <div class="flex items-center gap-1.5" title={`${boots().name} — ${boots().shortReason}`}>
-                    <ItemIcon id={boots().itemId} name={boots().name} size={18} class={props.decision.itemization.bootsDue ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame"} />
+                  <div class="flex items-center gap-2" title={`${boots().name} — ${boots().shortReason}`}>
+                    <ItemIcon id={boots().itemId} name={boots().name} size={20} class={props.decision.itemization.bootsDue ? "ring-1 ring-primary" : "opacity-70 ring-1 ring-frame"} />
                     <span class={`truncate text-[10px] ${props.decision.itemization.bootsDue ? "font-semibold text-primary" : "text-base-content/70"}`}>
                       {bootsTiming(props.decision.itemization)}
                     </span>
@@ -164,7 +192,12 @@ function DecisionBody(props: {
                 )}
               </Show>
               <Show when={props.decision.itemization.combatSummary}>
-                {(summary) => <p class="text-[10px] text-accent" title="Gain réel estimé sur les résistances et PV de cette partie">Simu · {summary()}</p>}
+                {(summary) => (
+                  <p class="flex gap-2 text-[10px]" title="Gain réel estimé sur les résistances et PV de cette partie">
+                    <span class="scio-label">Simu</span>
+                    <span>{summary()}</span>
+                  </p>
+                )}
               </Show>
               <div class="flex items-center gap-1">
                 <span class="scio-label mr-1">Autres</span>
@@ -176,7 +209,11 @@ function DecisionBody(props: {
                   )}
                 </For>
                 <Show when={props.decision.skillPriority.length > 0}>
-                  <span class="ml-auto text-[10px] font-bold tracking-wider text-accent" title="Priorité de montée des sorts">{props.decision.skillPriority.join(" › ")}</span>
+                  <span class="ml-auto flex items-center text-[10px] font-semibold" title="Priorité de montée des sorts">
+                    <For each={props.decision.skillPriority}>
+                      {(key, idx) => (<><Show when={idx() > 0}><Icon name="chevronRight" size={10} class="text-muted" /></Show>{key}</>)}
+                    </For>
+                  </span>
                 </Show>
               </div>
               <AiIndicativeFooter ai={props.ai} topThree={topThree()} showDetails={props.showDetails} onSelectTarget={props.onSelectTarget} onQuickAction={props.onQuickAction} />
@@ -198,19 +235,14 @@ export function ItemAdvisorWidget(props: {
   readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
-    <section class="scio-surface relative w-56 rounded-box px-2 py-1.5">
-      <Show when={props.decision} fallback={<p class="text-xs text-base-content/60 tabular-nums">Calcul… ({formatGold(props.game.currentGold)})</p>}>
+    <section class="scio-surface relative w-56 rounded-box p-2">
+      <Show when={props.decision} fallback={<p class="text-[12px] text-muted">Calcul… <Gold amount={props.game.currentGold} role="balance" /></p>}>
         {(dec) => (
-          <>
-            <Show when={dec().skillUp}>
-              {(key) => <span class="absolute -top-2 -right-2 rounded-sm bg-signal px-1 text-[11px] font-bold leading-4 text-signal-ink" title="Point de compétence à dépenser">+{key()}</span>}
-            </Show>
-            <DecisionBody
-              decision={dec()} ai={props.ai} owned={localOwnedIds(props.game)} showDetails={props.expanded}
-              highlightedBack={props.game.atFountain || props.game.isDead || (props.decision?.spikeReady === true && !props.game.inCombat)}
-              onSelectTarget={props.onSelectTarget} onSelectPage={props.onSelectPage} onQuickAction={props.onQuickAction}
-            />
-          </>
+          <DecisionBody
+            decision={dec()} ai={props.ai} owned={localOwnedIds(props.game)} showDetails={props.expanded}
+            highlightedBack={props.game.atFountain || props.game.isDead || (props.decision?.spikeReady === true && !props.game.inCombat)}
+            onSelectTarget={props.onSelectTarget} onSelectPage={props.onSelectPage} onQuickAction={props.onQuickAction}
+          />
         )}
       </Show>
     </section>

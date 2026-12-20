@@ -51,29 +51,25 @@ export function HoverPanel(props: { readonly class: string; readonly renderBody:
   );
 }
 
-function focusFrameClass(widget: OverlayWidget, editing: boolean, focus: FocusCue | null, highlighted: boolean): string {
+const SKILL_UP_CUE = "focus.skillUp";
+const CUES_WITH_HEADER = new Set(["focus.antiHeal", "focus.qssNow", "focus.hexdrinkerNow", "focus.seekersNow"]);
+
+function focusFrameClass(widget: OverlayWidget, editing: boolean): string {
   if (editing) { return "w-full"; }
-  const base = widget === "objectives" ? "w-fit max-w-full ml-auto" : "w-fit max-w-full";
-  if (focus !== null) {
-    return `${base} rounded-box ring-2 ${focus.priority === "immediateDanger" ? "ring-error/80" : "ring-signal/80"}`;
-  }
-  return highlighted ? `${base} rounded-box ring-2 ring-warning/80` : base;
+  return widget === "objectives" ? "w-fit max-w-full ml-auto" : "w-fit max-w-full";
+}
+
+function focusAccent(focus: FocusCue | null, highlighted: boolean): "danger" | "signal" | "gold" | undefined {
+  if (focus !== null) { return focus.priority === "immediateDanger" ? "danger" : "signal"; }
+  return highlighted ? "gold" : undefined;
 }
 
 function WidgetFocusHeader(props: { readonly widget: OverlayWidget; readonly cue: FocusCue }): JSX.Element {
   const danger = (): boolean => props.cue.priority === "immediateDanger";
   return (
-    <div
-      role="status"
-      class="scio-surface pointer-events-none mb-1 flex items-center gap-1.5 rounded-box border-l-2 px-2 py-1 text-[11px] font-semibold leading-tight text-base-content tabular-nums"
-      classList={{
-        "border-l-error": danger(), "border-l-signal": !danger(),
-        "ml-auto w-fit max-w-full": props.widget === "objectives", "w-56": props.widget === "items",
-        "w-max max-w-60": props.widget !== "objectives" && props.widget !== "items",
-      }}
-    >
-      <span class="h-1.5 w-1.5 shrink-0 rounded-full" classList={{ "bg-error": danger(), "bg-signal": !danger() }} />
-      <span>{formatFocusCue(props.cue)}</span>
+    <div role="status" class="scio-focus-tab pointer-events-none tabular-nums" classList={{ "ml-auto": props.widget === "objectives" }}>
+      <Icon name={danger() ? "alert" : "chevronUp"} size={12} class={danger() ? "text-error" : "text-signal"} />
+      <span class="truncate">{formatFocusCue(props.cue)}</span>
     </div>
   );
 }
@@ -171,11 +167,16 @@ export function PositionedWidgetFrame(props: {
   onMount(() => {
     if (frame !== undefined) { onCleanup(observeFrame(() => frame, (next) => { setSize(next); })); }
   });
-  const frameOpacity = (): string => String(props.layout.opacity * props.dimFactor);
+  const cue = (): FocusCue | null => (props.editing || props.focus?.textKey === SKILL_UP_CUE ? null : props.focus);
+  const header = (): FocusCue | null => {
+    const shown = cue();
+    return shown !== null && CUES_WITH_HEADER.has(shown.textKey) ? shown : null;
+  };
+  const fill = (): JSX.CSSProperties => ({ opacity: String(props.dimFactor), "--scio-fill": `calc(var(--scio-canvas-fill, 1) * ${String(props.layout.opacity)})` });
   const frameStyle = (): JSX.CSSProperties => {
-    if (!props.freePositioned) { return { opacity: frameOpacity() }; }
+    if (!props.freePositioned) { return fill(); }
     const placed = clampToFrame(props.layout, size());
-    return { position: "absolute", left: `${String(placed.x)}%`, top: `${String(placed.y)}%`, width: `${String(props.layout.width)}%`, opacity: frameOpacity() };
+    return { position: "absolute", left: `${String(placed.x)}%`, top: `${String(placed.y)}%`, width: `${String(props.layout.width)}%`, ...fill() };
   };
   return (
     <div
@@ -200,8 +201,11 @@ export function PositionedWidgetFrame(props: {
           </label>
         </div>
       </Show>
-      <div class={focusFrameClass(props.widget, props.editing, props.focus, props.highlighted)}>
-        <Show when={props.editing ? null : props.focus}>{(cue) => <WidgetFocusHeader widget={props.widget} cue={cue()} />}</Show>
+      <div
+        class={focusFrameClass(props.widget, props.editing)}
+        data-accent={props.editing ? undefined : focusAccent(cue(), props.highlighted)}
+      >
+        <Show when={header()}>{(shown) => <WidgetFocusHeader widget={props.widget} cue={shown()} />}</Show>
         {props.renderBody()}
       </div>
       <Show when={props.editing && props.freePositioned}>

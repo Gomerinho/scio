@@ -13,6 +13,7 @@ interface StudioCanvasProps {
   readonly widgets: readonly OverlayWidget[];
   readonly placed: (widget: OverlayWidget) => WidgetLayout;
   readonly opacityFor: (widget: OverlayWidget) => number;
+  readonly fillFor: (widget: OverlayWidget) => number;
   readonly expanded: boolean;
   readonly selected: OverlayWidget | null;
   readonly hits: ReadonlySet<string>;
@@ -90,6 +91,7 @@ function StudioFrame(props: {
   readonly selected: boolean;
   readonly draggable: boolean;
   readonly opacity: number;
+  readonly fill: number;
   readonly scale: Accessor<number>;
   readonly onSize: (size: FrameSize) => void;
   readonly onBox: (box: Box) => void;
@@ -118,7 +120,7 @@ function StudioFrame(props: {
         }
       }}
     >
-      <div ref={(el) => { body = el; }} class="pointer-events-none transition-opacity duration-300" style={{ opacity: String(props.opacity) }}>
+      <div ref={(el) => { body = el; }} class="pointer-events-none transition-opacity duration-300" style={{ opacity: String(props.opacity), "--scio-fill": String(props.fill) }}>
         {props.children()}
       </div>
       <Show when={props.selected}><Selection widget={props.widget} layout={props.layout} box={box()} unit={unit} /></Show>
@@ -150,7 +152,7 @@ export function StudioCanvas(props: StudioCanvasProps): JSX.Element {
             {(widget) => (
               <StudioFrame
                 widget={widget} layout={props.placed(widget)} selected={props.selected === widget} draggable={!props.expanded}
-                opacity={props.opacityFor(widget)} scale={scale}
+                opacity={props.opacityFor(widget)} fill={props.fillFor(widget)} scale={scale}
                 onSize={(size) => { props.onSize(widget, size); }} onBox={(next) => { props.onBox(widget, next); }}
                 onGrab={(origin, size) => { grab(widget, origin, size); }}
               >

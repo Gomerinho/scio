@@ -37,19 +37,18 @@ function reminderLevel(seconds: number): AlertUrgency | null {
 }
 
 function urgencyClass(seconds: number): string {
-  if (seconds === 0) { return "bg-success/20 text-success ring-success/60"; }
-  if (seconds <= 10) { return "bg-error/25 text-error ring-error/70"; }
-  if (seconds <= 30) { return "bg-warning/20 text-warning ring-warning/60"; }
-  return seconds <= 60 ? "bg-info/15 text-info ring-info/50" : "text-base-content/85 ring-transparent";
+  if (seconds === 0) { return "text-success"; }
+  if (seconds <= 10) { return "text-error ring-1 ring-error/70"; }
+  return seconds <= 30 ? "text-warning" : "text-base-content";
 }
 
 function ObjectiveChip(props: { readonly objective: ObjectiveTimerSnapshot }): JSX.Element {
   const sec = (): number => props.objective.secondsUntilSpawn;
   const live = (): string => (props.objective.status.includes("/") ? props.objective.status.split(" ")[0] ?? "LIVE" : "LIVE");
   return (
-    <div class="flex items-center gap-1" title={`${props.objective.name} — ${props.objective.status}`}>
-      <img src={objectiveIconUrl(props.objective.name)} alt={props.objective.name} draggable={false} class="h-[22px] w-[22px]" />
-      <span class={`rounded-sm px-1 text-[11px] font-bold leading-[18px] tabular-nums ring-1 ${urgencyClass(sec())}`}>
+    <div class="flex items-center gap-1" title={`${props.objective.name} : ${props.objective.status}`}>
+      <img src={objectiveIconUrl(props.objective.name)} alt={props.objective.name} draggable={false} class="h-5 w-5" />
+      <span class={`rounded-sm px-1 text-[12px] font-semibold leading-[18px] tabular-nums transition-colors duration-300 ${urgencyClass(sec())}`}>
         {sec() === 0 ? live() : formatCooldown(sec())}
       </span>
     </div>
@@ -57,13 +56,13 @@ function ObjectiveChip(props: { readonly objective: ObjectiveTimerSnapshot }): J
 }
 
 function ActiveTimerChip(props: { readonly timer: ActiveTimerSnapshot }): JSX.Element {
-  const tone = (): string => (props.timer.favorsAlly ? "bg-success/20 text-success ring-success/60" : "bg-error/20 text-error ring-error/60");
+  const tone = (): string => (props.timer.favorsAlly ? "text-success" : "text-error");
   return (
-    <div class="flex items-center gap-1" title={`${props.timer.label} — ${props.timer.favorsAlly ? "avantage allié" : "avantage ennemi"}`}>
-      <Show when={props.timer.kind !== "inhibitor"} fallback={<span class="text-[10px] font-semibold text-base-content/85">{props.timer.label}</span>}>
-        <img src={objectiveIconUrl(props.timer.label)} alt={props.timer.label} draggable={false} class="h-[22px] w-[22px]" />
+    <div class="flex items-center gap-1" title={`${props.timer.label} : ${props.timer.favorsAlly ? "avantage allié" : "avantage ennemi"}`}>
+      <Show when={props.timer.kind !== "inhibitor"} fallback={<span class="text-[10px] font-semibold text-muted">{props.timer.label}</span>}>
+        <img src={objectiveIconUrl(props.timer.label)} alt={props.timer.label} draggable={false} class="h-5 w-5" />
       </Show>
-      <span class={`rounded-sm px-1 text-[11px] font-bold leading-[18px] tabular-nums ring-1 ${tone()}`}>
+      <span class={`px-1 text-[12px] font-semibold leading-[18px] tabular-nums ${tone()}`}>
         {formatCooldown(props.timer.secondsRemaining)}
       </span>
     </div>
@@ -91,7 +90,7 @@ function ObjectivesWidget(props: { readonly game: InGameState; readonly expanded
   });
 
   return (
-    <section class="scio-surface relative ml-auto flex w-fit max-w-full items-center gap-2.5 rounded-box px-2 py-1">
+    <section class="scio-surface relative ml-auto flex w-fit max-w-full items-center gap-3 rounded-box px-2 py-1">
       <Show when={upcomingObjectives(props.game).length + props.game.activeTimers.length === 0}>
         <span class="scio-label py-1">Objectifs</span>
       </Show>
@@ -104,19 +103,19 @@ function ObjectivesWidget(props: { readonly game: InGameState; readonly expanded
             <>
               <For each={props.game.objectives}>
                 {(obj) => (
-                  <p class="text-[11px] tabular-nums">
+                  <p class="flex gap-2 text-[10px] tabular-nums">
                     <span class="font-semibold">{obj.name}</span>
-                    <span class="text-base-content/70"> — {obj.status}</span>
-                    <Show when={obj.secondsUntilSpawn > 0}><span class="font-semibold"> {formatCooldown(obj.secondsUntilSpawn)}</span></Show>
+                    <span class="text-muted">{obj.status}</span>
+                    <Show when={obj.secondsUntilSpawn > 0}><span class="ml-auto font-semibold">{formatCooldown(obj.secondsUntilSpawn)}</span></Show>
                   </p>
                 )}
               </For>
               <For each={props.game.activeTimers}>
                 {(timer) => (
-                  <p class="text-[11px] tabular-nums">
+                  <p class="flex gap-2 text-[10px] tabular-nums">
                     <span class="font-semibold">{timer.label}</span>
-                    <span class="text-base-content/70"> — {timer.kind === "inhibitor" ? "respawn" : "buff"}</span>
-                    <span class="font-semibold"> {formatCooldown(timer.secondsRemaining)}</span>
+                    <span class="text-muted">{timer.kind === "inhibitor" ? "respawn" : "buff"}</span>
+                    <span class="ml-auto font-semibold">{formatCooldown(timer.secondsRemaining)}</span>
                   </p>
                 )}
               </For>
@@ -148,7 +147,7 @@ export function WidgetContent(props: {
   return (
     <Show
       when={props.game}
-      fallback={<section class="scio-surface rounded-box px-3 py-6 text-center"><span class="scio-label">{formatWidgetLabel(props.widget)}</span></section>}
+      fallback={<section class="scio-surface rounded-box px-3 py-4 text-center"><span class="scio-label">{formatWidgetLabel(props.widget)}</span></section>}
     >
       {(game) => (
         <Switch>
