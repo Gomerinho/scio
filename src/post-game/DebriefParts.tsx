@@ -17,37 +17,44 @@ const csPerMinute = (record: MatchRecord): string =>
   (record.creepScore / Math.max(1, record.durationSec / 60)).toFixed(1).replace(".", ",");
 
 export function DebriefPoster(props: { readonly record: MatchRecord; readonly compact?: boolean }): JSX.Element {
-  const meta = (): string =>
-    [formatModeLabel(props.record.mode), formatGameTime(props.record.durationSec), formatMatchDate(props.record.endedAtMs), props.record.page]
-      .filter((part) => part !== null && part !== "")
-      .join(" · ");
+  const compact = (): boolean => props.compact === true;
+  const meta = (): readonly string[] =>
+    [compact() ? t(OUTCOME_LABELS[props.record.outcome]) : null, formatModeLabel(props.record.mode), formatGameTime(props.record.durationSec), formatMatchDate(props.record.endedAtMs), props.record.page]
+      .filter((part): part is string => part !== null && part !== "");
   return (
-    <header class="relative overflow-hidden border-b border-line" classList={{ "h-[148px]": props.compact !== true, "h-[116px] @max-[560px]:h-[100px]": props.compact === true }}>
+    <header class="relative overflow-hidden border-b border-line" classList={{ "h-[148px]": !compact(), "h-[116px] @max-[560px]:h-[100px]": compact() }}>
       <Show when={championSplashUrl(props.record.champion)}>
         {(src) => <img src={src()} alt="" draggable={false} class="absolute -top-10 right-0 w-[78%] opacity-75" />}
       </Show>
       <div class="absolute inset-0 bg-[linear-gradient(90deg,var(--color-base-100)_22%,rgb(10_11_13/0.75)_50%,rgb(10_11_13/0.1)_100%),linear-gradient(0deg,var(--color-base-100)_0%,transparent_55%)]" />
-      <div class="absolute inset-x-6 bottom-4 flex items-end gap-4">
+      <div class="absolute bottom-4 flex items-end gap-4" classList={{ "inset-x-6": !compact(), "inset-x-4": compact() }}>
         <div class="min-w-0">
-          <p class={`scio-label font-bold ${OUTCOME_TONES[props.record.outcome]}`}>{t(OUTCOME_LABELS[props.record.outcome])}</p>
+          <Show when={!compact()}>
+            <p class={`scio-label font-bold ${OUTCOME_TONES[props.record.outcome]}`}>{t(OUTCOME_LABELS[props.record.outcome])}</p>
+          </Show>
           <div class="mt-1 flex items-center gap-2.5">
-            <span class="truncate font-display leading-none font-bold tracking-[-0.04em]" classList={{ "text-[34px]": props.compact !== true, "text-[28px]": props.compact === true }}>{props.record.champion}</span>
+            <span class="truncate font-display leading-[1.15] tracking-[-0.04em]" classList={{ "text-[34px] font-bold": !compact(), "text-[24px]": compact() }}>{props.record.champion}</span>
             <Show when={props.record.opponent}>
               {(opponent) => (
                 <>
                   <span class="text-sm text-muted">{t("contre")}</span>
                   <GameIcon src={championIconUrl(opponent())} label={opponent()} size={24} round />
-                  <span class="text-sm font-semibold">{opponent()}</span>
+                  <span class="text-sm font-medium">{opponent()}</span>
                 </>
               )}
             </Show>
           </div>
-          <p class="mt-1 truncate text-xs tabular-nums text-muted">{meta()}</p>
+          <p class="mt-2 flex gap-3 truncate text-xs tabular-nums text-muted">
+            <For each={meta()}>{(part, index) => <span classList={{ "text-base-content": compact() && index() === 0 }}>{part}</span>}</For>
+          </p>
         </div>
         <span class="flex-1" />
         <div class="shrink-0 text-right">
-          <p class="font-display text-2xl font-bold tabular-nums">{formatKda(props.record)}</p>
-          <p class="mt-0.5 text-xs tabular-nums text-base-content/70">{props.record.creepScore}&nbsp;CS · {csPerMinute(props.record)}/min</p>
+          <p class="font-display tabular-nums" classList={{ "text-2xl font-bold": !compact(), "text-[24px]": compact() }}>{formatKda(props.record)}</p>
+          <p class="mt-1 flex justify-end gap-3 text-xs tabular-nums text-base-content/70">
+            <span>{props.record.creepScore}&nbsp;CS</span>
+            <span>{csPerMinute(props.record)}&nbsp;CS/min</span>
+          </p>
         </div>
       </div>
     </header>

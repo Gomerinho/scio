@@ -12,7 +12,13 @@ export interface GoldPoint { readonly sec: number; readonly diff: number }
 export interface Purchase { readonly sec: number; readonly itemId: number; readonly name: string; readonly recommended: boolean | null }
 export interface DeathMark { readonly sec: number; readonly gold: number }
 export interface CurveMark { readonly sec: number; readonly label: string; readonly ally: boolean }
-export interface Finding { readonly kind: "idleGold" | "lateBuffer" | "purchases" | "goldSwing" | "peakLead"; readonly text: string; readonly advice: string }
+export interface Moment { readonly fromSec: number; readonly toSec: number }
+export interface Finding {
+  readonly kind: "idleGold" | "lateBuffer" | "purchases" | "goldSwing" | "peakLead";
+  readonly text: string;
+  readonly advice: string;
+  readonly moment: Moment | null;
+}
 
 export interface ScoreLine {
   readonly championId: number;
