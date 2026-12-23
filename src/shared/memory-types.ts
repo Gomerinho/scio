@@ -12,12 +12,10 @@ export interface GoldPoint { readonly sec: number; readonly diff: number }
 export interface Purchase { readonly sec: number; readonly itemId: number; readonly name: string; readonly recommended: boolean | null }
 export interface DeathMark { readonly sec: number; readonly gold: number }
 export interface CurveMark { readonly sec: number; readonly label: string; readonly ally: boolean }
-export interface Moment { readonly fromSec: number; readonly toSec: number }
 export interface Finding {
   readonly kind: "idleGold" | "lateBuffer" | "purchases" | "goldSwing" | "peakLead";
   readonly text: string;
   readonly advice: string;
-  readonly moment: Moment | null;
 }
 
 export interface ScoreLine {
@@ -35,6 +33,22 @@ export interface ScoreLine {
   readonly gold: number;
   readonly visionScore: number;
   readonly items: readonly number[];
+  readonly rank: Rank | null;
+  readonly rankRead: boolean;
+  readonly party: Party | null;
+}
+
+export interface ScoreReason {
+  readonly kind: "kills" | "deaths" | "damage" | "damageAndHealing" | "protection" | "gold" | "objectives" | "vision";
+  readonly good: boolean;
+  readonly value: number;
+  readonly expected: number;
+}
+
+export interface PlayerScore {
+  readonly value: number;
+  readonly place: number;
+  readonly reasons: readonly ScoreReason[];
 }
 
 export interface MatchRecord {
@@ -80,6 +94,7 @@ export interface MatchDebrief {
   readonly marks: readonly CurveMark[];
   readonly findings: readonly Finding[];
   readonly levels: readonly RankBadges[];
+  readonly scores: readonly (PlayerScore | null)[];
 }
 
 export interface WinRate { readonly champion: string; readonly subject: string; readonly games: number; readonly wins: number }

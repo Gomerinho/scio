@@ -5,6 +5,7 @@ import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import { fetchLobby } from "../shared/ipc";
 import type { Lobby, LobbySeat, Party } from "../shared/memory-types";
+import { byParty, PartyShape } from "../shared/PartyShape";
 import { rankLabel, RankSeal, rankWinRate, RiotIdText } from "../shared/RankSeal";
 
 type LobbyState =
@@ -14,31 +15,16 @@ type LobbyState =
 
 const RETRY_MS = 5000;
 const SIZE_WORDS: Readonly<Record<number, string>> = { 2: "Duo", 3: "Trio", 4: "4 ensemble", 5: "5 ensemble" };
-const SHAPES = [
-  "M5 0.5 9.5 5 5 9.5 0.5 5Z",
-  "M5 0.8a4.2 4.2 0 1 0 0 8.4 4.2 4.2 0 1 0 0-8.4Z",
-  "M5 0.8 9.4 9H0.6Z",
-  "M1 1h8v8H1Z",
-] as const;
 
 function partyLabel(party: Party): string {
   const word = t(SIZE_WORDS[party.size] ?? "Groupe");
   return party.size > 3 ? word : `${word} ${String.fromCodePoint(65 + party.id)}`;
 }
 
-function bySquad(team: readonly LobbySeat[]): readonly LobbySeat[] {
-  const anchor = (seat: LobbySeat, index: number): number =>
-    seat.party === null ? index : team.findIndex((other) => other.party?.id === seat.party?.id);
-  return team
-    .map((seat, index) => ({ seat, key: anchor(seat, index), index }))
-    .toSorted((a, b) => a.key - b.key || a.index - b.index)
-    .map((entry) => entry.seat);
-}
-
 function PartyMark(props: { readonly party: Party }): JSX.Element {
   return (
     <span class="flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-base-content/70">
-      <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d={SHAPES[props.party.id % SHAPES.length]} fill="currentColor" /></svg>
+      <PartyShape party={props.party} />
       {partyLabel(props.party)}
     </span>
   );
@@ -69,7 +55,7 @@ function TeamColumn(props: { readonly label: string; readonly team: readonly Lob
   return (
     <div class="min-w-0">
       <h3 class="mb-1 px-2 text-[12px] text-muted">{props.label}</h3>
-      <ul><For each={bySquad(props.team)}>{(seat) => <SeatRow seat={seat} />}</For></ul>
+      <ul><For each={byParty(props.team)}>{(seat) => <SeatRow seat={seat} />}</For></ul>
     </div>
   );
 }

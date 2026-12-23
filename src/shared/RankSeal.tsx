@@ -3,13 +3,21 @@ import { Show, type JSX } from "solid-js";
 import { formatWinRate } from "./format";
 import { t } from "./i18n";
 import { rankEmblemUrl } from "./icons";
-import type { LadderTier, Rank } from "./memory-types";
+import type { LadderTier, Rank, RankTier } from "./memory-types";
 
 const ROMAN = ["", "I", "II", "III", "IV"] as const;
 const TIER_LABELS: Readonly<Record<LadderTier, string>> = {
   iron: "Fer", bronze: "Bronze", silver: "Argent", gold: "Or", platinum: "Platine", emerald: "Émeraude",
   diamond: "Diamant", master: "Maître", grandmaster: "Grand Maître", challenger: "Challenger",
 };
+
+export const RANK_TEXT: Readonly<Record<RankTier, string>> = {
+  iron: "text-rank-iron", bronze: "text-rank-bronze", silver: "text-rank-silver", gold: "text-rank-gold",
+  platinum: "text-rank-platinum", emerald: "text-rank-emerald", diamond: "text-rank-diamond",
+};
+const LADDER_TEXT: Readonly<Record<LadderTier, string>> = { ...RANK_TEXT, master: "text-base-content", grandmaster: "text-base-content", challenger: "text-base-content" };
+
+export const rankTone = (rank: Rank | null): string => (rank === null ? "text-muted" : LADDER_TEXT[rank.tier]);
 
 export function rankLabel(rank: Rank | null): string {
   if (rank === null) { return t("Non classé"); }

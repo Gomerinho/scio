@@ -2,14 +2,11 @@ import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
 
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
+import { RANK_TEXT } from "../shared/RankSeal";
 import type { Badge, BadgeKind, EloBracket, GameMode, RankBadges, RankTier } from "../shared/types";
 
 const RANK_LABELS: Readonly<Record<RankTier, string>> = {
   iron: "Fer", bronze: "Bronze", silver: "Argent", gold: "Or", platinum: "Platine", emerald: "Émeraude", diamond: "Diamant",
-};
-const RANK_TEXT: Readonly<Record<RankTier, string>> = {
-  iron: "text-rank-iron", bronze: "text-rank-bronze", silver: "text-rank-silver", gold: "text-rank-gold",
-  platinum: "text-rank-platinum", emerald: "text-rank-emerald", diamond: "text-rank-diamond",
 };
 const RANK_FROM_ELO: Readonly<Record<EloBracket, RankTier>> = { emeraldPlus: "emerald", gold: "gold", allRanks: "platinum" };
 const CRACK = "M48.5 13.5l-3.6 4.4 2.2 1.3-3.4 4.2";

@@ -5,7 +5,7 @@ import { t } from "../shared/i18n";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
 import type { Memory } from "../shared/memory";
 import type { AiProvider, CurveMark, DeathMark, EloBracket, GoldPoint, MatchDebrief, MatchRecord } from "../shared/types";
-import { DebriefPoster, FindingCard, isAram, LessonBlock, PurchasesBlock } from "./DebriefParts";
+import { DebriefPoster, FindingCard, LessonBlock, PurchasesBlock } from "./DebriefParts";
 import { LevelEmblems } from "./LevelEmblems";
 import { Scoreboard } from "./Scoreboard";
 
@@ -32,7 +32,7 @@ function makeScale(width: number, points: readonly GoldPoint[], maxSec: number):
   return { x: (sec) => PAD_LEFT + (Math.max(0, sec) / maxSec) * (width - PAD_LEFT - PAD_RIGHT), y: (diff) => zero - (diff / top) * (inner / 2), zero, top };
 }
 
-export function diffAt(points: readonly GoldPoint[], sec: number): number {
+function diffAt(points: readonly GoldPoint[], sec: number): number {
   const next = points.findIndex((p) => p.sec >= sec);
   if (next === -1) { return points.at(-1)?.diff ?? 0; }
   const after = points[next];
@@ -222,9 +222,11 @@ export function DebriefDetail(props: {
         <Show when={props.debrief.levels.some((level) => level.badges.length > 0)}>
           <div class="py-[18px]"><LevelEmblems levels={props.debrief.levels} mode={record().mode} elo={props.elo} /></div>
         </Show>
-        <Show when={record().timeline.scoreboard.length > 0}>
-          <div class={SECTION}><Scoreboard lines={record().timeline.scoreboard} outcome={record().outcome} opponent={record().opponent} aram={isAram(record())} /></div>
-        </Show>
+        <div class={SECTION}>
+          <Show when={record().timeline.scoreboard.length > 0} fallback={<p class="text-[12px] text-muted">{t("Tableau des joueurs non reçu du client pour cette partie.")}</p>}>
+            <Scoreboard debrief={props.debrief} />
+          </Show>
+        </div>
         <div class={SECTION}><GoldCurve points={record().timeline.gold} marks={props.debrief.marks} deaths={record().timeline.deaths} /></div>
         <Show when={props.debrief.findings.length > 0}>
           <div class={`${SECTION} grid gap-2.5 @2xl:grid-cols-2`}>
