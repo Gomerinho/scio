@@ -35,7 +35,7 @@ export interface ScoreLine {
   readonly items: readonly number[];
   readonly rank: Rank | null;
   readonly rankRead: boolean;
-  readonly party: Party | null;
+  readonly party: Grouping | null;
 }
 
 export interface ScoreReason {
@@ -212,13 +212,15 @@ export interface PlayerProfile {
 }
 
 export interface Party { readonly id: number; readonly size: number }
+export type Grouping = Party | "alone";
 
 export interface LobbySeat {
   readonly riotId: string;
   readonly championId: number;
   readonly champion: string;
   readonly rank: Rank | null;
-  readonly party: Party | null;
+  readonly rankRead: boolean;
+  readonly party: Grouping | null;
   readonly local: boolean;
 }
 

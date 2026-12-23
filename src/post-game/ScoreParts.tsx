@@ -1,8 +1,8 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { language, t } from "../shared/i18n";
-import type { MatchDebrief, Party, PlayerScore, ScoreLine, ScoreReason } from "../shared/types";
-import { PartyShape } from "../shared/PartyShape";
+import type { Grouping, MatchDebrief, Party, PlayerScore, ScoreLine, ScoreReason } from "../shared/types";
+import { partyOf, PartyShape } from "../shared/PartyShape";
 import { rankLabel, RankSeal, rankTone } from "../shared/RankSeal";
 import { isAram } from "./DebriefParts";
 
@@ -80,9 +80,9 @@ export function PlayerRank(props: { readonly line: ScoreLine }): JSX.Element {
   );
 }
 
-export function PlayerParty(props: { readonly party: Party | null }): JSX.Element {
+export function PlayerParty(props: { readonly party: Grouping | null }): JSX.Element {
   return (
-    <Show when={props.party}>
+    <Show when={partyOf(props.party)} fallback={<Show when={props.party === null}><span class="shrink-0 text-muted">{t("groupe non lu")}</span></Show>}>
       {(party) => <span class="flex shrink-0 items-center gap-1 text-base-content" title={t("Au moins deux parties récentes en commun")}><PartyShape party={party()} />{partyWord(party())}</span>}
     </Show>
   );

@@ -5,7 +5,7 @@ import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import { fetchLobby } from "../shared/ipc";
 import type { Lobby, LobbySeat, Party } from "../shared/memory-types";
-import { byParty, PartyShape } from "../shared/PartyShape";
+import { byParty, partyOf, PartyShape } from "../shared/PartyShape";
 import { rankLabel, RankSeal, rankWinRate, RiotIdText } from "../shared/RankSeal";
 
 type LobbyState =
@@ -42,11 +42,15 @@ function SeatRow(props: { readonly seat: LobbySeat }): JSX.Element {
       <span class="min-w-0 flex-1">
         <span class="block truncate text-[13px] font-semibold"><RiotIdText riotId={props.seat.riotId} /></span>
         <span class="flex items-center gap-1.5 text-[11.5px] tabular-nums text-muted" title={detail()}>
-          <RankSeal rank={props.seat.rank} size={16} />
-          <span class="truncate">{rankLabel(props.seat.rank)}<Show when={props.seat.rank}>{(rank) => rankWinRate(rank())}</Show></span>
+          <Show when={props.seat.rankRead} fallback={t("Rang non lu")}>
+            <RankSeal rank={props.seat.rank} size={16} />
+            <span class="truncate">{rankLabel(props.seat.rank)}<Show when={props.seat.rank}>{(rank) => rankWinRate(rank())}</Show></span>
+          </Show>
         </span>
       </span>
-      <Show when={props.seat.party}>{(party) => <PartyMark party={party()} />}</Show>
+      <Show when={partyOf(props.seat.party)} fallback={<Show when={props.seat.party === null}><span class="shrink-0 text-[12px] text-muted">{t("groupe non lu")}</span></Show>}>
+        {(party) => <PartyMark party={party()} />}
+      </Show>
     </li>
   );
 }

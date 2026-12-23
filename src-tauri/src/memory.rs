@@ -64,6 +64,14 @@ async fn read_lobby(controller: &AppController) -> Result<Option<Lobby>, String>
     let lobby = reader.lobby().await.map_err(|err| err.to_string())?;
     if let Some(lobby) = &lobby {
         controller.coordinator.lock().await.keep_lobby(lobby);
+        controller
+            .with_runtime(|rt| {
+                if rt.machine.snapshot().phase == AppPhase::InGame {
+                    rt.recorder.note_lobby(lobby.clone());
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?;
     }
     drop(turn);
     Ok(lobby)
@@ -83,13 +91,7 @@ pub(crate) fn read_lobby_in_background(app: &AppHandle, controller: &AppControll
     drop(tauri::async_runtime::spawn(async move {
         let ctrl = reader_app.state::<AppController>();
         match read_lobby(&ctrl).await {
-            Ok(Some(lobby)) => {
-                info!(complete = lobby.complete, "rangs et groupes lus");
-                let _ = ctrl.with_runtime(|rt| {
-                    rt.recorder.note_lobby(lobby);
-                    Ok(())
-                });
-            }
+            Ok(Some(lobby)) => info!(complete = lobby.complete, "rangs et groupes lus"),
             Ok(None) => warn!("rangs et groupes : session de jeu illisible"),
             Err(err) => warn!(%err, "rangs et groupes non lus"),
         }

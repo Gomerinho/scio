@@ -7,7 +7,7 @@ pub mod store;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lcu::lobby::Party;
+use crate::lcu::lobby::Grouping;
 use crate::lcu::profile::Rank;
 use crate::meta::types::LaneRole;
 use crate::state::{GameMode, TimelineEvent};
@@ -92,7 +92,7 @@ pub struct ScoreLine {
     pub damage_to_objectives: Option<u32>,
     pub rank: Option<Rank>,
     pub rank_read: bool,
-    pub party: Option<Party>,
+    pub party: Option<Grouping>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

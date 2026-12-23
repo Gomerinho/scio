@@ -240,7 +240,8 @@ impl Draft {
                     line.champion.clone_from(&champion.name);
                 }
                 line.role = line.role.or_else(|| self.seat_role(&line, db));
-                let seat = self.lobby.as_ref().and_then(|lobby| {
+                let lobby = self.lobby.as_ref().filter(|l| l.game_id == eog.game_id);
+                let seat = lobby.and_then(|lobby| {
                     let team = if line.ally {
                         &lobby.allies
                     } else {
@@ -368,14 +369,22 @@ impl MatchRecorder {
     }
 
     pub fn note_lobby(&mut self, lobby: Lobby) {
-        if let Some(draft) = self.draft.as_mut() {
-            if lobby.complete {
-                draft.lobby_reads_left = 0;
-            }
-            let known = draft.lobby.as_ref().map_or(0, Lobby::ranks_read);
-            if lobby.complete || lobby.ranks_read() >= known {
-                draft.lobby = Some(lobby);
-            }
+        let Some(draft) = self.draft.as_mut() else {
+            return;
+        };
+        if !lobby.allies.iter().any(|player| player.local) {
+            return;
+        }
+        if lobby.complete {
+            draft.lobby_reads_left = 0;
+        }
+        let known = draft
+            .lobby
+            .as_ref()
+            .filter(|known| known.game_id == lobby.game_id)
+            .map_or(0, Lobby::reads);
+        if lobby.reads() >= known {
+            draft.lobby = Some(lobby);
         }
     }
 
@@ -538,7 +547,7 @@ mod tests {
         BuildSelection, MatchDecision, evaluate_match_for_target, meta_query_for_match,
     };
     use crate::error::CoreError;
-    use crate::lcu::lobby::{Lobby, LobbyPlayer, Party};
+    use crate::lcu::lobby::{Grouping, Lobby, LobbyPlayer, Party};
     use crate::lcu::profile::{Rank, Tier};
     use crate::memory::{EogStats, MatchOutcome, MatchRecord, PostGame, ScoreLine};
     use crate::meta::fallback::build_fallback_meta;
@@ -848,13 +857,13 @@ mod tests {
     }
 
     fn lobby(complete: bool) -> Lobby {
-        let seat = |champion_id: u32, rank: Option<Rank>, rank_read: bool| LobbyPlayer {
+        let seat = |champion_id: u32, rank: Option<Rank>, read: bool| LobbyPlayer {
             riot_id: String::new(),
             champion_id,
             rank,
-            rank_read,
-            party: rank.map(|_| Party { id: 1, size: 2 }),
-            local: false,
+            rank_read: read,
+            party: read.then_some(Grouping::Party(Party { id: 1, size: 2 })),
+            local: champion_id == 103,
         };
         let gold = Rank {
             tier: Tier::Gold,
@@ -885,7 +894,6 @@ mod tests {
         rec.observe(GameMode::RankedSolo, &state);
         rec.note_lobby(lobby(true));
         rec.note_lobby(Lobby {
-            allies: Vec::new(),
             enemies: Vec::new(),
             ..lobby(false)
         });
@@ -916,19 +924,64 @@ mod tests {
                     l.role,
                     l.rank.map(|rank| rank.tier),
                     l.rank_read,
-                    l.party.map(|party| party.size),
+                    l.party.is_some(),
                 )
             })
             .collect();
         assert_eq!(
             read,
             [
-                (Some(LaneRole::Top), None, true, None),
-                (Some(LaneRole::Mid), Some(Tier::Gold), true, Some(2)),
-                (None, None, false, None),
-                (None, None, false, None),
+                (Some(LaneRole::Top), None, true, true),
+                (Some(LaneRole::Mid), Some(Tier::Gold), true, true),
+                (None, None, false, false),
+                (None, None, false, false),
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_lobby_from_another_game_or_without_me_never_reaches_the_scoreboard()
+    -> Result<(), CoreError> {
+        let db = builtin_fallback_db();
+        let other_game = || Lobby {
+            game_id: 41,
+            ..lobby(true)
+        };
+        let without_me = || {
+            let Lobby {
+                allies, enemies, ..
+            } = lobby(true);
+            Lobby {
+                allies: enemies,
+                enemies: allies,
+                ..lobby(true)
+            }
+        };
+        for (reads, kept) in [
+            (vec![other_game()], false),
+            (vec![without_me()], false),
+            (vec![other_game(), lobby(false)], true),
+            (vec![lobby(false), without_me()], true),
+        ] {
+            let mut rec = MatchRecorder::default();
+            rec.observe(GameMode::RankedSolo, &game(900, 100, 0, &[]));
+            for read in reads {
+                rec.note_lobby(read);
+            }
+            let PostGame::Ended(mut report) = eog(103, 1500, true) else {
+                return Err(CoreError::OfflineCacheUnavailable);
+            };
+            report.scoreboard = vec![ScoreLine {
+                champion_id: 103,
+                ally: true,
+                ..ScoreLine::default()
+            }];
+            let record = rec
+                .settle(&PostGame::Ended(report), MatchOutcome::Win, Some(&db), 5)
+                .ok_or(CoreError::OfflineCacheUnavailable)?;
+            assert_eq!(record.timeline.scoreboard[0].rank_read, kept);
+        }
         Ok(())
     }
 

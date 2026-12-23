@@ -4,8 +4,8 @@ import { missingScoreText, partyWord, placeLabel, playerName, PlayerRank, ScoreN
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
-import { byParty } from "../shared/PartyShape";
-import type { MatchDebrief, Party, PlayerScore, ScoreLine } from "../shared/types";
+import { byParty, partyOf } from "../shared/PartyShape";
+import type { Grouping, MatchDebrief, Party, PlayerScore, ScoreLine } from "../shared/types";
 
 function scoreSentence(score: PlayerScore, lost: boolean): string {
   if (score.place > 1) { return `${t("sur 100,")} ${placeLabel(score.place)} ${t("note de la partie")}`; }
@@ -28,8 +28,8 @@ export function MyScore(props: { readonly debrief: MatchDebrief }): JSX.Element 
   );
 }
 
-interface Foe { readonly line: ScoreLine; readonly score: PlayerScore | null; readonly party: Party | null }
-interface Bracket { readonly party: Party; readonly start: number }
+interface Foe { readonly line: ScoreLine; readonly score: PlayerScore | null; readonly party: Grouping | null }
+interface Bracket { readonly party: Party | null; readonly start: number }
 
 export function Foes(props: { readonly debrief: MatchDebrief }): JSX.Element {
   const foes = (): readonly Foe[] =>
@@ -39,8 +39,9 @@ export function Foes(props: { readonly debrief: MatchDebrief }): JSX.Element {
         .filter((foe) => !foe.line.ally),
     );
   const brackets = (): readonly Bracket[] =>
-    foes().flatMap(({ party }, index) => (party === null || foes()[index - 1]?.party?.id === party.id ? [] : [{ party, start: index + 1 }]));
-  const ranked = (): boolean => foes().some((foe) => foe.line.rankRead);
+    foes().flatMap(({ party }, index) =>
+      party === "alone" || (party !== null && partyOf(foes()[index - 1]?.party)?.id === party.id) ? [] : [{ party, start: index + 1 }]);
+  const ranked = (): boolean => foes().some((foe) => foe.line.rankRead || foe.party !== null);
   return (
     <Show when={ranked() || foes().some((foe) => foe.score !== null)}>
       <section class="space-y-2">
@@ -58,14 +59,20 @@ export function Foes(props: { readonly debrief: MatchDebrief }): JSX.Element {
             )}
           </For>
         </ul>
-        <Show when={brackets().length > 0}>
+        <Show when={ranked() && brackets().length > 0}>
           <div class="grid grid-cols-5 gap-x-2 text-[12px]">
             <For each={brackets()}>
               {(bracket) => (
-                <span class="flex items-center gap-2 whitespace-nowrap" style={{ "grid-column": `${String(bracket.start)} / span ${String(bracket.party.size)}` }}>
-                  <span class="h-1.5 flex-1 border-b border-l border-muted" />
-                  {partyWord(bracket.party)}
-                  <span class="h-1.5 flex-1 border-r border-b border-muted" />
+                <span class="flex items-center gap-2 whitespace-nowrap" style={{ "grid-column": `${String(bracket.start)} / span ${String(bracket.party?.size ?? 1)}` }}>
+                  <Show when={bracket.party} fallback={<span class="pl-1 text-muted">{t("groupe non lu")}</span>}>
+                    {(party) => (
+                      <>
+                        <span class="h-1.5 flex-1 border-b border-l border-muted" />
+                        {partyWord(party())}
+                        <span class="h-1.5 flex-1 border-r border-b border-muted" />
+                      </>
+                    )}
+                  </Show>
                 </span>
               )}
             </For>

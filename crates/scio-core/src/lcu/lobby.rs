@@ -15,6 +15,14 @@ pub struct Party {
     pub size: u8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Grouping {
+    Alone,
+    #[serde(untagged)]
+    Party(Party),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LobbyPlayer {
@@ -22,7 +30,7 @@ pub struct LobbyPlayer {
     pub champion_id: u32,
     pub rank: Option<Rank>,
     pub rank_read: bool,
-    pub party: Option<Party>,
+    pub party: Option<Grouping>,
     pub local: bool,
 }
 
@@ -37,12 +45,12 @@ pub struct Lobby {
 
 impl Lobby {
     #[must_use]
-    pub fn ranks_read(&self) -> usize {
+    pub fn reads(&self) -> usize {
         self.allies
             .iter()
             .chain(&self.enemies)
-            .filter(|player| player.rank_read)
-            .count()
+            .map(|player| usize::from(player.rank_read) + usize::from(player.party.is_some()))
+            .sum()
     }
 }
 
@@ -164,13 +172,18 @@ fn team_players(team: Vec<Scouted>, my_puuid: &str, next_party: &mut u8) -> Vec<
         .zip(roots)
         .map(|(scouted, root)| {
             let size = sizes.get(&root).copied().unwrap_or(1);
-            let party = (size > 1).then(|| Party {
-                id: *ids.entry(root).or_insert_with(|| {
-                    let id = *next_party;
-                    *next_party += 1;
-                    id
-                }),
-                size,
+            let party = scouted.recent_games.is_some().then(|| {
+                if size == 1 {
+                    return Grouping::Alone;
+                }
+                Grouping::Party(Party {
+                    id: *ids.entry(root).or_insert_with(|| {
+                        let id = *next_party;
+                        *next_party += 1;
+                        id
+                    }),
+                    size,
+                })
             });
             LobbyPlayer {
                 riot_id: scouted.seat.riot_id(),
@@ -213,7 +226,8 @@ fn root_of(parent: &[usize], mut node: usize) -> usize {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Party, Scouted, SeatWire, build_lobby};
+    use super::{Grouping, Party, Scouted, SeatWire, build_lobby};
+    use crate::error::CoreError;
 
     fn seat(puuid: &str, games: &[i64]) -> Scouted {
         Scouted {
@@ -229,7 +243,11 @@ mod tests {
         }
     }
 
-    fn parties(players: &[super::LobbyPlayer]) -> Vec<Option<Party>> {
+    const fn group(id: u8, size: u8) -> Grouping {
+        Grouping::Party(Party { id, size })
+    }
+
+    fn parties(players: &[super::LobbyPlayer]) -> Vec<Option<Grouping>> {
         players.iter().map(|player| player.party).collect()
     }
 
@@ -256,21 +274,21 @@ mod tests {
         assert_eq!(
             parties(&lobby.allies),
             [
-                Some(Party { id: 0, size: 2 }),
-                Some(Party { id: 0, size: 2 }),
-                None,
-                Some(Party { id: 1, size: 2 }),
-                Some(Party { id: 1, size: 2 }),
+                Some(group(0, 2)),
+                Some(group(0, 2)),
+                Some(Grouping::Alone),
+                Some(group(1, 2)),
+                Some(group(1, 2)),
             ]
         );
         assert_eq!(
             parties(&lobby.enemies),
             [
-                Some(Party { id: 2, size: 3 }),
-                None,
-                Some(Party { id: 2, size: 3 }),
-                Some(Party { id: 2, size: 3 }),
-                None,
+                Some(group(2, 3)),
+                Some(Grouping::Alone),
+                Some(group(2, 3)),
+                Some(group(2, 3)),
+                Some(Grouping::Alone),
             ]
         );
     }
@@ -289,9 +307,38 @@ mod tests {
             lobby
                 .allies
                 .iter()
-                .all(|player| player.party == Some(Party { id: 0, size: 5 }))
+                .all(|player| player.party == Some(group(0, 5)))
         );
         assert_eq!(lobby.enemies, Vec::new());
+    }
+
+    #[test]
+    fn an_unread_mate_is_not_reported_as_alone() {
+        let unread = Scouted {
+            recent_games: None,
+            ..seat("t3", &[])
+        };
+        let team = vec![seat("me", &[1, 2]), seat("duo", &[1, 2]), unread];
+        let lobby = build_lobby(7, "me", [team, vec![seat("x", &[1, 2])]]);
+        assert_eq!(
+            parties(&lobby.allies),
+            [Some(group(0, 2)), Some(group(0, 2)), None]
+        );
+        assert_eq!(parties(&lobby.enemies), [Some(Grouping::Alone)]);
+        assert_eq!((lobby.complete, lobby.reads()), (false, 7));
+    }
+
+    #[test]
+    fn a_grouping_is_stored_as_a_word_or_a_party() -> Result<(), CoreError> {
+        for (grouping, json) in [
+            (Some(Grouping::Alone), r#""alone""#),
+            (Some(group(1, 3)), r#"{"id":1,"size":3}"#),
+            (None, "null"),
+        ] {
+            assert_eq!(serde_json::to_string(&grouping)?, json);
+            assert_eq!(serde_json::from_str::<Option<Grouping>>(json)?, grouping);
+        }
+        Ok(())
     }
 
     #[test]

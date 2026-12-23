@@ -1,6 +1,6 @@
 import type { JSX } from "solid-js";
 
-import type { Party } from "./memory-types";
+import type { Grouping, Party } from "./memory-types";
 
 const SHAPES = [
   "M5 0.5 9.5 5 5 9.5 0.5 5Z",
@@ -13,9 +13,11 @@ export function PartyShape(props: { readonly party: Party }): JSX.Element {
   return <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true" class="shrink-0"><path d={SHAPES[props.party.id % SHAPES.length]} fill="currentColor" /></svg>;
 }
 
-export function byParty<T extends { readonly party: Party | null }>(team: readonly T[]): readonly T[] {
+export const partyOf = (grouping: Grouping | null | undefined): Party | null => (grouping === undefined || grouping === "alone" ? null : grouping);
+
+export function byParty<T extends { readonly party: Grouping | null }>(team: readonly T[]): readonly T[] {
   const anchor = (seat: T, index: number): number =>
-    seat.party === null ? index : team.findIndex((other) => other.party?.id === seat.party?.id);
+    partyOf(seat.party) === null ? index : team.findIndex((other) => partyOf(other.party)?.id === partyOf(seat.party)?.id);
   return team
     .map((seat, index) => ({ seat, key: anchor(seat, index), index }))
     .toSorted((a, b) => a.key - b.key || a.index - b.index)

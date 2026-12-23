@@ -246,6 +246,7 @@ const EN: Readonly<Record<string, string>> = {
   "Rangs et groupes non lus pendant cette partie.": "Ranks and groups were not read during this game.",
   "Tableau des joueurs non reçu du client pour cette partie.": "The client did not send the scoreboard for this game.",
   "Rang non lu": "Rank not read",
+  "groupe non lu": "group not read",
   "duo probable": "likely duo",
   "trio probable": "likely trio",
   "groupe de 4 probable": "likely group of 4",

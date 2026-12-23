@@ -350,7 +350,7 @@ mod tests {
     use crate::error::CoreError;
     use crate::http::FakeLocalApi;
     use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_sets};
-    use crate::lcu::lobby::Party;
+    use crate::lcu::lobby::{Grouping, Party};
     use crate::lcu::profile::Tier;
     use crate::memory::MatchOutcome;
     use crate::meta::fallback::build_fallback_meta;
@@ -1081,13 +1081,14 @@ mod tests {
             Some((Tier::Gold, Some(2)))
         );
         let parties: Vec<_> = lobby.allies.iter().map(|player| player.party).collect();
-        let duo = Some(Party { id: 0, size: 2 });
-        assert_eq!(parties, [duo, duo, None, None, None]);
+        let duo = Some(Grouping::Party(Party { id: 0, size: 2 }));
+        let alone = Some(Grouping::Alone);
+        assert_eq!(parties, [duo, duo, alone, alone, alone]);
         assert!(
             lobby
                 .enemies
                 .iter()
-                .all(|p| p.rank.is_none() && p.rank_read && p.party.is_none() && !p.local)
+                .all(|p| p.rank.is_none() && p.rank_read && p.party == alone && !p.local)
         );
         assert_eq!(lobby.enemies[0].champion_id, 238);
 
@@ -1128,7 +1129,7 @@ mod tests {
             "GET",
             &detail,
             200,
-            &format!(r#"{{"gameId":42,"queueId":420,"gameDuration":1800,"participants":[{participants}],"participantIdentities":[{identities}]}}"#),
+            &format!(r#"{{"gameId":42,"queueId":420,"gameMode":"CLASSIC","gameType":"MATCHED_GAME","gameDuration":1800,"participants":[{participants}],"participantIdentities":[{identities}]}}"#),
         );
         let stats = coord.finished_game(42).await?;
         assert_eq!(

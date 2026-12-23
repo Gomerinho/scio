@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -16,6 +17,7 @@ const SMITE_SPELL_ID: u32 = 11;
 const MATCHED_GAME_TYPE: &str = "MATCHED_GAME";
 const MIN_HISTORY_DURATION_SEC: u32 = 300;
 const FULL_GAME_PLAYERS: usize = 10;
+const BOT_QUEUE_IDS: RangeInclusive<i64> = 800..=899;
 
 pub(super) fn game_endpoint(game_id: i64) -> String {
     format!("/lol-match-history/v1/games/{game_id}")
@@ -280,6 +282,8 @@ impl HistoryEntry {
 pub struct GameWire {
     game_id: i64,
     queue_id: i64,
+    game_mode: String,
+    game_type: String,
     game_duration: f64,
     participants: Vec<GameParticipant>,
     participant_identities: Vec<GameIdentity>,
@@ -369,7 +373,8 @@ impl GameParticipant {
 impl GameWire {
     #[must_use]
     pub fn into_stats(self, my_puuid: &str) -> Option<EogStats> {
-        if self.participants.len() < FULL_GAME_PLAYERS {
+        let classified = !self.game_type.is_empty() && mode_from_label(&self.game_mode).is_some();
+        if !classified || self.participants.len() < FULL_GAME_PLAYERS {
             return None;
         }
         let my_id = self
@@ -406,7 +411,8 @@ impl GameWire {
             deaths: mine.deaths,
             assists: mine.assists,
             creep_score: mine.creep_score,
-            counts: mode_from_queue_id(self.queue_id).is_some()
+            counts: self.game_type == MATCHED_GAME_TYPE
+                && !BOT_QUEUE_IDS.contains(&self.queue_id)
                 && me.flag("gameEndedInEarlySurrender") != Some(true),
             scoreboard,
         })
@@ -568,7 +574,13 @@ mod tests {
         Ok(())
     }
 
-    fn game_detail(players: u32, my_puuid: &str) -> Result<Option<EogStats>, CoreError> {
+    const ARAM_DETAIL: &str = r#""queueId":450,"gameMode":"ARAM","gameType":"MATCHED_GAME""#;
+
+    fn game_detail(
+        header: &str,
+        players: u32,
+        my_puuid: &str,
+    ) -> Result<Option<EogStats>, CoreError> {
         let participants = (1..=players)
             .map(|id| {
                 let team = if id <= 5 { 100 } else { 200 };
@@ -582,14 +594,15 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         let body = format!(
-            r#"{{"gameId":77,"queueId":450,"gameDuration":1200,"participants":[{participants}],"participantIdentities":[{identities}]}}"#
+            r#"{{"gameId":77,{header},"gameDuration":1200,"participants":[{participants}],"participantIdentities":[{identities}]}}"#
         );
         Ok(serde_json::from_str::<GameWire>(&body)?.into_stats(my_puuid))
     }
 
     #[test]
     fn game_detail_rebuilds_the_scoreboard_from_my_side() -> Result<(), CoreError> {
-        let stats = game_detail(10, "p7")?.ok_or(CoreError::OfflineCacheUnavailable)?;
+        let stats =
+            game_detail(ARAM_DETAIL, 10, "p7")?.ok_or(CoreError::OfflineCacheUnavailable)?;
         assert_eq!(
             (stats.game_id, stats.champion_id, stats.outcome, stats.kills),
             (77, 7, MatchOutcome::Win, 7)
@@ -604,8 +617,26 @@ mod tests {
         assert_eq!((me.damage_mitigated, me.ally_healing), (Some(9000), None));
         assert_eq!(stats.scoreboard.iter().filter(|line| line.ally).count(), 5);
 
-        assert_eq!(game_detail(1, "p1")?, None);
-        assert_eq!(game_detail(10, "inconnu")?, None);
+        assert_eq!(game_detail(ARAM_DETAIL, 1, "p1")?, None);
+        assert_eq!(game_detail(ARAM_DETAIL, 10, "inconnu")?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn game_detail_counts_like_the_end_screen_and_gives_up_when_unclassified()
+    -> Result<(), CoreError> {
+        for (queue, mode, kind, counts) in [
+            (700, "CLASSIC", "MATCHED_GAME", Some(true)),
+            (9999, "CLASSIC", "MATCHED_GAME", Some(true)),
+            (890, "CLASSIC", "MATCHED_GAME", Some(false)),
+            (0, "CLASSIC", "CUSTOM_GAME", Some(false)),
+            (420, "CLASSIC", "", None),
+            (1700, "CHERRY", "MATCHED_GAME", None),
+        ] {
+            let header = format!(r#""queueId":{queue},"gameMode":"{mode}","gameType":"{kind}""#);
+            let stats = game_detail(&header, 10, "p7")?;
+            assert_eq!(stats.map(|stats| stats.counts), counts, "{header}");
+        }
         Ok(())
     }
 }

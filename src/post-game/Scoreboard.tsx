@@ -117,7 +117,7 @@ export function Scoreboard(props: { readonly debrief: MatchDebrief }): JSX.Eleme
     const outcome = props.debrief.record.outcome;
     return outcome === "unknown" ? null : (outcome === "win") === ally;
   };
-  const ranked = (): boolean => lines().some((line) => line.rankRead);
+  const ranked = (): boolean => lines().some((line) => line.rankRead || line.party !== null);
   const missing = (): string =>
     [missingScoreText(props.debrief), ranked() ? null : t("Rangs et groupes non lus pendant cette partie.")].filter((text) => text !== null).join(" ");
   return (
