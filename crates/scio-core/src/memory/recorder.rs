@@ -3,10 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::data::types::PatchDatabase;
 use crate::engine::components::ComponentPriorityStep;
 use crate::engine::{BuildPage, MatchDecision};
+use crate::lcu::lobby::Lobby;
 use crate::memory::{
-    BufferDelay, DeathMark, GoldPoint, IdleGoldSpan, LaneCs, MatchOutcome, MatchRecord,
+    BufferDelay, DeathMark, EogStats, GoldPoint, IdleGoldSpan, LaneCs, MatchOutcome, MatchRecord,
     MatchTimeline, PostGame, Purchase, ScoreLine,
 };
+use crate::meta::types::LaneRole;
 use crate::state::{GameMode, InGameState, PlayerSnapshot};
 
 const NEW_GAME_REWIND_SEC: u32 = 30;
@@ -18,6 +20,10 @@ const MIN_RECORDED_DURATION_SEC: u32 = 300;
 const EOG_DURATION_SLACK_SEC: u32 = 60;
 const LANE_CHECK_SEC: u32 = 600;
 const LANE_CHECK_WINDOW_SEC: u32 = 90;
+const LOBBY_READS_PER_GAME: u8 = 3;
+const LOBBY_RETRY_SEC: u32 = 60;
+const HISTORY_FALLBACK_AFTER_TICKS: u32 = 15;
+const HISTORY_FALLBACK_EVERY_TICKS: u32 = 5;
 
 #[derive(Debug, Default)]
 pub struct MatchRecorder {
@@ -51,6 +57,17 @@ struct Draft {
     augments: Vec<String>,
     kda: (u16, u16, u16),
     creep_score: u16,
+    seats: Vec<Seat>,
+    lobby: Option<Lobby>,
+    lobby_reads_left: u8,
+    next_lobby_read_sec: u32,
+}
+
+#[derive(Debug)]
+struct Seat {
+    ally: bool,
+    champion: String,
+    role: LaneRole,
 }
 
 impl Draft {
@@ -79,6 +96,10 @@ impl Draft {
             augments: Vec::new(),
             kda: (0, 0, 0),
             creep_score: 0,
+            seats: Vec::new(),
+            lobby: None,
+            lobby_reads_left: LOBBY_READS_PER_GAME,
+            next_lobby_read_sec: 0,
         }
     }
 
@@ -187,6 +208,17 @@ impl Draft {
             self.role.clone_from(&player.role);
             self.kda = (player.kills, player.deaths, player.assists);
             self.creep_score = player.creep_score;
+            self.seats = game
+                .players
+                .iter()
+                .filter_map(|seat| {
+                    Some(Seat {
+                        ally: seat.team == player.team,
+                        champion: seat.champion.clone(),
+                        role: LaneRole::parse_rift_role(&seat.role)?,
+                    })
+                })
+                .collect();
         }
         let picked = game
             .mayhem
@@ -197,6 +229,48 @@ impl Draft {
             self.augments = picked.iter().map(|a| a.name.clone()).collect();
         }
         self.events.clone_from(&game.timeline);
+    }
+
+    fn scoreboard(&self, eog: &EogStats, db: Option<&PatchDatabase>) -> Vec<ScoreLine> {
+        eog.scoreboard
+            .iter()
+            .map(|line| {
+                let mut line = line.clone();
+                if let Some(champion) = db.and_then(|db| db.champion_by_id(line.champion_id)) {
+                    line.champion.clone_from(&champion.name);
+                }
+                line.role = line.role.or_else(|| self.seat_role(&line, db));
+                let seat = self.lobby.as_ref().and_then(|lobby| {
+                    let team = if line.ally {
+                        &lobby.allies
+                    } else {
+                        &lobby.enemies
+                    };
+                    team.iter()
+                        .find(|seat| seat.champion_id == line.champion_id)
+                });
+                if let Some(seat) = seat {
+                    line.rank = seat.rank;
+                    line.rank_read = seat.rank_read;
+                    line.party = seat.party;
+                }
+                line
+            })
+            .collect()
+    }
+
+    fn seat_role(&self, line: &ScoreLine, db: Option<&PatchDatabase>) -> Option<LaneRole> {
+        self.seats
+            .iter()
+            .filter(|seat| seat.ally == line.ally)
+            .find(|seat| {
+                db.and_then(|db| db.champion_by_name(&seat.champion))
+                    .map_or_else(
+                        || seat.champion == line.champion,
+                        |champion| champion.id == line.champion_id,
+                    )
+            })
+            .map(|seat| seat.role)
     }
 
     fn timeline(&mut self) -> MatchTimeline {
@@ -281,6 +355,40 @@ impl MatchRecorder {
         draft.page = active_page(decision).map(|page| page.name.clone());
     }
 
+    pub const fn claim_lobby_read(&mut self) -> bool {
+        let Some(draft) = self.draft.as_mut() else {
+            return false;
+        };
+        if draft.lobby_reads_left == 0 || draft.last_sec < draft.next_lobby_read_sec {
+            return false;
+        }
+        draft.lobby_reads_left -= 1;
+        draft.next_lobby_read_sec = draft.last_sec + LOBBY_RETRY_SEC;
+        true
+    }
+
+    pub fn note_lobby(&mut self, lobby: Lobby) {
+        if let Some(draft) = self.draft.as_mut() {
+            if lobby.complete {
+                draft.lobby_reads_left = 0;
+            }
+            let known = draft.lobby.as_ref().map_or(0, Lobby::ranks_read);
+            if lobby.complete || lobby.ranks_read() >= known {
+                draft.lobby = Some(lobby);
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn history_fallback(&self) -> Option<i64> {
+        let due = self.pending_ticks >= HISTORY_FALLBACK_AFTER_TICKS
+            && self
+                .pending_ticks
+                .is_multiple_of(HISTORY_FALLBACK_EVERY_TICKS);
+        let lobby = self.draft.as_ref()?.lobby.as_ref()?;
+        due.then_some(lobby.game_id)
+    }
+
     #[must_use]
     pub const fn is_pending(&self) -> bool {
         self.draft.is_some()
@@ -335,7 +443,7 @@ impl MatchRecorder {
 
     fn finish(
         &mut self,
-        eog: Option<&crate::memory::EogStats>,
+        eog: Option<&EogStats>,
         live: MatchOutcome,
         db: Option<&PatchDatabase>,
         now_ms: i64,
@@ -357,7 +465,7 @@ impl MatchRecorder {
             .unwrap_or(live);
         let (kills, deaths, assists) = eog.map_or(draft.kda, |e| (e.kills, e.deaths, e.assists));
         let mut timeline = draft.timeline();
-        timeline.scoreboard = eog.map_or_default(|e| scoreboard(e, db));
+        timeline.scoreboard = eog.map_or_default(|e| draft.scoreboard(e, db));
         Some(MatchRecord {
             id: 0,
             game_id: eog.map(|e| e.game_id),
@@ -379,19 +487,6 @@ impl MatchRecorder {
             lesson: None,
         })
     }
-}
-
-fn scoreboard(eog: &crate::memory::EogStats, db: Option<&PatchDatabase>) -> Vec<ScoreLine> {
-    eog.scoreboard
-        .iter()
-        .map(|line| {
-            let mut line = line.clone();
-            if let Some(champion) = db.and_then(|db| db.champion_by_id(line.champion_id)) {
-                line.champion.clone_from(&champion.name);
-            }
-            line
-        })
-        .collect()
 }
 
 fn advice_ids(decision: &MatchDecision) -> BTreeSet<u32> {
@@ -443,8 +538,11 @@ mod tests {
         BuildSelection, MatchDecision, evaluate_match_for_target, meta_query_for_match,
     };
     use crate::error::CoreError;
-    use crate::memory::{EogStats, MatchOutcome, MatchRecord, PostGame};
+    use crate::lcu::lobby::{Lobby, LobbyPlayer, Party};
+    use crate::lcu::profile::{Rank, Tier};
+    use crate::memory::{EogStats, MatchOutcome, MatchRecord, PostGame, ScoreLine};
     use crate::meta::fallback::build_fallback_meta;
+    use crate::meta::types::LaneRole;
     use crate::mock::MockEngine;
     use crate::state::{
         GameMode, InGameState, ItemSnapshot, MockScenarioId, PlayerSnapshot, TimelineEvent,
@@ -747,5 +845,126 @@ mod tests {
                 .is_none()
                 && r.is_pending()
         );
+    }
+
+    fn lobby(complete: bool) -> Lobby {
+        let seat = |champion_id: u32, rank: Option<Rank>, rank_read: bool| LobbyPlayer {
+            riot_id: String::new(),
+            champion_id,
+            rank,
+            rank_read,
+            party: rank.map(|_| Party { id: 1, size: 2 }),
+            local: false,
+        };
+        let gold = Rank {
+            tier: Tier::Gold,
+            division: Some(2),
+            lp: 40,
+            wins: 10,
+            losses: 8,
+        };
+        Lobby {
+            game_id: 42,
+            allies: vec![seat(103, None, true)],
+            enemies: vec![seat(238, Some(gold), true), seat(64, None, false)],
+            complete,
+        }
+    }
+
+    #[test]
+    fn scoreboard_keeps_role_rank_and_party_of_each_player() -> Result<(), CoreError> {
+        let db = builtin_fallback_db();
+        let mut rec = MatchRecorder::default();
+        let mut state = game(900, 100, 0, &[]);
+        let mut zed = state.players[0].clone();
+        zed.champion = String::from("Zed");
+        zed.team = String::from("CHAOS");
+        zed.role = String::from("MIDDLE");
+        zed.is_local_player = false;
+        state.players.push(zed);
+        rec.observe(GameMode::RankedSolo, &state);
+        rec.note_lobby(lobby(true));
+        rec.note_lobby(Lobby {
+            allies: Vec::new(),
+            enemies: Vec::new(),
+            ..lobby(false)
+        });
+        let line = |champion_id: u32, ally: bool, role: Option<LaneRole>| ScoreLine {
+            champion_id,
+            ally,
+            role,
+            ..ScoreLine::default()
+        };
+        let PostGame::Ended(mut report) = eog(103, 1500, true) else {
+            return Err(CoreError::OfflineCacheUnavailable);
+        };
+        report.scoreboard = vec![
+            line(103, true, Some(LaneRole::Top)),
+            line(238, false, None),
+            line(64, false, None),
+            line(238, true, None),
+        ];
+        let lines = rec
+            .settle(&PostGame::Ended(report), MatchOutcome::Win, Some(&db), 5)
+            .ok_or(CoreError::OfflineCacheUnavailable)?
+            .timeline
+            .scoreboard;
+        let read: Vec<_> = lines
+            .iter()
+            .map(|l| {
+                (
+                    l.role,
+                    l.rank.map(|rank| rank.tier),
+                    l.rank_read,
+                    l.party.map(|party| party.size),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some(LaneRole::Top), None, true, None),
+                (Some(LaneRole::Mid), Some(Tier::Gold), true, Some(2)),
+                (None, None, false, None),
+                (None, None, false, None),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn lobby_is_read_once_when_complete_and_retried_a_few_times_otherwise() {
+        let mut rec = MatchRecorder::default();
+        assert!(!rec.claim_lobby_read());
+        let claims = |taker: &mut MatchRecorder, secs: std::ops::Range<u32>| {
+            secs.filter(|&sec| {
+                taker.observe(GameMode::Aram, &game(sec, 100, 0, &[]));
+                taker.claim_lobby_read()
+            })
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(claims(&mut rec, 10..400), [10, 70, 130]);
+
+        let mut read = MatchRecorder::default();
+        assert_eq!(claims(&mut read, 10..20), [10]);
+        read.note_lobby(lobby(true));
+        assert_eq!(claims(&mut read, 20..400), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn history_fallback_waits_for_the_end_screen_first() {
+        let mut rec = MatchRecorder::default();
+        rec.observe(GameMode::Aram, &game(900, 100, 0, &[]));
+        let tries = |taker: &mut MatchRecorder| {
+            (1..=30)
+                .filter(|_| {
+                    let _ = taker.settle(&PostGame::Pending, MatchOutcome::Win, None, 1);
+                    taker.history_fallback() == Some(42)
+                })
+                .collect::<Vec<u32>>()
+        };
+        assert_eq!(tries(&mut rec), Vec::<u32>::new());
+        rec.note_lobby(lobby(false));
+        assert_eq!(tries(&mut rec), [5, 10, 15, 20, 25]);
     }
 }

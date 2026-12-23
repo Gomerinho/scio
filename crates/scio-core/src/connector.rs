@@ -11,7 +11,7 @@ use crate::lcu::profile::{PlayerProfile, RiotId};
 use crate::lcu::records::PersonalRecord;
 use crate::lcu::{LcuClient, LcuPollResult, collect_valid_perks};
 use crate::live_client::{LiveClientConnector, LivePollResult};
-use crate::memory::{HistoryGame, MatchOutcome, PostGame};
+use crate::memory::{EogStats, HistoryGame, MatchOutcome, PostGame};
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{
     AppPhase, AppSnapshot, ChampSelectState, GameMode, ImportedRunes, MockScenarioId, StateMachine,
@@ -70,8 +70,17 @@ impl LiveConnectorCoordinator {
         self.lcu.match_history().await
     }
 
-    pub async fn lobby(&mut self) -> Result<Option<Lobby>, CoreError> {
-        self.lcu.lobby().await
+    pub async fn finished_game(&mut self, game_id: i64) -> Result<Option<EogStats>, CoreError> {
+        self.lcu.finished_game(game_id).await
+    }
+
+    #[must_use]
+    pub fn lcu_reader(&self) -> LcuClient {
+        self.lcu.clone()
+    }
+
+    pub fn keep_lobby(&mut self, lobby: &Lobby) {
+        self.lcu.keep_lobby(lobby);
     }
 
     pub async fn player_profile(
@@ -343,6 +352,7 @@ mod tests {
     use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_sets};
     use crate::lcu::lobby::Party;
     use crate::lcu::profile::Tier;
+    use crate::memory::MatchOutcome;
     use crate::meta::fallback::build_fallback_meta;
     use crate::meta::types::{LaneRole, MetaQuery, RunePageRecommendation};
     use crate::state::{
@@ -1001,9 +1011,23 @@ mod tests {
             200,
             r#"{"puuid":"me","gameName":"me","tagLine":"EUW"}"#,
         );
-        for (puuid, games) in [("me", "1,2,3"), ("duo", "1,2"), ("t3", "3,9")] {
+        for (puuid, games) in [
+            ("me", "1,2,3"),
+            ("duo", "1,2"),
+            ("t3", "3,9"),
+            ("t4", ""),
+            ("t5", ""),
+            ("e1", ""),
+            ("e2", ""),
+            ("e3", ""),
+            ("e4", ""),
+            ("e5", ""),
+        ] {
+            let ranked = format!("{b}/lol-ranked/v1/ranked-stats/{puuid}");
+            api.set("GET", &ranked, 200, r#"{"queues":[]}"#);
             let list = games
                 .split(',')
+                .filter(|id| !id.is_empty())
                 .map(|id| format!(r#"{{"gameId":{id}}}"#))
                 .collect::<Vec<_>>()
                 .join(",");
@@ -1032,9 +1056,18 @@ mod tests {
         seed_lobby_teams(&api, b);
         let phase = format!("{b}/lol-gameflow/v1/gameflow-phase");
         api.set("GET", &phase, 200, r#""ChampSelect""#);
-        assert_eq!(coord.lobby().await?, None);
+        assert_eq!(coord.lcu.lobby().await?, None);
         api.set("GET", &phase, 200, r#""InProgress""#);
+        let unread = format!("{b}/lol-ranked/v1/ranked-stats/e5");
+        api.set("GET", &unread, 500, "");
+        let partial = coord.lcu.lobby().await?;
+        assert_eq!(
+            partial.map(|lobby| (lobby.complete, lobby.enemies[4].rank_read)),
+            Some((false, false))
+        );
+        api.set("GET", &unread, 200, r#"{"queues":[]}"#);
         let lobby = coord
+            .lcu
             .lobby()
             .await?
             .ok_or(CoreError::OfflineCacheUnavailable)?;
@@ -1054,16 +1087,54 @@ mod tests {
             lobby
                 .enemies
                 .iter()
-                .all(|p| p.rank.is_none() && p.party.is_none() && !p.local)
+                .all(|p| p.rank.is_none() && p.rank_read && p.party.is_none() && !p.local)
         );
         assert_eq!(lobby.enemies[0].champion_id, 238);
 
         let calls = api.calls().len();
-        assert_eq!(coord.lobby().await?.as_ref(), Some(&lobby));
+        assert_eq!(coord.lcu.lobby().await?.as_ref(), Some(&lobby));
         assert_eq!(api.calls().len(), calls + 2);
 
         api.set("GET", &format!("{b}/lol-gameflow/v1/session"), 200, "{}");
-        assert_eq!(coord.lobby().await?, None);
+        assert_eq!(coord.lcu.lobby().await?, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn finished_game_reads_the_history_detail_when_the_client_has_it() -> Result<(), CoreError>
+    {
+        let (_dir, api, mut coord) = mk_lcu(50_002, "pw", false)?;
+        let b = "https://127.0.0.1:50002";
+        api.set(
+            "GET",
+            &format!("{b}/lol-summoner/v1/current-summoner"),
+            200,
+            r#"{"puuid":"p1"}"#,
+        );
+        let detail = format!("{b}/lol-match-history/v1/games/42");
+        api.set("GET", &detail, 404, "");
+        assert_eq!(coord.finished_game(42).await?, None);
+        let list =
+            |entry: &dyn Fn(u32) -> String| (1..=10).map(entry).collect::<Vec<_>>().join(",");
+        let participants = list(&|id| {
+            let team = if id <= 5 { 100 } else { 200 };
+            format!(
+                r#"{{"participantId":{id},"teamId":{team},"championId":{id},"stats":{{"win":true}}}}"#
+            )
+        });
+        let identities =
+            list(&|id| format!(r#"{{"participantId":{id},"player":{{"puuid":"p{id}"}}}}"#));
+        api.set(
+            "GET",
+            &detail,
+            200,
+            &format!(r#"{{"gameId":42,"queueId":420,"gameDuration":1800,"participants":[{participants}],"participantIdentities":[{identities}]}}"#),
+        );
+        let stats = coord.finished_game(42).await?;
+        assert_eq!(
+            stats.map(|s| (s.game_id, s.outcome, s.scoreboard.len())),
+            Some((42, MatchOutcome::Win, 10))
+        );
         Ok(())
     }
 }

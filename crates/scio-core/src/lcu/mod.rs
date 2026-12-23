@@ -21,7 +21,9 @@ use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
 use crate::lcu::lobby::{Lobby, SESSION_ENDPOINT, Scouted, SeatWire, SessionWire, build_lobby};
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
-use crate::lcu::post_game::{EOG_ENDPOINT, EogWire, HISTORY_ENDPOINT, HistoryWire};
+use crate::lcu::post_game::{
+    EOG_ENDPOINT, EogWire, GameWire, HISTORY_ENDPOINT, HistoryWire, game_endpoint,
+};
 use crate::lcu::profile::{
     CURRENT_SUMMONER_ENDPOINT, PlayerProfile, RankedWire, RiotId, SummonerWire, history_endpoint,
     ranked_endpoint,
@@ -32,7 +34,7 @@ use crate::lcu::types::{
     LcuAction, LcuChampSelectSession, LcuCurrentSummoner, LcuGameflowSession, LcuPerkPage,
     LcuPerkPageWrite, LcuTeamMember,
 };
-use crate::memory::{HistoryGame, PostGame};
+use crate::memory::{EogStats, HistoryGame, PostGame};
 use crate::meta::types::RunePageRecommendation;
 use crate::state::{ChampSelectState, DraftPick, GameMode};
 
@@ -54,7 +56,7 @@ pub enum LcuPollResult {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LcuClient {
     http: Arc<dyn LocalApiClient>,
     override_lockfile: Option<PathBuf>,
@@ -253,6 +255,22 @@ impl LcuClient {
         }
     }
 
+    pub async fn finished_game(&mut self, game_id: i64) -> Result<Option<EogStats>, CoreError> {
+        let Some(lockfile) = self.refresh_lockfile() else {
+            return Ok(None);
+        };
+        let Some(me) = self
+            .get_optional_json::<SummonerWire>(&lockfile, CURRENT_SUMMONER_ENDPOINT)
+            .await?
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .get_optional_json::<GameWire>(&lockfile, &game_endpoint(game_id))
+            .await?
+            .and_then(|game| game.into_stats(&me.puuid)))
+    }
+
     pub async fn match_history(&mut self) -> Result<Vec<HistoryGame>, CoreError> {
         let lockfile = self
             .refresh_lockfile()
@@ -336,8 +354,14 @@ impl LcuClient {
             }
         }
         let lobby = build_lobby(teams.game_id, &me.puuid, scouted);
-        self.lobby = Some(lobby.clone());
+        self.keep_lobby(&lobby);
         Ok(Some(lobby))
+    }
+
+    pub fn keep_lobby(&mut self, lobby: &Lobby) {
+        if lobby.complete {
+            self.lobby = Some(lobby.clone());
+        }
     }
 
     async fn scout(&mut self, lockfile: &Lockfile, seat: SeatWire, flex: bool) -> Scouted {
@@ -345,25 +369,25 @@ impl LcuClient {
             return Scouted {
                 seat,
                 rank: None,
-                recent_games: BTreeSet::new(),
+                rank_read: false,
+                recent_games: None,
             };
         };
         let ranked = self
             .get_optional_json::<RankedWire>(lockfile, &ranked_endpoint(&puuid))
             .await
             .ok()
-            .flatten()
-            .unwrap_or_default();
+            .flatten();
         let history = self
             .get_optional_json::<HistoryWire>(lockfile, &history_endpoint(&puuid))
             .await
             .ok()
-            .flatten()
-            .unwrap_or_default();
+            .flatten();
         Scouted {
             seat,
-            rank: if flex { ranked.flex() } else { ranked.solo() },
-            recent_games: history.game_ids(),
+            rank_read: ranked.is_some(),
+            rank: ranked.and_then(|wire| if flex { wire.flex() } else { wire.solo() }),
+            recent_games: history.map(|wire| wire.game_ids()),
         }
     }
 

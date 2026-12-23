@@ -271,6 +271,7 @@ async fn poll_once(app: &AppHandle, has_live_override: bool) -> Option<AppPhase>
     }
 
     apply_and_emit_live(app, &controller, next).await;
+    memory::read_lobby_in_background(app, &controller);
     memory::settle_finished_match(app, &controller).await;
     maybe_auto_import_item_set(app, &controller);
     Some(next_phase)

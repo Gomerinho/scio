@@ -2,10 +2,13 @@ pub mod audit;
 pub mod builds;
 pub mod level;
 pub mod recorder;
+pub mod score;
 pub mod store;
 
 use serde::{Deserialize, Serialize};
 
+use crate::lcu::lobby::Party;
+use crate::lcu::profile::Rank;
 use crate::meta::types::LaneRole;
 use crate::state::{GameMode, TimelineEvent};
 
@@ -83,6 +86,13 @@ pub struct ScoreLine {
     pub gold: u32,
     pub vision_score: u16,
     pub items: Vec<u32>,
+    pub role: Option<LaneRole>,
+    pub damage_mitigated: Option<u32>,
+    pub ally_healing: Option<u32>,
+    pub damage_to_objectives: Option<u32>,
+    pub rank: Option<Rank>,
+    pub rank_read: bool,
+    pub party: Option<Party>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -145,15 +155,36 @@ pub struct Finding {
     pub kind: FindingKind,
     pub text: String,
     pub advice: String,
-    #[serde(default)]
-    pub moment: Option<Moment>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Moment {
-    pub from_sec: u32,
-    pub to_sec: u32,
+pub enum ScoreReasonKind {
+    Kills,
+    Deaths,
+    Damage,
+    DamageAndHealing,
+    Protection,
+    Gold,
+    Objectives,
+    Vision,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScoreReason {
+    pub kind: ScoreReasonKind,
+    pub good: bool,
+    pub value: u32,
+    pub expected: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerScore {
+    pub value: u8,
+    pub place: u8,
+    pub reasons: Vec<ScoreReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +194,7 @@ pub struct MatchDebrief {
     pub marks: Vec<CurveMark>,
     pub findings: Vec<Finding>,
     pub levels: Vec<level::RankBadges>,
+    pub scores: Vec<Option<PlayerScore>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

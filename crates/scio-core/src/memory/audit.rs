@@ -1,5 +1,5 @@
 use crate::memory::{
-    CurveMark, Finding, FindingKind, GoldPoint, IdleGoldSpan, MatchDebrief, MatchRecord, Moment,
+    CurveMark, Finding, FindingKind, GoldPoint, IdleGoldSpan, MatchDebrief, MatchRecord,
 };
 use crate::state::{GameMode, TimelineEvent, TimelineEventKind};
 
@@ -43,11 +43,13 @@ pub fn debrief(record: MatchRecord) -> MatchDebrief {
     }
     findings.truncate(MAX_FINDINGS);
     let levels = super::level::levels(&record);
+    let scores = super::score::scores(record.mode, &record.timeline.scoreboard);
     MatchDebrief {
         record,
         marks,
         findings,
         levels,
+        scores,
     }
 }
 
@@ -167,18 +169,12 @@ fn idle_gold_finding(record: &MatchRecord, objectives: &[CurveMark]) -> Option<F
             )
         })
         .max_by_key(|(idle, _)| *idle);
-    let (text, moment) = match worst {
-        Some((idle, mark)) if idle >= IDLE_MIN_BEFORE_OBJECTIVE_SEC => (
-            format!(
-                "{} avec plus de 1 500 g non dépensés avant {} ({})",
-                duration_label(idle),
-                mark.label,
-                clock(mark.sec)
-            ),
-            Moment {
-                from_sec: mark.sec.saturating_sub(IDLE_WINDOW_SEC),
-                to_sec: mark.sec,
-            },
+    let text = match worst {
+        Some((idle, mark)) if idle >= IDLE_MIN_BEFORE_OBJECTIVE_SEC => format!(
+            "{} avec plus de 1 500 g non dépensés avant {} ({})",
+            duration_label(idle),
+            mark.label,
+            clock(mark.sec)
         ),
         None => {
             let total = idle_overlap(spans, 0, u32::MAX);
@@ -188,15 +184,16 @@ fn idle_gold_finding(record: &MatchRecord, objectives: &[CurveMark]) -> Option<F
             let longest = spans
                 .iter()
                 .max_by_key(|span| span.end_sec.saturating_sub(span.start_sec))?;
-            (
-                format!(
-                    "{} avec plus de 1 500 g non dépensés pendant la partie",
-                    duration_label(total)
-                ),
-                Moment {
-                    from_sec: longest.start_sec,
-                    to_sec: longest.end_sec,
-                },
+            let most = if longest.end_sec.saturating_sub(longest.start_sec) < total {
+                "surtout "
+            } else {
+                ""
+            };
+            format!(
+                "{} avec plus de 1 500 g non dépensés, {most}de {} à {}",
+                duration_label(total),
+                clock(longest.start_sec),
+                clock(longest.end_sec)
             )
         }
         Some(_) => return None,
@@ -205,7 +202,6 @@ fn idle_gold_finding(record: &MatchRecord, objectives: &[CurveMark]) -> Option<F
         kind: FindingKind::IdleGold,
         text,
         advice: String::from(advice),
-        moment: Some(moment),
     })
 }
 
@@ -227,7 +223,6 @@ fn late_buffer_finding(record: &MatchRecord) -> Option<Finding> {
             "Achète {} à ton prochain passage en boutique si l'équipe adverse le justifie.",
             worst.name
         ),
-        moment: None,
     })
 }
 
@@ -260,7 +255,6 @@ fn plan_finding(record: &MatchRecord) -> Option<(bool, Finding)> {
         kind: FindingKind::Purchases,
         text: format!("{followed} achats sur {judged} suivaient le plan Scio"),
         advice: String::from(advice),
-        moment: None,
     };
     Some((on_plan, finding))
 }
@@ -287,10 +281,6 @@ fn gold_swing_finding(gold: &[GoldPoint]) -> Option<Finding> {
         advice: String::from(
             "Évite les combats sans vision et regroupe-toi avant l'objectif suivant.",
         ),
-        moment: Some(Moment {
-            from_sec: from,
-            to_sec: to,
-        }),
     })
 }
 
@@ -319,10 +309,6 @@ fn peak_lead_finding(gold: &[GoldPoint]) -> Option<Finding> {
         kind: FindingKind::PeakLead,
         text,
         advice: String::from(advice),
-        moment: Some(Moment {
-            from_sec: peak.sec,
-            to_sec: peak.sec,
-        }),
     })
 }
 
@@ -460,24 +446,29 @@ mod tests {
             [FindingKind::GoldSwing, FindingKind::PeakLead]
         );
         assert!(sw.findings[0].text.contains("2 200 g"));
-        assert_eq!(
-            sw.findings[0].moment.map(|m| (m.from_sec, m.to_sec)),
-            Some((600, 720))
-        );
     }
 
     #[test]
     fn aram_skips_idle_gold() {
+        let span = |start_sec, end_sec| IdleGoldSpan {
+            start_sec,
+            end_sec,
+            peak_gold: 4000,
+        };
         let mut record = rec(MatchTimeline {
-            idle_gold: vec![IdleGoldSpan {
-                start_sec: 100,
-                end_sec: 700,
-                peak_gold: 4000,
-            }],
+            idle_gold: vec![span(100, 700)],
             ..MatchTimeline::default()
         });
-        let rift = debrief(record.clone());
-        assert_eq!(rift.findings.len(), 1);
+        let text = |saved: MatchRecord| debrief(saved).findings.pop().map(|f| f.text);
+        assert_eq!(
+            text(record.clone()).as_deref(),
+            Some("10 min 00 s avec plus de 1 500 g non dépensés, de 1:40 à 11:40")
+        );
+        record.timeline.idle_gold.push(span(900, 960));
+        assert_eq!(
+            text(record.clone()).as_deref(),
+            Some("11 min 00 s avec plus de 1 500 g non dépensés, surtout de 1:40 à 11:40")
+        );
         record.mode = GameMode::AramMayhem;
         let aram = debrief(record);
         assert_eq!(aram.findings.len(), 0);

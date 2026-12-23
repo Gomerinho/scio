@@ -221,6 +221,7 @@ pub(crate) struct AppRuntime {
 pub struct AppController {
     pub(crate) runtime: Mutex<AppRuntime>,
     pub(crate) coordinator: AsyncMutex<LiveConnectorCoordinator>,
+    pub(crate) lobby_lock: AsyncMutex<()>,
     pub(crate) ai_coordinator: AsyncMutex<AiCoordinator>,
     pub(crate) shared_http: ReqwestHttpClient,
     ai_http: Arc<dyn JsonHttpClient>,
@@ -281,6 +282,7 @@ impl AppController {
                 ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(coordinator),
+            lobby_lock: AsyncMutex::new(()),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             shared_http,
             ai_http: Arc::new(ai_base),
@@ -1979,6 +1981,7 @@ mod tests {
                 ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
+            lobby_lock: AsyncMutex::new(()),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             shared_http,
             summary_http: Arc::clone(&ai_http),
