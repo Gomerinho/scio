@@ -1,6 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { BuildStep, BuildTypes, CoreItems, LaterItems, SituationItems, StarterItems, whyText } from "../shared/BuildParts";
+import { BootsItem, BuildStep, LaterItems, SituationItems, SoloBuild, StarterItems } from "../shared/BuildParts";
+import { BuildPicker } from "../shared/BuildPicker";
 import { activePage } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
@@ -45,18 +46,20 @@ export function BuildCard(props: {
   readonly onSetFlashKey: (key: FlashKey) => void;
 }): JSX.Element {
   const page = (): BuildPage | null => activePage(props.bundle.buildPages, props.choicePageId);
+  const choice = (): boolean => props.bundle.buildPages.length > 1;
   return (
     <Show when={page()} fallback={<p class="text-muted">{t("Pas encore de build pour ce champion à ce rôle.")}</p>}>
       {(active) => (
         <section class="@container space-y-6">
-          <BuildTypes pages={props.bundle.buildPages} activeId={active().id} recommendedFor={null} onSelect={props.onSelectPage} />
-          <Show when={whyText(active(), null, [])}>{(text) => <p class="max-w-[72ch] text-muted">{text()}</p>}</Show>
-          <CoreItems page={active()} />
+          <Show when={choice()} fallback={<SoloBuild page={active()} />}>
+            <BuildPicker pages={props.bundle.buildPages} activeId={active().id} onSelect={props.onSelectPage} />
+          </Show>
           <div class="flex flex-wrap gap-x-12 gap-y-6 pt-2">
             <StarterItems items={active().starterItems.length > 0 ? active().starterItems : props.bundle.starterItems} />
             <Show when={active().summonerSpells ?? props.bundle.meta.summonerSpells}>
               {(spells) => <SpellKeys spells={spells()} flashKey={props.flashKey} onSetFlashKey={props.onSetFlashKey} />}
             </Show>
+            <Show when={choice()}><BootsItem page={active()} /></Show>
             <LaterItems page={active()} />
           </div>
           <SituationItems page={active()} label={t("Selon la partie")} />

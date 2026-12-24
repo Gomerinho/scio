@@ -3,6 +3,7 @@ import { For, Show, type JSX } from "solid-js";
 import { formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
+import { runeSegments } from "../shared/rune-choice";
 import { runeEffect, runeIconUrl, runeName } from "../shared/runes";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { AdaptedRunePage } from "../shared/types";
@@ -36,8 +37,6 @@ function Tree(props: { readonly entry: AdaptedRunePage; readonly styleId: number
   );
 }
 
-const pageLabel = (entry: AdaptedRunePage): string => `${runeName(entry.page.subStyleId)}, ${formatWinRate(entry.page.winRate)} WR`;
-
 export function RunesWide(props: {
   readonly pages: readonly AdaptedRunePage[];
   readonly selected: number;
@@ -58,7 +57,7 @@ export function RunesWide(props: {
                 <div class="ml-auto">
                   <SegmentedControl
                     ariaLabel={t("Page de runes")} value={String(props.selected)} onChange={(id) => { props.onSelect(Number(id)); }}
-                    segments={props.pages.slice(0, SHOWN_PAGES).map((item, idx) => ({ id: String(idx), label: pageLabel(item), hint: item.page.name, iconUrl: runeIconUrl(item.page.selectedPerkIds[0] ?? 0) ?? undefined }))}
+                    segments={runeSegments(props.pages.slice(0, SHOWN_PAGES))}
                   />
                 </div>
               </Show>

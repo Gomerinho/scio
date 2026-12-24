@@ -1,8 +1,9 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatWinRate, plainList } from "../shared/format";
+import { plainList } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
+import { runeSegments } from "../shared/rune-choice";
 import { RUNE_TREES, runeIconUrl, runeName, STAT_SHARD_ROWS } from "../shared/runes";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { AdaptedRunePage, ChampSelectState, RunePageRecommendation } from "../shared/types";
@@ -54,9 +55,6 @@ function RuneTrees(props: { readonly page: RunePageRecommendation }): JSX.Elemen
   );
 }
 
-const pageLabel = (entry: AdaptedRunePage): string =>
-  entry.page.games > 0 ? `${runeName(entry.page.subStyleId)}, ${formatWinRate(entry.page.winRate)} WR` : runeName(entry.page.subStyleId);
-
 export function RuneCard(props: {
   readonly state: ChampSelectState;
   readonly runePages: readonly AdaptedRunePage[];
@@ -74,10 +72,7 @@ export function RuneCard(props: {
               <Show when={props.runePages.length > 1}>
                 <SegmentedControl
                   ariaLabel={t("Page de runes")} value={String(activeIdx())} onChange={(id) => { props.onSelect(Number(id)); }}
-                  segments={props.runePages.map((entry, idx) => ({
-                    id: String(idx), label: pageLabel(entry), iconUrl: runeIconUrl(entry.page.selectedPerkIds[0] ?? 0) ?? undefined,
-                    hint: entry.page.matchupSpecific ? `${entry.page.name}, ${t("spécifique au matchup")}` : entry.page.name,
-                  }))}
+                  segments={runeSegments(props.runePages)}
                 />
               </Show>
             </div>

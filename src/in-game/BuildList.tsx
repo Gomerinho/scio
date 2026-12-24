@@ -1,12 +1,12 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { activePage, formatPercent, localOwnedIds, pageSlots, plainList } from "../shared/format";
+import { BuildPicker } from "../shared/BuildPicker";
+import { activePage, localOwnedIds, pageSlots, plainList } from "../shared/format";
 import { Gold } from "../shared/Gold";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { ItemIcon } from "../shared/ItemIcon";
-import { SegmentedControl } from "../shared/SegmentedControl";
-import type { BuildPage, InGameState, MatchDecision, PageSlot, PlannedItem, ResolvedItemRef } from "../shared/types";
+import type { InGameState, MatchDecision, PageSlot, PlannedItem, ResolvedItemRef } from "../shared/types";
 
 interface Swap { readonly base: PlannedItem; readonly reason: string; readonly replaced: boolean }
 interface BuildRow { readonly item: ResolvedItemRef; readonly owned: boolean; readonly swap: Swap | null }
@@ -115,16 +115,7 @@ export function BuildList(props: {
       <h2 class="text-lg font-semibold">{title()}</h2>
       <Show when={props.decision.buildPages.length > 1}>
         <div class="mt-4">
-          <SegmentedControl
-            ariaLabel={t("Page de build")}
-            segments={props.decision.buildPages.map((page: BuildPage) => ({
-              id: page.id,
-              label: page.games > 0 ? `${plainList(page.name)}, ${formatPercent(page.winRate)} WR` : plainList(page.name),
-              hint: page.games > 0 ? `${formatPercent(page.pickRate)} ${t("joué")}` : t("sans statistiques"),
-            }))}
-            value={activePage(props.decision.buildPages, props.decision.activePageId)?.id ?? ""}
-            onChange={props.onSelectPage}
-          />
+          <BuildPicker compact pages={props.decision.buildPages} activeId={activePage(props.decision.buildPages, props.decision.activePageId)?.id ?? null} onSelect={props.onSelectPage} />
         </div>
       </Show>
       <div class="mt-4 space-y-1">

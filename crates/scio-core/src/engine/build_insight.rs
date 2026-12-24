@@ -5,7 +5,6 @@ use crate::meta::types::{BuildVariant, LOW_SAMPLE_THRESHOLD};
 
 const AXIS_GAP: f32 = 500.0;
 const GOLD_GAP: i64 = 250;
-const RARE_PICK_RATE: f32 = 0.05;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,15 +66,12 @@ impl Profile {
 
 const AXIS_LABELS: [(&str, &str); 5] = [
     ("Plus de dégâts", "Moins de dégâts"),
-    ("Plus résistant (PV / armure / RM)", "Plus fragile"),
+    ("Plus résistant", "Plus fragile"),
     (
         "Plus d'accélération de compétences",
         "Moins d'accélération de compétences",
     ),
-    (
-        "Plus de sustain (vol de vie / omnivamp)",
-        "Moins de sustain",
-    ),
+    ("Plus de sustain", "Moins de sustain"),
     ("Plus mobile", "Moins mobile"),
 ];
 
@@ -247,14 +243,7 @@ struct Comparison<'a> {
 }
 
 impl Comparison<'_> {
-    fn popularity(&self, pros: &mut Vec<String>, cons: &mut Vec<String>) {
-        let pick = self.variant.pick_rate;
-        let pct = decimal_fr(pick * 100.0, 1);
-        if pick > 0.0 && self.others.iter().all(|o| o.pick_rate < pick) {
-            pros.push(format!("Le plus joué ({pct}\u{202f}%)"));
-        } else if pick > 0.0 && pick < RARE_PICK_RATE {
-            cons.push(format!("Peu joué ({pct}\u{202f}%)"));
-        }
+    fn sample(&self, cons: &mut Vec<String>) {
         if self.variant.games > 0 && self.variant.games < LOW_SAMPLE_THRESHOLD {
             cons.push(String::from("Peu de parties"));
         }
@@ -332,7 +321,7 @@ impl Comparison<'_> {
     fn insight(&self) -> BuildInsight {
         let mut pros = Vec::new();
         let mut cons = Vec::new();
-        self.popularity(&mut pros, &mut cons);
+        self.sample(&mut cons);
         self.cost(&mut pros, &mut cons);
         self.axes(&mut pros, &mut cons);
         self.tags(&mut pros, &mut cons);
@@ -410,12 +399,10 @@ mod tests {
         };
         assert_eq!(crit.style, "Critique / DPS");
         assert_eq!(tank.style, "Tank");
-        assert!(crit.pros.iter().any(|p| p.starts_with("Le plus joué")));
         assert!(crit.pros.iter().any(|p| p.starts_with("Plus de dégâts")));
         assert!(crit.cons.iter().any(|c| c == "Plus fragile"));
         assert!(tank.pros.iter().any(|p| p.starts_with("Plus résistant")));
         assert!(tank.cons.iter().any(|c| c == "Peu de parties"));
-        assert!(tank.cons.iter().any(|c| c.starts_with("Peu joué")));
         assert_eq!(tank.signature_items.len(), 2);
     }
 }

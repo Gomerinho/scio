@@ -17,7 +17,7 @@ const RARITIES: readonly (readonly [Rarity, string])[] = [
 ];
 
 function AugmentRow(props: { readonly augment: AugmentSynergy; readonly rarityLabel: string }): JSX.Element {
-  const detail = (): string => (props.augment.pickRate > 0 ? `${formatPickRate(props.augment.pickRate)} ${t("joué")}` : plainList(props.augment.reason));
+  const detail = (): string => (props.augment.pickRate > 0 ? `${formatPickRate(props.augment.pickRate / 100)} ${t("joué")}` : plainList(props.augment.reason));
   return (
     <li class="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3">
       <AugmentIcon augment={{ id: String(props.augment.augmentId ?? props.augment.apiName), name: props.augment.name, tier: props.rarityLabel }} size={40} />
