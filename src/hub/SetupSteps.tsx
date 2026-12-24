@@ -8,7 +8,6 @@ import { Portrait, PortraitName } from "../shell/Portrait";
 
 interface Step {
   readonly title: string;
-  readonly text: string;
   readonly action: string;
   readonly done: string | null;
   readonly run: () => void;
@@ -25,12 +24,9 @@ function StepRow(props: { readonly index: number; readonly step: Step; readonly 
         <Show
           when={props.step.done}
           fallback={
-            <>
-              <p class="mt-1 max-w-[56ch] text-muted">{props.step.text}</p>
-              <button type="button" class={props.next ? "scio-cta mt-4" : "mt-2 font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content"} onClick={() => { props.step.run(); }}>
-                {props.step.action}
-              </button>
-            </>
+            <button type="button" class={props.next ? "scio-cta mt-3" : "mt-1 font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content"} onClick={() => { props.step.run(); }}>
+              {props.step.action}
+            </button>
           }
         >
           {(done) => (
@@ -69,21 +65,18 @@ export function SetupSteps(props: {
   const steps = (): readonly Step[] => [
     {
       title: t("Ton Champion Pool"),
-      text: t("Choisis 1 à 3 champions par rôle, ou importe-les depuis ton historique LoL."),
       action: t("Configurer mon pool"),
       done: props.pool.length > 0 ? `${String(props.pool.length)} ${t("champions")}` : null,
       run: props.onOpenPool,
     },
     {
       title: t("Ta tranche Elo"),
-      text: t("Les builds et la comparaison de tes parties suivent ta tranche."),
       action: t("Choisir"),
       done: props.eloLabel,
       run: props.onOpenSettings,
     },
     {
       title: t("Ton overlay"),
-      text: t("Place les widgets sur ton écran de jeu avant ta première partie."),
       action: t("Disposer l'overlay"),
       done: overlayDone(props.overlay),
       run: props.onOpenOverlay,
@@ -95,14 +88,11 @@ export function SetupSteps(props: {
       <Show when={props.pool[0]}>
         {(champion) => (
           <Portrait champion={champion()} dim>
-            {() => <><PortraitName name={champion()} /><p class="mt-2 text-lg">{t("Premier de ton pool")}</p><p class="mt-1 text-muted">{t("En couleur après ta première partie")}</p></>}
+            {() => <><PortraitName name={champion()} /><p class="mt-2 text-lg">{t("Premier de ton pool")}</p></>}
           </Portrait>
         )}
       </Show>
       <h1 class="text-title">{t("Prépare Scio en 3 étapes")}</h1>
-      <p class="mt-2 max-w-[56ch] text-muted">
-        {t("Ensuite, lance une file : ton matchup, tes runes et ton build apparaîtront ici dès la sélection.")}
-      </p>
       <ol class="mt-8 space-y-8">
         <For each={steps()}>{(step, index) => <StepRow index={index()} step={step} next={index() === nextIndex()} />}</For>
       </ol>

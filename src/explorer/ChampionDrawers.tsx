@@ -25,7 +25,6 @@ export function ChampionDrawers(props: { readonly page: ChampionsPageProps; read
       <Show when={props.page.shell.poolOpen()}>
         <Sheet
           title={t("Ton champion pool")}
-          subtitle={t("Mis en avant dans la recherche Champions et dans le Draft de Champ Select.")}
           onClose={() => { if (props.page.shell.closePool()) { props.page.onBackToHub(); } }}
         >
           {() => (

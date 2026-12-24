@@ -2,9 +2,7 @@ import { createRoot, createSignal, For, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import { Icon, type IconName } from "../shared/Icon";
-import type { ScioStore } from "../shared/store";
 import { TipLayer } from "../shared/tip";
-import type { AppConfig } from "../shared/types";
 
 export type ToastTone = "success" | "info" | "error";
 
@@ -100,13 +98,6 @@ function ToastCard(props: { readonly toast: Toast }): JSX.Element {
       </button>
     </div>
   );
-}
-
-export async function saveSettings(store: ScioStore, next: AppConfig): Promise<void> {
-  await store.updateConfig(next);
-  if (store.error() === null) {
-    pushToast("success", t("Réglage enregistré"));
-  }
 }
 
 export function Toasts(): JSX.Element {

@@ -433,12 +433,22 @@ html.overlay-window body {
   .scio-toast {
     animation: scio-toast-in 160ms ease-out;
   }
+
+  .scio-skeleton {
+    animation: scio-skeleton-in 200ms 200ms ease-out both;
+  }
 }
 
 @keyframes scio-cue-in {
   from {
     opacity: 0;
     transform: translateY(4px);
+  }
+}
+
+@keyframes scio-skeleton-in {
+  from {
+    opacity: 0;
   }
 }
 

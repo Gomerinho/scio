@@ -20,10 +20,8 @@ const PAGE_TITLES: Readonly<Record<Exclude<Page, "game">, string>> = {
   champions: "Champions", history: "Historique", overlay: "Overlay", settings: "Réglages",
 };
 function gameSubtitle(store: ScioStore): string | null {
-  const mode = store.snapshot().gameMode;
-  if (mode === null) { return store.snapshot().lastEventNote; }
-  const patch = store.patchStatus()?.patch ?? "";
-  return formatModeLabel(mode) + (patch === "" ? "" : `, patch ${patch}`);
+  const { gameMode: mode, phase, lastEventNote } = store.snapshot();
+  return mode === null || phase === "client" ? lastEventNote : formatModeLabel(mode);
 }
 
 function pageHeading(page: Page, store: ScioStore): { readonly title: string; readonly subtitle: string | null } {
@@ -57,7 +55,7 @@ export function PageTopBar(props: {
       <Show when={bundle()}>
         {(current) => {
           const segments = (): ReturnType<typeof champSelectSegments> =>
-            champSelectSegments(props.store.snapshot().gameMode, current(), props.store.draftCoach());
+            champSelectSegments(props.store.snapshot().gameMode, current());
           return (
             <Tabs ariaLabel={t("Onglets de la sélection")} segments={segments()} value={visibleTab(segments(), props.tab)} onChange={props.onSelectTab} />
           );

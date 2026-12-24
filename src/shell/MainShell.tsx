@@ -15,8 +15,7 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   return (
     <div class="flex h-screen bg-base-100 text-sm text-base-content">
       <Rail
-        page={shell.page()} phase={shell.phase()} isMock={props.store.snapshot().isMock}
-        version={shell.updater.currentVersion()} onSelect={(next) => { shell.setPage(next); }}
+        page={shell.page()} phase={shell.phase()} isMock={props.store.snapshot().isMock} onSelect={(next) => { shell.setPage(next); }}
       />
       <div class="flex min-w-0 flex-1 flex-col">
         <PageTopBar

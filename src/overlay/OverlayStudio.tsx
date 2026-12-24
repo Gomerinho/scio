@@ -37,7 +37,7 @@ export function OverlayStudio(props: { readonly store: ScioStore }): JSX.Element
             hits={preview.hits()} onSelect={(widget) => { setSelected(widget); }} onSize={preview.setSize}
             onBox={preview.setBox} onDrag={layout.drag}
           />
-          <StudioHint widget={current()} layoutFor={preview.placed} warningsFor={preview.warningsFor} onReset={layout.resetWidget} />
+          <StudioHint widget={current()} warningsFor={preview.warningsFor} onReset={layout.resetWidget} />
           <HotkeysRow hotkeys={layout.app().hotkeys} onChange={(hotkeys) => { layout.saveApp({ ...layout.app(), hotkeys }); }} />
         </div>
         <StudioPanel layout={layout} list={preview.list()} selected={current()} onSelect={(widget) => { setSelected(widget); }} />

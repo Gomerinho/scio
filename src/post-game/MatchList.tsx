@@ -1,6 +1,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
+import { Icon } from "../shared/Icon";
 import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";
@@ -60,12 +61,12 @@ export function MatchTip(props: { readonly match: MatchRecord }): JSX.Element {
   );
 }
 
-export function MatchRow(props: { readonly match: MatchRecord; readonly onSelect: () => void }): JSX.Element {
+export function MatchRow(props: { readonly match: MatchRecord; readonly when: string; readonly onSelect: () => void }): JSX.Element {
   return (
     <li>
       <button
         type="button"
-        class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_104px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
+        class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_88px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
         onClick={() => { props.onSelect(); }}
       >
         <GameIcon src={championIconUrl(props.match.champion)} label={props.match.champion} size={44} round />
@@ -77,7 +78,8 @@ export function MatchRow(props: { readonly match: MatchRecord; readonly onSelect
         </span>
         <OutcomeWord outcome={props.match.outcome} />
         <span class="text-right">{formatKda(props.match)}</span>
-        <span class="text-right text-muted">{hourOf(props.match.endedAtMs)}, {Math.round(props.match.durationSec / 60)} min</span>
+        <span class="text-right text-muted">{props.when}</span>
+        <Icon name="chevronRight" size={16} class="text-muted" />
       </button>
     </li>
   );
@@ -112,7 +114,7 @@ export function MatchList(props: { readonly memory: Memory; readonly onPick: (ma
         {([label, matches]) => (
           <>
             <h2 class="mt-8 mb-2 text-lg font-semibold">{label}</h2>
-            <ul><For each={matches}>{(match) => <MatchRow match={match} onSelect={() => { props.onPick(match.id); }} />}</For></ul>
+            <ul><For each={matches}>{(match) => <MatchRow match={match} when={hourOf(match.endedAtMs)} onSelect={() => { props.onPick(match.id); }} />}</For></ul>
           </>
         )}
       </For>

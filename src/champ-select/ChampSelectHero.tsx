@@ -12,6 +12,12 @@ import { AramModifiers } from "./AramModifiers";
 
 const RIFT_ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
 const WAITING = "En attente";
+const ENEMY_SEATS = 5;
+const ALLY_SEATS = 4;
+
+function OpenSeats(props: { readonly seats: number; readonly taken: number }): JSX.Element {
+  return <For each={Array.from({ length: Math.max(0, props.seats - props.taken) })}>{() => <span class="size-9 rounded-full bg-panel" />}</For>;
+}
 
 export function LaunchAlert(props: { readonly imminent: boolean; readonly checks: readonly string[] }): JSX.Element {
   return (
@@ -63,14 +69,16 @@ export function DraftPortrait(props: {
                 label={t("Changer de rôle")} value={props.activeRole} text={props.activeRole === null ? t("Rôle") : formatRoleLabel(props.activeRole)}
                 options={RIFT_ROLES.map((role) => ({ id: role, label: formatRoleLabel(role) }))} onChange={(role) => { props.onSelectRole(role); }}
               />
-              {" "}<Show when={foe()} fallback={<span class="text-muted">{t("adversaire pas encore connu")}</span>}>{(name) => <>{t("contre")} {name()}</>}</Show>
+              <Show when={foe()}>{(name) => <> {t("contre")} {name()}</>}</Show>
             </p>
           </Show>
-          <Show when={props.bundle === null ? null : matchupStat(props.cs, props.bundle, foe())}>
-            {(stat) => <p class="mt-2"><b class="font-semibold">{formatWinRate(stat().winRate)} WR</b> <span class="text-muted">{stat().caption}</span></p>}
-          </Show>
-          <Show when={props.record}>{(record) => <OwnRecord record={record()} opponent={props.opponent} />}</Show>
-          <AramModifiers modifiers={props.isAram ? (props.bundle?.aramModifiers ?? null) : null} />
+          <div classList={{ "min-h-7": !props.isAram, "min-h-[124px]": props.isAram }}>
+            <Show when={props.bundle === null ? null : matchupStat(props.cs, props.bundle, foe())}>
+              {(stat) => <p class="mt-2"><b class="font-semibold">{formatWinRate(stat().winRate)} WR</b> <span class="text-muted">{stat().caption}</span></p>}
+            </Show>
+            <Show when={props.record}>{(record) => <OwnRecord record={record()} opponent={props.opponent} />}</Show>
+            <AramModifiers modifiers={props.isAram ? (props.bundle?.aramModifiers ?? null) : null} />
+          </div>
         </>
       )}
     </Portrait>
@@ -98,6 +106,7 @@ function Enemies(props: {
           </button>
         )}
       </For>
+      <OpenSeats seats={ENEMY_SEATS} taken={props.picks.length} />
     </div>
   );
 }
@@ -108,18 +117,16 @@ export function TeamsRow(props: {
   readonly isAram: boolean;
   readonly onSelectOpponent: (championName: string | null) => void;
 }): JSX.Element {
+  const mates = (): readonly DraftPick[] => props.cs.allies.filter((pick) => !pick.isLocalPlayer);
   return (
     <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
       <Show when={!props.isAram}>
-        <Show when={props.cs.enemies.length > 0} fallback={<p class="text-muted">{t("Les adversaires apparaissent ici dès leur sélection.")}</p>}>
-          <Enemies picks={props.cs.enemies} opponent={props.opponent} detected={props.cs.detectedOpponent} onSelectOpponent={props.onSelectOpponent} />
-        </Show>
+        <Enemies picks={props.cs.enemies} opponent={props.opponent} detected={props.cs.detectedOpponent} onSelectOpponent={props.onSelectOpponent} />
       </Show>
       <div class="flex items-center gap-2">
         <span class="mr-1 text-muted">{t("Avec")}</span>
-        <For each={props.cs.allies.filter((pick) => !pick.isLocalPlayer)}>
-          {(pick) => <GameIcon src={championIconUrl(pick.champion)} label={pick.champion} size={36} round title={pick.champion} />}
-        </For>
+        <For each={mates()}>{(pick) => <GameIcon src={championIconUrl(pick.champion)} label={pick.champion} size={36} round title={pick.champion} />}</For>
+        <OpenSeats seats={ALLY_SEATS} taken={mates().length} />
       </div>
     </div>
   );

@@ -5,7 +5,6 @@ import { Icon, type IconName } from "./Icon";
 export interface Segment<T extends string> {
   readonly id: T;
   readonly label: string;
-  readonly count?: number | undefined;
   readonly iconUrl?: string | undefined;
   readonly icon?: IconName | undefined;
   readonly hint?: string | undefined;
@@ -41,9 +40,6 @@ export function SegmentedControl<T extends string>(props: {
             <Show when={!iconOnly(segment)}>
               <span class="truncate">{segment.label}</span>
             </Show>
-            <Show when={segment.count !== undefined}>
-              <span class="text-muted tabular-nums">{segment.count}</span>
-            </Show>
           </button>
         )}
       </For>
@@ -67,7 +63,6 @@ export function Tabs<T extends string>(props: {
             onClick={() => { props.onChange(segment.id); }}
           >
             {segment.label}
-            <Show when={segment.count !== undefined}><span class="ml-1 font-normal text-muted">{segment.count}</span></Show>
           </button>
         )}
       </For>

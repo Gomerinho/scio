@@ -47,14 +47,20 @@ export function ChampionPortrait(props: {
 }): JSX.Element {
   const aram = (): boolean => props.state.mode() === "aram";
   const personal = (): WinRate | null => (aram() ? null : findWinRate(props.memory.stats().rift.champions, props.champion));
+  const reserved = (): string => {
+    if (aram()) { return "min-h-[168px]"; }
+    return personal() === null ? "min-h-[72px]" : "min-h-24";
+  };
   return (
     <Portrait champion={props.champion}>
       {() => (
         <>
           <PortraitName name={props.champion} />
-          <Show when={props.result}>
-            {(result) => <Figures result={result()} scope={aram() ? t("ARAM du Chaos") : formatRoleLabel(props.state.role())} personal={personal()} />}
-          </Show>
+          <div class={reserved()}>
+            <Show when={props.result}>
+              {(result) => <Figures result={result()} scope={aram() ? t("ARAM du Chaos") : formatRoleLabel(props.state.role())} personal={personal()} />}
+            </Show>
+          </div>
         </>
       )}
     </Portrait>

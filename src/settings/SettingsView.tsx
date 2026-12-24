@@ -34,7 +34,7 @@ function ApiKeyField(props: {
         <StackedField label={t("Clé API")} aside={info().configured ? `${t("Enregistrée")}, ${info().hint}` : t("Aucune clé")}>
           {() => (
             <input
-              type="password" class="scio-field w-full" placeholder={t("Colle ta clé (jamais écrite dans config.toml)")} value={draft()}
+              type="password" class="scio-field w-full" placeholder={t("Colle ta clé")} value={draft()}
               onInput={(event) => { setDraft(event.currentTarget.value); }}
             />
           )}
@@ -71,13 +71,10 @@ function AiCard(props: {
 }): JSX.Element {
   const [calls, setCalls] = createSignal<number | null>(null);
   return (
-    <Section title={t("Second avis IA")}>
+    <Section title={t("Avis IA sur tes achats")}>
       {() => (
         <>
-          <FieldRow
-            label={() => t("Fournisseur")}
-            sub={props.ai.provider === "off" ? () => t("Scio calcule tout en local. Une IA peut ajouter un avis court sur tes achats.") : undefined}
-          >
+          <FieldRow label={() => t("Fournisseur")}>
             {() => (
               <select
                 class="scio-field w-52"
@@ -131,13 +128,8 @@ export function SettingsView(props: {
   readonly onSaveApiKey: (provider: AiProvider, key: string) => void;
   readonly onClearApiKey: (provider: AiProvider) => void;
 }): JSX.Element {
-  const headline = (): string => {
-    const patch = props.patchStatus === null ? t("catalogue local intégré") : `${t("données du patch")} ${props.patchStatus.patch}`;
-    return `Scio ${props.updater.currentVersion()}, ${patch}`;
-  };
   return (
-    <div class="space-y-12">
-      <h2 class="text-title">{headline()}</h2>
+    <div class="space-y-12 pt-4">
       <Section title={t("Général")}>
         {() => (
           <>
@@ -155,7 +147,7 @@ export function SettingsView(props: {
               )}
             </FieldRow>
             <ToggleRow label={t("Lancer Scio au démarrage de Windows")} checked={props.config.autostart} onChange={(autostart) => { props.onSave({ ...props.config, autostart }); }} />
-            <ToggleRow label={t("Masquer la fenêtre au lancement d'une partie")} sub={t("L'overlay reste affiché.")} checked={props.config.autoHideMainOnGameStart} onChange={(autoHideMainOnGameStart) => { props.onSave({ ...props.config, autoHideMainOnGameStart }); }} />
+            <ToggleRow label={t("Masquer cette fenêtre en jeu")} checked={props.config.autoHideMainOnGameStart} onChange={(autoHideMainOnGameStart) => { props.onSave({ ...props.config, autoHideMainOnGameStart }); }} />
           </>
         )}
       </Section>
@@ -170,7 +162,7 @@ export function SettingsView(props: {
                 </button>
               )}
             </FieldRow>
-            <ToggleRow label={t("Rechercher au démarrage")} sub={t("Jamais pendant une partie.")} checked={props.config.autoCheckUpdates} onChange={(autoCheckUpdates) => { props.onSave({ ...props.config, autoCheckUpdates }); }} />
+            <ToggleRow label={t("Rechercher au démarrage")} checked={props.config.autoCheckUpdates} onChange={(autoCheckUpdates) => { props.onSave({ ...props.config, autoCheckUpdates }); }} />
           </>
         )}
       </Section>

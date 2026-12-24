@@ -1,4 +1,4 @@
-import { createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
@@ -84,20 +84,18 @@ export function PlayersBlock(): JSX.Element {
   void load();
   onCleanup(() => { alive = false; clearTimeout(timer); });
   return (
-    <section>
-      <h2 class="mb-4 text-lg font-semibold">{t("Joueurs")}</h2>
-      <Switch>
-        <Match when={state().kind === "waiting"}><p class="text-muted">{t("Rangs et groupes dès que la partie a démarré.")}</p></Match>
-        <Match when={state().kind === "unavailable"}><p class="text-muted">{t("Ouvre le client LoL pour voir les rangs.")}</p></Match>
-        <Match when={lobby()}>
+    <Show when={state().kind !== "waiting"}>
+      <section>
+        <h2 class="mb-4 text-lg font-semibold">{t("Joueurs")}</h2>
+        <Show when={lobby()} fallback={<p class="text-muted">{t("Ouvre le client LoL pour voir les rangs.")}</p>}>
           {(ready) => (
             <div class="grid gap-x-12 gap-y-6 lg:grid-cols-2">
               <TeamColumn label={t("Ton équipe")} team={ready().allies} />
               <TeamColumn label={t("Adversaires")} team={ready().enemies} />
             </div>
           )}
-        </Match>
-      </Switch>
-    </section>
+        </Show>
+      </section>
+    </Show>
   );
 }

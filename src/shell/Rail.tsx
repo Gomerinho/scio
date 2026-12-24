@@ -89,7 +89,6 @@ export function Rail(props: {
   readonly page: Page;
   readonly phase: AppPhase;
   readonly isMock: boolean;
-  readonly version: string;
   readonly onSelect: (page: Page) => void;
 }): JSX.Element {
   useNavShortcuts((page) => { props.onSelect(page); });
@@ -118,9 +117,6 @@ export function Rail(props: {
             />
             <span classList={{ "text-warning": props.isMock }}>{props.isMock ? "Mock" : "Client"}</span>
           </span>
-          <Show when={props.version !== ""}>
-            <span class="tabular-nums">v{props.version}</span>
-          </Show>
         </div>
       </aside>
       <PortraitSlot />

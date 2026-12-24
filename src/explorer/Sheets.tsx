@@ -1,13 +1,12 @@
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 
-import { formatGamesExact, formatWinRate, formatWinRatio } from "../shared/format";
+import { formatWinRate, formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { championIconUrl } from "../shared/icons";
 import { findWinRate } from "../shared/memory";
 import { SegmentedControl } from "../shared/SegmentedControl";
-import { Triangle } from "../shared/Triangle";
 import type { ResolvedCounter, WinRate } from "../shared/types";
 
 type MatchupSort = "hard" | "easy" | "games";
@@ -16,7 +15,7 @@ const closeOnEscape = (close: () => void) => (event: { readonly key: string }): 
   if (event.key === "Escape") { close(); }
 };
 
-export function Sheet(props: { readonly title: string; readonly subtitle: string; readonly onClose: () => void; readonly children: () => JSX.Element }): JSX.Element {
+export function Sheet(props: { readonly title: string; readonly onClose: () => void; readonly children: () => JSX.Element }): JSX.Element {
   onMount(() => {
     const onKey = closeOnEscape(() => { props.onClose(); });
     document.addEventListener("keydown", onKey);
@@ -26,10 +25,7 @@ export function Sheet(props: { readonly title: string; readonly subtitle: string
     <div class="fixed inset-y-0 right-0 left-[72px] z-30 flex justify-end bg-base-100/70" onClick={(event) => { if (event.target === event.currentTarget) { props.onClose(); } }}>
       <section role="dialog" aria-modal="true" aria-label={props.title} class="flex h-full w-[min(720px,100%)] flex-col bg-base-200">
         <header class="flex items-start gap-3 px-8 pt-8 pb-6">
-          <div class="min-w-0 flex-1">
-            <h2 class="text-title">{props.title}</h2>
-            <p class="mt-1 text-muted">{props.subtitle}</p>
-          </div>
+          <h2 class="min-w-0 flex-1 text-title">{props.title}</h2>
           <button type="button" class="grid size-8 place-items-center rounded-sm text-muted hover:bg-base-300 hover:text-base-content" aria-label={t("Fermer")} title={t("Fermer")} onClick={() => { props.onClose(); }}>
             <Icon name="close" size={16} />
           </button>
@@ -48,7 +44,7 @@ function sortMatchups(rows: readonly ResolvedCounter[], sort: MatchupSort): read
 
 function formatGap(gap: number): string {
   const points = Math.round(gap * 1000) / 10;
-  return `${points > 0 ? "+" : ""}${points.toFixed(1).replace(".", ",")}`;
+  return `${points > 0 ? "+" : ""}${points.toFixed(1).replace(".", ",").replace("-", "−")}`;
 }
 
 function MatchupRow(props: { readonly entry: ResolvedCounter; readonly base: number; readonly mine: WinRate | null; readonly onPick: (name: string) => void }): JSX.Element {
@@ -56,17 +52,18 @@ function MatchupRow(props: { readonly entry: ResolvedCounter; readonly base: num
   return (
     <tr class="cursor-pointer hover:bg-base-300 [&>td:first-child]:rounded-l-sm [&>td:last-child]:rounded-r-sm" onClick={() => { props.onPick(props.entry.championName); }}>
       <td class="py-1 pr-3 pl-2">
-        <span class="flex items-center gap-3 font-semibold">
+        <button type="button" class="flex items-center gap-3 font-semibold">
           <GameIcon src={championIconUrl(props.entry.championName)} label={props.entry.championName} size={32} round />
           {props.entry.championName}
-        </span>
+        </button>
       </td>
       <td class="pr-6 text-right font-semibold">{formatWinRate(props.entry.winRate)}</td>
-      <td class="pr-6 text-right whitespace-nowrap"><Triangle up={gap() >= 0} class={gap() >= 0 ? "text-info" : "text-error"} /> {formatGap(gap())}</td>
-      <td class="pr-6 text-right text-muted">{formatGamesExact(props.entry.games)}</td>
-      <td class="pr-2 text-right" classList={{ "text-muted": props.mine === null }}>
-        <Show when={props.mine} fallback={t("pas joué")}>{(mine) => <>{formatWinRatio(mine().wins, mine().games)} {t("sur")} {formatGamesExact(mine().games)}</>}</Show>
+      <td class={`pr-6 text-right whitespace-nowrap ${gap() >= 0 ? "text-info" : "text-error"}`}>{formatGap(gap())}</td>
+      <td class="pr-6 text-right text-muted">{props.entry.games.toLocaleString("fr-FR")}</td>
+      <td class="pr-4 text-right" classList={{ "text-muted": props.mine === null }}>
+        <Show when={props.mine} fallback={t("pas joué")}>{(mine) => <>{formatWinRatio(mine().wins, mine().games)} {t("sur")} {mine().games}</>}</Show>
       </td>
+      <td class="w-6 pr-2 text-muted"><Icon name="chevronRight" size={16} /></td>
     </tr>
   );
 }
@@ -86,7 +83,7 @@ export function MatchupsSheet(props: {
     return sortMatchups(props.matchups.filter((entry) => entry.championName.toLowerCase().includes(needle)), sort());
   };
   return (
-    <Sheet title={`${t("Les matchups de")} ${props.champion}`} subtitle={`${String(props.matchups.length)} ${t("adversaires classés. Clique une ligne pour voir le build contre lui.")}`} onClose={props.onClose}>
+    <Sheet title={`${t("Les matchups de")} ${props.champion}`} onClose={props.onClose}>
       {() => (
         <>
           <div class="mb-6 flex items-center gap-3">
@@ -108,7 +105,8 @@ export function MatchupsSheet(props: {
                 <th class="pr-6 pb-2 font-normal">WR</th>
                 <th class="pr-6 pb-2 font-normal">{t("Écart au WR moyen")}</th>
                 <th class="pr-6 pb-2 font-normal">{t("Parties")}</th>
-                <th class="pr-2 pb-2 font-normal">{t("Ton WR")}</th>
+                <th class="pr-4 pb-2 font-normal">{t("Ton WR")}</th>
+                <th />
               </tr>
             </thead>
             <tbody>

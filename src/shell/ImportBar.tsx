@@ -100,7 +100,6 @@ function ImportButton(props: { readonly busy: boolean; readonly actions: readonl
               </button>
             )}
           </For>
-          <p class="px-3 pt-2 pb-1 text-xs text-muted">{t("Import uniquement sur ton clic, conforme aux règles Riot")}</p>
         </div>
       </Show>
     </div>

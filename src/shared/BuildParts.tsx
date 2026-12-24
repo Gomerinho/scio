@@ -37,7 +37,7 @@ export function BuildTypes(props: {
   readonly onSelect: (id: string) => void;
 }): JSX.Element {
   const detail = (page: BuildPage, first: boolean): string =>
-    [page.games > 0 ? `${formatWinRate(page.winRate)} WR` : t("Build de base, sans statistiques"), first && props.recommendedFor !== null ? `${t("conseillé contre")} ${props.recommendedFor}` : ""]
+    [page.games > 0 ? `${formatWinRate(page.winRate)} WR` : t("sans statistiques"), first && props.recommendedFor !== null ? `${t("conseillé contre")} ${props.recommendedFor}` : ""]
       .filter((part) => part !== "").join(", ");
   return (
     <div role="tablist" aria-label={t("Type de build")} class="flex flex-wrap gap-x-6 gap-y-3">
@@ -71,7 +71,7 @@ function situational(page: BuildPage): readonly PageAlternative[] {
   return [...unique.values()].filter((alt) => alt.reason.length > 0).slice(0, SITUATION_MAX);
 }
 
-export function CoreItems(props: { readonly page: BuildPage; readonly detail?: (item: ResolvedItemRef) => JSX.Element }): JSX.Element {
+export function CoreItems(props: { readonly page: BuildPage }): JSX.Element {
   const core = (): readonly ResolvedItemRef[] => [
     ...props.page.items.slice(0, CORE_COUNT).map((slot) => slot.item),
     ...(props.page.boots === null ? [] : [props.page.boots.item]),
@@ -83,7 +83,6 @@ export function CoreItems(props: { readonly page: BuildPage; readonly detail?: (
           <div class="min-w-0">
             <ItemIcon id={item.id} name={item.name} size={64} radius={4} />
             <p class="mt-2 line-clamp-2 font-semibold" title={item.name}>{item.name}</p>
-            {props.detail?.(item)}
           </div>
         )}
       </For>

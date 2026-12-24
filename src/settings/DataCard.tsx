@@ -31,7 +31,8 @@ function formatAge(ageSecs: number): string {
 }
 
 function MetaHealthList(): JSX.Element {
-  const [health, { refetch }] = createResource(fetchMetaHealth);
+  const [loaded, { refetch }] = createResource(fetchMetaHealth);
+  const health = (): ReturnType<typeof loaded> => (loaded.state === "ready" || loaded.state === "refreshing" ? loaded.latest : undefined);
   const providers = (): readonly ProviderHealth[] => health()?.providers ?? [];
   const hasSummary = (): boolean => {
     const report = health();
@@ -73,10 +74,10 @@ export function MetaCard(props: {
   readonly onSyncPatch: () => void;
 }): JSX.Element {
   return (
-    <Section title={t("Méta")}>
+    <Section title={t("Données")}>
       {() => (
         <>
-          <FieldRow label={() => t("Tranche Elo")} sub={() => t("Référence des builds, counters et taux de victoire en Champ Select.")}>
+          <FieldRow label={() => t("Tranche Elo")}>
             {() => (
               <select
                 class="scio-field w-52"
@@ -93,14 +94,7 @@ export function MetaCard(props: {
               </select>
             )}
           </FieldRow>
-          <FieldRow
-            label={() => <>{props.patchStatus === null ? t("Catalogue local intégré") : `${t("Patch")} ${props.patchStatus.patch}`}</>}
-            sub={() => (
-              <Show when={props.patchStatus}>
-                {(status) => <>{status().itemCount} {t("objets")}, {status().augmentCount} {t("augments")}</>}
-              </Show>
-            )}
-          >
+          <FieldRow label={() => (props.patchStatus === null ? t("Catalogue local intégré") : `${t("Patch")} ${props.patchStatus.patch}`)}>
             {() => (
               <button type="button" class="btn h-9" disabled={props.syncingPatch} onClick={() => { props.onSyncPatch(); }}>
                 {props.syncingPatch ? t("Synchronisation…") : t("Synchroniser")}
@@ -115,14 +109,12 @@ export function MetaCard(props: {
 
 export function AdvancedCard(props: { readonly config: AppConfig; readonly onSave: (next: AppConfig) => void }): JSX.Element {
   const [open, setOpen] = createSignal(false);
-  const summary = (): string =>
-    `${props.config.dataSource === "mock" ? t("Serveur mock") : t("Client LoL")}, ${props.config.lcuLockfilePath === "" ? t("lockfile auto") : t("lockfile personnalisé")}`;
   return (
-    <Section title={t("Avancé et diagnostic")}>
+    <Section title={t("Avancé")}>
       {() => (
         <>
           <button type="button" class="flex min-h-9 w-full items-center gap-3 text-left" aria-expanded={open()} onClick={() => { setOpen((prev) => !prev); }}>
-            <span class="min-w-0 truncate">{summary()}</span>
+            {t("Connexion au client et état des sources")}
             <Icon name="chevronDown" size={16} class={`ml-auto text-muted transition-transform ${open() ? "rotate-180" : ""}`} />
           </button>
           <Show when={open()}>

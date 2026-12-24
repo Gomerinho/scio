@@ -5,6 +5,7 @@ import { fetchPlayerProfile } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
 import type { PlayerProfile, ProfileGame, Rank } from "../shared/memory-types";
 import { rankLabel, RankSeal, rankWinRate, RiotIdText } from "../shared/RankSeal";
+import { Skeleton } from "../shared/Skeleton";
 import { Portrait, PortraitName } from "../shell/Portrait";
 import { GameRow, GamesSummary } from "./ProfileGames";
 
@@ -80,13 +81,12 @@ function favorite(games: readonly ProfileGame[]): string | null {
 }
 
 function ProfileSheet(props: { readonly profile: PlayerProfile; readonly debriefIds: ReadonlyMap<number, number>; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
-  const name = (): string => props.profile.riotId.split("#")[0] ?? props.profile.riotId;
   return (
     <>
       <Portrait champion={favorite(props.profile.games)}>
         {() => (
           <>
-            <PortraitName name={name()} />
+            <PortraitName name={gameName(props.profile.riotId)} />
             <RankLine queue={t("Solo/Duo")} rank={props.profile.solo} />
             <RankLine queue={t("Flex")} rank={props.profile.flex} />
           </>
@@ -104,9 +104,18 @@ function ProfileSheet(props: { readonly profile: PlayerProfile; readonly debrief
   );
 }
 
-function ProfilePane(props: { readonly state: ProfileState; readonly debriefIds: ReadonlyMap<number, number>; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
+const gameName = (riotId: string): string => riotId.split("#")[0] ?? riotId;
+
+function ProfilePane(props: { readonly target: string | null; readonly state: ProfileState; readonly debriefIds: ReadonlyMap<number, number>; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
   return (
-    <Switch fallback={<p class="text-lg text-muted">{t("Lecture du profil…")}</p>}>
+    <Switch
+      fallback={
+        <>
+          <Portrait champion={null}>{() => <PortraitName name={gameName(props.target ?? "")} />}</Portrait>
+          <Skeleton />
+        </>
+      }
+    >
       <Match when={props.state.kind === "error" ? props.state : undefined}>
         {(error) => <p class="text-lg text-muted">{error().message}</p>}
       </Match>
@@ -173,7 +182,7 @@ export function ProfilesView(props: { readonly memory: Memory; readonly onOpenDe
           </For>
         </div>
       </div>
-      <ProfilePane state={shown()} debriefIds={debriefIds()} onOpenDebrief={props.onOpenDebrief} />
+      <ProfilePane target={target()} state={shown()} debriefIds={debriefIds()} onOpenDebrief={props.onOpenDebrief} />
     </div>
   );
 }

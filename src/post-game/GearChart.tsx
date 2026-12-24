@@ -4,7 +4,6 @@ import { formatGoldSigned, formatMinuteSecond } from "../shared/format";
 import { t } from "../shared/i18n";
 import { tipOn } from "../shared/tip";
 import type { CurveMark, DeathMark, GearStory, GoldPoint, MatchDebrief, MatchRecord } from "../shared/types";
-import { isAram } from "./DebriefParts";
 
 const HEIGHT = 284;
 const LEFT = 52;
@@ -47,6 +46,7 @@ function stepPath(plot: Plot, points: readonly GoldPoint[], from: number, to: nu
   return `${start}${steps.map((point) => `H${plot.x(point.sec).toFixed(1)}V${plot.y(point.diff).toFixed(1)}`).join("")}H${plot.x(to).toFixed(1)}`;
 }
 
+const isRich = (death: DeathMark): boolean => death.gold >= RICH_DEATH_GOLD;
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const thousands = (gold: number): string => (gold === 0 ? "0" : `${gold > 0 ? "+" : "−"}${String(Math.abs(gold) / 1000)} k`);
 
@@ -78,14 +78,17 @@ function Turn(props: { readonly plot: Plot; readonly sec: number; readonly cause
 
 function Deaths(props: { readonly plot: Plot; readonly deaths: readonly DeathMark[] }): JSX.Element {
   return (
-    <For each={props.deaths}>
-      {(death) => (
-        <path
-          d={`M${String(props.plot.x(death.sec) - 4)},${String(HEIGHT - BOTTOM + 12)}l8,8m0,-8l-8,8`}
-          class={death.gold >= RICH_DEATH_GOLD ? "stroke-warning" : "stroke-base-content"} stroke-width="1.8"
-        />
-      )}
-    </For>
+    <Show when={props.deaths.length > 0}>
+      <text x={LEFT - 12} y={HEIGHT - BOTTOM + 24} text-anchor="end">{t("Morts")}</text>
+      <For each={props.deaths}>
+        {(death) => (
+          <path
+            d={`M${String(props.plot.x(death.sec) - 4)},${String(HEIGHT - BOTTOM + 16)}l8,8m0,-8l-8,8`}
+            class={isRich(death) ? "stroke-warning" : "stroke-base-content"} stroke-width="1.8"
+          />
+        )}
+      </For>
+    </Show>
   );
 }
 
@@ -152,15 +155,8 @@ function Curve(props: { readonly debrief: MatchDebrief; readonly story: GearStor
   );
 }
 
-function deathCaption(deaths: readonly DeathMark[]): string {
-  const rich = deaths.filter((death) => death.gold >= RICH_DEATH_GOLD);
-  const head = deaths.length === 1 ? t("Ta mort") : `${t("Tes")} ${String(deaths.length)} ${t("morts")}`;
-  return rich.length === 0 ? `${head}.` : `${head}, ${t("dont")} ${String(rich.length)} ${t("en orange avec plus de 1 500 or en poche")}.`;
-}
-
 export function GearSection(props: { readonly debrief: MatchDebrief; readonly story: GearStory }): JSX.Element {
   const [width, setWidth] = createSignal(0);
-  const deaths = (): readonly DeathMark[] => props.debrief.record.timeline.deaths;
   let box: HTMLDivElement | undefined;
   onMount(() => {
     if (box === undefined) { return; }
@@ -171,18 +167,13 @@ export function GearSection(props: { readonly debrief: MatchDebrief; readonly st
   return (
     <section>
       <h2 class="max-w-[30em] text-title text-balance">{props.story.title}</h2>
-      <p class="mt-2 text-muted">{t("Écart d'équipement entre les deux équipes.")} {props.story.detail}</p>
+      <p class="mt-2 text-muted">{t("Écart d'équipement entre les deux équipes, en or.")}</p>
       <div ref={(el) => { box = el; }} class="mt-6 h-[284px] w-full">
         <Show when={width() > 0}><Curve debrief={props.debrief} story={props.story} width={width()} /></Show>
       </div>
-      <p class="mt-2 text-xs text-muted">
-        <Show when={deaths().length > 0}>
-          <svg width="9" height="9" class="mr-1 inline-block" aria-hidden="true"><path d="M1 1l7 7m0-7l-7 7" class="stroke-base-content" stroke-width="1.8" /></svg>
-          {deathCaption(deaths())}{" "}
-        </Show>
-        {t("Équipement : valeur des objets portés, sans l'or en poche.")}
-        <Show when={!isAram(props.debrief.record)}> {t("Sous 3 000, l'écart désigne la mauvaise équipe une fois sur trois.")}</Show>
-      </p>
+      <Show when={props.debrief.record.timeline.deaths.some(isRich)}>
+        <p class="mt-2 text-xs text-muted">{t("En orange, une mort avec plus de 1 500 or en poche.")}</p>
+      </Show>
     </section>
   );
 }

@@ -3,7 +3,6 @@ import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 import { roleKey } from "../shared/icons";
 import type { ScioStore } from "../shared/store";
 import type { ChampionPoolConfig, MatchOutcome, MatchRecord, PoolRoleKey, ResolvedCounter } from "../shared/types";
-import { saveSettings } from "../shell/toasts";
 
 export type ChampionsMode = "rift" | "aram";
 export type CounterList = "hard" | "easy";
@@ -79,7 +78,7 @@ function createPoolDraft(props: { readonly store: ScioStore }): PoolDraft {
   const change = (next: ChampionPoolConfig): void => {
     setPending(next);
     queue = queue.then(async () => {
-      await saveSettings(props.store, { ...props.store.config(), championPool: next });
+      await props.store.updateConfig({ ...props.store.config(), championPool: next });
       if (pending() === next) {
         setPending(null);
       }

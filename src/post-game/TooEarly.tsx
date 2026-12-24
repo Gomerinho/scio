@@ -5,7 +5,7 @@ import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { MatchRecord, StatGroup, WinRate } from "../shared/memory-types";
-import { MatchRow } from "./MatchList";
+import { dayLabel, MatchRow } from "./MatchList";
 import { count, FIRST_PERCENT_GAMES, gamesOf, winsOf } from "./RateChart";
 
 const RECENT_GAMES = 5;
@@ -17,8 +17,7 @@ export function TooEarly(props: { readonly group: StatGroup; readonly matches: r
     <>
       <section>
         <h2 class="text-title text-balance">{count(winsOf(props.group.champions), "victoire")} {t("sur")} {games()}, {t("trop tôt pour un pourcentage")}</h2>
-        <p class="mt-2 text-muted">{t("Sur")} {formatGamesCount(games())}, {t("le hasard décide encore.")}</p>
-        <ul class="mt-6"><For each={props.matches.slice(0, RECENT_GAMES)}>{(match) => <MatchRow match={match} onSelect={() => { props.onOpenDebrief(match.id); }} />}</For></ul>
+        <ul class="mt-6"><For each={props.matches.slice(0, RECENT_GAMES)}>{(match) => <MatchRow match={match} when={dayLabel(match.endedAtMs, new Date())} onSelect={() => { props.onOpenDebrief(match.id); }} />}</For></ul>
       </section>
       <Show when={closest()}>
         {(row) => (

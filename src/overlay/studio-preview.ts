@@ -41,7 +41,7 @@ function modeNote(layout: StudioLayout, mode: StudioMode, names: readonly string
     return "";
   }
   if (!layout.view().adaptiveHud) {
-    return t("HUD adaptatif coupé : rien ne s'atténue en combat.");
+    return t("« Estomper en combat » est coupé.");
   }
   return names.length === 0 ? "" : t("En combat, {names} passent à 50 %.").replace("{names}", joinNames(names));
 }
@@ -51,8 +51,9 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
   const [sizes, setSizes] = createSignal<Partial<Record<OverlayWidget, FrameSize>>>({});
   const [boxes, setBoxes] = createSignal<Partial<Record<OverlayWidget, Box>>>({});
   const [data] = createResource(() => (layout.aram() ? "aram" : "rift"), (source) => fetchOverlayPreview(source === "aram"));
-  const game = (): InGameState | null => data()?.state ?? null;
-  const decision = (): MatchDecision | null => data()?.decision ?? null;
+  const loaded = (): ReturnType<typeof data> => (data.state === "ready" || data.state === "refreshing" ? data.latest : undefined);
+  const game = (): InGameState | null => loaded()?.state ?? null;
+  const decision = (): MatchDecision | null => loaded()?.decision ?? null;
   const list = (): readonly OverlayWidget[] => STUDIO_WIDGETS[layout.aram() ? "aram" : "rift"];
   const shown = (): readonly OverlayWidget[] =>
     list().filter((widget) => layout.enabled(widget) && isWidgetVisible(layout.view(), game(), widget, true));

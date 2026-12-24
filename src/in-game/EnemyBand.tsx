@@ -9,12 +9,12 @@ import type { EnemyCounters, EnemyThreatProfile, EnemyThreatSummary, PlannedItem
 const TILE_VEIL = "bg-[linear-gradient(0deg,var(--color-base-100)_4%,rgb(0_0_0/0.82)_28%,transparent_66%)]";
 
 interface Foe { readonly enemy: EnemyThreatSummary; readonly rank: number | null; readonly counters: readonly PlannedItem[] }
-type Levels = readonly [string, string, string];
+type Levels = readonly [medium: string, high: string];
 
 const RESISTANCES: readonly (readonly [string, (threat: EnemyThreatProfile) => number, Levels])[] = [
-  ["armure", (threat) => threat.armorStacking, ["faible", "moyenne", "élevée"]],
-  ["résistance magique", (threat) => threat.mrStacking, ["faible", "moyenne", "élevée"]],
-  ["soins", (threat) => threat.healing, ["faibles", "moyens", "élevés"]],
+  ["armure", (threat) => threat.armorStacking, ["moyenne", "élevée"]],
+  ["résistance magique", (threat) => threat.mrStacking, ["moyenne", "élevée"]],
+  ["soins", (threat) => threat.healing, ["moyens", "élevés"]],
 ];
 
 function foes(threat: EnemyThreatProfile, counters: readonly EnemyCounters[]): readonly Foe[] {
@@ -30,9 +30,9 @@ function foes(threat: EnemyThreatProfile, counters: readonly EnemyCounters[]): r
   });
 }
 
-function levelWord(value: number, levels: Levels): string {
-  if (value >= 0.6) { return levels[2]; }
-  return value >= 0.34 ? levels[1] : levels[0];
+function levelWord(value: number, levels: Levels): string | null {
+  if (value < 0.34) { return null; }
+  return value >= 0.6 ? levels[1] : levels[0];
 }
 
 function bandTitle(threat: EnemyThreatProfile): string {
@@ -42,7 +42,11 @@ function bandTitle(threat: EnemyThreatProfile): string {
 }
 
 function defenses(threat: EnemyThreatProfile): string {
-  return `${t("En face :")} ${RESISTANCES.map(([label, read, levels]) => `${t(label)} ${t(levelWord(read(threat), levels))}`).join(", ")}.`;
+  const notable = RESISTANCES.flatMap(([label, read, levels]) => {
+    const word = levelWord(read(threat), levels);
+    return word === null ? [] : [`${t(label)} ${t(word)}`];
+  });
+  return notable.length === 0 ? "" : `${t("En face :")} ${notable.join(", ")}`;
 }
 
 function FoeTile(props: { readonly foe: Foe }): JSX.Element {
@@ -70,7 +74,7 @@ export function EnemyBand(props: { readonly threat: EnemyThreatProfile; readonly
   return (
     <section>
       <h2 class="text-title">{bandTitle(props.threat)}</h2>
-      <p class="mt-2 text-muted">{defenses(props.threat)} {t("Sous chaque portrait, les objets qui le contrent.")}</p>
+      <p class="mt-2 min-h-5 text-muted">{defenses(props.threat)}</p>
       <div class="mt-6 flex h-[240px] gap-1">
         <For each={foes(props.threat, props.counters)}>{(foe) => <FoeTile foe={foe} />}</For>
       </div>

@@ -14,7 +14,7 @@ export function Versus(props: {
   return (
     <Show when={props.state.mode() === "rift"} fallback={<AugmentCard augments={props.data.augments} />}>
       <MatchupCard
-        matchups={props.data.matchups} base={props.data.winRate} selected={props.state.opponent()} noted={props.noted}
+        matchups={props.data.matchups} selected={props.state.opponent()} noted={props.noted}
         onPick={(name) => { props.state.pickOpponent(name); }} onOpenAll={() => { props.onOpenAll(); }}
       />
     </Show>

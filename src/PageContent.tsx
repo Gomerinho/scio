@@ -6,7 +6,6 @@ import type { Memory } from "./shared/memory";
 import type { ScioStore, Updater } from "./shared/store";
 import { type ChampSelectTab, GamePage } from "./shell/GamePage";
 import type { Page } from "./shell/Rail";
-import { saveSettings } from "./shell/toasts";
 
 const ChampionsPage = lazy(() => import("./explorer/ChampionsPage").then((m) => ({ default: m.ChampionsPage })));
 const HistoryView = lazy(() => import("./post-game/HistoryView").then((m) => ({ default: m.HistoryView })));
@@ -44,7 +43,6 @@ export function PageContent(props: {
               onOpenPool: () => { props.onOpenPage("champions"); props.champions.openPool(true); },
               onOpenSettings: () => { props.onOpenPage("settings"); },
               onOpenOverlay: () => { props.onOpenPage("overlay"); },
-              onOpenChampions: () => { props.onOpenPage("champions"); },
               onOpenChampion: openChampion,
               onOpenDebrief: (matchId) => { props.onOpenHistory("games", matchId); },
             }}
@@ -77,7 +75,7 @@ export function PageContent(props: {
             updater={props.updater}
             patchStatus={props.store.patchStatus()}
             syncingPatch={props.store.syncingPatch()}
-            onSave={(next) => void saveSettings(props.store, next)}
+            onSave={(next) => void props.store.updateConfig(next)}
             onSyncPatch={() => void props.store.syncPatch()}
             onSaveApiKey={(provider, key) => void props.store.saveApiKey(provider, key)}
             onClearApiKey={(provider) => void props.store.clearApiKey(provider)}

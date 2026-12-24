@@ -1,6 +1,6 @@
 import { createSignal, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
 
-import { t } from "../shared/i18n";
+import { Skeleton } from "../shared/Skeleton";
 import { ChampionDrawers } from "./ChampionDrawers";
 import { ChampionPortrait } from "./ChampionHero";
 import { defaultRole, recentChampions, type ChampionsShell } from "./champions-model";
@@ -39,7 +39,7 @@ export function ChampionsPage(props: ChampionsPageProps): JSX.Element {
         {(champion) => (
           <>
             <ChampionPortrait champion={champion()} result={shown()} state={state()} memory={props.memory} />
-            <Switch fallback={<p role="status" class="pt-12 text-muted">{t("Chargement de la méta…")}</p>}>
+            <Switch fallback={<Skeleton />}>
               <Match when={failure()}>{(message) => <ExploreError message={message()} opponent={state().opponent()} onClearOpponent={() => { state().pickOpponent(null); }} />}</Match>
               <Match when={shown()}>
                 {(data) => (

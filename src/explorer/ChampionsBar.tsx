@@ -69,14 +69,14 @@ export function ChampionsBar(props: {
   readonly onManagePool: () => void;
 }): JSX.Element {
   return (
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2">
       <ChampionCombo
         names={props.names}
-        placeholder={t("Chercher un champion")}
+        placeholder={t("Champion")}
         ariaLabel={t("Chercher un champion")}
         align="left"
         hint={(name) => formatPoolRole(props.pool, name)}
-        idle={(pick) => <SearchIdle recent={props.recent} pool={props.pool} pick={pick} onManagePool={props.onManagePool} />}
+        idle={(pick, close) => <SearchIdle recent={props.recent} pool={props.pool} pick={pick} onManagePool={() => { close(); props.onManagePool(); }} />}
         onPick={props.onPickChampion}
       />
       <Show when={props.champion !== null}>

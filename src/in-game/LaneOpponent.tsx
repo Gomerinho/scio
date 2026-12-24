@@ -4,7 +4,7 @@ import { formatPercent } from "../shared/format";
 import { t } from "../shared/i18n";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
 import type { WinRate } from "../shared/memory-types";
-import { runeEffect, runeIconUrl, runeIdByName } from "../shared/runes";
+import { runeIconUrl, runeIdByName } from "../shared/runes";
 import type { InGameState, MatchDecision, PlayerSnapshot } from "../shared/types";
 
 interface Duel {
@@ -18,26 +18,16 @@ function laneDuel(game: InGameState, decision: MatchDecision): Duel | null {
   return lane === null || opponent === undefined ? null : { local: lane.localChampion, opponent };
 }
 
-function RuneLine(props: { readonly name: string; readonly detail: string | null; readonly size: number }): JSX.Element {
-  const id = (): number | null => runeIdByName(props.name);
+function RuneLine(props: { readonly name: string; readonly size: number }): JSX.Element {
   const icon = (): string | null => {
-    const rune = id();
+    const rune = runeIdByName(props.name);
     return rune === null ? null : runeIconUrl(rune);
   };
-  const detail = (): string | null => {
-    const rune = id();
-    return props.detail ?? (rune === null ? null : runeEffect(rune));
-  };
   return (
-    <div class="flex items-center gap-3">
-      <span class="grid w-8 shrink-0 place-items-center">
-        <Show when={icon()}>{(src) => <img src={src()} alt="" draggable={false} width={props.size} height={props.size} />}</Show>
-      </span>
-      <span class="min-w-0">
-        <span class="block truncate font-semibold">{props.name}</span>
-        <Show when={detail()}>{(text) => <span class="block truncate text-xs text-muted">{text()}</span>}</Show>
-      </span>
-    </div>
+    <span class="flex items-center gap-2">
+      <Show when={icon()}>{(src) => <img src={src()} alt="" draggable={false} width={props.size} height={props.size} />}</Show>
+      {props.name}
+    </span>
   );
 }
 
@@ -65,13 +55,13 @@ export function LaneOpponent(props: {
         return (
           <>
             <Show when={text() !== "" || current().opponent.keystoneRune !== null}>
-              <section class="space-y-4">
-                <div>
-                  <h2 class="text-lg font-semibold">{t("Face à")} {current().opponent.champion}</h2>
-                  <p class="mt-1 text-muted empty:hidden">{text()}</p>
+              <section>
+                <h2 class="text-lg font-semibold">{t("Face à")} {current().opponent.champion}</h2>
+                <p class="mt-1 text-muted empty:hidden">{text()}</p>
+                <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 empty:hidden">
+                  <Show when={current().opponent.keystoneRune}>{(name) => <RuneLine name={name()} size={32} />}</Show>
+                  <Show when={current().opponent.secondaryRuneTree}>{(name) => <RuneLine name={name()} size={20} />}</Show>
                 </div>
-                <Show when={current().opponent.keystoneRune}>{(name) => <RuneLine name={name()} detail={null} size={32} />}</Show>
-                <Show when={current().opponent.secondaryRuneTree}>{(name) => <RuneLine name={name()} detail={t("Arbre secondaire")} size={24} />}</Show>
               </section>
             </Show>
             <MatchupNoteEditor champion={current().local} opponent={current().opponent.champion} />

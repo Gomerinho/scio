@@ -8,6 +8,7 @@ import type { InGameState, MatchDecision } from "./types";
 const OPENING_WINDOW_SEC = 120;
 const AUTOSAVE_DELAY_MS = 500;
 export const MAX_NOTE_LENGTH = 280;
+const NEAR_LIMIT = 40;
 
 export interface NotePair { readonly champion: string; readonly opponent: string }
 
@@ -94,6 +95,11 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
   return { draft, loading, status, failed, edit, save };
 }
 
+function remaining(draft: string): string {
+  const left = MAX_NOTE_LENGTH - draft.length;
+  return left > NEAR_LIMIT ? "" : `${String(left)} ${t("caractères restants")}`;
+}
+
 export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => void; readonly onDraft?: (draft: string) => void }): JSX.Element {
   const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
   createEffect(() => { if (!note.loading()) { props.onDraft?.(note.draft()); } });
@@ -101,9 +107,8 @@ export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => v
     <section>
       <header class="flex items-baseline gap-4">
         <h2 class="text-lg font-semibold">{t("Ta note contre")} {props.opponent}</h2>
-        <span class="ml-auto text-xs text-muted">{note.draft().length}/{MAX_NOTE_LENGTH}</span>
         <Show when={props.onClose}>
-          {(close) => <button type="button" class="font-semibold text-muted hover:text-base-content" onClick={() => { close()(); }}>{t("Fermer")}</button>}
+          {(close) => <button type="button" class="ml-auto font-semibold text-muted hover:text-base-content" onClick={() => { close()(); }}>{t("Fermer")}</button>}
         </Show>
       </header>
       <textarea
@@ -114,8 +119,8 @@ export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => v
         onBlur={() => { note.save(); }}
         onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); note.save(); } }}
       />
-      <p class="mt-1 text-xs" classList={{ "text-error": note.failed(), "text-muted": !note.failed() }} role="status">
-        {note.status() ?? t("S'enregistre toute seule. Tu la reverras au prochain duel.")}
+      <p class="mt-1 min-h-4 text-xs" classList={{ "text-error": note.failed(), "text-muted": !note.failed() }} role="status">
+        {note.status() ?? remaining(note.draft())}
       </p>
     </section>
   );

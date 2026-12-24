@@ -1,5 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
+import { formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
@@ -8,13 +9,11 @@ import type { ResolvedCounter } from "../shared/meta-types";
 import { normalizeKey } from "../shared/runes";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import { counterList, type CounterList } from "./champions-model";
-import { DuelRate } from "./OpponentPicker";
 
 const GRID_SIZE = 8;
 
 function Face(props: {
   readonly entry: ResolvedCounter;
-  readonly base: number;
   readonly selected: boolean;
   readonly noted: boolean;
   readonly onClick: () => void;
@@ -26,7 +25,7 @@ function Face(props: {
     >
       <GameIcon src={championIconUrl(props.entry.championName)} label={props.entry.championName} size={48} round />
       <span class="mt-1 w-full truncate text-center">{props.entry.championName}</span>
-      <span class="text-xs"><DuelRate entry={props.entry} base={props.base} /></span>
+      <span class="text-xs"><b class="font-semibold">{formatWinRate(props.entry.winRate)}</b> <span class="text-muted">WR</span></span>
       <Show when={props.noted}><span class="absolute top-1 right-1 text-muted" title={t("Tu as une note")}><Icon name="note" size={14} /></span></Show>
     </button>
   );
@@ -34,7 +33,6 @@ function Face(props: {
 
 export function MatchupCard(props: {
   readonly matchups: readonly ResolvedCounter[];
-  readonly base: number;
   readonly selected: string | null;
   readonly noted: readonly string[];
   readonly onPick: (name: string | null) => void;
@@ -57,12 +55,11 @@ export function MatchupCard(props: {
         />
       </div>
       <Show when={faces().length > 0} fallback={<p class="mt-1 text-muted">{t("Pas assez de parties pour classer les matchups.")}</p>}>
-        <p class="mt-1 text-muted">{t("Clique un adversaire pour adapter le build.")}</p>
         <div class="mt-4 grid grid-cols-4 gap-1 @min-[600px]:grid-cols-8">
           <For each={faces()}>
             {(entry) => (
               <Face
-                entry={entry} base={props.base} selected={entry.championName === props.selected} noted={props.noted.includes(normalizeKey(entry.championName))}
+                entry={entry} selected={entry.championName === props.selected} noted={props.noted.includes(normalizeKey(entry.championName))}
                 onClick={() => { props.onPick(entry.championName === props.selected ? null : entry.championName); }}
               />
             )}

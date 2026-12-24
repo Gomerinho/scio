@@ -80,7 +80,7 @@ function PendingRow(props: { readonly row: PricedRow; readonly game: InGameState
         <Show when={props.row.swap}>{(swap) => <SwapLine swap={swap()} />}</Show>
       </span>
       <span class="pr-2 text-right whitespace-nowrap">
-        <Gold amount={props.row.goldNeeded} role="price" />
+        <Show when={props.target}><Gold amount={props.row.goldNeeded} role="price" /></Show>
         <span class="block text-xs text-muted">{eta(props.game, props.row.goldNeeded)}</span>
       </span>
     </button>
@@ -120,7 +120,7 @@ export function BuildList(props: {
             segments={props.decision.buildPages.map((page: BuildPage) => ({
               id: page.id,
               label: page.games > 0 ? `${plainList(page.name)}, ${formatPercent(page.winRate)} WR` : plainList(page.name),
-              hint: page.games > 0 ? `${formatPercent(page.pickRate)} ${t("joué")}` : t("Build de base, sans statistiques"),
+              hint: page.games > 0 ? `${formatPercent(page.pickRate)} ${t("joué")}` : t("sans statistiques"),
             }))}
             value={activePage(props.decision.buildPages, props.decision.activePageId)?.id ?? ""}
             onChange={props.onSelectPage}

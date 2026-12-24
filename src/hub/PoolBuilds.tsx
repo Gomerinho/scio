@@ -2,6 +2,7 @@ import { For, Show, type JSX } from "solid-js";
 
 import { formatGamesCount } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
+import { Icon } from "../shared/Icon";
 import { ItemIcon } from "../shared/ItemIcon";
 import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
@@ -22,7 +23,7 @@ function BuildRow(props: { readonly champion: string; readonly builds: ChampionB
   return (
     <li>
       <button
-        type="button" class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_120px_minmax(0,1fr)_auto] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
+        type="button" class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_120px_minmax(0,1fr)_auto_16px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
         onClick={() => { props.onOpen(); }}
       >
         <GameIcon src={championIconUrl(props.champion)} label={props.champion} size={44} round />
@@ -38,20 +39,20 @@ function BuildRow(props: { readonly champion: string; readonly builds: ChampionB
             </>
           )}
         </Show>
+        <Icon name="chevronRight" size={16} class="text-muted" />
       </button>
     </li>
   );
 }
 
 function detourText(detour: WinningDetour): string {
-  return `${t("Ton écart qui gagne :")} ${detour.item} ${t("sur")} ${detour.champion}, ${String(detour.wins)} ${t("victoires sur")} ${String(detour.games)}, ${t("hors du plan Scio.")}`;
+  return `${t("Hors plan,")} ${detour.item} ${t("sur")} ${detour.champion} ${t("te réussit :")} ${String(detour.wins)} ${t("victoires sur")} ${String(detour.games)}.`;
 }
 
 export function PoolBuilds(props: {
   readonly pool: readonly string[];
   readonly review: BuildReview;
   readonly onOpenChampion: (champion: string) => void;
-  readonly onOpenChampions: () => void;
 }): JSX.Element {
   const champions = (): readonly string[] => shownChampions(props.pool, props.review);
   const played = (): readonly { readonly champion: string; readonly builds: ChampionBuilds }[] =>
@@ -61,17 +62,9 @@ export function PoolBuilds(props: {
     });
   const unplayed = (): readonly string[] => champions().filter((champion) => !played().some((row) => row.champion === champion));
   return (
-    <section>
-      <h2 class="text-lg font-semibold">{t("Tes builds qui gagnent")}</h2>
-      <Show
-        when={champions().length > 0}
-        fallback={
-          <p class="mt-1 text-muted">
-            {t("Ajoute des champions à ton pool pour suivre leurs builds.")}{" "}
-            <button type="button" class="font-semibold text-base-content underline decoration-muted underline-offset-4" onClick={() => { props.onOpenChampions(); }}>{t("Champions")}</button>
-          </p>
-        }
-      >
+    <Show when={champions().length > 0}>
+      <section>
+        <h2 class="text-lg font-semibold">{t("Tes builds")}</h2>
         <Show when={props.review.detour}>{(detour) => <p class="mt-1 text-muted">{detourText(detour())}</p>}</Show>
         <ul class="mt-4"><For each={played()}>{(row) => <BuildRow champion={row.champion} builds={row.builds} onOpen={() => { props.onOpenChampion(row.champion); }} />}</For></ul>
         <Show when={unplayed().length > 0}>
@@ -86,7 +79,7 @@ export function PoolBuilds(props: {
             <span class="ml-2">{t("pas encore joués")}</span>
           </div>
         </Show>
-      </Show>
-    </section>
+      </section>
+    </Show>
   );
 }

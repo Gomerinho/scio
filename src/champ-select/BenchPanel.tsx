@@ -6,10 +6,9 @@ import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import type { BenchPick } from "../shared/types";
 
-const ADVICE = "Conseil uniquement : l'échange reste à ta main dans le client.";
-
-function modifiersText(pick: BenchPick): string {
-  return `${t("Infligés")} ${formatModifierPercent(pick.modifiers.dmgDealt)}, ${t("subis")} ${formatModifierPercent(pick.modifiers.dmgTaken)}`;
+function modifiersText(pick: BenchPick): readonly string[] {
+  const { dmgDealt, dmgTaken } = pick.modifiers;
+  return dmgDealt === 1 && dmgTaken === 1 ? [] : [`${t("Infligés")} ${formatModifierPercent(dmgDealt)}, ${t("subis")} ${formatModifierPercent(dmgTaken)}`];
 }
 
 export function PickRow(props: {
@@ -48,10 +47,9 @@ export function BenchDetails(props: { readonly bench: readonly BenchPick[] }): J
   return (
     <section class="@container">
       <h2 class="text-title">{benchTitle(props.bench)}</h2>
-      <p class="mt-2 text-muted">{t(ADVICE)}</p>
-      <ul class="mt-8 grid gap-x-12 gap-y-6 @min-[700px]:grid-cols-2">
+      <ul class="mt-6 grid gap-x-12 gap-y-6 @min-[700px]:grid-cols-2">
         <For each={props.bench}>
-          {(pick) => <PickRow name={pick.championName} mark={pick.isCurrent ? t("ton champion") : null} details={[modifiersText(pick), ...pick.reasons]} winRate={pick.winRate} games={pick.games} />}
+          {(pick) => <PickRow name={pick.championName} mark={pick.isCurrent ? t("ton champion") : null} details={[...modifiersText(pick), ...pick.reasons]} winRate={pick.winRate} games={pick.games} />}
         </For>
       </ul>
     </section>

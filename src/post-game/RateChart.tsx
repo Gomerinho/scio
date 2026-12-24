@@ -28,7 +28,7 @@ function RateRow(props: { readonly row: WinRate; readonly sure: boolean }): JSX.
     </>
   ));
   return (
-    <li class={`group -mx-2 h-11 rounded-sm px-2 hover:bg-panel ${ROW_GRID}`} classList={{ "text-muted": !props.sure }} {...tip}>
+    <li class={`group -mx-2 h-11 rounded-sm px-2 ${ROW_GRID}`} classList={{ "text-muted": !props.sure }} {...tip}>
       <span class="flex min-w-0 items-center gap-3 font-medium">
         <GameIcon src={championIconUrl(props.row.champion)} label={props.row.champion} title="" size={28} round />
         <span class="truncate">{props.row.champion}</span>
@@ -65,7 +65,7 @@ export function RateChart(props: { readonly rows: readonly WinRate[] }): JSX.Ele
       </div>
       <ul><For each={sure()}>{(row) => <RateRow row={row} sure />}</For></ul>
       <Show when={unsure().length > 0}>
-        <p class="mt-6 mb-2 text-xs text-muted">{t("Moins de 20 parties, trop peu pour conclure")}</p>
+        <p class="mt-6 mb-2 text-xs text-muted">{t("Moins de 20 parties")}</p>
         <ul><For each={unsure()}>{(row) => <RateRow row={row} sure={false} />}</For></ul>
       </Show>
     </div>

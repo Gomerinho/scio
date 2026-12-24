@@ -23,21 +23,13 @@ export const STUDIO_WIDGETS: Readonly<Record<"rift" | "aram", readonly OverlayWi
 
 const HINTS: Readonly<Record<OverlayWidget, string>> = {
   goldDiff: "Écart d'or de ton équipe, puis face à ton vis-à-vis. Dessous, la menace n°1 et ses deux alertes. Au survol : l'or de chaque ennemi.",
-  objectives: "N'apparaît que si un objectif arrive dans moins de 2 minutes. Bip à 60, 30 et 10 s si les alertes sonores sont actives.",
+  objectives: "N'apparaît que si un objectif arrive dans moins de 2 minutes.",
   items: "L'objet à acheter et ce que ton or permet au prochain retour. Au survol : la page de build complète, un clic change la cible.",
   summoners: "Clique un sort quand l'ennemi l'utilise. La recharge compte les Bottes de lucidité et le Savoir cosmique.",
   mayhem: "Bonus et malus d'équilibrage de ton champion. En Mayhem, la note de chaque augment s'affiche sur les cartes du jeu.",
 };
 
 export const widgetHint = (widget: OverlayWidget): string => t(HINTS[widget]);
-
-function band(value: number, words: readonly [string, string, string]): string {
-  if (value < 30) { return words[0]; }
-  return value > 60 ? words[2] : words[1];
-}
-
-export const positionWords = (layout: WidgetLayout): string =>
-  t(`${band(layout.y, ["En haut", "Au milieu", "En bas"])} ${band(layout.x, ["à gauche", "au centre", "à droite"])}`);
 
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

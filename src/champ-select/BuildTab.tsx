@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 
 import { MatchupNoteEditor } from "../shared/MatchupNote";
+import { BuildPending } from "../shared/Skeleton";
 import { SkillOrderGrid } from "../shared/SkillOrder";
 import type { ChampSelectBundle, ChampSelectState, FlashKey } from "../shared/types";
 import { BuildCard } from "./BuildCard";
@@ -13,6 +14,10 @@ export interface BuildChoices {
   readonly onSelectBuildPage: (pageId: string) => void;
   readonly onSelectRunePage: (idx: number) => void;
   readonly onSetFlashKey: (key: FlashKey) => void;
+}
+
+export function BuildLoading(props: { readonly cs: ChampSelectState; readonly error: string | null }): JSX.Element {
+  return <Show when={props.cs.localChampionId > 0}><BuildPending error={props.error} /></Show>;
 }
 
 export function BuildTab(props: { readonly cs: ChampSelectState; readonly bundle: ChampSelectBundle; readonly choices: BuildChoices; readonly opponent: string | null }): JSX.Element {

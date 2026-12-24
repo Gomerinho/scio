@@ -1,7 +1,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { AugmentIcon } from "../overlay/MayhemParts";
-import { formatWinRate, plainList } from "../shared/format";
+import { formatPickRate, formatWinRate, plainList } from "../shared/format";
 import { t } from "../shared/i18n";
 import type { AugmentEntry, AugmentSynergy } from "../shared/meta-types";
 import { SegmentedControl } from "../shared/SegmentedControl";
@@ -17,12 +17,13 @@ const RARITIES: readonly (readonly [Rarity, string])[] = [
 ];
 
 function AugmentRow(props: { readonly augment: AugmentSynergy; readonly rarityLabel: string }): JSX.Element {
+  const detail = (): string => (props.augment.pickRate > 0 ? `${formatPickRate(props.augment.pickRate)} ${t("joué")}` : plainList(props.augment.reason));
   return (
     <li class="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3">
       <AugmentIcon augment={{ id: String(props.augment.augmentId ?? props.augment.apiName), name: props.augment.name, tier: props.rarityLabel }} size={40} />
       <div class="min-w-0">
         <p class="truncate font-semibold">{props.augment.name}</p>
-        <Show when={props.augment.reason !== ""}><p class="truncate text-xs text-muted">{plainList(props.augment.reason)}</p></Show>
+        <p class="truncate text-xs text-muted empty:hidden">{detail()}</p>
       </div>
       <Show when={props.augment.winRate} fallback={<span />}>
         {(rate) => <span class="whitespace-nowrap"><b class="font-semibold">{formatWinRate(rate())}</b> <span class="text-muted">WR</span></span>}

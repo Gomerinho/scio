@@ -6,12 +6,12 @@ import { roleKey } from "../shared/icons";
 import { findWinRate } from "../shared/memory";
 import type { ChampSelectBundle, ChampSelectState, DraftCoach, GameMode, PoolRoleKey, StatGroup } from "../shared/types";
 import { BenchDetails } from "./BenchPanel";
-import { BuildTab, type BuildChoices } from "./BuildTab";
+import { BuildLoading, BuildTab, type BuildChoices } from "./BuildTab";
 import { DraftPortrait, LaunchAlert, TeamsRow } from "./ChampSelectHero";
 import { DraftPanel } from "./DraftCoachPanel";
 
 export type ChampSelectTab = "build" | "draft" | "bench" | "augments";
-interface TabSegment { readonly id: ChampSelectTab; readonly label: string; readonly count?: number; readonly hint?: string }
+interface TabSegment { readonly id: ChampSelectTab; readonly label: string }
 
 export function isAramMode(gameMode: GameMode | null): boolean {
   return gameMode === "aram" || gameMode === "aramMayhem";
@@ -20,13 +20,12 @@ export function isAramMode(gameMode: GameMode | null): boolean {
 export function champSelectSegments(
   gameMode: GameMode | null,
   bundle: ChampSelectBundle,
-  coach: DraftCoach | null,
 ): readonly TabSegment[] {
   const build: TabSegment = { id: "build", label: t("Build & runes") };
   if (!isAramMode(gameMode)) {
-    return [build, { id: "draft", label: t("Draft"), count: bundle.counters.length, hint: `${String(bundle.counters.length)} ${t("counters méta de ton vis-à-vis")}` }];
+    return [build, { id: "draft", label: t("Draft") }];
   }
-  const bench: TabSegment = { id: "bench", label: t("Banc ARAM"), count: coach?.bench.length ?? 0 };
+  const bench: TabSegment = { id: "bench", label: t("Banc ARAM") };
   const augments = bundle.meta.augmentSynergies.length > 0 && gameMode === "aramMayhem";
   return augments ? [build, bench, { id: "augments", label: t("Augments") }] : [build, bench];
 }
@@ -40,6 +39,7 @@ interface ChampSelectViewProps extends BuildChoices {
   readonly state: ChampSelectState | null;
   readonly gameMode: GameMode | null;
   readonly bundle: ChampSelectBundle | null;
+  readonly buildError: string | null;
   readonly opponentOverride: string | null;
   readonly roleOverride: PoolRoleKey | null;
   readonly draftCoach: DraftCoach | null;
@@ -55,7 +55,7 @@ function ChampSelectBundleTabs(props: {
   readonly view: ChampSelectViewProps;
   readonly opponent: string | null;
 }): JSX.Element {
-  const tab = (): ChampSelectTab => visibleTab(champSelectSegments(props.view.gameMode, props.bundle, props.view.draftCoach), props.view.tab);
+  const tab = (): ChampSelectTab => visibleTab(champSelectSegments(props.view.gameMode, props.bundle), props.view.tab);
   return (
     <Switch>
       <Match when={tab() === "build"}><BuildTab cs={props.cs} bundle={props.bundle} choices={props.view} opponent={props.opponent} /></Match>
@@ -87,7 +87,7 @@ function ActiveChampSelectBody(props: {
         }}
       />
       <TeamsRow cs={props.cs} opponent={opponent()} isAram={props.isAram} onSelectOpponent={props.view.onSelectOpponent} />
-      <Show when={props.view.bundle}>
+      <Show when={props.view.bundle} fallback={<BuildLoading cs={props.cs} error={props.view.buildError} />}>
         {(bundle) => <ChampSelectBundleTabs cs={props.cs} bundle={bundle()} view={props.view} opponent={known()} />}
       </Show>
     </div>

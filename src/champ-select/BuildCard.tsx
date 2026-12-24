@@ -3,7 +3,6 @@ import { For, Show, type JSX } from "solid-js";
 import { BuildStep, BuildTypes, CoreItems, LaterItems, SituationItems, StarterItems, whyText } from "../shared/BuildParts";
 import { activePage } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { Gold } from "../shared/Gold";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { summonerIconById } from "../shared/icons";
@@ -52,7 +51,7 @@ export function BuildCard(props: {
         <section class="@container space-y-6">
           <BuildTypes pages={props.bundle.buildPages} activeId={active().id} recommendedFor={null} onSelect={props.onSelectPage} />
           <Show when={whyText(active(), null, [])}>{(text) => <p class="max-w-[72ch] text-muted">{text()}</p>}</Show>
-          <CoreItems page={active()} detail={(item) => <Show when={item.totalGold > 0}><Gold amount={item.totalGold} role="price" class="text-xs text-muted!" /></Show>} />
+          <CoreItems page={active()} />
           <div class="flex flex-wrap gap-x-12 gap-y-6 pt-2">
             <StarterItems items={active().starterItems.length > 0 ? active().starterItems : props.bundle.starterItems} />
             <Show when={active().summonerSpells ?? props.bundle.meta.summonerSpells}>

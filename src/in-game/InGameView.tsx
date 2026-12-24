@@ -13,6 +13,7 @@ import { LocalPortrait } from "./LocalPortrait";
 interface InGameViewProps {
   readonly game: InGameState;
   readonly decision: MatchDecision | null;
+  readonly error: string | null;
   readonly matchups: readonly WinRate[];
   readonly ai: OverlayAiProps;
   readonly onSelectTargetItem: (itemId: number) => void;
@@ -46,9 +47,7 @@ function InGameView(props: InGameViewProps): JSX.Element {
           </>
         }
       >
-        <Show when={props.decision} fallback={<p class="pt-12 text-muted">{t("Calcul des recommandations…")}</p>}>
-          {(decision) => <GamePane game={props.game} decision={decision()} matchups={props.matchups} onSelectTargetItem={props.onSelectTargetItem} onSelectBuildPage={props.onSelectBuildPage} />}
-        </Show>
+        <GamePane game={props.game} decision={props.decision} error={props.error} matchups={props.matchups} onSelectTargetItem={props.onSelectTargetItem} onSelectBuildPage={props.onSelectBuildPage} />
       </Show>
     </div>
   );
@@ -74,7 +73,7 @@ export function InGameTab(props: { readonly store: ScioStore; readonly matchups:
       >
         {(game) => (
           <InGameView
-            game={game()} decision={props.store.decision()} matchups={props.matchups} ai={overlayAiProps(props.store)}
+            game={game()} decision={props.store.decision()} error={props.store.buildError()} matchups={props.matchups} ai={overlayAiProps(props.store)}
             onSelectTargetItem={(id) => { props.store.selectTargetItem(id); }}
             onSelectBuildPage={(pageId) => { props.store.selectBuildPage(props.store.championId(), pageId); }}
             onRerollAugments={() => void props.store.rerollAugments()}

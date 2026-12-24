@@ -45,7 +45,7 @@ export function useExplore(props: ChampionsPageProps): { readonly failure: () =>
   });
   const [result] = createResource(request, async (req) => ({ request: req, data: await exploreChampion(req.champion, req.opponent, req.role) }));
   const shown = (): ExploreResult | undefined => {
-    const latest = result.error === undefined ? result.latest : undefined;
+    const latest = result.state === "ready" || result.state === "refreshing" ? result.latest : undefined;
     const req = request();
     return latest !== undefined && req !== null && latest.request.champion === req.champion && latest.request.role === req.role ? latest.data : undefined;
   };

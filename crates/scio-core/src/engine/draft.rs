@@ -160,20 +160,20 @@ fn ally_kits(cs: &ChampSelectState, db: &PatchDatabase) -> Vec<DraftKit> {
         .collect()
 }
 
-fn need_reasons(kit: &DraftKit, needs: &[DraftNeed]) -> Vec<String> {
+fn filled_needs(kit: &DraftKit, needs: &[DraftNeed]) -> Vec<&'static str> {
     needs
         .iter()
         .filter(|&&need| kit_fills(kit, need))
-        .map(|need| format!("Apporte : {}", need.label()))
+        .map(|need| need.label())
         .collect()
+}
+
+fn brings(filled: &[&str]) -> Option<String> {
+    (!filled.is_empty()).then(|| format!("Apporte : {}", filled.join(", ")))
 }
 
 fn count_f32(count: usize) -> f32 {
     f32::from(u16::try_from(count).unwrap_or(u16::MAX))
-}
-
-fn percent(rate: f32) -> String {
-    format!("{:.0}\u{202f}%", rate * 100.0)
 }
 
 #[must_use]
@@ -254,15 +254,15 @@ fn bench_pick(
         },
         |stat| stat.win_rate,
     );
-    let reasons = profile.map_or_else(Vec::new, |p| need_reasons(&kit_for(p), needs));
+    let filled = profile.map_or_else(Vec::new, |p| filled_needs(&kit_for(p), needs));
     BenchPick {
         champion_id: id,
         champion_name: profile.map_or_else(|| format!("Champion #{id}"), |p| p.name.clone()),
         win_rate: stat.map(|stat| stat.win_rate),
         games: stat.map_or(0, |stat| stat.games),
         modifiers,
-        score: NEED_BONUS.mul_add(count_f32(reasons.len()), base),
-        reasons,
+        score: NEED_BONUS.mul_add(count_f32(filled.len()), base),
+        reasons: brings(&filled).into_iter().collect(),
         is_current: id == cs.local_champion_id,
     }
 }
@@ -354,23 +354,17 @@ fn pool_pick(
     let kit = kit_for(profile);
     let mut reasons = Vec::new();
     if let Some(entry) = matchup {
-        reasons.push(format!(
-            "Matchup : {} sur {} parties",
-            percent(entry.win_rate),
-            entry.games
-        ));
-    } else if let Some(rate) = baseline {
-        reasons.push(format!("Win rate de base : {}", percent(rate)));
+        reasons.push(format!("Contre lui, sur {} parties", entry.games));
     }
-    let need_lines = need_reasons(&kit, needs);
+    let filled = filled_needs(&kit, needs);
     let fit_lines = threats.fit_reasons(&kit);
     let mut score = matchup
         .map(|entry| entry.win_rate)
         .or(baseline)
         .unwrap_or(0.5);
-    score = NEED_BONUS.mul_add(count_f32(need_lines.len()), score);
+    score = NEED_BONUS.mul_add(count_f32(filled.len()), score);
     score = FIT_BONUS.mul_add(count_f32(fit_lines.len()), score);
-    reasons.extend(need_lines);
+    reasons.extend(brings(&filled));
     reasons.extend(fit_lines);
     if let Some(record) = personal.filter(|record| record.games > 0) {
         let smoothed = bayesian_smooth_win_rate(
@@ -573,7 +567,7 @@ mod tests {
             plain.bench[0].is_current
                 && plain.bench[0]
                     .reasons
-                    .contains(&String::from("Apporte : Frontline"))
+                    .contains(&String::from("Apporte : Frontline, CC durs, Engage"))
         );
         assert_eq!(
             plain.missing,

@@ -1,14 +1,13 @@
 import { For, Show, type JSX } from "solid-js";
 
 import { GamePortrait } from "../post-game/DebriefParts";
-import { LevelSection } from "../post-game/Levels";
 import { missingScoreText, partyWord, placeLabel, playerName, PlayerRank, ScoreNote, ScoreReasons } from "../post-game/ScoreParts";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import { byParty, partyOf } from "../shared/PartyShape";
 import { tipOn } from "../shared/tip";
-import type { EloBracket, Finding, Grouping, MatchDebrief, Party, PlayerScore, ScoreLine } from "../shared/types";
+import type { Finding, Grouping, MatchDebrief, Party, PlayerScore, ScoreLine } from "../shared/types";
 
 function placeSentence(score: PlayerScore, lost: boolean): string {
   if (score.place > 1) { return `${t("sur 100,")} ${placeLabel(score.place)} ${t("note de la partie")}`; }
@@ -84,7 +83,7 @@ function Foes(props: { readonly debrief: MatchDebrief }): JSX.Element {
   );
 }
 
-export function LastGame(props: { readonly debrief: MatchDebrief; readonly elo: EloBracket; readonly onOpenDebrief: () => void }): JSX.Element {
+export function LastGame(props: { readonly debrief: MatchDebrief; readonly onOpenDebrief: () => void }): JSX.Element {
   const lead = (): Finding | undefined => props.debrief.findings[0];
   const headline = (): string => lead()?.text ?? props.debrief.gear?.title ?? `${t("Ta dernière partie avec")} ${props.debrief.record.champion}`;
   return (
@@ -101,7 +100,6 @@ export function LastGame(props: { readonly debrief: MatchDebrief; readonly elo: 
           <Foes debrief={props.debrief} />
         </section>
       </Show>
-      <LevelSection debrief={props.debrief} elo={props.elo} compact />
     </>
   );
 }

@@ -16,7 +16,6 @@ export function SkillOrderGrid(props: { readonly order: readonly SkillKey[]; rea
     <Show when={props.order.length > 0}>
       <section>
         <h2 class="text-lg font-semibold">{skillTitle(props.priority)}</h2>
-        <p class="mt-1 text-muted">{t("Le point à prendre à chaque niveau, de 1 à 18.")}</p>
         <div class="mt-4 grid grid-cols-[24px_repeat(18,minmax(0,1fr))] gap-1">
           <For each={SKILL_KEYS}>
             {(key) => (

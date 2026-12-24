@@ -1,14 +1,15 @@
-import { For, Show, type JSX } from "solid-js";
+import { For, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
 import { Icon } from "../shared/Icon";
 import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";
-import type { MatchRecord } from "../shared/memory-types";
+import type { MatchOutcome, MatchRecord } from "../shared/memory-types";
 import { tipOn } from "../shared/tip";
-import { Triangle } from "../shared/Triangle";
 import { MatchTip } from "./MatchList";
+
+const RESULTS: Readonly<Record<MatchOutcome, string>> = { win: "V", loss: "D", unknown: "?" };
 
 export function RecentBand(props: { readonly memory: Memory; readonly listing: boolean; readonly onList: (open: boolean) => void }): JSX.Element {
   const isShown = (match: MatchRecord): boolean => !props.listing && props.memory.selected()?.record.id === match.id;
@@ -29,11 +30,7 @@ export function RecentBand(props: { readonly memory: Memory; readonly listing: b
                     src={championIconUrl(match.champion)} label={match.champion} title="" size={48} radius={4}
                     class={isShown(match) ? "outline-2 outline-offset-2 outline-signal" : "opacity-50"}
                   />
-                  <span class="mt-1 flex items-center justify-center gap-1">
-                    <Show when={match.outcome !== "unknown"} fallback="?">
-                      <Triangle up={match.outcome === "win"} />{match.outcome === "win" ? "V" : "D"}
-                    </Show>
-                  </span>
+                  <span class="mt-1 block">{RESULTS[match.outcome]}</span>
                 </button>
               </li>
             );

@@ -26,21 +26,18 @@ function conclusion(rows: readonly WinRate[]): string | null {
 interface Fact { readonly title: string; readonly detail: string }
 
 function opponentFact(rows: readonly WinRate[]): Fact | null {
-  const known = rows.filter((row) => row.games >= OPPONENT_MIN_GAMES);
-  const hardest = known.toSorted((a, b) => a.highPct - b.highPct || b.games - a.games)[0];
+  const losing = rows.filter((row) => row.games >= OPPONENT_MIN_GAMES && row.highPct < 50);
+  const hardest = losing.toSorted((a, b) => a.highPct - b.highPct || b.games - a.games)[0];
   if (hardest === undefined) { return null; }
-  const record = `${count(hardest.wins, "victoire")} ${t("sur")} ${formatGamesCount(hardest.games)}`;
-  return hardest.highPct < 50
-    ? { title: `${hardest.subject} ${t("est ton adversaire le plus dur")}`, detail: `${record}.` }
-    : { title: t("Aucun adversaire ne te pose de problème net"), detail: `${t("Le plus difficile pour l'instant :")} ${hardest.subject}, ${record}.` };
+  return { title: `${hardest.subject} ${t("est ton adversaire le plus dur")}`, detail: `${count(hardest.wins, "victoire")} ${t("sur")} ${formatGamesCount(hardest.games)}` };
 }
 
 function planFact(plan: PlanStats): Fact | null {
   if (plan.followedGames === 0 || plan.ignoredGames === 0) { return null; }
   const followed = plan.followedWins / plan.followedGames;
   const ignored = plan.ignoredWins / plan.ignoredGames;
-  const rates = `${formatPercent(followed)} WR ${t("quand tu suis le plan Scio")} (${formatGamesCount(plan.followedGames)}), ${formatPercent(ignored)} WR ${t("sinon")}.`;
-  if (!plan.clear) { return { title: t("Impossible de dire si le plan Scio t'aide"), detail: `${rates} ${t("L'écart peut encore venir du hasard.")}` }; }
+  const rates = `${formatPercent(followed)} WR ${t("avec le plan Scio")}, ${formatPercent(ignored)} WR ${t("sans")}`;
+  if (!plan.clear) { return { title: rates, detail: `${formatGamesCount(plan.followedGames)} ${t("et")} ${formatGamesCount(plan.ignoredGames)}, ${t("trop peu pour conclure")}` }; }
   return { title: followed > ignored ? t("Le plan Scio te réussit") : t("Tu gagnes plus sans le plan Scio"), detail: rates };
 }
 
@@ -48,7 +45,7 @@ function mostPlayedFact(rows: readonly WinRate[], label: string): Fact | null {
   const top = rows.toSorted((a, b) => b.games - a.games)[0];
   if (top === undefined || top.games < OPPONENT_MIN_GAMES) { return null; }
   const owner = top.champion === "" ? "" : ` ${t("avec")} ${top.champion}`;
-  return { title: `${top.subject}, ${t(label)}${owner}`, detail: `${count(top.wins, "victoire")} ${t("sur")} ${formatGamesCount(top.games)}.` };
+  return { title: `${top.subject}, ${t(label)}${owner}`, detail: `${count(top.wins, "victoire")} ${t("sur")} ${formatGamesCount(top.games)}` };
 }
 
 function Facts(props: { readonly group: StatGroup }): JSX.Element {
@@ -65,7 +62,6 @@ function Facts(props: { readonly group: StatGroup }): JSX.Element {
 }
 
 function ChampionPortrait(props: { readonly row: WinRate }): JSX.Element {
-  const record = (): string => `${count(props.row.wins, "victoire")}, ${count(props.row.games - props.row.wins, "défaite")}`;
   return (
     <Portrait champion={props.row.champion}>
       {() => (
@@ -73,10 +69,9 @@ function ChampionPortrait(props: { readonly row: WinRate }): JSX.Element {
           <PortraitName name={props.row.champion} />
           <Show
             when={props.row.games >= FIRST_PERCENT_GAMES}
-            fallback={<><p class="mt-2 text-lg">{record()}</p><p class="mt-1 text-muted">{t("Ton champion le plus joué")}</p></>}
+            fallback={<p class="mt-2 text-lg">{count(props.row.wins, "victoire")}, {count(props.row.games - props.row.wins, "défaite")}</p>}
           >
             <p class="mt-2 text-lg"><b class="font-semibold">{rate(props.row)} WR</b> {t("sur")} {formatGamesCount(props.row.games)}</p>
-            <p class="mt-1 text-muted">{record()}</p>
           </Show>
         </>
       )}
@@ -91,11 +86,7 @@ function Settled(props: { readonly group: StatGroup; readonly rows: readonly Win
     <>
       <section>
         <h2 class="max-w-[30em] text-title text-balance">{title() ?? t("Aucun champion ne se détache encore")}</h2>
-        <Show
-          when={title() !== null}
-          fallback={<><p class="mt-2 max-w-[72ch] text-muted">{t("Aucun taux n'est assez loin de 50 % pour écarter le hasard.")}</p><RateList rows={props.rows} /></>}
-        >
-          <p class="mt-2 max-w-[72ch] text-muted">{t("Classés du résultat le plus sûr au moins sûr : le taux et le nombre de parties comptent tous les deux.")}</p>
+        <Show when={title() !== null} fallback={<RateList rows={props.rows} />}>
           <RateChart rows={props.rows} />
         </Show>
         <Show when={rest().length > 0}>

@@ -15,13 +15,11 @@ const isAdapted = (id: number, adaptations: readonly string[]): boolean =>
 function RuneRow(props: { readonly id: number; readonly adaptations: readonly string[]; readonly opponent: string | null }): JSX.Element {
   const adapted = (): boolean => props.opponent !== null && isAdapted(props.id, props.adaptations);
   return (
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-3" title={runeEffect(props.id) ?? undefined}>
       <GameIcon src={runeIconUrl(props.id)} label={runeName(props.id)} size={24} round class="bg-transparent!" />
       <div class="min-w-0">
         <p class="truncate">{runeName(props.id)}</p>
-        <p class="truncate text-xs text-muted" title={runeEffect(props.id) ?? ""}>
-          <Show when={adapted()} fallback={runeEffect(props.id)}><span class="text-base-content">{t("Choisie contre")} {props.opponent}</span></Show>
-        </p>
+        <Show when={adapted()}><p class="truncate text-xs text-muted">{t("Choisie contre")} {props.opponent}</p></Show>
       </div>
     </div>
   );
@@ -55,10 +53,7 @@ export function RunesWide(props: {
           <section class="@container">
             <div class="flex flex-wrap items-center gap-4">
               <GameIcon src={runeIconUrl(keystone())} label={runeName(keystone())} size={48} round class="bg-transparent!" />
-              <div class="min-w-0">
-                <h2 class="text-lg font-semibold">{runeName(keystone())}</h2>
-                <p class="text-muted">{runeEffect(keystone()) ?? t("Rune principale")}</p>
-              </div>
+              <h2 class="min-w-0 text-lg font-semibold" title={runeEffect(keystone()) ?? undefined}>{runeName(keystone())}</h2>
               <Show when={props.pages.length > 1} fallback={<p class="ml-auto text-muted">{formatWinRate(entry().page.winRate)} WR</p>}>
                 <div class="ml-auto">
                   <SegmentedControl

@@ -24,7 +24,6 @@ function PoolSection(props: { readonly coach: DraftCoach | null; readonly oppone
         when={pool().length > 0}
         fallback={<button type="button" class="btn mt-4" onClick={() => { props.onOpenPool(); }}>{t("Configurer ton pool")}</button>}
       >
-        <p class="mt-2 text-muted">{props.opponent === null ? t("Clique un adversaire en haut pour voir les picks contre lui.") : t("Les champions de ton pool, du plus au moins adapté.")}</p>
         <ul class={LIST}>
           <For each={pool()}>
             {(pick) => <PickRow name={pick.championName} mark={pick.isCurrent ? t("ton champion") : null} details={pick.reasons} winRate={pick.matchupWinRate ?? pick.baselineWinRate} />}
@@ -43,7 +42,7 @@ function Counters(props: { readonly counters: readonly ResolvedCounter[] }): JSX
         <ul class={LIST}>
           <For each={props.counters.slice(0, COUNTERS_SHOWN)}>
             {(counter) => (
-              <PickRow name={counter.championName} mark={null} details={isLowSample(counter.games) ? [t("Peu de parties, à prendre avec prudence")] : []} winRate={counter.winRate} games={counter.games} />
+              <PickRow name={counter.championName} mark={null} details={isLowSample(counter.games) ? [t("Peu de parties")] : []} winRate={counter.winRate} games={counter.games} />
             )}
           </For>
         </ul>
@@ -57,16 +56,15 @@ function Bans(props: { readonly coach: DraftCoach | null; readonly bans: readonl
   return (
     <Show when={advised().length > 0 || props.bans.length > 0}>
       <section>
-        <h2 class="text-lg font-semibold">{advised()[0] === undefined ? t("Bans") : `${t("Banni,")} ${advised()[0]?.championName ?? ""} ${t("protège le mieux ton pool")}`}</h2>
+        <h2 class="text-lg font-semibold">{advised()[0] === undefined ? t("Déjà bannis") : `${t("Banni,")} ${advised()[0]?.championName ?? ""} ${t("protège le mieux ton pool")}`}</h2>
         <Show when={advised().length > 0}>
-          <p class="mt-1 text-muted">{t("Le WR est celui de ton champion le plus gêné par lui.")}</p>
           <ul class={LIST}>
-            <For each={advised()}>{(ban) => <PickRow name={ban.championName} mark={null} details={[`${t("Gêne")} ${ban.threatened.join(", ")}`]} winRate={ban.worstWinRate} />}</For>
+            <For each={advised()}>{(ban) => <PickRow name={ban.championName} mark={null} details={[`${t("Gêne")} ${ban.threatened.join(", ")}`]} winRate={null} />}</For>
           </ul>
         </Show>
         <Show when={props.bans.length > 0}>
-          <div class="mt-6 flex flex-wrap items-center gap-2">
-            <span class="mr-1 text-muted">{t("Déjà bannis")}</span>
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <Show when={advised().length > 0}><span class="mr-1 text-muted">{t("Déjà bannis")}</span></Show>
             <For each={props.bans}>{(ban) => <GameIcon src={championIconUrl(ban)} label={ban} size={24} round title={ban} class="opacity-50 grayscale" />}</For>
           </div>
         </Show>

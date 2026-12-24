@@ -3,7 +3,6 @@ import { For, Show, type JSX } from "solid-js";
 import { formatMatchDate, formatMinuteSecond, formatModeLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { ItemIcon } from "../shared/ItemIcon";
-import { Triangle } from "../shared/Triangle";
 import type { Finding, FindingKind, MatchDebrief, MatchOutcome, MatchRecord, Purchase } from "../shared/types";
 import { Portrait, PortraitName } from "../shell/Portrait";
 
@@ -16,12 +15,7 @@ export const formatKda = (record: { readonly kills: number; readonly deaths: num
   `${String(record.kills)}/${String(record.deaths)}/${String(record.assists)}`;
 
 export function OutcomeWord(props: { readonly outcome: MatchOutcome }): JSX.Element {
-  return (
-    <span class={`font-semibold whitespace-nowrap ${OUTCOME_TONES[props.outcome]}`}>
-      <Show when={props.outcome !== "unknown"}><Triangle up={props.outcome === "win"} class="mr-1 align-middle" /></Show>
-      {t(OUTCOME_LABELS[props.outcome])}
-    </span>
-  );
+  return <span class={`font-semibold whitespace-nowrap ${OUTCOME_TONES[props.outcome]}`}>{t(OUTCOME_LABELS[props.outcome])}</span>;
 }
 
 export function GamePortrait(props: { readonly record: MatchRecord }): JSX.Element {
@@ -67,15 +61,13 @@ export function PurchasesSection(props: { readonly debrief: MatchDebrief }): JSX
   return (
     <Show when={purchases().length > 0}>
       <section>
-        <h2 class="text-lg font-semibold">{purchaseTitle(purchases())}</h2>
-        <Show when={plan()}>{(finding) => <p class="mt-1 max-w-[72ch] text-muted">{finding().text}. {finding().advice}</p>}</Show>
-        <ul class="mt-6 grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-4 gap-y-6">
+        <h2 class="text-lg font-semibold">{plan()?.text ?? purchaseTitle(purchases())}</h2>
+        <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-4">
           <For each={purchases()}>
             {(purchase) => (
               <li>
                 <ItemIcon id={purchase.itemId} name={purchase.name} size={48} radius={4} />
                 <span class="mt-2 block font-semibold">{formatMinuteSecond(purchase.sec)}</span>
-                <span class="block leading-tight text-muted">{purchase.name}</span>
                 <Show when={purchase.recommended === false}><span class="block text-xs text-warning">{t("hors plan")}</span></Show>
               </li>
             )}

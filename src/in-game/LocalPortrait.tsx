@@ -20,13 +20,9 @@ function RuneImage(props: { readonly id: number; readonly size: number }): JSX.E
 function Runes(props: { readonly perks: readonly number[]; readonly keystone: number }): JSX.Element {
   return (
     <>
-      <div class="mt-6 flex items-center gap-3">
-        <RuneImage id={props.keystone} size={40} />
-        <div class="min-w-0">
-          <p class="font-semibold">{runeName(props.keystone)}</p>
-          <p class="text-xs text-muted">{runeEffect(props.keystone)}</p>
-        </div>
-      </div>
+      <p class="mt-6 flex items-center gap-3 font-semibold" title={runeEffect(props.keystone) ?? undefined}>
+        <RuneImage id={props.keystone} size={40} />{runeName(props.keystone)}
+      </p>
       <ul class="mt-3 grid gap-x-3 gap-y-2 @min-[260px]:grid-cols-2">
         <For each={props.perks.slice(1, 6)}>
           {(id) => <li class="flex min-w-0 items-center gap-2 text-xs" title={runeEffect(id) ?? undefined}><RuneImage id={id} size={20} /><span class="truncate">{runeName(id)}</span></li>}

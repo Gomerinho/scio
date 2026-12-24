@@ -39,13 +39,19 @@ export function StackedField(props: { readonly label: string; readonly aside?: s
 
 export function ToggleRow(props: {
   readonly label: string;
-  readonly sub?: string | undefined;
+  readonly sub?: () => JSX.Element;
+  readonly action?: () => JSX.Element;
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
 }): JSX.Element {
   return (
-    <FieldRow label={() => props.label} sub={props.sub === undefined ? undefined : () => props.sub}>
-      {() => <input type="checkbox" class="scio-toggle" aria-label={props.label} checked={props.checked} onChange={(event) => { props.onChange(event.currentTarget.checked); }} />}
-    </FieldRow>
+    <label class="flex min-h-9 items-center gap-4">
+      <span class="min-w-0 flex-1">
+        {props.label}
+        <Show when={props.sub}>{(sub) => <span class="mt-1 block text-xs text-muted">{sub()()}</span>}</Show>
+      </span>
+      {props.action?.()}
+      <input type="checkbox" class="scio-toggle" checked={props.checked} onChange={(event) => { props.onChange(event.currentTarget.checked); }} />
+    </label>
   );
 }

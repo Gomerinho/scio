@@ -8,9 +8,9 @@ import type { HotkeyConfig } from "../shared/types";
 type HotkeySlot = Exclude<keyof HotkeyConfig, "flashTimers">;
 
 const SLOTS: readonly (readonly [HotkeySlot, string, string])[] = [
-  ["toggleOverlay", "affiche", "Afficher ou masquer l'overlay"],
-  ["editLayout", "dispose en jeu", "Déplacer les widgets par-dessus le jeu"],
-  ["interactiveUnlock", "déplie tout", "Mode interactif : déplie tout, Échap reverrouille"],
+  ["toggleOverlay", "Afficher l'overlay", "Afficher ou masquer l'overlay"],
+  ["editLayout", "Déplacer les widgets", "Déplacer les widgets par-dessus le jeu"],
+  ["interactiveUnlock", "Tout déplier", "Mode interactif : déplie tout, Échap reverrouille"],
 ];
 
 function duplicatedSlots(hotkeys: HotkeyConfig): ReadonlySet<HotkeySlot> {
