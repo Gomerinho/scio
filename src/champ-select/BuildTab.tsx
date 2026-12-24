@@ -3,12 +3,12 @@ import { Show, type JSX } from "solid-js";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
 import { BuildPending } from "../shared/Skeleton";
 import { SkillOrderGrid } from "../shared/SkillOrder";
-import type { ChampSelectBundle, ChampSelectState, FlashKey } from "../shared/types";
+import type { BuildChoice, ChampSelectBundle, ChampSelectState, FlashKey } from "../shared/types";
 import { BuildCard } from "./BuildCard";
 import { RuneCard } from "./RuneCard";
 
 export interface BuildChoices {
-  readonly choicePageId: string | null;
+  readonly buildChoice: BuildChoice;
   readonly flashKey: FlashKey;
   readonly runePageIdx: number;
   readonly onSelectBuildPage: (pageId: string) => void;
@@ -24,7 +24,7 @@ export function BuildTab(props: { readonly cs: ChampSelectState; readonly bundle
   return (
     <div class="space-y-12">
       <BuildCard
-        bundle={props.bundle} choicePageId={props.choices.choicePageId} flashKey={props.choices.flashKey}
+        bundle={props.bundle} buildChoice={props.choices.buildChoice} flashKey={props.choices.flashKey}
         onSelectPage={props.choices.onSelectBuildPage} onSetFlashKey={props.choices.onSetFlashKey}
       />
       <RuneCard state={props.cs} runePages={props.bundle.runePages} selectedIdx={props.choices.runePageIdx} onSelect={props.choices.onSelectRunePage} />

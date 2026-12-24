@@ -73,7 +73,7 @@ use tracing::{error, info, warn};
 
 use crate::connectors::{
     build_coordinator, effective_data_source, meta_query_for_champ_select, optional_lockfile_path,
-    spawn_patch_sync_loop, spawn_poller, sync_patch_now,
+    reconcile_build_choice, spawn_patch_sync_loop, spawn_poller, sync_patch_now,
 };
 use crate::draft::DraftStatsCache;
 use crate::memory::MemoryState;
@@ -502,6 +502,9 @@ async fn save_config(
     }
     if mode_changed {
         clear_build_choice(&app, &controller);
+    }
+    if let Ok(current) = controller.with_runtime(|rt| Ok(rt.machine.snapshot().clone())) {
+        reconcile_build_choice(&app, &controller, current.phase, &current);
     }
     let hotkey_result = if hotkeys_changed {
         sync_global_hotkeys(&app, &saved.hotkeys)
@@ -1472,6 +1475,7 @@ async fn mock_select_scenario(
         .map_err(|err| err.to_string())?;
     controller.ai_coordinator.lock().await.reset();
     clear_build_choice(&app, &controller);
+    reconcile_build_choice(&app, &controller, prev_phase, &snapshot);
     if switched_from_live {
         controller.overlay_notify.notify_one();
         controller.augment_notify.notify_one();

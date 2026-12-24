@@ -18,7 +18,9 @@ static PREFETCH_GENERATION: AtomicU64 = AtomicU64::new(0);
 #[serde(rename_all = "camelCase")]
 pub struct ExploreResult {
     pub champion: String,
+    pub champion_id: u32,
     pub opponent: Option<String>,
+    pub opponent_id: Option<u32>,
     pub role: LaneRole,
     #[serde(flatten)]
     pub sheet: ExploreSheet,
@@ -83,7 +85,9 @@ pub async fn explore_champion(
     });
     Ok(ExploreResult {
         champion: profile.name.clone(),
+        champion_id: profile.id,
         opponent: rival.map(|r| r.name.clone()),
+        opponent_id: rival.map(|r| r.id),
         role,
         sheet,
     })

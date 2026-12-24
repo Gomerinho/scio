@@ -31,7 +31,7 @@ export function GamePage(props: {
           buildError={props.store.buildError()}
           opponentOverride={props.store.opponentOverride()}
           roleOverride={props.store.roleOverride()}
-          choicePageId={props.store.buildChoice().pageId}
+          buildChoice={props.store.buildChoice()}
           flashKey={props.store.config().flashKey}
           draftCoach={props.store.draftCoach()}
           runePageIdx={props.runePageIdx}

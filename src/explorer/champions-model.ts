@@ -16,11 +16,9 @@ export interface ChampionsState {
   readonly mode: Accessor<ChampionsMode>;
   readonly role: Accessor<PoolRoleKey>;
   readonly opponent: Accessor<string | null>;
-  readonly pageId: Accessor<string | null>;
   readonly runeIdx: Accessor<number>;
   readonly selectMode: (mode: ChampionsMode) => void;
   readonly selectRole: (role: PoolRoleKey) => void;
-  readonly setPageId: Setter<string | null>;
   readonly setRuneIdx: Setter<number>;
   readonly pickChampion: (name: string, role: PoolRoleKey) => void;
   readonly pickOpponent: (name: string | null) => void;
@@ -31,40 +29,35 @@ export function createChampionsState(): ChampionsState {
   const [mode, setMode] = createSignal<ChampionsMode>("rift");
   const [role, setRole] = createSignal<PoolRoleKey>("mid");
   const [opponent, setOpponent] = createSignal<string | null>(null);
-  const [pageId, setPageId] = createSignal<string | null>(null);
   const [runeIdx, setRuneIdx] = createSignal(0);
-  const resetPage = (): void => {
-    setPageId(null);
-    setRuneIdx(0);
-  };
   const pickChampion = (name: string, nextRole: PoolRoleKey): void => {
     batch(() => {
       setChampion(name);
       setRole(nextRole);
       setOpponent(null);
-      resetPage();
+      setRuneIdx(0);
     });
   };
   const pickOpponent = (name: string | null): void => {
     batch(() => {
       setOpponent(name);
-      resetPage();
+      setRuneIdx(0);
     });
   };
   const selectMode = (next: ChampionsMode): void => {
     batch(() => {
       setMode(next);
-      resetPage();
+      setRuneIdx(0);
     });
   };
   const selectRole = (next: PoolRoleKey): void => {
     batch(() => {
       setRole(next);
       setOpponent(null);
-      resetPage();
+      setRuneIdx(0);
     });
   };
-  return { champion, mode, role, opponent, pageId, runeIdx, selectMode, selectRole, setPageId, setRuneIdx, pickChampion, pickOpponent };
+  return { champion, mode, role, opponent, runeIdx, selectMode, selectRole, setRuneIdx, pickChampion, pickOpponent };
 }
 
 export interface PoolDraft {

@@ -7,7 +7,8 @@ import { t } from "../shared/i18n";
 import { summonerIconById } from "../shared/icons";
 import { summonerSpellName } from "../shared/runes";
 import type { BuildPage, ExploreResult } from "../shared/types";
-import type { ChampionsState } from "./champions-model";
+import { keepBuild, keptBuild } from "./build-picks";
+import type { ChampionsPageProps } from "./explore-state";
 
 function Spells(props: { readonly spells: readonly [number, number]; readonly base: readonly [number, number] | null; readonly opponent: string | null }): JSX.Element {
   const changed = (id: number): boolean => props.opponent !== null && props.base !== null && !props.base.includes(id);
@@ -59,17 +60,23 @@ function BuildReason(props: { readonly result: ExploreResult; readonly runeIdx: 
   return <Show when={text() !== ""}><p class="max-w-[72ch] text-muted">{text()}</p></Show>;
 }
 
-export function BuildSection(props: { readonly result: ExploreResult; readonly state: ChampionsState }): JSX.Element {
+export function BuildSection(props: { readonly result: ExploreResult; readonly page: ChampionsPageProps }): JSX.Element {
   const pages = (): readonly BuildPage[] => props.result.buildPages;
-  const page = (): BuildPage | null => pages().find((entry) => entry.id === props.state.pageId()) ?? pages()[0] ?? null;
+  const kept = (): ReturnType<typeof keptBuild> => keptBuild(props.page.store.config().buildPicks, props.result);
+  const page = (): BuildPage | null => kept()?.page ?? pages()[0] ?? null;
+  const noteOf = (entry: BuildPage): string | null => {
+    const own = kept();
+    if (own?.page.id === entry.id) { return own.note; }
+    return props.result.matchupBuild && entry.id === pages()[0]?.id ? `${t("Conseillé contre")} ${props.result.opponent ?? ""}` : null;
+  };
   return (
     <Show when={page()} fallback={<p class="text-muted">{t("Pas encore de build pour ce champion à ce rôle.")}</p>}>
       {(active) => (
         <section class="space-y-6">
           <Show when={pages().length > 1} fallback={<SoloBuild page={active()} />}>
-            <BuildPicker pages={pages()} activeId={active().id} recommendedFor={props.result.matchupBuild ? props.result.opponent : null} onSelect={(id) => { props.state.setPageId(id); }} />
+            <BuildPicker pages={pages()} activeId={active().id} noteOf={noteOf} onSelect={(id) => { keepBuild(props.page.store, props.result, id); }} />
           </Show>
-          <BuildReason result={props.result} runeIdx={props.state.runeIdx()} />
+          <BuildReason result={props.result} runeIdx={props.page.shell.state.runeIdx()} />
           <BuildLine page={active()} baseSpells={props.result.baseSpells} opponent={props.result.opponent} matchupBuild={props.result.matchupBuild} solo={pages().length === 1} />
         </section>
       )}

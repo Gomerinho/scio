@@ -201,7 +201,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     requestAiMatchAdvice: ai.requestAiMatchAdvice,
     selectOpponentOverride: (name) => { s.setOpponentOverride(name); },
     selectRoleOverride: (role) => { s.setRoleOverride(role); },
-    selectBuildPage: (championId, pageId) => { saveChoice(s, { championId, pageId, targetItemId: null }); },
+    selectBuildPage: (championId, pageId) => { saveChoice(s, { championId, pageId, targetItemId: null, remembered: false }); },
     importRunes: (request) => runSnap(s, () => importRunes(request)),
     importItemSet: (request) => runImportItemSet(s, request),
     importSpells: (spells, id) => runSnap(s, () => importSummonerSpells(spells, id)),

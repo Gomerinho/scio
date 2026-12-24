@@ -2,13 +2,13 @@ import { For, Show, type JSX } from "solid-js";
 
 import { BootsItem, BuildStep, LaterItems, SituationItems, SoloBuild, StarterItems } from "../shared/BuildParts";
 import { BuildPicker } from "../shared/BuildPicker";
-import { activePage } from "../shared/format";
+import { activePage, matchedPage } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { summonerIconById } from "../shared/icons";
 import { summonerSpellName } from "../shared/runes";
-import type { BuildPage, ChampSelectBundle, FlashKey } from "../shared/types";
+import type { BuildChoice, BuildPage, ChampSelectBundle, FlashKey } from "../shared/types";
 
 const FLASH_ID = 4;
 
@@ -40,19 +40,24 @@ function SpellKeys(props: { readonly spells: readonly [number, number]; readonly
 
 export function BuildCard(props: {
   readonly bundle: ChampSelectBundle;
-  readonly choicePageId: string | null;
+  readonly buildChoice: BuildChoice;
   readonly flashKey: FlashKey;
   readonly onSelectPage: (pageId: string) => void;
   readonly onSetFlashKey: (key: FlashKey) => void;
 }): JSX.Element {
-  const page = (): BuildPage | null => activePage(props.bundle.buildPages, props.choicePageId);
+  const page = (): BuildPage | null => activePage(props.bundle.buildPages, props.buildChoice.pageId);
+  const noteOf = (entry: BuildPage): string | null => {
+    const { pageId, remembered } = props.buildChoice;
+    if (!remembered || matchedPage(props.bundle.buildPages, pageId)?.id !== entry.id) { return null; }
+    return entry.id === pageId ? t("Ton build gardé") : t("Proche de ton choix");
+  };
   const choice = (): boolean => props.bundle.buildPages.length > 1;
   return (
     <Show when={page()} fallback={<p class="text-muted">{t("Pas encore de build pour ce champion à ce rôle.")}</p>}>
       {(active) => (
         <section class="@container space-y-6">
           <Show when={choice()} fallback={<SoloBuild page={active()} />}>
-            <BuildPicker pages={props.bundle.buildPages} activeId={active().id} onSelect={props.onSelectPage} />
+            <BuildPicker pages={props.bundle.buildPages} activeId={active().id} noteOf={noteOf} onSelect={props.onSelectPage} />
           </Show>
           <div class="flex flex-wrap gap-x-12 gap-y-6 pt-2">
             <StarterItems items={active().starterItems.length > 0 ? active().starterItems : props.bundle.starterItems} />

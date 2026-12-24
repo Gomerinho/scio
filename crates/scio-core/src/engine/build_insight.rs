@@ -5,6 +5,7 @@ use crate::meta::types::{BuildVariant, LOW_SAMPLE_THRESHOLD};
 
 const AXIS_GAP: f32 = 500.0;
 const GOLD_GAP: i64 = 250;
+const NICHE_RATIO: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -246,7 +247,19 @@ impl Comparison<'_> {
     fn sample(&self, cons: &mut Vec<String>) {
         if self.variant.games > 0 && self.variant.games < LOW_SAMPLE_THRESHOLD {
             cons.push(String::from("Peu de parties"));
+        } else if self.niche_lead() {
+            cons.push(String::from("Moins joué, WR à nuancer"));
         }
+    }
+
+    fn niche_lead(&self) -> bool {
+        self.others
+            .iter()
+            .max_by_key(|other| other.games)
+            .is_some_and(|top| {
+                self.variant.games.saturating_mul(NICHE_RATIO) <= top.games
+                    && self.variant.win_rate > top.win_rate
+            })
     }
 
     fn cost(&self, pros: &mut Vec<String>, cons: &mut Vec<String>) {
@@ -404,5 +417,25 @@ mod tests {
         assert!(tank.pros.iter().any(|p| p.starts_with("Plus résistant")));
         assert!(tank.cons.iter().any(|c| c == "Peu de parties"));
         assert_eq!(tank.signature_items.len(), 2);
+    }
+
+    #[test]
+    fn warns_about_a_higher_win_rate_only_on_a_rarely_played_build() {
+        let db = builtin_fallback_db();
+        let warned = |win_rate: f32, games: u32| {
+            describe_build_variants(
+                &[
+                    variant(&[6673, 3031], 0.545, 0.72, 7_200),
+                    variant(&[3068, 3075], win_rate, 0.15, games),
+                ],
+                &db,
+            )
+            .iter()
+            .map(|insight| insight.cons.iter().any(|c| c == "Moins joué, WR à nuancer"))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(warned(0.577, 1_500), [false, true]);
+        assert_eq!(warned(0.530, 1_500), [false, false]);
+        assert_eq!(warned(0.577, 4_000), [false, false]);
     }
 }

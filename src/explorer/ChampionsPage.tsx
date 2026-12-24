@@ -44,7 +44,7 @@ export function ChampionsPage(props: ChampionsPageProps): JSX.Element {
               <Match when={shown()}>
                 {(data) => (
                   <ChampionSheet
-                    result={data()} state={state()} memory={props.memory} names={props.store.championNames()}
+                    result={data()} page={props}
                     versus={(noted) => <Versus data={data()} state={state()} noted={noted} onOpenAll={() => { setMatchupsOpen(true); }} />}
                   />
                 )}

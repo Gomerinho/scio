@@ -130,10 +130,14 @@ export function pageSlots(page: BuildPage): readonly (PageSlot | null)[] {
   return [page.boots, ...page.items];
 }
 
-export function activePage(pages: readonly BuildPage[], activeId: string | null): BuildPage | null {
-  const wanted = new Set(activeId?.split("-"));
+export function matchedPage(pages: readonly BuildPage[], pageId: string | null): BuildPage | null {
+  const wanted = new Set(pageId?.split("-"));
   const similar = (page: BuildPage): boolean => page.id.split("-").filter((part) => wanted.has(part)).length >= 2;
-  return pages.find((page) => page.id === activeId) ?? pages.find((page) => similar(page)) ?? pages[0] ?? null;
+  return pages.find((page) => page.id === pageId) ?? pages.find((page) => similar(page)) ?? null;
+}
+
+export function activePage(pages: readonly BuildPage[], activeId: string | null): BuildPage | null {
+  return matchedPage(pages, activeId) ?? pages[0] ?? null;
 }
 
 export function localOwnedIds(game: InGameState): ReadonlySet<number> {

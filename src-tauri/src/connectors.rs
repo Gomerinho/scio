@@ -419,7 +419,7 @@ pub(crate) fn merge_detected_augments(next: &mut AppSnapshot, detected: Option<&
     }
 }
 
-fn reconcile_build_choice(
+pub(crate) fn reconcile_build_choice(
     app: &AppHandle,
     controller: &AppController,
     prev_phase: AppPhase,
@@ -431,7 +431,7 @@ fn reconcile_build_choice(
         }
         Ok(rt
             .build_choice
-            .reconcile(prev_phase, snapshot)
+            .reconcile(prev_phase, snapshot, &rt.config.build_picks)
             .then(|| rt.build_choice.clone()))
     });
     if let Ok(Some(choice)) = updated
