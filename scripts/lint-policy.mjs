@@ -21,6 +21,16 @@ const UI_FORBIDDEN = [
   { regex: /[↻✓✔✕✖]/, message: "glyphe texte interdit pour une icône (utiliser <Icon />)" },
 ];
 
+const OVERLAY_SCALE_FILES = /^src\/overlay\/(?!OverlayStudio|Studio)|^src\/shared\/(?:GameIcon|Gold|ItemIcon|MatchupNote)\.tsx$/;
+const TOKEN_FORBIDDEN = [
+  { regex: /(?<![\w-])text-(?:base|[2-9]?xl|\[[\d.]+(?:px|rem|em)\])(?![\w-])/, message: "taille de texte hors jetons (xs, sm, lg, title, hero)" },
+  {
+    regex: /(?<![\w-])-?(?:[pm][xytrbl]?|gap(?:-[xy])?|space-[xy])-(?!(?:0|1|2|3|4|6|8|12)(?![\w.]))[\d[]/,
+    message: "espacement hors jetons (1, 2, 3, 4, 6, 8, 12)",
+  },
+  { regex: /(?<![\w-])rounded(?:-[trbl]{1,2})?(?:-(?:md|lg|[2-4]?xl|box|field|selector|\[)|(?=[\s"`]))/, message: "arrondi hors jetons (xs, sm, full)" },
+];
+
 const RUST_FORBIDDEN = [
   {
     regex: /\b(?:ReadProcessMemory|WriteProcessMemory|VirtualAllocEx|CreateRemoteThread|NtReadVirtualMemory|NtWriteVirtualMemory)\b/,
@@ -220,12 +230,12 @@ function checkDesignCss(errors) {
 
 function checkFocusI18n(errors) {
   const hud = readFileSync(join(ROOT, "src/overlay/adaptive-hud.ts"), "utf8");
-  const i18n = readFileSync(join(ROOT, "src/shared/i18n.ts"), "utf8");
+  const en = readFileSync(join(ROOT, "src/shared/en.json"), "utf8");
   const block = hud.match(/const FOCUS_TEMPLATES\b[\s\S]*?=\s*\{([\s\S]*?)\};/)?.[1] ?? "";
   for (const match of block.matchAll(/:\s*"([^"]+)"/g)) {
     const template = match[1];
-    if (!i18n.includes(`"${template}":`)) {
-      errors.push(`src/shared/i18n.ts: traduction EN manquante pour le template focus "${template}"`);
+    if (!en.includes(`"${template}":`)) {
+      errors.push(`src/shared/en.json: traduction EN manquante pour le template focus "${template}"`);
     }
   }
 }
@@ -266,6 +276,13 @@ for (const dir of TARGET_DIRS) {
         for (const rule of UI_FORBIDDEN) {
           if (rule.regex.test(lineText)) {
             errors.push(`${rel}:${idx + 1}: ${rule.message}`);
+          }
+        }
+        if ((ext === ".ts" || ext === ".tsx") && !OVERLAY_SCALE_FILES.test(rel)) {
+          for (const rule of TOKEN_FORBIDDEN) {
+            if (rule.regex.test(lineText)) {
+              errors.push(`${rel}:${idx + 1}: ${rule.message}`);
+            }
           }
         }
         if ((ext === ".ts" || ext === ".tsx") && /#[0-9a-fA-F]{3,8}\b/.test(lineText.replaceAll(/\[text-shadow:[^\]]+\]/g, ""))) {
