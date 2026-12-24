@@ -1,7 +1,6 @@
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -30,7 +29,8 @@ pub const SNAPSHOT_MAX_AGE: Duration = Duration::from_hours(72);
 const SNAPSHOT_CACHE_FILENAME: &str = "meta-snapshot.json.gz";
 const SNAPSHOT_RETRY_COOLDOWN: Duration = Duration::from_mins(5);
 const IN_FLIGHT_POLL_INTERVAL: Duration = Duration::from_millis(20);
-const MAX_SNAPSHOT_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_SNAPSHOT_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
+const DECODE_BUFFER_BYTES: usize = 64 * 1024;
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,29 +112,34 @@ pub fn encode_gzip(snapshot: &MetaSnapshot) -> Result<Vec<u8>, CoreError> {
 
 pub fn write_snapshot_file(path: &Path, snapshot: &MetaSnapshot) -> Result<usize, CoreError> {
     let gz = encode_gzip(snapshot)?;
+    let _ = decode_snapshot(&gz)?;
     crate::write_atomic_bytes(path, &gz)?;
     Ok(gz.len())
 }
 
 pub fn decode_snapshot(bytes: &[u8]) -> Result<MetaSnapshot, CoreError> {
-    let payload = if bytes.starts_with(&GZIP_MAGIC) {
-        let mut decoder = GzDecoder::new(bytes).take(MAX_SNAPSHOT_UNCOMPRESSED_BYTES + 1);
-        let mut out = Vec::new();
-        let _ = decoder.read_to_end(&mut out)?;
-        if u64::try_from(out.len()).unwrap_or(u64::MAX) > MAX_SNAPSHOT_UNCOMPRESSED_BYTES {
-            return Err(CoreError::InvalidPayload {
-                source_name: "Snapshot",
-                reason: String::from("snapshot décompressé trop volumineux"),
-            });
-        }
-        Cow::Owned(out)
-    } else {
-        Cow::Borrowed(bytes)
-    };
-    serde_json::from_slice(&payload).map_err(|err| CoreError::InvalidPayload {
+    decode_within(bytes, MAX_SNAPSHOT_UNCOMPRESSED_BYTES)
+}
+
+fn decode_within(bytes: &[u8], max_bytes: u64) -> Result<MetaSnapshot, CoreError> {
+    let invalid = |reason: String| CoreError::InvalidPayload {
         source_name: "Snapshot",
-        reason: err.to_string(),
-    })
+        reason,
+    };
+    if !bytes.starts_with(&GZIP_MAGIC) {
+        return serde_json::from_slice(bytes).map_err(|err| invalid(err.to_string()));
+    }
+    let mut reader = BufReader::with_capacity(
+        DECODE_BUFFER_BYTES,
+        GzDecoder::new(bytes).take(max_bytes + 1),
+    );
+    let parsed = serde_json::from_reader(&mut reader);
+    if reader.get_ref().limit() == 0 {
+        return Err(invalid(String::from(
+            "snapshot décompressé trop volumineux",
+        )));
+    }
+    parsed.map_err(|err| invalid(err.to_string()))
 }
 
 fn require_coverage(label: &str, found: usize, total: usize, min: usize) -> Result<(), CoreError> {
@@ -500,7 +505,8 @@ mod tests {
 
     use super::{
         MetaSnapshot, SNAPSHOT_MAX_AGE, SNAPSHOT_SCHEMA_VERSION, SnapshotCoverage,
-        SnapshotRejection, decode_snapshot, encode_gzip, snapshot_key, validate_snapshot,
+        SnapshotRejection, decode_snapshot, decode_within, encode_gzip, snapshot_key,
+        validate_snapshot,
     };
     use crate::config::EloBracket;
     use crate::error::CoreError;
@@ -580,6 +586,19 @@ mod tests {
         assert!(matches!(
             snap.check_usability("16.23.1", now),
             Err(SnapshotRejection::SchemaMismatch { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn snapshot_size_limit_applies_to_uncompressed_bytes() -> Result<(), CoreError> {
+        let snap = sample_snapshot(1_800_000_000);
+        let gz = encode_gzip(&snap)?;
+        let size = u64::try_from(serde_json::to_vec(&snap)?.len()).unwrap_or(u64::MAX);
+        assert_eq!(decode_within(&gz, size)?, snap);
+        assert!(matches!(
+            decode_within(&gz, size - 1),
+            Err(CoreError::InvalidPayload { reason, .. }) if reason.contains("trop volumineux")
         ));
         Ok(())
     }
