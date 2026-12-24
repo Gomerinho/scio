@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod builds;
+pub mod gear;
 pub mod level;
 pub mod recorder;
 pub mod score;
@@ -145,8 +146,8 @@ pub enum FindingKind {
     IdleGold,
     LateBuffer,
     Purchases,
-    GoldSwing,
-    PeakLead,
+    GearLost,
+    GearWon,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,8 +193,9 @@ pub struct PlayerScore {
 pub struct MatchDebrief {
     pub record: MatchRecord,
     pub marks: Vec<CurveMark>,
+    pub gear: Option<gear::GearStory>,
     pub findings: Vec<Finding>,
-    pub levels: Vec<level::RankBadges>,
+    pub levels: Vec<level::RankLevel>,
     pub scores: Vec<Option<PlayerScore>>,
 }
 
@@ -204,6 +206,8 @@ pub struct WinRate {
     pub subject: String,
     pub games: u32,
     pub wins: u32,
+    pub low_pct: u8,
+    pub high_pct: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -213,6 +217,7 @@ pub struct PlanStats {
     pub followed_wins: u32,
     pub ignored_games: u32,
     pub ignored_wins: u32,
+    pub clear: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -220,6 +225,7 @@ pub struct PlanStats {
 pub struct StatGroup {
     pub champions: Vec<WinRate>,
     pub matchups: Vec<WinRate>,
+    pub opponents: Vec<WinRate>,
     pub pages: Vec<WinRate>,
     pub augments: Vec<WinRate>,
     #[serde(default)]

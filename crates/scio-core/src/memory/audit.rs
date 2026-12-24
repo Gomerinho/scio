@@ -1,5 +1,5 @@
 use crate::memory::{
-    CurveMark, Finding, FindingKind, GoldPoint, IdleGoldSpan, MatchDebrief, MatchRecord,
+    CurveMark, Finding, FindingKind, IdleGoldSpan, MatchDebrief, MatchRecord, gear,
 };
 use crate::state::{GameMode, TimelineEvent, TimelineEventKind};
 
@@ -15,8 +15,6 @@ const IDLE_MIN_WITHOUT_OBJECTIVE_SEC: u32 = 180;
 const LATE_BUFFER_MIN_SEC: u32 = 240;
 const PLAN_MIN_PURCHASES: usize = 4;
 const PLAN_MIN_FOLLOWED_PERCENT: usize = 60;
-const SWING_WINDOW_SEC: u32 = 180;
-const SWING_MIN_GOLD: i32 = 1500;
 const MAX_FINDINGS: usize = 3;
 
 #[must_use]
@@ -36,8 +34,8 @@ pub fn debrief(record: MatchRecord) -> MatchDebrief {
     if off_plan {
         findings.extend(plan.clone());
     }
-    findings.extend(gold_swing_finding(&record.timeline.gold));
-    findings.extend(peak_lead_finding(&record.timeline.gold));
+    let gear = gear::story(&record.timeline.gold, record.duration_sec, &marks);
+    findings.extend(gear.as_ref().and_then(gear::finding));
     if !off_plan {
         findings.extend(plan);
     }
@@ -47,6 +45,7 @@ pub fn debrief(record: MatchRecord) -> MatchDebrief {
     MatchDebrief {
         record,
         marks,
+        gear,
         findings,
         levels,
         scores,
@@ -126,16 +125,6 @@ fn teamfight_marks(events: &[TimelineEvent]) -> Vec<CurveMark> {
 
 fn clock(sec: u32) -> String {
     format!("{}:{:02}", sec / 60, sec % 60)
-}
-
-fn grouped(value: i32) -> String {
-    let magnitude = value.unsigned_abs();
-    let sign = if value < 0 { "−" } else { "" };
-    if magnitude >= 1000 {
-        format!("{sign}{} {:03}", magnitude / 1000, magnitude % 1000)
-    } else {
-        format!("{sign}{magnitude}")
-    }
 }
 
 fn duration_label(sec: u32) -> String {
@@ -253,63 +242,14 @@ fn plan_finding(record: &MatchRecord) -> Option<(bool, Finding)> {
     };
     let finding = Finding {
         kind: FindingKind::Purchases,
-        text: format!("{followed} achats sur {judged} suivaient le plan Scio"),
+        text: match followed {
+            0 => format!("Aucun de tes {judged} achats ne suivait le plan Scio"),
+            1 => format!("1 achat sur {judged} suivait le plan Scio"),
+            _ => format!("{followed} achats sur {judged} suivaient le plan Scio"),
+        },
         advice: String::from(advice),
     };
     Some((on_plan, finding))
-}
-
-fn gold_swing_finding(gold: &[GoldPoint]) -> Option<Finding> {
-    let (drop, from, to) = gold
-        .iter()
-        .enumerate()
-        .flat_map(|(index, start)| {
-            gold.iter()
-                .skip(index + 1)
-                .take_while(|end| end.sec.saturating_sub(start.sec) <= SWING_WINDOW_SEC)
-                .map(move |end| (start.diff - end.diff, start.sec, end.sec))
-        })
-        .max_by_key(|(drop, _, _)| *drop)?;
-    (drop >= SWING_MIN_GOLD).then(|| Finding {
-        kind: FindingKind::GoldSwing,
-        text: format!(
-            "L'écart d'or a chuté de {} g entre {} et {}",
-            grouped(drop),
-            clock(from),
-            clock(to)
-        ),
-        advice: String::from(
-            "Évite les combats sans vision et regroupe-toi avant l'objectif suivant.",
-        ),
-    })
-}
-
-fn peak_lead_finding(gold: &[GoldPoint]) -> Option<Finding> {
-    let peak = gold.iter().max_by_key(|point| point.diff)?;
-    let (text, advice) = if peak.diff > 0 {
-        (
-            format!(
-                "Pic d'avance de {} g à {}",
-                grouped(peak.diff),
-                clock(peak.sec)
-            ),
-            "Convertis ton avance en objectif (dragon, tour) avant qu'elle ne retombe.",
-        )
-    } else {
-        (
-            format!(
-                "Aucune avance en or, meilleur écart {} g à {}",
-                grouped(peak.diff),
-                clock(peak.sec)
-            ),
-            "Joue le farm et la sécurité jusqu'à ton prochain objet pour revenir dans la partie.",
-        )
-    };
-    Some(Finding {
-        kind: FindingKind::PeakLead,
-        text,
-        advice: String::from(advice),
-    })
 }
 
 #[cfg(test)]
@@ -390,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn findings_prioritize_cap_and_fall_back_to_swing_and_peak() {
+    fn findings_prioritize_cap_and_fall_back_to_gear() {
         let gp = |sec, diff| GoldPoint { sec, diff };
         let capped = debrief(rec(MatchTimeline {
             gold: vec![gp(600, 2000), gp(720, -200)],
@@ -438,14 +378,13 @@ mod tests {
         );
 
         let sw = debrief(rec(MatchTimeline {
-            gold: vec![gp(600, 2000), gp(720, -200), gp(1500, 100)],
+            gold: vec![gp(0, 200), gp(900, -4200)],
             ..MatchTimeline::default()
         }));
         assert_eq!(
             sw.findings.iter().map(|f| f.kind).collect::<Vec<_>>(),
-            [FindingKind::GoldSwing, FindingKind::PeakLead]
+            [FindingKind::GearLost]
         );
-        assert!(sw.findings[0].text.contains("2 200 g"));
     }
 
     #[test]

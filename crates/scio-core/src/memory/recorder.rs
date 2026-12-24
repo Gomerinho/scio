@@ -11,6 +11,7 @@ use crate::memory::{
 use crate::meta::types::LaneRole;
 use crate::state::{GameMode, InGameState, PlayerSnapshot};
 
+const GOLD_STEP_SEC: u32 = 30;
 const NEW_GAME_REWIND_SEC: u32 = 30;
 const IDLE_GOLD_THRESHOLD: u32 = 1500;
 const MIN_PURCHASE_GOLD: u32 = 200;
@@ -105,8 +106,12 @@ impl Draft {
 
     fn track_gold(&mut self, game: &InGameState) {
         let sec = game.game_time_sec;
-        let minute = sec / 60;
-        if self.gold.last().is_none_or(|p| p.sec / 60 != minute) {
+        let step = sec / GOLD_STEP_SEC;
+        if self
+            .gold
+            .last()
+            .is_none_or(|p| p.sec / GOLD_STEP_SEC != step)
+        {
             self.gold.push(GoldPoint {
                 sec,
                 diff: game.team_gold_diff,

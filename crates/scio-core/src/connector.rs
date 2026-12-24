@@ -329,13 +329,11 @@ pub fn apply_live_snapshot(
 
 fn format_client_phase_note(raw_phase: &str) -> String {
     match raw_phase {
-        "Lobby" => String::from("Client LoL connecté — en salon"),
-        "Matchmaking" => String::from("Client LoL connecté — recherche de partie"),
-        "ReadyCheck" => String::from("Client LoL connecté — partie trouvée"),
-        "WaitingForStats" | "PreEndOfGame" | "EndOfGame" => {
-            String::from("Client LoL connecté — écran de fin de partie")
-        }
-        _ => String::from("Client League of Legends connecté"),
+        "Lobby" => String::from("En salon"),
+        "Matchmaking" => String::from("Recherche de partie"),
+        "ReadyCheck" => String::from("Partie trouvée"),
+        "WaitingForStats" | "PreEndOfGame" | "EndOfGame" => String::from("Écran de fin de partie"),
+        _ => String::from("Connecté"),
     }
 }
 
