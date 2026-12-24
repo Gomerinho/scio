@@ -6,7 +6,6 @@ import type { AugmentSynergy, InGameState, MayhemAugmentSnapshot } from "../shar
 import { HoverPanel } from "./OverlayLayoutChrome";
 import { AugmentIcon, formatScore, rarityLabel, scoreClass } from "./MayhemParts";
 
-const RARITIES = ["prismatic", "gold", "silver"] as const;
 const OVERLAY_TOP_SIZE = 5;
 
 export function createAugmentRanking(game: () => InGameState | null): Accessor<readonly AugmentSynergy[]> {
@@ -76,35 +75,5 @@ export function TopOfferedRarity(props: {
         )}
       />
     </Show>
-  );
-}
-
-export function AugmentRankingPanel(props: { readonly champion: string; readonly synergies: readonly AugmentSynergy[] }): JSX.Element {
-  const ranked = (): readonly AugmentSynergy[] => rankedOnly(props.synergies);
-
-  return (
-    <section class="scio-panel space-y-2 p-4">
-      <h2 class="scio-label">Classement des augments pour {props.champion}</h2>
-      <div class="grid gap-x-6 gap-y-3 sm:grid-cols-3">
-        <For each={RARITIES}>
-          {(rarity) => {
-            const column = (): readonly AugmentSynergy[] => ranked().filter((syn) => syn.rarity === rarity);
-            return (
-              <div class="min-w-0">
-                <h3 class="border-b border-line pb-1 text-xs font-semibold">
-                  {rarityLabel(rarity)} <span class="text-muted tabular-nums">({column().length})</span>
-                </h3>
-                <div>
-                  <For each={column()}>{(syn, idx) => <RankingRow synergy={syn} rank={idx() + 1} iconSize={24} />}</For>
-                </div>
-              </div>
-            );
-          }}
-        </For>
-      </div>
-      <p class="text-[11px] text-muted">
-        Note tirée du win rate avec ton champion, corrigé par le volume de parties. Les augments presque jamais choisies sont masquées.
-      </p>
-    </section>
   );
 }

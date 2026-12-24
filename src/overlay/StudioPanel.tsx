@@ -17,8 +17,7 @@ const coord = (value: number): string => `${value.toLocaleString("fr-FR", { mini
 
 function LinkButton(props: { readonly label: string; readonly onClick: () => void }): JSX.Element {
   return (
-    <button type="button" class="inline-flex h-7 shrink-0 items-center gap-1.5 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { props.onClick(); }}>
-      <Icon name="reroll" size={14} />
+    <button type="button" class="shrink-0 font-semibold text-muted hover:text-base-content" onClick={() => { props.onClick(); }}>
       {props.label}
     </button>
   );
@@ -33,10 +32,10 @@ export function StudioToolbar(props: {
   readonly onReset: () => void;
 }): JSX.Element {
   return (
-    <div class="flex min-w-0 items-center gap-2.5">
+    <div class="flex min-w-0 items-center gap-3">
       <ModeSwitch aram={props.aram} onChange={props.onAram} />
-      <SegmentedControl ariaLabel={t("Aperçu")} segments={STUDIO_MODES} value={props.mode} dense onChange={props.onMode} />
-      <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted" title={props.note}>{props.note}</span>
+      <SegmentedControl ariaLabel={t("Aperçu")} segments={STUDIO_MODES} value={props.mode} onChange={props.onMode} />
+      <span class="min-w-0 flex-1 truncate text-muted" title={props.note}>{props.note}</span>
       <LinkButton label={t("Positions par défaut")} onClick={props.onReset} />
     </div>
   );
@@ -49,25 +48,25 @@ export function StudioHint(props: {
   readonly onReset: (widget: OverlayWidget) => void;
 }): JSX.Element {
   return (
-    <div class="scio-panel flex flex-col gap-2 rounded-box px-4 py-3">
+    <div class="space-y-1">
       <Show
         when={props.widget}
-        fallback={<p class="text-[12.5px] leading-normal text-base-content/70">{t("Clique un widget pour voir à quoi il sert. Glisse-le pour le déplacer : il s'arrête au bord de l'écran. En jeu, survole-le pour ses détails.")}</p>}
+        fallback={<p class="max-w-[72ch] text-muted">{t("Clique un widget pour voir à quoi il sert. Glisse-le pour le déplacer : il s'arrête au bord de l'écran. En jeu, survole-le pour ses détails.")}</p>}
       >
         {(widget) => (
           <>
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <b class="font-display text-[15px] font-bold whitespace-nowrap">{formatWidgetLabel(widget())}</b>
-              <span class="text-xs text-muted tabular-nums">
-                {positionWords(props.layoutFor(widget()))} · x {coord(props.layoutFor(widget()).x)} · y {coord(props.layoutFor(widget()).y)}
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 class="text-lg font-semibold">{formatWidgetLabel(widget())}</h2>
+              <span class="text-xs text-muted">
+                {positionWords(props.layoutFor(widget()))}, x {coord(props.layoutFor(widget()).x)}, y {coord(props.layoutFor(widget()).y)}
               </span>
               <span class="ml-auto"><LinkButton label={t("Remettre à sa place")} onClick={() => { props.onReset(widget()); }} /></span>
             </div>
-            <p class="text-[12.5px] leading-normal text-base-content/70">{widgetHint(widget())}</p>
+            <p class="max-w-[72ch] text-muted">{widgetHint(widget())}</p>
             <For each={props.warningsFor(widget())}>
               {(zone) => (
-                <p class="flex items-start gap-1.5 text-[12.5px] leading-snug font-semibold text-warning">
-                  <Icon name="alert" size={15} class="mt-px" />
+                <p class="flex items-center gap-2 font-semibold text-warning">
+                  <Icon name="alert" size={16} />
                   {t(zone.warning ?? "")} : {t("déplace-le.")}
                 </p>
               )}
@@ -81,13 +80,13 @@ export function StudioHint(props: {
 
 function Slider(props: { readonly label: string; readonly value: number; readonly onInput: (value: number) => void; readonly onCommit: (value: number) => void }): JSX.Element {
   return (
-    <label class="flex flex-col gap-1.5">
-      <span class="flex items-center justify-between text-[12.5px] text-base-content/70">
+    <label class="block">
+      <span class="mb-2 flex items-center justify-between">
         {props.label}
-        <b class="font-semibold text-base-content tabular-nums">{formatPercent(props.value)}</b>
+        <b class="font-semibold">{formatPercent(props.value)}</b>
       </span>
       <input
-        type="range" min="0.35" max="1" step="0.01" value={props.value} class="range range-xs"
+        type="range" min="0.35" max="1" step="0.01" value={props.value} class="scio-range"
         onInput={(event) => { props.onInput(Number(event.currentTarget.value)); }}
         onChange={(event) => { props.onCommit(Number(event.currentTarget.value)); }}
       />
@@ -98,7 +97,7 @@ function Slider(props: { readonly label: string; readonly value: number; readonl
 function SwitchRow(props: { readonly label: () => JSX.Element; readonly sub: () => JSX.Element; readonly checked: boolean; readonly onChange: (checked: boolean) => void }): JSX.Element {
   return (
     <FieldRow label={props.label} sub={props.sub}>
-      {() => <input type="checkbox" class="toggle toggle-sm" checked={props.checked} onChange={(event) => { props.onChange(event.currentTarget.checked); }} />}
+      {() => <input type="checkbox" class="scio-toggle" checked={props.checked} onChange={(event) => { props.onChange(event.currentTarget.checked); }} />}
     </FieldRow>
   );
 }
@@ -106,13 +105,13 @@ function SwitchRow(props: { readonly label: () => JSX.Element; readonly sub: () 
 function WidgetRow(props: { readonly widget: OverlayWidget; readonly layout: StudioLayout; readonly selected: boolean; readonly onSelect: () => void }): JSX.Element {
   const on = (): boolean => props.layout.enabled(props.widget);
   return (
-    <div class="-mx-2 flex min-h-10 items-center gap-2.5 rounded-lg px-2 py-1" classList={{ "bg-base-200 ring-1 ring-line ring-inset": props.selected, "hover:bg-base-content/[0.03]": !props.selected }}>
+    <div class="-mx-2 flex items-center gap-3 rounded-sm px-2 py-1" classList={{ "bg-base-300": props.selected, "hover:bg-panel": !props.selected }}>
       <button type="button" class="min-w-0 flex-1 text-left" onClick={() => { props.onSelect(); }}>
-        <span class="block text-[13px] font-semibold" classList={{ "text-muted": !on() }}>{formatWidgetLabel(props.widget)}</span>
+        <span class="block font-semibold" classList={{ "text-muted": !on() }}>{formatWidgetLabel(props.widget)}</span>
         <span class="block text-xs text-muted">{on() ? positionWords(props.layout.layoutFor(props.widget)) : t("Masqué")}</span>
       </button>
-      <span class="text-xs text-base-content/70 tabular-nums">{on() ? formatPercent(props.layout.layoutFor(props.widget).opacity) : ""}</span>
-      <input type="checkbox" class="toggle toggle-sm" aria-label={formatWidgetLabel(props.widget)} checked={on()} onChange={(event) => { props.layout.toggle(props.widget, event.currentTarget.checked); }} />
+      <span class="text-xs text-muted">{on() ? formatPercent(props.layout.layoutFor(props.widget).opacity) : ""}</span>
+      <input type="checkbox" class="scio-toggle" aria-label={formatWidgetLabel(props.widget)} checked={on()} onChange={(event) => { props.layout.toggle(props.widget, event.currentTarget.checked); }} />
     </div>
   );
 }
@@ -120,7 +119,7 @@ function WidgetRow(props: { readonly widget: OverlayWidget; readonly layout: Stu
 function WidgetDetails(props: { readonly widget: OverlayWidget; readonly layout: StudioLayout }): JSX.Element {
   const current = (): ReturnType<StudioLayout["layoutFor"]> => props.layout.layoutFor(props.widget);
   return (
-    <div class="flex flex-col gap-3 pt-1 pb-2">
+    <div class="space-y-4 pt-2 pb-4">
       <Slider
         label={t("Opacité")} value={current().opacity}
         onInput={(opacity) => { props.layout.draftLayout(props.widget, { ...current(), opacity }); }}
@@ -144,8 +143,8 @@ function DisplaySection(props: { readonly layout: StudioLayout }): JSX.Element {
     props.layout.saveApp({ ...app, overlay: { ...app.overlay, ...patch } });
   };
   return (
-    <section class="flex flex-col gap-3 px-4 py-3.5">
-      <h2 class="scio-label">{t("Affichage")}</h2>
+    <section class="space-y-4">
+      <h2 class="text-lg font-semibold">{t("Affichage")}</h2>
       <Slider label={t("Opacité globale")} value={props.layout.view().opacity} onInput={props.layout.draftOpacity} onCommit={props.layout.commitOpacity} />
       <SwitchRow
         label={() => t("HUD adaptatif")}
@@ -157,8 +156,7 @@ function DisplaySection(props: { readonly layout: StudioLayout }): JSX.Element {
         label={() => (
           <>
             {t("Alertes sonores")}
-            <button type="button" class="inline-flex h-7 items-center gap-1 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { playObjectiveReminderTone("t30"); }}>
-              <Icon name="play" size={12} />
+            <button type="button" class="text-xs font-semibold text-muted hover:text-base-content" onClick={() => { playObjectiveReminderTone("t30"); }}>
               {t("Tester")}
             </button>
           </>
@@ -178,10 +176,10 @@ export function StudioPanel(props: {
   readonly onSelect: (widget: OverlayWidget) => void;
 }): JSX.Element {
   return (
-    <aside class="scio-panel overflow-hidden rounded-box">
-      <section class="flex flex-col gap-3 border-b border-line px-4 py-3.5">
-        <h2 class="scio-label">{t("Widgets")} · {props.layout.aram() ? "ARAM" : t("Faille")}</h2>
-        <div class="flex flex-col gap-0.5">
+    <aside class="space-y-12">
+      <section>
+        <h2 class="mb-3 text-lg font-semibold">{t("Widgets")}</h2>
+        <div class="space-y-1">
           <For each={props.list}>
             {(widget) => (
               <>

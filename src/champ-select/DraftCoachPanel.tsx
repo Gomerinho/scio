@@ -1,89 +1,77 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatGamesCount, formatPickRate, formatWinRate, isLowSample } from "../shared/format";
+import { isLowSample } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
-import type { BanSuggestion, DraftCoach, PoolPick, ResolvedCounter } from "../shared/types";
-import { tileClass } from "./BenchPanel";
+import type { ChampSelectState, DraftCoach, ResolvedCounter } from "../shared/types";
+import { PickRow } from "./BenchPanel";
 
-const TILE_GRID = "grid gap-2 sm:grid-cols-2 lg:grid-cols-3";
+const LIST = "mt-6 grid gap-x-12 gap-y-6 @min-[700px]:grid-cols-2";
+const COUNTERS_SHOWN = 8;
 
-function WinRate(props: { readonly value: number; readonly tone?: "warning" }): JSX.Element {
+function PoolSection(props: { readonly coach: DraftCoach | null; readonly opponent: string | null; readonly onOpenPool: () => void }): JSX.Element {
+  const pool = (): DraftCoach["pool"] => props.coach?.pool ?? [];
+  const title = (): string => {
+    const best = pool()[0]?.championName;
+    if (best === undefined) { return t("Aucun champion de ton pool n'est disponible"); }
+    return props.opponent === null ? `${best} ${t("est ton meilleur choix")}` : `${best} ${t("est ton meilleur choix contre")} ${props.opponent}`;
+  };
   return (
-    <span class="text-sm font-bold tabular-nums" classList={{ "text-success": props.tone === undefined && props.value >= 0.5, "text-warning": props.tone === "warning" || props.value < 0.5 }}>
-      {formatWinRate(props.value)}
-    </span>
-  );
-}
-
-function PoolRow(props: { readonly pick: PoolPick }): JSX.Element {
-  const winRate = (): number | null => props.pick.matchupWinRate ?? props.pick.baselineWinRate;
-  return (
-    <div class={`flex items-start gap-3 ${tileClass(true)}`}>
-      <GameIcon src={championIconUrl(props.pick.championName)} label={props.pick.championName} size={38} round />
-      <div class="min-w-0 flex-1 space-y-0.5">
-        <div class="flex items-baseline gap-1.5">
-          <span class="truncate text-sm font-semibold">{props.pick.championName}</span>
-          <span class="scio-label">{props.pick.isCurrent ? t("Actuel") : t("Ton pool")}</span>
-        </div>
-        <For each={props.pick.reasons}>{(reason) => <p class="text-[11px] text-base-content/70">{reason}</p>}</For>
-      </div>
-      <Show when={winRate()}>{(wr) => <WinRate value={wr()} />}</Show>
-    </div>
-  );
-}
-
-function CounterRow(props: { readonly counter: ResolvedCounter }): JSX.Element {
-  return (
-    <div class={`flex items-center gap-3 ${tileClass(false)}`}>
-      <GameIcon src={championIconUrl(props.counter.championName)} label={props.counter.championName} size={38} round />
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-1.5">
-          <span class="truncate text-sm font-semibold">{props.counter.championName}</span>
-          <Show when={isLowSample(props.counter.games)}>
-            <span class="shrink-0 rounded-full bg-warning/15 px-1.5 text-[11px] font-semibold text-warning">{t("Échantillon faible")}</span>
-          </Show>
-        </div>
-        <p class="text-[11px] text-muted tabular-nums">
-          {formatGamesCount(props.counter.games)}
-          <Show when={props.counter.pickRate > 0}>{` · ${formatPickRate(props.counter.pickRate)} ${t("pick")}`}</Show>
-        </p>
-      </div>
-      <WinRate value={props.counter.winRate} />
-    </div>
-  );
-}
-
-function NeedsAndBans(props: { readonly coach: DraftCoach }): JSX.Element {
-  return (
-    <section class="scio-panel space-y-3 p-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="scio-label mr-1">{t("Besoins de ton équipe")}</span>
-        <For each={props.coach.missing} fallback={<span class="text-xs text-muted">{t("Aucun manque détecté pour l'instant.")}</span>}>
-          {(need) => <span class="rounded-full border border-frame bg-base-200 px-2.5 py-0.5 text-xs font-semibold">{need}</span>}
-        </For>
-      </div>
-      <Show when={props.coach.bans.length > 0}>
-        <div class="space-y-2 border-t border-line pt-3">
-          <span class="scio-label">{t("Bans suggérés")}</span>
-          <div class={TILE_GRID}>
-            <For each={props.coach.bans}>
-              {(ban: BanSuggestion) => (
-                <div class={`flex items-center gap-3 ${tileClass(false)}`}>
-                  <GameIcon src={championIconUrl(ban.championName)} label={ban.championName} size={38} round />
-                  <div class="min-w-0 flex-1">
-                    <span class="truncate text-sm font-semibold">{ban.championName}</span>
-                    <p class="truncate text-[11px] text-muted">{t("Menace :")} {ban.threatened.join(" · ")}</p>
-                  </div>
-                  <span title={t("Pire win rate de ton pool contre ce champion")}><WinRate value={ban.worstWinRate} tone="warning" /></span>
-                </div>
-              )}
-            </For>
-          </div>
-        </div>
+    <section>
+      <h2 class="text-title">{title()}</h2>
+      <Show
+        when={pool().length > 0}
+        fallback={<button type="button" class="btn mt-4" onClick={() => { props.onOpenPool(); }}>{t("Configurer ton pool")}</button>}
+      >
+        <p class="mt-2 text-muted">{props.opponent === null ? t("Clique un adversaire en haut pour voir les picks contre lui.") : t("Les champions de ton pool, du plus au moins adapté.")}</p>
+        <ul class={LIST}>
+          <For each={pool()}>
+            {(pick) => <PickRow name={pick.championName} mark={pick.isCurrent ? t("ton champion") : null} details={pick.reasons} winRate={pick.matchupWinRate ?? pick.baselineWinRate} />}
+          </For>
+        </ul>
       </Show>
     </section>
+  );
+}
+
+function Counters(props: { readonly counters: readonly ResolvedCounter[] }): JSX.Element {
+  return (
+    <Show when={props.counters.length > 0}>
+      <section>
+        <h2 class="text-lg font-semibold">{props.counters[0]?.championName} {t("est le meilleur choix hors de ton pool")}</h2>
+        <ul class={LIST}>
+          <For each={props.counters.slice(0, COUNTERS_SHOWN)}>
+            {(counter) => (
+              <PickRow name={counter.championName} mark={null} details={isLowSample(counter.games) ? [t("Peu de parties, à prendre avec prudence")] : []} winRate={counter.winRate} games={counter.games} />
+            )}
+          </For>
+        </ul>
+      </section>
+    </Show>
+  );
+}
+
+function Bans(props: { readonly coach: DraftCoach | null; readonly bans: readonly string[] }): JSX.Element {
+  const advised = (): DraftCoach["bans"] => props.coach?.bans ?? [];
+  return (
+    <Show when={advised().length > 0 || props.bans.length > 0}>
+      <section>
+        <h2 class="text-lg font-semibold">{advised()[0] === undefined ? t("Bans") : `${t("Banni,")} ${advised()[0]?.championName ?? ""} ${t("protège le mieux ton pool")}`}</h2>
+        <Show when={advised().length > 0}>
+          <p class="mt-1 text-muted">{t("Le WR est celui de ton champion le plus gêné par lui.")}</p>
+          <ul class={LIST}>
+            <For each={advised()}>{(ban) => <PickRow name={ban.championName} mark={null} details={[`${t("Gêne")} ${ban.threatened.join(", ")}`]} winRate={ban.worstWinRate} />}</For>
+          </ul>
+        </Show>
+        <Show when={props.bans.length > 0}>
+          <div class="mt-6 flex flex-wrap items-center gap-2">
+            <span class="mr-1 text-muted">{t("Déjà bannis")}</span>
+            <For each={props.bans}>{(ban) => <GameIcon src={championIconUrl(ban)} label={ban} size={24} round title={ban} class="opacity-50 grayscale" />}</For>
+          </div>
+        </Show>
+      </section>
+    </Show>
   );
 }
 
@@ -91,51 +79,21 @@ export function DraftPanel(props: {
   readonly coach: DraftCoach | null;
   readonly opponentName: string | null;
   readonly counters: readonly ResolvedCounter[];
+  readonly cs: ChampSelectState;
   readonly onOpenPool: () => void;
 }): JSX.Element {
   const metaCounters = (): readonly ResolvedCounter[] => {
-    const pooled = new Set(props.coach?.pool.map((pick) => pick.championName));
-    return props.counters.filter((counter) => !pooled.has(counter.championName));
+    const known = new Set([props.cs.localChampion, ...(props.coach?.pool.map((pick) => pick.championName) ?? [])]);
+    return props.counters.filter((counter) => !known.has(counter.championName));
   };
   return (
-    <div class="space-y-3.5">
-      <Show when={props.coach}>{(coach) => <NeedsAndBans coach={coach()} />}</Show>
-      <section class="scio-panel space-y-3 p-4">
-        <Show
-          when={props.opponentName}
-          fallback={
-            <div class="flex items-center gap-2">
-              <span class="scio-label">{t("Meilleurs picks")}</span>
-              <span class="text-[11px] text-muted">{t("Clique un ennemi dans la draft pour voir les counters dédiés.")}</span>
-            </div>
-          }
-        >
-          {(opponent) => (
-            <div class="flex items-center gap-2">
-              <span class="scio-label">{t("Meilleurs picks contre")}</span>
-              <GameIcon src={championIconUrl(opponent())} label={opponent()} size={20} round />
-              <span class="text-sm font-semibold text-error">{opponent()}</span>
-            </div>
-          )}
-        </Show>
-        <Show
-          when={(props.coach?.pool.length ?? 0) > 0}
-          fallback={
-            <div class="flex flex-wrap items-center gap-3">
-              <p class="text-sm text-base-content/70">{t("Aucun champion de ton pool n'est disponible pour ce rôle.")}</p>
-              <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" onClick={() => { props.onOpenPool(); }}>{t("Configurer ton pool")}</button>
-            </div>
-          }
-        >
-          <div class={TILE_GRID}><For each={props.coach?.pool ?? []}>{(pick) => <PoolRow pick={pick} />}</For></div>
-        </Show>
-        <div class="space-y-2 border-t border-line pt-3">
-          <span class="scio-label">{t("Counters méta")}</span>
-          <Show when={metaCounters().length > 0} fallback={<p class="text-sm text-base-content/70">{t("Aucun counter disponible pour ce mode ou ce rôle.")}</p>}>
-            <div class={TILE_GRID}><For each={metaCounters()}>{(counter) => <CounterRow counter={counter} />}</For></div>
-          </Show>
-        </div>
-      </section>
+    <div class="@container space-y-12">
+      <PoolSection coach={props.coach} opponent={props.opponentName} onOpenPool={props.onOpenPool} />
+      <Show when={props.coach?.missing.length}>
+        <p class="text-lg"><span class="text-muted">{t("Il manque à ton équipe :")}</span> {props.coach?.missing.join(", ")}</p>
+      </Show>
+      <Counters counters={metaCounters()} />
+      <Bans coach={props.coach} bans={props.cs.bans} />
     </div>
   );
 }

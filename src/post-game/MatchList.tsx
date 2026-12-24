@@ -1,14 +1,12 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatGameTime } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
-import { Icon } from "../shared/Icon";
 import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
 import type { Memory } from "../shared/memory";
 import type { MatchRecord } from "../shared/memory-types";
 import { SegmentedControl, type Segment } from "../shared/SegmentedControl";
-import { formatKda, isAram, OUTCOME_LABELS, OUTCOME_TONES } from "./DebriefParts";
+import { formatKda, isAram, OutcomeWord } from "./DebriefParts";
 
 type ModeFilter = "all" | "rift" | "aram";
 
@@ -52,38 +50,44 @@ function groupByDay(matches: readonly MatchRecord[]): readonly (readonly [string
   return groups;
 }
 
-function MatchRow(props: { readonly match: MatchRecord; readonly active: boolean; readonly onSelect: () => void }): JSX.Element {
+export function MatchTip(props: { readonly match: MatchRecord }): JSX.Element {
   return (
-    <button
-      type="button"
-      aria-pressed={props.active}
-      class="flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors"
-      classList={{ "border-frame bg-base-200": props.active, "border-transparent hover:bg-base-200": !props.active }}
-      onClick={() => { props.onSelect(); }}
-    >
-      <GameIcon src={championIconUrl(props.match.champion)} label={props.match.champion} size={36} round />
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-[13px] font-semibold">
-          {props.match.champion}
-          <Show when={props.match.opponent}>{(opponent) => <span class="font-normal text-muted"> {t("contre")} {opponent()}</span>}</Show>
-        </span>
-        <span class="block truncate text-[11.5px] tabular-nums text-muted">
-          {isAram(props.match) ? "ARAM" : t("Faille")} · {hourOf(props.match.endedAtMs)} · {formatGameTime(props.match.durationSec)}
-        </span>
-      </span>
-      <span class="shrink-0 text-right">
-        <span class="block text-[12.5px] font-semibold tabular-nums">{formatKda(props.match)}</span>
-        <span class={`block text-[11.5px] font-semibold ${OUTCOME_TONES[props.match.outcome]}`}>{t(OUTCOME_LABELS[props.match.outcome])}</span>
-      </span>
-    </button>
+    <>
+      <b class="font-semibold">{props.match.champion}</b>
+      <Show when={props.match.opponent}>{(opponent) => <> {t("contre")} {opponent()}</>}</Show>
+      <span class="block text-base-content/70">{formatKda(props.match)}, {dayLabel(props.match.endedAtMs, new Date()).toLowerCase()} {hourOf(props.match.endedAtMs)}</span>
+    </>
   );
 }
 
-export function MatchList(props: { readonly memory: Memory }): JSX.Element {
+export function MatchRow(props: { readonly match: MatchRecord; readonly onSelect: () => void }): JSX.Element {
+  return (
+    <li>
+      <button
+        type="button"
+        class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_104px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
+        onClick={() => { props.onSelect(); }}
+      >
+        <GameIcon src={championIconUrl(props.match.champion)} label={props.match.champion} size={44} round />
+        <span class="min-w-0">
+          <span class="block truncate font-semibold">{props.match.champion}</span>
+          <span class="block truncate text-xs text-muted">
+            <Show when={props.match.opponent} fallback={isAram(props.match) ? "ARAM" : t("Faille")}>{(opponent) => <>{t("contre")} {opponent()}</>}</Show>
+          </span>
+        </span>
+        <OutcomeWord outcome={props.match.outcome} />
+        <span class="text-right">{formatKda(props.match)}</span>
+        <span class="text-right text-muted">{hourOf(props.match.endedAtMs)}, {Math.round(props.match.durationSec / 60)} min</span>
+      </button>
+    </li>
+  );
+}
+
+export function MatchList(props: { readonly memory: Memory; readonly onPick: (matchId: number) => void }): JSX.Element {
   const [filter, setFilter] = createSignal<ModeFilter>("all");
-  const [query, setQuery] = createSignal<string | null>(null);
+  const [query, setQuery] = createSignal("");
   const shown = (): readonly MatchRecord[] => {
-    const needle = query()?.trim().toLowerCase() ?? "";
+    const needle = query().trim().toLowerCase();
     return props.memory.matches().filter((match) => {
       if (filter() !== "all" && isAram(match) !== (filter() === "aram")) {
         return false;
@@ -93,50 +97,25 @@ export function MatchList(props: { readonly memory: Memory }): JSX.Element {
   };
 
   return (
-    <aside class="flex min-h-0 flex-col border-r border-line">
-      <div class="flex items-center gap-2 px-3.5 pt-3.5 pb-1.5">
-        <Show
-          when={query() !== null}
-          fallback={<SegmentedControl ariaLabel={t("Mode")} segments={FILTERS} value={filter()} dense onChange={(next) => { setFilter(next); }} />}
-        >
-          <input
-            ref={(el) => { queueMicrotask(() => { el.focus(); }); }}
-            class="input input-sm h-[30px] min-w-0 flex-1 rounded-full"
-            placeholder={t("Champion…")}
-            aria-label={t("Chercher un champion")}
-            value={query() ?? ""}
-            onInput={(event) => { setQuery(event.currentTarget.value); }}
-            onKeyDown={(event) => { if (event.key === "Escape") { setQuery(null); } }}
-          />
-        </Show>
-        <span class="flex-1" />
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm btn-square"
-          aria-label={query() === null ? t("Chercher un champion") : t("Fermer la recherche")}
-          onClick={() => { setQuery(query() === null ? "" : null); }}
-        >
-          <Icon name={query() === null ? "search" : "close"} size={15} />
-        </button>
+    <section>
+      <div class="flex items-center gap-4">
+        <input
+          ref={(el) => { queueMicrotask(() => { el.focus(); }); }}
+          class="h-9 min-w-0 flex-1 rounded-sm bg-panel px-3 placeholder:text-muted"
+          placeholder={t("Chercher un champion")} aria-label={t("Chercher un champion")} value={query()}
+          onInput={(event) => { setQuery(event.currentTarget.value); }}
+          onKeyDown={(event) => { if (event.key === "Escape") { setQuery(""); } }}
+        />
+        <SegmentedControl ariaLabel={t("Mode")} segments={FILTERS} value={filter()} onChange={(next) => { setFilter(next); }} />
       </div>
-      <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        <For each={groupByDay(shown())} fallback={<p class="px-2.5 py-6 text-sm text-muted">{t("Aucune partie ne correspond.")}</p>}>
-          {([label, matches]) => (
-            <section>
-              <h2 class="scio-label px-2.5 pt-3 pb-1.5">{label}</h2>
-              <For each={matches}>
-                {(match) => (
-                  <MatchRow
-                    match={match}
-                    active={props.memory.selected()?.record.id === match.id}
-                    onSelect={() => { void props.memory.select(match.id); }}
-                  />
-                )}
-              </For>
-            </section>
-          )}
-        </For>
-      </div>
-    </aside>
+      <For each={groupByDay(shown())} fallback={<p class="mt-8 text-muted">{t("Aucune partie ne correspond.")}</p>}>
+        {([label, matches]) => (
+          <>
+            <h2 class="mt-8 mb-2 text-lg font-semibold">{label}</h2>
+            <ul><For each={matches}>{(match) => <MatchRow match={match} onSelect={() => { props.onPick(match.id); }} />}</For></ul>
+          </>
+        )}
+      </For>
+    </section>
   );
 }

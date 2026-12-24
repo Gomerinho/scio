@@ -24,6 +24,11 @@ export function formatGameTime(totalSeconds: number): string {
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
+export function formatMinuteSecond(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  return `${String(Math.floor(safe / 60))}:${String(safe % 60).padStart(2, "0")}`;
+}
+
 export function formatMatchDate(epochMs: number): string {
   return new Date(epochMs).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 }
@@ -44,6 +49,11 @@ export function formatGoldCompact(amount: number): string {
 
 export function formatGoldShort(diff: number): string {
   return diff === 0 ? formatGoldCompact(diff) : `${diff > 0 ? "+" : "−"}${formatGoldCompact(diff)}`;
+}
+
+export function formatGoldSigned(diff: number): string {
+  const amount = `${Math.abs(diff).toLocaleString("fr-FR")} ${t("or")}`;
+  return diff === 0 ? amount : `${diff > 0 ? "+" : "−"}${amount}`;
 }
 
 export function goldDiffTone(diff: number): string {
@@ -106,6 +116,10 @@ export function formatRoleLabel(role: PoolRoleKey): string {
 export function formatModifierPercent(multiplier: number): string {
   const delta = Math.round((multiplier - 1) * 100);
   return delta === 0 ? `0${PERCENT_SIGN}` : `${delta > 0 ? "+" : "−"}${String(Math.abs(delta))}${PERCENT_SIGN}`;
+}
+
+export function plainList(text: string): string {
+  return text.replaceAll(/ [·•] /gu, ", ");
 }
 
 export function formatWinRatio(wins: number, games: number): string {

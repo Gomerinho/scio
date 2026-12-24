@@ -49,7 +49,7 @@ function HudZones(props: { readonly hits: ReadonlySet<string>; readonly scale: A
               />
               <text
                 x={zone.x + 12} y={zone.y + (zone.h < 40 ? Math.min(zone.h - 6, fontSize() + 2) : fontSize() + 10)}
-                font-size={String(fontSize())} fill="currentColor" class="font-semibold uppercase tracking-[0.06em]" classList={{ "opacity-60": !hit() }}
+                font-size={String(fontSize())} fill="currentColor" class="font-semibold" classList={{ "opacity-60": !hit() }}
               >
                 {t(zone.label)}{hit() ? t(zone.hidden) : ""}
               </text>

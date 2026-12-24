@@ -6,7 +6,7 @@ import { rankEmblemUrl } from "./icons";
 import type { LadderTier, Rank, RankTier } from "./memory-types";
 
 const ROMAN = ["", "I", "II", "III", "IV"] as const;
-const TIER_LABELS: Readonly<Record<LadderTier, string>> = {
+export const TIER_LABELS: Readonly<Record<LadderTier, string>> = {
   iron: "Fer", bronze: "Bronze", silver: "Argent", gold: "Or", platinum: "Platine", emerald: "Émeraude",
   diamond: "Diamant", master: "Maître", grandmaster: "Grand Maître", challenger: "Challenger",
 };
@@ -27,7 +27,7 @@ export function rankLabel(rank: Rank | null): string {
 
 export function rankWinRate(rank: Rank): string {
   const games = rank.wins + rank.losses;
-  return games === 0 ? "" : ` · ${formatWinRate(rank.wins / games)} WR`;
+  return games === 0 ? "" : `, ${formatWinRate(rank.wins / games)} WR`;
 }
 
 const EMBLEM_ZOOM = 4.6;

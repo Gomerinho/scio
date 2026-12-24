@@ -23,25 +23,24 @@ export function ComboRow(props: {
   return (
     <button
       type="button"
-      class="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm font-semibold hover:bg-base-300"
+      class="flex w-full items-center gap-3 rounded-sm px-2 py-1 text-left font-semibold hover:bg-base-300"
       onClick={() => { props.onPick(props.name); }}
     >
-      <GameIcon src={championIconUrl(props.name)} label={props.name} size={24} round />
+      <GameIcon src={championIconUrl(props.name)} label={props.name} size={32} round />
       <span class="min-w-0 flex-1 truncate">{props.name}</span>
-      <span class="shrink-0 text-[11.5px] font-medium text-muted">{props.hint?.()}</span>
+      <span class="shrink-0 text-xs font-normal text-muted">{props.hint?.()}</span>
     </button>
   );
 }
 
 export function ComboHeading(props: { readonly label: string }): JSX.Element {
-  return <p class="scio-label px-2 pt-2 pb-1">{props.label}</p>;
+  return <p class="px-2 pt-3 pb-1 text-xs text-muted">{props.label}</p>;
 }
 
 export function ChampionCombo(props: {
   readonly names: readonly string[];
   readonly placeholder: string;
   readonly ariaLabel: string;
-  readonly leading: () => JSX.Element;
   readonly align: "left" | "right";
   readonly autoFocus?: boolean;
   readonly hint: (name: string) => JSX.Element;
@@ -72,9 +71,9 @@ export function ChampionCombo(props: {
     }
   });
   return (
-    <div class="relative shrink-0 max-[999px]:w-[180px]" classList={{ "w-[250px]": props.align === "left", "w-[220px]": props.align === "right" }} onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { close(); } }}>
-      <label class="flex h-[34px] items-center gap-[9px] rounded-[10px] border bg-panel pr-2.5 pl-1.5" classList={{ "border-frame": !open(), "border-base-content/30": open() }}>
-        {props.leading()}
+    <div class="relative w-[208px] shrink-0" onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { close(); } }}>
+      <label class="flex h-9 items-center gap-2 rounded-sm px-3" classList={{ "bg-panel": !open(), "bg-base-300": open() }}>
+        <Icon name="search" size={16} class="text-muted" />
         <input
           ref={(el) => { input = el; }}
           type="text"
@@ -83,7 +82,7 @@ export function ChampionCombo(props: {
           aria-label={props.ariaLabel}
           autocomplete="off"
           spellcheck={false}
-          class="min-w-0 flex-1 bg-transparent text-sm font-semibold outline-none placeholder:text-base-content/70"
+          class="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted"
           onFocus={() => { setOpen(true); }}
           onInput={(event) => { setQuery(event.currentTarget.value); }}
           onKeyDown={(event) => {
@@ -95,16 +94,15 @@ export function ChampionCombo(props: {
             }
           }}
         />
-        <Icon name="search" size={16} class="text-muted" />
       </label>
       <Show when={open()}>
         <div
-          class="absolute top-10 z-20 w-[330px] rounded-xl border border-frame bg-base-200 p-1.5"
+          class="absolute top-10 z-20 w-[320px] rounded-sm bg-base-200 p-2"
           classList={{ "left-0": props.align === "left", "right-0": props.align === "right" }}
           onMouseDown={(event) => { event.preventDefault(); }}
         >
           <Show when={query().trim() !== ""} fallback={props.idle(pick)}>
-            <Show when={results().length > 0} fallback={<p class="px-2 py-2 text-sm text-muted">{t("Aucun champion")}</p>}>
+            <Show when={results().length > 0} fallback={<p class="px-2 py-2 text-muted">{t("Aucun champion")}</p>}>
               <For each={results()}>{(name) => <ComboRow name={name} hint={() => props.hint(name)} onPick={pick} />}</For>
             </Show>
           </Show>

@@ -9,11 +9,11 @@ export interface DragRequest { readonly widget: OverlayWidget; readonly origin: 
 export interface HudZone extends Box { readonly id: string; readonly label: string; readonly hidden: string; readonly warning: string | null }
 
 export const HUD_ZONES: readonly HudZone[] = [
-  { id: "score", label: "Scores", hidden: " · cachés", x: 1046, y: 0, w: 234, h: 24, warning: "Il cache les scores et le chrono" },
+  { id: "score", label: "Scores", hidden: ", cachés", x: 1046, y: 0, w: 234, h: 24, warning: "Il cache les scores et le chrono" },
   { id: "feed", label: "Fil des kills", hidden: "", x: 1036, y: 84, w: 236, h: 110, warning: null },
   { id: "chat", label: "Chat", hidden: "", x: 8, y: 452, w: 372, h: 176, warning: null },
-  { id: "bar", label: "Sorts et objets", hidden: " · cachés", x: 432, y: 604, w: 416, h: 116, warning: "Il cache ta barre de sorts" },
-  { id: "mm", label: "Minimap", hidden: " · cachée", x: 1060, y: 498, w: 220, h: 222, warning: "Il cache la minimap" },
+  { id: "bar", label: "Sorts et objets", hidden: ", cachés", x: 432, y: 604, w: 416, h: 116, warning: "Il cache ta barre de sorts" },
+  { id: "mm", label: "Minimap", hidden: ", cachée", x: 1060, y: 498, w: 220, h: 222, warning: "Il cache la minimap" },
 ];
 
 export const STUDIO_WIDGETS: Readonly<Record<"rift" | "aram", readonly OverlayWidget[]>> = {

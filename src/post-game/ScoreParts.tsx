@@ -4,6 +4,7 @@ import { language, t } from "../shared/i18n";
 import type { Grouping, MatchDebrief, Party, PlayerScore, ScoreLine, ScoreReason } from "../shared/types";
 import { partyOf, PartyShape } from "../shared/PartyShape";
 import { rankLabel, RankSeal, rankTone } from "../shared/RankSeal";
+import { Triangle } from "../shared/Triangle";
 import { isAram } from "./DebriefParts";
 
 const HIGH_NOTE = 64;
@@ -29,9 +30,9 @@ export function ScoreNote(props: { readonly score: PlayerScore }): JSX.Element {
   const low = (): boolean => props.score.value <= LOW_NOTE;
   return (
     <span
-      class="font-display text-[14px] tabular-nums"
-      classList={{ "text-success": high(), "text-warning": low(), "text-base-content": !high() && !low() }}
-      title={`${t("Scio Score :")} ${String(props.score.value)} ${t("sur 100")}`}
+      class="font-display text-lg leading-none font-bold"
+      classList={{ "text-success": high(), "text-warning": low() }}
+      aria-label={`${t("Note Scio :")} ${String(props.score.value)} ${t("sur 100")}. ${props.score.reasons.map((reason) => REASON_TEXT[reason.kind](reason).text).join(", ")}`}
     >
       {props.score.value}
     </span>
@@ -54,16 +55,15 @@ const REASON_TEXT: Readonly<Record<ScoreReason["kind"], (reason: ScoreReason) =>
   vision: (reason) => ({ text: `${String(reason.value)} ${t("de vision")}`, detail: roleDetail(String(reason.expected)) }),
 };
 
-export function ScoreReasons(props: { readonly reasons: readonly ScoreReason[]; readonly inline?: boolean }): JSX.Element {
+export function ScoreReasons(props: { readonly reasons: readonly ScoreReason[] }): JSX.Element {
   return (
-    <ul class="flex text-[12px] text-base-content/80" classList={{ "flex-col gap-0.5": props.inline !== true, "flex-wrap gap-x-4 gap-y-1": props.inline === true }}>
+    <ul>
       <For each={props.reasons}>
         {(reason) => (
-          <li class="flex items-center gap-1.5 whitespace-nowrap tabular-nums" title={REASON_TEXT[reason.kind](reason).detail}>
-            <svg viewBox="0 0 8 8" width="8" height="8" class={reason.good ? "shrink-0 text-success" : "shrink-0 text-warning"} role="img" aria-label={reason.good ? t("Au-dessus") : t("En dessous")}>
-              <path d={reason.good ? "M4 1 7.5 7H.5Z" : "M4 7 .5 1h7Z"} fill="currentColor" />
-            </svg>
+          <li>
+            <Triangle up={reason.good} class={reason.good ? "mr-2 align-middle text-success" : "mr-2 align-middle text-warning"} label={reason.good ? t("Au-dessus") : t("En dessous")} />
             {REASON_TEXT[reason.kind](reason).text}
+            <span class="text-muted">, {REASON_TEXT[reason.kind](reason).detail}</span>
           </li>
         )}
       </For>

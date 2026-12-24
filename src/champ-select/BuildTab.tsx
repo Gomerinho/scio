@@ -1,0 +1,30 @@
+import { Show, type JSX } from "solid-js";
+
+import { MatchupNoteEditor } from "../shared/MatchupNote";
+import { SkillOrderGrid } from "../shared/SkillOrder";
+import type { ChampSelectBundle, ChampSelectState, FlashKey } from "../shared/types";
+import { BuildCard } from "./BuildCard";
+import { RuneCard } from "./RuneCard";
+
+export interface BuildChoices {
+  readonly choicePageId: string | null;
+  readonly flashKey: FlashKey;
+  readonly runePageIdx: number;
+  readonly onSelectBuildPage: (pageId: string) => void;
+  readonly onSelectRunePage: (idx: number) => void;
+  readonly onSetFlashKey: (key: FlashKey) => void;
+}
+
+export function BuildTab(props: { readonly cs: ChampSelectState; readonly bundle: ChampSelectBundle; readonly choices: BuildChoices; readonly opponent: string | null }): JSX.Element {
+  return (
+    <div class="space-y-12">
+      <BuildCard
+        bundle={props.bundle} choicePageId={props.choices.choicePageId} flashKey={props.choices.flashKey}
+        onSelectPage={props.choices.onSelectBuildPage} onSetFlashKey={props.choices.onSetFlashKey}
+      />
+      <RuneCard state={props.cs} runePages={props.bundle.runePages} selectedIdx={props.choices.runePageIdx} onSelect={props.choices.onSelectRunePage} />
+      <Show when={props.opponent}>{(opponent) => <MatchupNoteEditor champion={props.cs.localChampion} opponent={opponent()} />}</Show>
+      <SkillOrderGrid order={props.bundle.meta.skillOrder} priority={props.bundle.meta.skillPriority} />
+    </div>
+  );
+}

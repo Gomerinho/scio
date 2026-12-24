@@ -64,8 +64,8 @@ export const DEFAULT_OVERLAY_STATUS: OverlayStatus = {
   visibility: "hidden", mode: "locked", hotkeyError: null, hoveredWidget: null,
 };
 
-const EMPTY_PLAN = { followedGames: 0, followedWins: 0, ignoredGames: 0, ignoredWins: 0 };
-const EMPTY_GROUP = { champions: [], matchups: [], pages: [], augments: [], plan: EMPTY_PLAN };
+const EMPTY_PLAN = { followedGames: 0, followedWins: 0, ignoredGames: 0, ignoredWins: 0, clear: false };
+const EMPTY_GROUP = { champions: [], matchups: [], opponents: [], pages: [], augments: [], plan: EMPTY_PLAN };
 export const EMPTY_STATS: PersonalStats = { rift: EMPTY_GROUP, aram: EMPTY_GROUP };
 export const EMPTY_BUILD_REVIEW: BuildReview = { matchId: null, champions: [], detour: null, milestones: [], firstItem: null };
 

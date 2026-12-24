@@ -1,124 +1,62 @@
-import { For, Show, type JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
 
 import { AramModifiers } from "../champ-select/AramModifiers";
-import { formatGamesExact, formatWinRate, formatWinRatio } from "../shared/format";
+import { formatGamesExact, formatRoleLabel, formatWinRate, formatWinRatio } from "../shared/format";
 import { t } from "../shared/i18n";
-import { Icon } from "../shared/Icon";
-import { championSplashUrl } from "../shared/icons";
-import { createNoteState, MAX_NOTE_LENGTH } from "../shared/MatchupNote";
+import { findWinRate, type Memory } from "../shared/memory";
 import { TierBadge } from "../shared/TierBadge";
-import type { ExploreResult, MatchOutcome, WinRate } from "../shared/types";
+import type { ExploreResult, WinRate } from "../shared/types";
+import { Portrait, PortraitName } from "../shell/Portrait";
+import type { ChampionsState } from "./champions-model";
 
 function ordinal(rank: number): string {
   return rank === 1 ? "1er" : `${String(rank)}e`;
 }
 
-function Figure(props: { readonly value: string; readonly label: string }): JSX.Element {
+function Figures(props: { readonly result: ExploreResult; readonly scope: string; readonly personal: WinRate | null }): JSX.Element {
   return (
-    <div>
-      <b class="block font-display text-2xl leading-none font-bold max-[999px]:text-xl tracking-[-0.03em] whitespace-nowrap tabular-nums">{props.value}</b>
-      <span class="mt-[5px] block text-[11.5px] whitespace-nowrap text-base-content/70">{props.label}</span>
-    </div>
-  );
-}
-
-function TierFigure(props: { readonly result: ExploreResult; readonly scope: string }): JSX.Element {
-  return (
-    <Show when={props.result.tier}>
-      {(tier) => (
-        <div class="flex items-center gap-2.5">
-          <TierBadge tier={tier()} size={36} />
-          <div class="leading-tight">
-            <p class="text-[12.5px] font-semibold whitespace-nowrap">{t("Tier")} {props.scope}</p>
-            <Show when={props.result.tierRank}>
-              {(rank) => <p class="text-[11.5px] whitespace-nowrap text-muted">{ordinal(rank())} {t("du classement")}</p>}
-            </Show>
-          </div>
-        </div>
-      )}
-    </Show>
-  );
-}
-
-export function ChampionHero(props: {
-  readonly result: ExploreResult;
-  readonly scope: string;
-  readonly personal: WinRate | null;
-}): JSX.Element {
-  const splash = (): string | null => championSplashUrl(props.result.champion);
-  return (
-    <div class="relative h-[92px] shrink-0 overflow-hidden border-b border-line max-[999px]:h-[78px]">
-      <Show when={splash()}>
-        {(src) => <img src={src()} alt="" draggable={false} class="absolute top-0 right-0 h-full w-[62%] object-cover object-[50%_22%]" />}
+    <>
+      <p class="mt-3 text-lg">
+        <b class="font-semibold">{formatWinRate(props.result.winRate)} WR</b>
+        <Show when={props.result.games > 0}> {t("sur")} {formatGamesExact(props.result.games)}</Show>
+      </p>
+      <Show when={props.result.tier}>
+        {(tier) => (
+          <p class="mt-2 flex items-center gap-2">
+            <TierBadge tier={tier()} size={20} />
+            <span>
+              {t("Tier")} {tier()} {props.scope}
+              <Show when={props.result.tierRank}>{(rank) => <span class="text-muted">, {ordinal(rank())} {t("du classement")}</span>}</Show>
+            </span>
+          </p>
+        )}
       </Show>
-      <div class="absolute inset-0 bg-[linear-gradient(90deg,#0a0b0d_38%,rgb(10_11_13/0.6)_52%,rgb(10_11_13/0.45)_78%,rgb(10_11_13/0.7))]" />
-      <div class="relative flex h-full items-center gap-7 px-6 max-[999px]:gap-[18px] max-[999px]:px-[18px]">
-        <h2 class="font-display text-[40px] leading-none max-[999px]:text-[32px] font-bold tracking-[-0.05em] whitespace-nowrap">{props.result.champion}</h2>
-        <div class="flex items-center gap-6">
-          <Figure
-            value={formatWinRate(props.result.winRate)}
-            label={props.result.games > 0 ? `${t("Taux de victoire")} · ${formatGamesExact(props.result.games)}` : t("Taux de victoire")}
-          />
-          <TierFigure result={props.result} scope={props.scope} />
-          <Show when={props.personal}>
-            {(mine) => <Figure value={formatWinRatio(mine().wins, mine().games)} label={`${t("Toi")} · ${formatGamesExact(mine().games)}`} />}
-          </Show>
-        </div>
-        <span class="flex-1" />
-        <AramModifiers modifiers={props.result.aramModifiers} compact />
-      </div>
-    </div>
+      <Show when={props.personal}>
+        {(mine) => <p class="mt-1 text-muted">{t("Toi")} : {formatWinRatio(mine().wins, mine().games)} WR {t("sur")} {formatGamesExact(mine().games)}</p>}
+      </Show>
+      <AramModifiers modifiers={props.result.aramModifiers} />
+    </>
   );
 }
 
-export function NoteBar(props: {
+export function ChampionPortrait(props: {
   readonly champion: string;
-  readonly opponent: string;
-  readonly outcomes: readonly MatchOutcome[];
+  readonly result: ExploreResult | undefined;
+  readonly state: ChampionsState;
+  readonly memory: Memory;
 }): JSX.Element {
-  const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
-  let input: HTMLInputElement | undefined;
+  const aram = (): boolean => props.state.mode() === "aram";
+  const personal = (): WinRate | null => (aram() ? null : findWinRate(props.memory.stats().rift.champions, props.champion));
   return (
-    <div class="mt-auto flex shrink-0 items-center gap-2.5 border-t border-line pt-3">
-      <span class="scio-label">{t("Ta note")}</span>
-      <input
-        ref={(el) => { input = el; }}
-        type="text"
-        value={note.draft()}
-        maxLength={MAX_NOTE_LENGTH}
-        disabled={note.loading() && !note.failed()}
-        placeholder={`${t("Ce qui marche contre")} ${props.opponent}…`}
-        aria-label={`${t("Note")} ${props.champion} vs ${props.opponent}`}
-        class="h-8 min-w-0 flex-1 rounded-md bg-transparent px-2 text-[13px] outline-none placeholder:text-muted focus:bg-panel"
-        onInput={(event) => { note.edit(event.currentTarget.value); }}
-        onBlur={() => { note.save(); }}
-        onKeyDown={(event) => { if (event.key === "Enter") { event.currentTarget.blur(); } }}
-      />
-      <Show when={note.status()}>
-        {(status) => <span class="text-[11.5px]" classList={{ "text-error": note.failed(), "text-muted": !note.failed() }} role="status">{status()}</span>}
-      </Show>
-      <Show when={props.outcomes.length > 0}>
-        <span class="flex gap-[3px]" aria-label={t("Tes derniers duels")}>
-          <For each={props.outcomes}>
-            {(outcome) => (
-              <i
-                class="inline-grid size-5 place-items-center rounded-[5px] border border-frame bg-base-200 font-display text-[10px] font-bold not-italic"
-                classList={{ "text-success": outcome === "win", "text-error": outcome !== "win" }}
-              >
-                {outcome === "win" ? "V" : "D"}
-              </i>
-            )}
-          </For>
-        </span>
-      </Show>
-      <button
-        type="button"
-        class="flex h-7 items-center gap-1.5 text-xs font-semibold text-base-content/70 hover:text-base-content"
-        onClick={() => { input?.focus(); }}
-      >
-        <Icon name="note" size={13} />
-        {note.draft() === "" ? t("Écrire") : t("Modifier")}
-      </button>
-    </div>
+    <Portrait champion={props.champion}>
+      {() => (
+        <>
+          <PortraitName name={props.champion} />
+          <Show when={props.result}>
+            {(result) => <Figures result={result()} scope={aram() ? t("ARAM du Chaos") : formatRoleLabel(props.state.role())} personal={personal()} />}
+          </Show>
+        </>
+      )}
+    </Portrait>
   );
 }

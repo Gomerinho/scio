@@ -47,7 +47,6 @@ export function PageContent(props: {
               onOpenChampions: () => { props.onOpenPage("champions"); },
               onOpenChampion: openChampion,
               onOpenDebrief: (matchId) => { props.onOpenHistory("games", matchId); },
-              onOpenProgress: () => { props.onOpenHistory("progress", null); },
             }}
           />
         </Match>
@@ -62,10 +61,10 @@ export function PageContent(props: {
         <Match when={props.page === "history"}>
           <HistoryView
             memory={props.memory}
-            aiProvider={props.store.config().ai.provider}
-            elo={props.store.config().eloBracket}
+            config={props.store.config()}
             tab={props.historyTab}
             onOpenDebrief={(matchId) => { props.onOpenHistory("games", matchId); }}
+            onOpenChampions={() => { props.onOpenPage("champions"); }}
           />
         </Match>
         <Match when={props.page === "overlay"}>

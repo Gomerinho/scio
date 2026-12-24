@@ -33,8 +33,8 @@ function HotkeyButton(props: {
   return (
     <button
       type="button" title={t(props.title)} aria-invalid={props.duplicated}
-      class="inline-flex h-7 items-center rounded-lg border border-b-2 bg-base-200 px-2.5 text-[12.5px] font-semibold tabular-nums"
-      classList={{ "border-base-content/40 text-base-content/70": props.capturing, "border-frame text-base-content": !props.capturing && !props.duplicated, "border-error text-error": !props.capturing && props.duplicated }}
+      class="inline-flex h-8 items-center rounded-sm px-3 font-semibold"
+      classList={{ "bg-base-300 text-muted": props.capturing, "bg-panel": !props.capturing, "text-error": !props.capturing && props.duplicated }}
       onClick={() => { props.onBeginCapture(); }}
       onBlur={() => { if (props.capturing) { props.onCancel(); } }}
       onKeyDown={(event) => {
@@ -64,9 +64,9 @@ export function HotkeysRow(props: { readonly hotkeys: HotkeyConfig; readonly onC
   };
 
   return (
-    <div class="scio-panel flex flex-col gap-2 rounded-box px-4 py-2.5">
-      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-        <h2 class="scio-label mr-1.5">{t("Raccourcis")}</h2>
+    <section class="space-y-2">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 class="mr-2 text-lg font-semibold">{t("Raccourcis")}</h2>
         <For each={SLOTS}>
           {([slot, label, title]) => (
             <span class="inline-flex items-center gap-2">
@@ -76,17 +76,17 @@ export function HotkeysRow(props: { readonly hotkeys: HotkeyConfig; readonly onC
                 onCapture={(combo) => { setCapturing(null); commit({ ...shown(), [slot]: combo }); }}
                 onCancel={() => { setCapturing(null); }}
               />
-              <span class="text-[12.5px] text-base-content/70">{t(label)}</span>
+              <span class="text-muted">{t(label)}</span>
             </span>
           )}
         </For>
-        <button type="button" class="ml-auto h-7 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { setDraft(null); props.onChange({ ...DEFAULT_CONFIG.hotkeys, flashTimers: props.hotkeys.flashTimers }); }}>
+        <button type="button" class="ml-auto font-semibold text-muted hover:text-base-content" onClick={() => { setDraft(null); props.onChange({ ...DEFAULT_CONFIG.hotkeys, flashTimers: props.hotkeys.flashTimers }); }}>
           {t("Par défaut")}
         </button>
       </div>
       <Show when={duplicated().size > 0}>
-        <p class="text-xs text-error" role="alert">{t("Deux raccourcis sont identiques : choisis une autre combinaison, rien n'est enregistré.")}</p>
+        <p class="text-error" role="alert">{t("Deux raccourcis sont identiques : choisis une autre combinaison, rien n'est enregistré.")}</p>
       </Show>
-    </div>
+    </section>
   );
 }

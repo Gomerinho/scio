@@ -1,98 +1,59 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatGamesCount, formatModifierPercent, formatWinRate } from "../shared/format";
+import { formatGamesExact, formatModifierPercent, formatWinRate, plainList } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import type { BenchPick } from "../shared/types";
 
-export function tileClass(highlighted: boolean): string {
-  return `rounded-[10px] border px-3 py-2 ${highlighted ? "border-frame bg-base-300" : "border-line bg-base-100"}`;
-}
-
-const RING = "ring-[1.5px] ring-offset-2 ring-offset-panel ring-base-content";
 const ADVICE = "Conseil uniquement : l'échange reste à ta main dans le client.";
 
 function modifiersText(pick: BenchPick): string {
-  return `${t("Infligés")} ${formatModifierPercent(pick.modifiers.dmgDealt)} · ${t("Subis")} ${formatModifierPercent(pick.modifiers.dmgTaken)}`;
+  return `${t("Infligés")} ${formatModifierPercent(pick.modifiers.dmgDealt)}, ${t("subis")} ${formatModifierPercent(pick.modifiers.dmgTaken)}`;
 }
 
-function benchTitle(pick: BenchPick): string {
-  return [pick.championName, modifiersText(pick), ...pick.reasons].join("\n");
-}
-
-function BenchEntry(props: { readonly pick: BenchPick }): JSX.Element {
+export function PickRow(props: {
+  readonly name: string;
+  readonly mark: string | null;
+  readonly details: readonly string[];
+  readonly winRate: number | null;
+  readonly games?: number;
+}): JSX.Element {
   return (
-    <span class="relative" title={benchTitle(props.pick)}>
-      <GameIcon
-        src={championIconUrl(props.pick.championName)}
-        label={props.pick.championName}
-        size={30}
-        radius={9}
-        class={props.pick.isCurrent ? RING : ""}
-      />
-      <Show when={props.pick.winRate}>
-        {(rate) => (
-          <span class="absolute -bottom-[5px] left-1/2 -translate-x-1/2 rounded-[4px] border border-line bg-panel px-[3px] text-[10px] leading-[13px] text-base-content/80 tabular-nums">
-            {formatWinRate(rate()).replace(/\s%$/u, "")}
-          </span>
-        )}
-      </Show>
-    </span>
-  );
-}
-
-export function BenchStrip(props: { readonly bench: readonly BenchPick[] }): JSX.Element {
-  return (
-    <Show when={props.bench.length > 0}>
-      <div class="ml-auto flex items-center gap-[7px]" title={t(ADVICE)}>
-        <span class="scio-label mr-1.5">{t("Banc")}</span>
-        <For each={props.bench}>{(pick) => <BenchEntry pick={pick} />}</For>
+    <li class="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-4">
+      <GameIcon src={championIconUrl(props.name)} label={props.name} size={48} round />
+      <div class="min-w-0">
+        <p class="truncate"><b class="font-semibold">{props.name}</b><Show when={props.mark}> <span class="text-muted">{props.mark}</span></Show></p>
+        <For each={props.details}>{(detail) => <p class="text-xs text-muted">{plainList(detail)}</p>}</For>
       </div>
-    </Show>
-  );
-}
-
-function BenchRow(props: { readonly pick: BenchPick }): JSX.Element {
-  return (
-    <li class={`flex items-start gap-3 ${tileClass(props.pick.isCurrent)}`}>
-      <GameIcon src={championIconUrl(props.pick.championName)} label={props.pick.championName} size={38} round />
-      <div class="min-w-0 flex-1 space-y-0.5">
-        <div class="flex items-baseline gap-1.5">
-          <span class="truncate text-sm font-semibold">{props.pick.championName}</span>
-          <Show when={props.pick.isCurrent}>
-            <span class="scio-label">{t("Actuel")}</span>
-          </Show>
-        </div>
-        <p class="text-[11px] text-muted tabular-nums">
-          {modifiersText(props.pick)}
-          <Show when={props.pick.winRate !== null}>{` · ${formatGamesCount(props.pick.games)}`}</Show>
-        </p>
-        <For each={props.pick.reasons}>{(reason) => <p class="text-[11px] text-base-content/70">{reason}</p>}</For>
-      </div>
-      <Show when={props.pick.winRate}>
+      <Show when={props.winRate}>
         {(rate) => (
-          <span class="text-sm font-bold tabular-nums" classList={{ "text-success": rate() >= 0.5, "text-warning": rate() < 0.5 }}>
-            {formatWinRate(rate())}
-          </span>
+          <p class="text-right whitespace-nowrap">
+            <b class="font-semibold">{formatWinRate(rate())}</b> <span class="text-muted">WR</span>
+            <Show when={props.games}>{(games) => <span class="block text-xs text-muted">{formatGamesExact(games())}</span>}</Show>
+          </p>
         )}
       </Show>
     </li>
   );
 }
 
+function benchTitle(bench: readonly BenchPick[]): string {
+  const best = bench.filter((pick) => pick.winRate !== null).toSorted((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0))[0];
+  if (best === undefined) { return t("Ton banc"); }
+  return best.isCurrent ? `${t("Garde")} ${best.championName}, ${t("personne ne gagne plus sur le banc")}` : `${best.championName} ${t("gagne le plus sur ton banc")}`;
+}
+
 export function BenchDetails(props: { readonly bench: readonly BenchPick[] }): JSX.Element {
   return (
-    <Show when={props.bench.length > 0}>
-      <div class="scio-panel space-y-3 p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="scio-label">{t("Banc ARAM")}</span>
-          <span class="text-[11px] text-muted">{t(ADVICE)}</span>
-        </div>
-        <ul class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <For each={props.bench}>{(pick) => <BenchRow pick={pick} />}</For>
-        </ul>
-      </div>
-    </Show>
+    <section class="@container">
+      <h2 class="text-title">{benchTitle(props.bench)}</h2>
+      <p class="mt-2 text-muted">{t(ADVICE)}</p>
+      <ul class="mt-8 grid gap-x-12 gap-y-6 @min-[700px]:grid-cols-2">
+        <For each={props.bench}>
+          {(pick) => <PickRow name={pick.championName} mark={pick.isCurrent ? t("ton champion") : null} details={[modifiersText(pick), ...pick.reasons]} winRate={pick.winRate} games={pick.games} />}
+        </For>
+      </ul>
+    </section>
   );
 }
