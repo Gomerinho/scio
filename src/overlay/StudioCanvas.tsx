@@ -49,7 +49,7 @@ function HudZones(props: { readonly hits: ReadonlySet<string>; readonly scale: A
               />
               <text
                 x={zone.x + 12} y={zone.y + (zone.h < 40 ? Math.min(zone.h - 6, fontSize() + 2) : fontSize() + 10)}
-                font-size={String(fontSize())} fill="currentColor" class="font-semibold" classList={{ "opacity-60": !hit() }}
+                font-size={String(fontSize())} fill="currentColor" class="font-semibold"
               >
                 {t(zone.label)}{hit() ? t(zone.hidden) : ""}
               </text>
@@ -142,7 +142,7 @@ export function StudioCanvas(props: StudioCanvasProps): JSX.Element {
       {(scale) => (
         <div
           ref={(el) => { stage = el; }}
-          class="relative h-full w-full bg-base-100"
+          class="relative h-full w-full bg-base-300"
           onPointerDown={(event) => {
             if (event.target instanceof Element && event.target.closest("[data-widget]") === null) { props.onSelect(null); }
           }}
