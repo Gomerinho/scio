@@ -71,7 +71,8 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
 
   const autosave = createDebouncer(AUTOSAVE_DELAY_MS, save);
 
-  createEffect(on(() => `${pair().champion}\u0000${pair().opponent}`, () => {
+  const pairKey = createMemo(() => `${pair().champion}\u0000${pair().opponent}`);
+  createEffect(on(pairKey, () => {
     flush();
     const next = pair();
     target = next;
@@ -130,7 +131,7 @@ export function OpeningMatchupNote(props: { readonly game: InGameState; readonly
   const pair = createMemo<NotePair | null>(() => {
     const lane = props.game.gameTimeSec < OPENING_WINDOW_SEC ? (props.decision?.gold.laneDiff ?? null) : null;
     return lane !== null && lane.opponentChampion.length > 0 ? { champion: lane.localChampion, opponent: lane.opponentChampion } : null;
-  });
+  }, null, { equals: (a, b) => a?.champion === b?.champion && a?.opponent === b?.opponent });
   const [note] = createResource(pair, (p) => fetchMatchupNote(p.champion, p.opponent).catch(() => ""));
   return (
     <Show when={pair() === null ? undefined : note()}>
