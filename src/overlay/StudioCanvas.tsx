@@ -12,7 +12,7 @@ interface StudioCanvasProps {
   readonly viewProps: OverlayViewProps;
   readonly widgets: readonly OverlayWidget[];
   readonly placed: (widget: OverlayWidget) => WidgetLayout;
-  readonly opacityFor: (widget: OverlayWidget) => number;
+  readonly quietFor: (widget: OverlayWidget) => boolean;
   readonly fillFor: (widget: OverlayWidget) => number;
   readonly expanded: boolean;
   readonly selected: OverlayWidget | null;
@@ -90,7 +90,7 @@ function StudioFrame(props: {
   readonly layout: WidgetLayout;
   readonly selected: boolean;
   readonly draggable: boolean;
-  readonly opacity: number;
+  readonly quiet: boolean;
   readonly fill: number;
   readonly scale: Accessor<number>;
   readonly onSize: (size: FrameSize) => void;
@@ -110,6 +110,7 @@ function StudioFrame(props: {
     <div
       ref={(el) => { frame = el; }}
       data-widget={props.widget}
+      data-quiet={props.quiet ? "" : undefined}
       class="absolute select-none"
       classList={{ "cursor-grab active:cursor-grabbing": props.draggable, "cursor-pointer": !props.draggable }}
       style={{ left: `${String(props.layout.x)}%`, top: `${String(props.layout.y)}%`, width: `${String(props.layout.width)}%` }}
@@ -120,7 +121,7 @@ function StudioFrame(props: {
         }
       }}
     >
-      <div ref={(el) => { body = el; }} class="pointer-events-none transition-opacity duration-300" style={{ opacity: String(props.opacity), "--scio-fill": String(props.fill) }}>
+      <div ref={(el) => { body = el; }} class="pointer-events-none" style={{ "--scio-fill": String(props.fill) }}>
         {props.children()}
       </div>
       <Show when={props.selected}><Selection widget={props.widget} layout={props.layout} box={box()} unit={unit} /></Show>
@@ -152,7 +153,7 @@ export function StudioCanvas(props: StudioCanvasProps): JSX.Element {
             {(widget) => (
               <StudioFrame
                 widget={widget} layout={props.placed(widget)} selected={props.selected === widget} draggable={!props.expanded}
-                opacity={props.opacityFor(widget)} fill={props.fillFor(widget)} scale={scale}
+                quiet={props.quietFor(widget)} fill={props.fillFor(widget)} scale={scale}
                 onSize={(size) => { props.onSize(widget, size); }} onBox={(next) => { props.onBox(widget, next); }}
                 onGrab={(origin, size) => { grab(widget, origin, size); }}
               >

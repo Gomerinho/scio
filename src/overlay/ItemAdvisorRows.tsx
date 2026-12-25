@@ -5,10 +5,14 @@ import { Gold } from "../shared/Gold";
 import { Icon } from "../shared/Icon";
 import { objectiveIconUrl } from "../shared/icons";
 import { ItemIcon } from "../shared/ItemIcon";
-import type { BackBasket, BackWindow, ComponentOrderPlan, SellAdvice, SittingComponentRecommendation } from "../shared/types";
+import type { BackBasket, BackWindow, ComponentOrderPlan, SellAdvice, SittingComponentKind, SittingComponentRecommendation } from "../shared/types";
+
+const SITTING_LABELS: Readonly<Record<SittingComponentKind, string>> = {
+  antiHeal: "Anti-soin", quicksilverSash: "Purge", hexdrinker: "Anti-AP", seekersArmguard: "Anti-AD", earlyMana: "Mana",
+};
 
 function RowLabel(props: { readonly children: string }): JSX.Element {
-  return <span class="scio-label w-11 shrink-0">{props.children}</span>;
+  return <span class="scio-label w-12 shrink-0">{props.children}</span>;
 }
 
 export function ComponentChain(props: { readonly order: ComponentOrderPlan; readonly showDetails: boolean }): JSX.Element {
@@ -33,26 +37,35 @@ export function ComponentChain(props: { readonly order: ComponentOrderPlan; read
   );
 }
 
-export function BackBasketRow(props: { readonly basket: BackBasket; readonly window: BackWindow | null; readonly highlighted: boolean }): JSX.Element {
+export function BackBasketRow(props: {
+  readonly basket: BackBasket;
+  readonly sitting: readonly SittingComponentRecommendation[];
+  readonly window: BackWindow | null;
+  readonly highlighted: boolean;
+}): JSX.Element {
+  const purpose = (itemId: number): string | null => {
+    const match = props.sitting.find((item) => item.itemId === itemId);
+    return match === undefined ? null : SITTING_LABELS[match.kind];
+  };
   const highlighted = (): boolean => props.highlighted || props.window !== null;
   return (
     <div class="space-y-2">
       <div class="flex items-center gap-1">
         <span class="scio-label transition-colors" classList={{ "text-gold": highlighted() }}>Back</span>
-        <Gold amount={props.basket.startingGold} role="balance" class="text-[12px] leading-tight font-semibold" />
+        <Gold amount={props.basket.startingGold} role="balance" class="text-[16px] leading-tight font-semibold" />
         <Show
           when={props.window}
           fallback={
             <Show when={props.basket.items.length > 0}>
               <span class="ml-auto flex items-center gap-1" title="Or restant après achat">
                 <span class="scio-label">Reste</span>
-                <Gold amount={props.basket.remainingGold} role="balance" class="text-[10px] leading-tight font-semibold" />
+                <Gold amount={props.basket.remainingGold} role="balance" class="text-[12px] leading-tight font-semibold" />
               </span>
             </Show>
           }
         >
           {(window) => (
-            <span class="ml-auto flex items-center gap-1 text-[10px] font-semibold text-gold tabular-nums" title={`Back, ${window().itemName} avant ${window().objective}`}>
+            <span class="ml-auto flex items-center gap-1 text-[12px] font-semibold text-gold tabular-nums" title={`Back, ${window().itemName} avant ${window().objective}`}>
               avant
               <img src={objectiveIconUrl(window().objective)} alt={window().objective} draggable={false} class="h-4 w-4" />
               {formatCooldown(window().seconds)}
@@ -60,13 +73,14 @@ export function BackBasketRow(props: { readonly basket: BackBasket; readonly win
           )}
         </Show>
       </div>
-      <Show when={props.basket.items.length > 0} fallback={<p class="text-[10px] text-muted">Pas assez d&apos;or</p>}>
-        <div class="flex items-start gap-3">
+      <Show when={props.basket.items.length > 0} fallback={<p class="text-[12px] text-muted">Pas assez d&apos;or</p>}>
+        <div class="flex flex-wrap items-start gap-x-3 gap-y-2">
           <For each={props.basket.items}>
             {(buy) => (
               <div class="flex flex-col items-center gap-1" title={`${buy.name} — ${buy.reason}`}>
-                <ItemIcon id={buy.itemId} name={buy.name} size={24} radius={4} class={buy.itemId === props.window?.itemId ? "ring-2 ring-gold" : "ring-1 ring-frame"} />
-                <Gold amount={buy.cost} role="price" class="text-[10px] leading-none" />
+                <ItemIcon id={buy.itemId} name={buy.name} size={28} radius={4} class={buy.itemId === props.window?.itemId ? "ring-2 ring-gold" : "ring-1 ring-frame"} />
+                <Gold amount={buy.cost} role="price" class="text-[12px] leading-none font-semibold" />
+                <Show when={purpose(buy.itemId)}>{(label) => <span class="text-[12px] leading-none font-semibold text-gold">{label()}</span>}</Show>
               </div>
             )}
           </For>
@@ -115,7 +129,7 @@ export function SellRow(props: { readonly sale: SellAdvice }): JSX.Element {
       <Show when={props.sale.replacement}>
         {(next) => (<><Icon name="chevronRight" size={10} class="text-muted" /><ItemIcon id={next().itemId} name={next().name} size={22} class="ring-1 ring-success/70" /></>)}
       </Show>
-      <span class="truncate text-[10px] text-base-content/80"><SellTiming sale={props.sale} /></span>
+      <span class="min-w-0 text-[12px] leading-4 text-base-content/80"><SellTiming sale={props.sale} /></span>
     </div>
   );
 }

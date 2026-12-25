@@ -4,7 +4,7 @@ import { formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { fetchOverlayPreview } from "../shared/ipc";
 import type { InGameState, MatchDecision, OverlayWidget, WidgetLayout } from "../shared/types";
-import { DIMMED_FACTOR, isWidgetDimmed } from "./adaptive-hud";
+import { isWidgetDimmed } from "./adaptive-hud";
 import { type Box, clampToFrame, coveredZones, type FrameSize, type HudZone, STUDIO_WIDGETS } from "./frame-bounds";
 import type { StudioLayout } from "./studio-layout";
 export type { StudioLayout };
@@ -24,7 +24,7 @@ export interface StudioPreview {
   readonly setBox: (widget: OverlayWidget, box: Box) => void;
   readonly warningsFor: (widget: OverlayWidget) => readonly HudZone[];
   readonly hits: Accessor<ReadonlySet<string>>;
-  readonly opacityFor: (widget: OverlayWidget) => number;
+  readonly quietFor: (widget: OverlayWidget) => boolean;
   readonly fillFor: (widget: OverlayWidget) => number;
   readonly note: Accessor<string>;
 }
@@ -43,7 +43,7 @@ function modeNote(layout: StudioLayout, mode: StudioMode, names: readonly string
   if (!layout.view().adaptiveHud) {
     return t("« Estomper en combat » est coupé.");
   }
-  return names.length === 0 ? "" : t("En combat, {names} passent à 50 %.").replace("{names}", joinNames(names));
+  return names.length === 0 ? "" : t("En combat, {names} : bordure masquée, texte grisé.").replace("{names}", joinNames(names));
 }
 
 export function createStudioPreview(layout: StudioLayout): StudioPreview {
@@ -89,7 +89,7 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
     setBox: (widget, box) => { setBoxes((prev) => ({ ...prev, [widget]: box })); },
     warningsFor,
     hits,
-    opacityFor: (widget) => (dimmed(widget) ? DIMMED_FACTOR : 1),
+    quietFor: dimmed,
     fillFor: (widget) => layout.view().opacity * layout.layoutFor(widget).opacity,
     note,
   };
