@@ -1,6 +1,7 @@
 # Scio
 
 ## Commandes
+- Nouveau worktree, avant la première compilation : `bash scripts/seed-target.sh`
 - Cœur Rust : `pnpm lint:core && pnpm test:core`
 - Suite complète : `pnpm check`
 - Smoke GUI : `pnpm smoke:tauri`
