@@ -1,6 +1,7 @@
 pub mod item_set_sync;
 pub mod item_sets;
 pub mod lobby;
+mod lobby_reads;
 pub mod lockfile;
 pub mod post_game;
 pub mod profile;
@@ -10,7 +11,8 @@ pub mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::de::DeserializeOwned;
 
@@ -19,7 +21,8 @@ use crate::engine::gold::normalize_role;
 use crate::error::CoreError;
 use crate::http::{HttpMethod, LocalApiClient, LocalRequest, LocalResponse};
 use crate::lcu::item_sets::{LcuItemSetPayload, merge_item_sets_payload, now_epoch_ms};
-use crate::lcu::lobby::{Lobby, SESSION_ENDPOINT, Scouted, SeatWire, SessionWire, build_lobby};
+use crate::lcu::lobby::{Lobby, SESSION_ENDPOINT, SessionWire, build_lobby};
+use crate::lcu::lobby_reads::LobbyReads;
 use crate::lcu::lockfile::{Lockfile, discover_lockfile, read_lockfile};
 use crate::lcu::post_game::{
     EOG_ENDPOINT, EogWire, GameWire, HISTORY_ENDPOINT, HistoryWire, game_endpoint,
@@ -63,6 +66,7 @@ pub struct LcuClient {
     cached: Option<(PathBuf, Lockfile)>,
     client_patch: Option<String>,
     lobby: Option<Lobby>,
+    lobby_reads: Arc<Mutex<LobbyReads>>,
 }
 
 impl LcuClient {
@@ -74,6 +78,7 @@ impl LcuClient {
             cached: None,
             client_patch: None,
             lobby: None,
+            lobby_reads: Arc::default(),
         }
     }
 
@@ -343,17 +348,15 @@ impl LcuClient {
         if let Some(lobby) = self.lobby.as_ref().filter(|l| l.game_id == teams.game_id) {
             return Ok(Some(lobby.clone()));
         }
+        let asked = Instant::now();
         let me = self
             .get_optional_json::<SummonerWire>(&lockfile, CURRENT_SUMMONER_ENDPOINT)
             .await?
             .unwrap_or_default();
-        let mut scouted: [Vec<Scouted>; 2] = [Vec::new(), Vec::new()];
-        for (side, seats) in scouted.iter_mut().zip(teams.seats) {
-            for seat in seats {
-                side.push(self.scout(&lockfile, seat, teams.flex).await);
-            }
-        }
-        let lobby = build_lobby(teams.game_id, &me.puuid, scouted);
+        let last_answer = asked.elapsed();
+        let game_id = teams.game_id;
+        let scouted = self.scout(&lockfile, teams, last_answer).await;
+        let lobby = build_lobby(game_id, &me.puuid, scouted);
         self.keep_lobby(&lobby);
         Ok(Some(lobby))
     }
@@ -361,33 +364,6 @@ impl LcuClient {
     pub fn keep_lobby(&mut self, lobby: &Lobby) {
         if lobby.complete {
             self.lobby = Some(lobby.clone());
-        }
-    }
-
-    async fn scout(&mut self, lockfile: &Lockfile, seat: SeatWire, flex: bool) -> Scouted {
-        let Some(puuid) = seat.puuid().map(str::to_owned) else {
-            return Scouted {
-                seat,
-                rank: None,
-                rank_read: false,
-                recent_games: None,
-            };
-        };
-        let ranked = self
-            .get_optional_json::<RankedWire>(lockfile, &ranked_endpoint(&puuid))
-            .await
-            .ok()
-            .flatten();
-        let history = self
-            .get_optional_json::<HistoryWire>(lockfile, &history_endpoint(&puuid))
-            .await
-            .ok()
-            .flatten();
-        Scouted {
-            seat,
-            rank_read: ranked.is_some(),
-            rank: ranked.and_then(|wire| if flex { wire.flex() } else { wire.solo() }),
-            recent_games: history.map(|wire| wire.game_ids()),
         }
     }
 

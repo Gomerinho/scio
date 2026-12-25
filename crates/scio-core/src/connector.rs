@@ -7,7 +7,6 @@ use crate::error::CoreError;
 use crate::http::LocalApiClient;
 use crate::lcu::item_sets::LcuItemSetPayload;
 use crate::lcu::lobby::Lobby;
-use crate::lcu::profile::{PlayerProfile, RiotId};
 use crate::lcu::records::PersonalRecord;
 use crate::lcu::{LcuClient, LcuPollResult, collect_valid_perks};
 use crate::live_client::{LiveClientConnector, LivePollResult};
@@ -88,13 +87,6 @@ impl LiveConnectorCoordinator {
 
     pub fn keep_lobby(&mut self, lobby: &Lobby) {
         self.lcu.keep_lobby(lobby);
-    }
-
-    pub async fn player_profile(
-        &mut self,
-        riot_id: Option<&RiotId>,
-    ) -> Result<PlayerProfile, CoreError> {
-        self.lcu.player_profile(riot_id).await
     }
 
     pub fn reset(&mut self) {
@@ -1080,6 +1072,51 @@ mod tests {
 
         api.set("GET", &format!("{b}/lol-gameflow/v1/session"), 200, "{}");
         assert_eq!(coord.lcu.lobby().await?, None);
+        Ok(())
+    }
+
+    fn player_reads(api: &FakeLocalApi, from: usize) -> Vec<String> {
+        api.calls()
+            .into_iter()
+            .skip(from)
+            .map(|call| call.url)
+            .filter(|url| url.contains("ranked-stats") || url.contains("match-history"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_later_lobby_read_asks_only_for_what_is_missing_until_the_game_changes()
+    -> Result<(), CoreError> {
+        let (_dir, api, coord) = mk_lcu(50_004, "pw", false)?;
+        let b = "https://127.0.0.1:50004";
+        seed_lobby_teams(&api, b);
+        api.set(
+            "GET",
+            &format!("{b}/lol-gameflow/v1/gameflow-phase"),
+            200,
+            r#""InProgress""#,
+        );
+        let unread = format!("{b}/lol-ranked/v1/ranked-stats/e5");
+        api.set("GET", &unread, 500, "");
+        let partial = coord.lcu_reader().lobby().await?;
+        assert_eq!(partial.map(|lobby| lobby.reads()), Some(19));
+
+        api.set("GET", &unread, 200, r#"{"queues":[]}"#);
+        let before = api.calls().len();
+        let lobby = coord.lcu_reader().lobby().await?;
+        assert_eq!(lobby.map(|lobby| lobby.complete), Some(true));
+        assert_eq!(player_reads(&api, before), [unread]);
+
+        let session = format!("{b}/lol-gameflow/v1/session");
+        api.set(
+            "GET",
+            &session,
+            200,
+            r#"{"gameData":{"gameId":43,"teamOne":[{"puuid":"me"}]}}"#,
+        );
+        let first_game = api.calls().len();
+        assert!(coord.lcu_reader().lobby().await?.is_some());
+        assert_eq!(player_reads(&api, first_game).len(), 2);
         Ok(())
     }
 

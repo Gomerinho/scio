@@ -323,13 +323,11 @@ pub(crate) async fn player_profile(
         .transpose()
         .map_err(|err| err.to_string())?;
     let (_, _, db, _) = resolve_active_db(&controller)?;
-    let profile = {
-        let mut coord = controller.coordinator.lock().await;
-        coord
-            .player_profile(riot_id.as_ref())
-            .await
-            .map_err(|err| err.to_string())?
-    };
+    let mut reader = controller.coordinator.lock().await.lcu_reader();
+    let profile = reader
+        .player_profile(riot_id.as_ref())
+        .await
+        .map_err(|err| err.to_string())?;
     let games = profile
         .games
         .into_iter()
