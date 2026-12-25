@@ -411,5 +411,13 @@
   "Annuler la réinitialisation": "Undo reset",
   "Afficher": "Show",
   "Déplacer": "Move",
-  "L'aperçu ne charge pas. Les positions restent réglables.": "The preview is not loading. You can still set positions."
+  "L'aperçu ne charge pas. Les positions restent réglables.": "The preview is not loading. You can still set positions.",
+  "Overlay en jeu": "In-game overlay",
+  "Overlay affiché": "Overlay shown",
+  "Overlay en aperçu": "Overlay preview",
+  "Overlay en attente": "Overlay waiting",
+  "Overlay masqué": "Overlay hidden",
+  "Interactif": "Interactive",
+  "Disposer": "Arrange",
+  "Disposer en jeu": "Arrange in game"
 }

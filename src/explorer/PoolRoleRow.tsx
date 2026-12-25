@@ -46,7 +46,7 @@ function RoleRow(props: {
         <Show
           when={adding()}
           fallback={
-            <button type="button" class="flex h-10 items-center gap-2 rounded-sm px-2 font-semibold text-muted hover:bg-base-300 hover:text-base-content" onClick={() => { setAdding(true); }}>
+            <button type="button" class="flex h-10 items-center gap-2 rounded-sm px-2 font-semibold text-muted scio-hover hover:text-base-content" onClick={() => { setAdding(true); }}>
               <Icon name="plus" size={14} />
               {props.champions.length === 0 ? `${t("Ajouter un champion")} ${formatRoleLabel(props.role)}` : t("Ajouter")}
             </button>
@@ -88,7 +88,7 @@ function HistorySync(props: {
   };
   return (
     <div class="space-y-4 pt-6">
-      <button type="button" class="btn bg-base-300 hover:brightness-125" disabled={loading()} onClick={() => { void sync(); }}>
+      <button type="button" class="scio-btn" disabled={loading()} onClick={() => { void sync(); }}>
         {loading() ? t("Synchronisation…") : t("Importer depuis l'historique")}
       </button>
       <Show when={error()}>{(message) => <p class="text-error" role="alert">{message()}</p>}</Show>
@@ -102,7 +102,7 @@ function HistorySync(props: {
               {(entry) => (
                 <li>
                   <button
-                    type="button" class="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 py-1 text-left hover:bg-base-300"
+                    type="button" class="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 py-1 text-left scio-hover"
                     aria-label={`${t("Ajouter")} ${entry.champion} (${formatRoleLabel(entry.role)})`} onClick={() => { add([entry]); }}
                   >
                     <GameIcon src={championIconUrl(entry.champion)} label={entry.champion} size={32} round />
@@ -114,7 +114,7 @@ function HistorySync(props: {
               )}
             </For>
           </ul>
-          <button type="button" class="btn bg-base-300 hover:brightness-125" onClick={() => { add(pending()); }}>{t("Tout ajouter")}</button>
+          <button type="button" class="scio-btn" onClick={() => { add(pending()); }}>{t("Tout ajouter")}</button>
         </div>
       </Show>
     </div>

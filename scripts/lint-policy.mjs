@@ -28,8 +28,12 @@ const TOKEN_FORBIDDEN = [
     regex: /(?<![\w-])-?(?:[pm][xytrbl]?|gap(?:-[xy])?|space-[xy])-(?!(?:0|1|2|3|4|6|8|12)(?![\w.]))[\d[]/,
     message: "espacement hors jetons (1, 2, 3, 4, 6, 8, 12)",
   },
+  { regex: /\bhover:(?:bg-(?:panel|base-\d00)|brightness-)/, message: "survol hors jetons (utiliser scio-hover)" },
   { regex: /(?<![\w-])rounded(?:-[trbl]{1,2})?(?:-(?:md|lg|[2-4]?xl|box|field|selector|\[)|(?=[\s"`]))/, message: "arrondi hors jetons (xs, sm, full)" },
 ];
+
+const LEGACY_BUTTON = /(?<![\w-])btn(?![\w-])/;
+const SURFACES = ["ground", "base-100", "panel", "base-200"];
 
 const RUST_FORBIDDEN = [
   {
@@ -226,6 +230,10 @@ function checkDesignCss(errors) {
       errors.push(`src/styles/app.css: ${msg}`);
     }
   }
+  const levels = SURFACES.map((name) => parseInt(css.match(new RegExp(`--color-${name}: #([0-9a-f]{6});`))?.[1] ?? "", 16));
+  if (!levels.every((level, idx) => idx === 0 ? level === 0 : level > levels[idx - 1])) {
+    errors.push(`src/styles/app.css: surfaces attendues du noir vers le clair (${SURFACES.join(" < ")})`);
+  }
 }
 
 function checkFocusI18n(errors) {
@@ -283,6 +291,9 @@ for (const dir of TARGET_DIRS) {
             if (rule.regex.test(lineText)) {
               errors.push(`${rel}:${idx + 1}: ${rule.message}`);
             }
+          }
+          if (rel !== "src/shell/DebugBar.tsx" && LEGACY_BUTTON.test(lineText)) {
+            errors.push(`${rel}:${idx + 1}: bouton daisyUI interdit (utiliser scio-cta ou scio-btn)`);
           }
         }
         if ((ext === ".ts" || ext === ".tsx") && /#[0-9a-fA-F]{3,8}\b/.test(lineText.replaceAll(/\[text-shadow:[^\]]+\]/g, ""))) {

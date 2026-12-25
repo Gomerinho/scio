@@ -37,6 +37,24 @@ export function StackedField(props: { readonly label: string; readonly aside?: s
   );
 }
 
+export function Range(props: {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly value: number;
+  readonly onInput: (value: number) => void;
+  readonly onCommit: (value: number) => void;
+}): JSX.Element {
+  return (
+    <input
+      type="range" min={props.min} max={props.max} step={props.step} value={props.value} class="scio-range"
+      style={{ "--scio-range": String((props.value - props.min) / (props.max - props.min)) }}
+      onInput={(event) => { props.onInput(Number(event.currentTarget.value)); }}
+      onChange={(event) => { props.onCommit(Number(event.currentTarget.value)); }}
+    />
+  );
+}
+
 export function ToggleRow(props: {
   readonly label: string;
   readonly sub?: () => JSX.Element;

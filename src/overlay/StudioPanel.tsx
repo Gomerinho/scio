@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { ToggleRow } from "../settings/ToggleRow";
+import { Range, ToggleRow } from "../settings/ToggleRow";
 import { playObjectiveReminderTone } from "../shared/audio";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
@@ -44,11 +44,7 @@ function Slider(props: { readonly label: string; readonly value: number; readonl
         {props.label}
         <b class="font-semibold">{formatPercent(props.value)}</b>
       </span>
-      <input
-        type="range" min="0.35" max="1" step="0.01" value={props.value} class="scio-range"
-        onInput={(event) => { props.onInput(Number(event.currentTarget.value)); }}
-        onChange={(event) => { props.onCommit(Number(event.currentTarget.value)); }}
-      />
+      <Range min={0.35} max={1} step={0.01} value={props.value} onInput={props.onInput} onCommit={props.onCommit} />
     </label>
   );
 }
@@ -56,7 +52,7 @@ function Slider(props: { readonly label: string; readonly value: number; readonl
 function WidgetRow(props: { readonly widget: OverlayWidget; readonly layout: StudioLayout; readonly selected: boolean; readonly onSelect: () => void }): JSX.Element {
   const on = (): boolean => props.layout.enabled(props.widget);
   return (
-    <div class="-mx-2 flex h-8 items-center rounded-sm pr-2" classList={{ "bg-base-300": props.selected, "hover:bg-panel": !props.selected }}>
+    <div class="scio-hover -mx-2 flex h-8 items-center rounded-sm pr-2" classList={{ "bg-selected": props.selected }}>
       <button type="button" aria-pressed={props.selected} class="h-full min-w-0 flex-1 truncate pl-2 text-left font-semibold" classList={{ "text-muted": !on() }} onClick={() => { props.onSelect(); }}>{formatWidgetLabel(props.widget)}</button>
       <input type="checkbox" class="scio-toggle" aria-label={formatWidgetLabel(props.widget)} checked={on()} onChange={(event) => { props.layout.toggle(props.widget, event.currentTarget.checked); }} />
     </div>
@@ -120,8 +116,8 @@ export function StudioPanel(props: {
       <div>
         <button
           type="button" aria-pressed={props.selected === null}
-          class="-mx-2 block h-8 w-[calc(100%+16px)] rounded-sm px-2 text-left font-semibold"
-          classList={{ "bg-base-300": props.selected === null, "hover:bg-panel": props.selected !== null }}
+          class="scio-hover -mx-2 block h-8 w-[calc(100%+16px)] rounded-sm px-2 text-left font-semibold"
+          classList={{ "bg-selected": props.selected === null }}
           onClick={() => { props.onSelect(null); }}
         >
           {t("Général")}

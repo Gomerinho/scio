@@ -34,7 +34,7 @@ function HotkeyButton(props: {
   return (
     <button
       type="button" title={t(props.title)} aria-invalid={props.duplicated}
-      class="inline-flex h-8 items-center rounded-sm px-3 font-semibold"
+      class="scio-hover inline-flex h-9 items-center rounded-sm border border-line px-3 font-semibold"
       classList={{ "bg-base-300 text-muted": props.capturing, "bg-panel": !props.capturing, "text-error": !props.capturing && props.duplicated }}
       onClick={() => { props.onBeginCapture(); }}
       onBlur={() => { if (props.capturing) { props.onCancel(); } }}
