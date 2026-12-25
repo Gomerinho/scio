@@ -139,7 +139,7 @@ html.overlay-window,
   --color-panel: #111317;
   --color-frame: rgb(255 255 255 / 0.12);
   --color-line: rgb(255 255 255 / 0.07);
-  --color-muted: #838a96;
+  --color-muted: #a3a9b4;
   --radius-selector: 0.375rem;
   --radius-field: 0.5rem;
   --radius-box: 0.625rem;
@@ -202,8 +202,12 @@ html.overlay-window body {
 
   .scio-overlay .scio-label,
   [data-widget] .scio-label {
-    font-size: 10px;
+    font-size: 12px;
     color: var(--color-muted);
+  }
+
+  [data-widget] .scio-hover .scio-label {
+    font-size: 10px;
   }
 
   .scio-hover:hover:not(:disabled) {
@@ -451,9 +455,17 @@ html.overlay-window body {
   }
 
   [data-widget] .scio-surface {
-    background: rgb(10 11 13 / calc(0.3 + 0.66 * var(--scio-fill, 1)));
+    background: rgb(10 11 13 / calc(0.72 + 0.22 * var(--scio-fill, 1)));
     border-color: rgb(255 255 255 / 0.1);
-    transition: border-color 200ms ease-out;
+  }
+
+  [data-quiet] {
+    --color-base-content: #c2c7d0;
+    color: var(--color-base-content);
+  }
+
+  [data-quiet] .scio-surface {
+    border-color: transparent;
   }
 
   .scio-focus-tab {
@@ -466,7 +478,7 @@ html.overlay-window body {
     padding: 4px 12px 4px 8px;
     border: 1px solid rgb(255 255 255 / 0.1);
     border-radius: 999px;
-    background: rgb(10 11 13 / calc(0.3 + 0.67 * var(--scio-fill, 1)));
+    background: rgb(10 11 13 / calc(0.72 + 0.22 * var(--scio-fill, 1)));
     font-size: 12px;
     font-weight: 600;
     line-height: 1.25;
@@ -487,7 +499,8 @@ html.overlay-window body {
   }
 
   [data-accent] > section.scio-surface {
-    border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+    border-color: transparent;
+    outline: 2px solid var(--accent);
   }
 
   .scio-keycap {
@@ -499,7 +512,7 @@ html.overlay-window body {
     padding: 0 5px;
     background: var(--color-signal);
     color: var(--color-signal-ink);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 16px;
   }

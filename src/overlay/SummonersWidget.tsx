@@ -27,19 +27,23 @@ function SpellButton(props: {
   return (
     <button
       type="button"
-      class="relative flex shrink-0 overflow-hidden rounded-[3px] ring-1 transition-shadow duration-300"
-      classList={{ "ring-error/80": running() && !props.reminder, "ring-2 ring-warning": props.reminder, "ring-frame hover:ring-accent": !running() }}
+      class="group flex shrink-0 p-0.5"
       onClick={() => { if (running()) { props.onReset(); } else { props.onStart(); } }}
       onContextMenu={(event) => { event.preventDefault(); props.onReset(); }}
       onWheel={(event) => { if (running()) { event.preventDefault(); props.onAdjust(event.deltaY > 0 ? -10 : 10); } }}
     >
-      <GameIcon src={summonerIconByName(props.spell.name)} label={props.spell.name} size={24} class={running() ? "grayscale" : ""} />
-      <Show when={running()}>
-        <span class="scio-cooldown absolute inset-0" style={{ "--cd": sweep() }} />
-        <span class="absolute inset-0 flex items-center justify-center text-[10px] font-semibold text-white tabular-nums [text-shadow:0_1px_2px_#000]">
-          {formatCooldown(props.remainingSec)}
-        </span>
-      </Show>
+      <span
+        class="relative flex overflow-hidden rounded-[3px] ring-1 transition-shadow duration-300"
+        classList={{ "ring-error/80": running() && !props.reminder, "ring-2 ring-warning": props.reminder, "ring-frame group-hover:ring-accent": !running() }}
+      >
+        <GameIcon src={summonerIconByName(props.spell.name)} label={props.spell.name} size={28} class={running() ? "grayscale" : ""} />
+        <Show when={running()}>
+          <span class="scio-cooldown absolute inset-0" style={{ "--cd": sweep() }} />
+          <span class="absolute inset-0 flex items-center justify-center text-[12px] font-semibold text-white tabular-nums [text-shadow:0_1px_2px_#000]">
+            {formatCooldown(props.remainingSec)}
+          </span>
+        </Show>
+      </span>
     </button>
   );
 }
@@ -51,8 +55,18 @@ function EnemySummonerRow(props: {
   readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
-    <div class="flex items-center gap-1">
-      <GameIcon src={championIconUrl(props.enemy.champion)} label={props.enemy.champion} size={24} round title={props.enemy.champion} />
+    <div class="flex items-center">
+      <span class="relative flex p-0.5">
+        <GameIcon src={championIconUrl(props.enemy.champion)} label={props.enemy.champion} size={28} round title={props.enemy.champion} />
+        <Show when={props.enemy.hasLucidityBoots || props.enemy.hasCosmicInsight}>
+          <span class="absolute right-0 bottom-0 flex rounded-[3px] ring-2 ring-base-100">
+            <GameIcon
+              src={props.enemy.hasLucidityBoots ? itemIconUrl(3158) : runeIconUrl(8347)} label={props.enemy.hasLucidityBoots ? "Bottes de lucidité" : "Savoir cosmique"}
+              size={16} title={`Hâte d'invocateur +${String(props.enemy.totalSummonerHaste)}`}
+            />
+          </span>
+        </Show>
+      </span>
       <For each={[0, 1] as const}>
         {(index) => {
           const spell = (): SummonerSpellCooldown => props.enemy.spells[index];
@@ -69,12 +83,6 @@ function EnemySummonerRow(props: {
           );
         }}
       </For>
-      <Show when={props.enemy.hasLucidityBoots || props.enemy.hasCosmicInsight}>
-        <div class="flex flex-col gap-0.5" title={`Hâte d'invocateur +${String(props.enemy.totalSummonerHaste)}`}>
-          <Show when={props.enemy.hasLucidityBoots}><GameIcon src={itemIconUrl(3158)} label="Bottes de lucidité" size={11} /></Show>
-          <Show when={props.enemy.hasCosmicInsight}><GameIcon src={runeIconUrl(8347)} label="Savoir cosmique" size={11} round /></Show>
-        </div>
-      </Show>
     </div>
   );
 }
@@ -86,7 +94,7 @@ function CopyTimersButton(props: { readonly text: () => string }): JSX.Element {
   return (
     <button
       type="button"
-      class="btn btn-ghost btn-xs h-5 min-h-0 w-full px-1 text-[10px]"
+      class="btn btn-ghost btn-xs h-6 min-h-0 w-full px-1 text-[12px]"
       onClick={() => {
         void copyText(props.text()).then(() => {
           setCopied(true);
@@ -123,7 +131,7 @@ export function SummonersWidget(props: {
   });
 
   return (
-    <section class="scio-surface relative w-max space-y-1 rounded-box p-2">
+    <section class="scio-surface relative w-max rounded-box p-1.5">
       <For each={enemies()}>
         {(enemy) => <EnemySummonerRow enemy={enemy} controls={controls} soundAlerts={props.soundAlerts} onQuickAction={props.onQuickAction} />}
       </For>

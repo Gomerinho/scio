@@ -613,7 +613,7 @@ fn build_enemy_tags(
 fn build_global_alerts(profile: &EnemyThreatProfile, evals: &[EnemyEval]) -> Vec<String> {
     let mut alerts = Vec::new();
     if profile.healing >= 0.50 {
-        alerts.push(String::from("Anti-heal requis"));
+        alerts.push(String::from("Anti-soin requis"));
     }
     let hp_tanks = evals
         .iter()

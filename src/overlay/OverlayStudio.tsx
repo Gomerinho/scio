@@ -39,7 +39,7 @@ export function OverlayStudio(props: { readonly store: ScioStore }): JSX.Element
             <div class="w-[min(100cqw,177.78cqh)]">
               <StudioCanvas
                 aram={layout.aram()} game={preview.game()} viewProps={viewProps()} widgets={preview.shown()} placed={preview.placed}
-                opacityFor={preview.opacityFor} fillFor={preview.fillFor} expanded={preview.mode() === "interactive"} selected={current()}
+                quietFor={preview.quietFor} fillFor={preview.fillFor} expanded={preview.mode() === "interactive"} selected={current()}
                 hits={preview.hits()} onSelect={(widget) => { setSelected(widget); }} onSize={preview.setSize}
                 onBox={preview.setBox} onDrag={layout.drag}
               />

@@ -2,7 +2,7 @@ import { t } from "../shared/i18n";
 import type { FocusCue, FocusPriority, InGameState, MatchDecision, OverlayWidget } from "../shared/types";
 
 export const FOCUS_HOLD_SEC = 5;
-export const DIMMED_FACTOR = 0.5;
+const IMMINENT_OBJECTIVE_SEC = 60;
 
 const PRIORITY_RANK: Readonly<Record<FocusPriority, number>> = {
   other: 1,
@@ -102,6 +102,9 @@ function isCritical(widget: OverlayWidget, game: InGameState, decision: MatchDec
   if (widget === "items") {
     return decision?.spikeReady === true;
   }
+  if (widget === "objectives") {
+    return game.objectives.some((obj) => obj.secondsUntilSpawn > 0 && obj.secondsUntilSpawn <= IMMINENT_OBJECTIVE_SEC);
+  }
   return widget === "mayhem" && (game.mayhem?.cards.length ?? 0) > 0;
 }
 
@@ -115,13 +118,11 @@ export function isWidgetDimmed(
   },
   engaged: boolean,
 ): boolean {
-  if (!view.config.adaptiveHud || engaged) {
+  const focus = view.focus ?? null;
+  if (!view.config.adaptiveHud || engaged || game === null || focus?.widget === widget || isCritical(widget, game, view.decision)) {
     return false;
   }
-  if (view.focus !== undefined && view.focus !== null) {
-    return view.focus.widget !== widget;
-  }
-  return game?.inCombat === true && !isCritical(widget, game, view.decision);
+  return game.inCombat || (focus !== null && focus.priority !== "other");
 }
 
 export function isBasketHighlighted(widget: OverlayWidget, game: InGameState | null, decision: MatchDecision | null): boolean {

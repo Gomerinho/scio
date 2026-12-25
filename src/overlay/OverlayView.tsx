@@ -4,7 +4,7 @@ import { configForMode, isAramGame, mergeModeConfig } from "../shared/format";
 import { closeItemCards } from "../shared/ItemIcon";
 import { setOverlayHitRegions, subscribeOverlayClick, type HitRegion } from "../shared/ipc";
 import type { FocusCue, InGameState, OverlayConfig, OverlayWidget, WidgetLayout } from "../shared/types";
-import { DIMMED_FACTOR, isBasketHighlighted, isWidgetDimmed, mergeFocusCandidate, stabilizeFocus } from "./adaptive-hud";
+import { isBasketHighlighted, isWidgetDimmed, mergeFocusCandidate, stabilizeFocus } from "./adaptive-hud";
 import { clampToFrame, measureFrame, type CanvasSize, type FrameSize, type PointerOrigin } from "./frame-bounds";
 import type { ItemAdvisorAiProps } from "./ItemAdvisorWidget";
 import {
@@ -188,7 +188,7 @@ function OverlayCanvas(props: OverlayCanvasProps): JSX.Element {
               layout={props.layoutFor(widget)}
               editing={editing()}
               freePositioned={freePositioned()}
-              dimFactor={isWidgetDimmed(widget, props.game, hudView(), engaged(widget)) ? DIMMED_FACTOR : 1}
+              quiet={isWidgetDimmed(widget, props.game, hudView(), engaged(widget))}
               highlighted={activeFocus() === null && isBasketHighlighted(widget, props.game, props.viewProps.decision)}
               focus={activeFocus()?.widget === widget ? activeFocus() : null}
               onStartDrag={(origin) => { triggerTransform(widget, "drag", origin); }}

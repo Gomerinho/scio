@@ -82,8 +82,8 @@ pub fn default_widget_layouts() -> BTreeMap<OverlayWidget, WidgetLayout> {
         (
             OverlayWidget::Items,
             WidgetLayout {
-                x: 2.0,
-                y: 41.0,
+                x: 0.8,
+                y: 37.5,
                 width: 18.0,
                 opacity: 0.85,
             },
@@ -243,7 +243,21 @@ fn all_widgets() -> BTreeSet<OverlayWidget> {
     ])
 }
 
+fn move_items_off_chat(widgets: &mut BTreeMap<OverlayWidget, WidgetLayout>) {
+    let Some(default) = default_widget_layouts().remove(&OverlayWidget::Items) else {
+        return;
+    };
+    if let Some(items) = widgets.get_mut(&OverlayWidget::Items)
+        && (items.x - 2.0).abs() < f32::EPSILON
+        && (items.y - 72.0).abs() < f32::EPSILON
+    {
+        items.x = default.x;
+        items.y = default.y;
+    }
+}
+
 fn fill_missing_layouts(widgets: &mut BTreeMap<OverlayWidget, WidgetLayout>) {
+    move_items_off_chat(widgets);
     for (widget, fallback) in default_widget_layouts() {
         let entry = widgets.entry(widget).or_insert(fallback);
         *entry = entry.sanitized();
@@ -529,6 +543,39 @@ mod tests {
             AppConfig::load_or_default(&file),
             Err(CoreError::ConfigParse(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn only_untouched_items_layouts_move_off_the_chat() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("config.toml");
+        let at = |x, y| WidgetLayout {
+            x,
+            y,
+            width: 18.0,
+            opacity: 0.6,
+        };
+        let mut raw = AppConfig::default();
+        let _ = raw
+            .overlay
+            .widgets
+            .insert(OverlayWidget::Items, at(2.0, 72.0));
+        if let Some(aram) = raw.overlay.aram.as_mut() {
+            let _ = aram.widgets.insert(OverlayWidget::Items, at(2.0, 70.0));
+        }
+        raw.save(&file)?;
+        let overlay = AppConfig::load_or_default(&file)?.overlay;
+        assert_eq!(
+            overlay.widgets.get(&OverlayWidget::Items),
+            Some(&at(0.8, 37.5))
+        );
+        assert_eq!(
+            overlay
+                .aram
+                .and_then(|aram| aram.widgets.get(&OverlayWidget::Items).copied()),
+            Some(at(2.0, 70.0))
+        );
         Ok(())
     }
 
