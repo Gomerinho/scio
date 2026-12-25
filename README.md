@@ -133,6 +133,8 @@ L'enregistrement est désactivé par défaut. Pour l'activer sous Windows, chois
 setx SCIO_REPLAY_DIR "%LOCALAPPDATA%\dev.gomerinho.scio\replays"
 ```
 
+Au premier lancement d'une version sans enregistrement automatique, Scio supprime une seule fois les anciens fichiers `replay-*.jsonl.gz` de ce dossier par défaut, sauf si `SCIO_REPLAY_DIR` est déjà défini.
+
 Pendant chaque vraie partie (du Champ Select jusqu'à la fin de partie), Scio enregistre alors dans ce dossier les réponses `GET` brutes du client LoL (LCU et Live Client Data API — sans écritures, sans en-têtes ni mot de passe du lockfile) sous forme de fichiers `.jsonl.gz` strictement locaux (les 20 dernières sessions sont conservées).
 
 Sous Linux, copiez un fichier dans `~/.local/share/dev.gomerinho.scio/replays/` (ou pointez `SCIO_REPLAY_DIR`) puis rejouez-le :
