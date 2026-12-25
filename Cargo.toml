@@ -2,6 +2,12 @@
 members = ["crates/scio-core", "src-tauri"]
 resolver = "3"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "off"
 strip = "symbols"
