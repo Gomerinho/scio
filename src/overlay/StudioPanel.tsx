@@ -4,10 +4,9 @@ import { Range, ToggleRow } from "../settings/ToggleRow";
 import { playObjectiveReminderTone } from "../shared/audio";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
-import { Icon } from "../shared/Icon";
 import { ModeSwitch, SegmentedControl, type Segment } from "../shared/SegmentedControl";
 import type { OverlayWidget } from "../shared/types";
-import { type HudZone, widgetHint } from "./frame-bounds";
+import { StudioButton } from "./StudioButton";
 import type { StudioLayout, StudioMode } from "./studio-preview";
 
 const STUDIO_MODES: readonly Segment<StudioMode>[] = [
@@ -17,46 +16,22 @@ const STUDIO_MODES: readonly Segment<StudioMode>[] = [
 export function StudioToolbar(props: {
   readonly aram: boolean;
   readonly mode: StudioMode;
-  readonly note: string;
+  readonly atDefaults: boolean;
+  readonly canUndoReset: boolean;
+  readonly onUndoReset: () => void;
   readonly onAram: (aram: boolean) => void;
   readonly onMode: (mode: StudioMode) => void;
   readonly onReset: () => void;
 }): JSX.Element {
   return (
-    <div class="flex min-w-0 items-center gap-3">
+    <div class="flex shrink-0 items-center gap-3">
       <ModeSwitch aram={props.aram} onChange={props.onAram} />
       <SegmentedControl ariaLabel={t("Aperçu")} segments={STUDIO_MODES} value={props.mode} onChange={props.onMode} />
-      <span class="min-w-0 flex-1 truncate text-muted" title={props.note}>{props.note}</span>
-      <button type="button" class="scio-btn" onClick={() => { props.onReset(); }}>{t("Positions par défaut")}</button>
-    </div>
-  );
-}
-
-export function StudioHint(props: {
-  readonly widget: OverlayWidget | null;
-  readonly warningsFor: (widget: OverlayWidget) => readonly HudZone[];
-  readonly onReset: (widget: OverlayWidget) => void;
-}): JSX.Element {
-  return (
-    <div class="min-h-20 space-y-1">
-      <Show when={props.widget} fallback={<p class="text-muted">{t("Glisse un widget pour le déplacer.")}</p>}>
-        {(widget) => (
-          <>
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="text-lg font-semibold">{formatWidgetLabel(widget())}</h2>
-              <button type="button" class="scio-btn" onClick={() => { props.onReset(widget()); }}>{t("Remettre à sa place")}</button>
-            </div>
-            <p class="max-w-[72ch] text-muted">{widgetHint(widget())}</p>
-            <For each={props.warningsFor(widget())}>
-              {(zone) => (
-                <p class="flex items-center gap-2 font-semibold text-warning">
-                  <Icon name="alert" size={16} />
-                  {t(zone.warning ?? "")} : {t("déplace-le.")}
-                </p>
-              )}
-            </For>
-          </>
-        )}
+      <Show
+        when={props.canUndoReset}
+        fallback={<StudioButton class="ml-auto" label={t("Réinitialiser les positions")} disabled={props.atDefaults} onClick={props.onReset} />}
+      >
+        <StudioButton class="ml-auto" label={t("Annuler la réinitialisation")} onClick={props.onUndoReset} />
       </Show>
     </div>
   );
@@ -77,8 +52,8 @@ function Slider(props: { readonly label: string; readonly value: number; readonl
 function WidgetRow(props: { readonly widget: OverlayWidget; readonly layout: StudioLayout; readonly selected: boolean; readonly onSelect: () => void }): JSX.Element {
   const on = (): boolean => props.layout.enabled(props.widget);
   return (
-    <div class="scio-hover -mx-2 flex items-center rounded-sm pr-2" classList={{ "bg-selected": props.selected }}>
-      <button type="button" class="min-w-0 flex-1 py-2 pl-2 text-left font-semibold" classList={{ "text-muted": !on() }} onClick={() => { props.onSelect(); }}>{formatWidgetLabel(props.widget)}</button>
+    <div class="scio-hover -mx-2 flex h-8 items-center rounded-sm pr-2" classList={{ "bg-selected": props.selected }}>
+      <button type="button" aria-pressed={props.selected} class="h-full min-w-0 flex-1 truncate pl-2 text-left font-semibold" classList={{ "text-muted": !on() }} onClick={() => { props.onSelect(); }}>{formatWidgetLabel(props.widget)}</button>
       <input type="checkbox" class="scio-toggle" aria-label={formatWidgetLabel(props.widget)} checked={on()} onChange={(event) => { props.layout.toggle(props.widget, event.currentTarget.checked); }} />
     </div>
   );
@@ -87,7 +62,7 @@ function WidgetRow(props: { readonly widget: OverlayWidget; readonly layout: Stu
 function WidgetDetails(props: { readonly widget: OverlayWidget; readonly layout: StudioLayout }): JSX.Element {
   const current = (): ReturnType<StudioLayout["layoutFor"]> => props.layout.layoutFor(props.widget);
   return (
-    <div class="space-y-4 pt-2 pb-4">
+    <div class="space-y-3">
       <Slider
         label={t("Opacité")} value={current().opacity}
         onInput={(opacity) => { props.layout.draftLayout(props.widget, { ...current(), opacity }); }}
@@ -111,8 +86,7 @@ function DisplaySection(props: { readonly layout: StudioLayout }): JSX.Element {
     props.layout.saveApp({ ...app, overlay: { ...app.overlay, ...patch } });
   };
   return (
-    <section class="space-y-4">
-      <h2 class="text-lg font-semibold">{t("Affichage")}</h2>
+    <div class="space-y-3">
       <Slider label={t("Opacité globale")} value={props.layout.view().opacity} onInput={props.layout.draftOpacity} onCommit={props.layout.commitOpacity} />
       <ToggleRow
         label={t("Estomper en combat")}
@@ -122,11 +96,11 @@ function DisplaySection(props: { readonly layout: StudioLayout }): JSX.Element {
       <ToggleRow
         label={t("Bip avant un objectif")}
         sub={() => t("À 60, 30 et 10 s")}
-        action={() => <button type="button" class="scio-btn" onClick={() => { playObjectiveReminderTone("t30"); }}>{t("Tester")}</button>}
+        action={() => <StudioButton label={t("Tester")} onClick={() => { playObjectiveReminderTone("t30"); }} />}
         checked={props.layout.app().overlay.soundAlerts}
         onChange={(soundAlerts) => { saveOverlay({ soundAlerts }); }}
       />
-    </section>
+    </div>
   );
 }
 
@@ -134,24 +108,32 @@ export function StudioPanel(props: {
   readonly layout: StudioLayout;
   readonly list: readonly OverlayWidget[];
   readonly selected: OverlayWidget | null;
-  readonly onSelect: (widget: OverlayWidget) => void;
+  readonly preview: (widget: OverlayWidget) => JSX.Element;
+  readonly onSelect: (widget: OverlayWidget | null) => void;
 }): JSX.Element {
   return (
-    <aside class="space-y-12">
-      <section>
-        <h2 class="mb-3 text-lg font-semibold">{t("Widgets")}</h2>
-        <div class="space-y-1">
-          <For each={props.list}>
-            {(widget) => (
-              <>
-                <WidgetRow widget={widget} layout={props.layout} selected={props.selected === widget} onSelect={() => { props.onSelect(widget); }} />
-                <Show when={props.selected === widget && props.layout.enabled(widget)}><WidgetDetails widget={widget} layout={props.layout} /></Show>
-              </>
-            )}
-          </For>
-        </div>
-      </section>
-      <DisplaySection layout={props.layout} />
+    <aside aria-label={t("Widgets")} class="min-h-[436px] space-y-4">
+      <div>
+        <button
+          type="button" aria-pressed={props.selected === null}
+          class="scio-hover -mx-2 block h-8 w-[calc(100%+16px)] rounded-sm px-2 text-left font-semibold"
+          classList={{ "bg-selected": props.selected === null }}
+          onClick={() => { props.onSelect(null); }}
+        >
+          {t("Général")}
+        </button>
+        <For each={props.list}>
+          {(widget) => <WidgetRow widget={widget} layout={props.layout} selected={props.selected === widget} onSelect={() => { props.onSelect(widget); }} />}
+        </For>
+      </div>
+      <Show when={props.selected} keyed fallback={<DisplaySection layout={props.layout} />}>
+        {(widget) => (
+          <div class="space-y-3">
+            <WidgetDetails widget={widget} layout={props.layout} />
+            {props.preview(widget)}
+          </div>
+        )}
+      </Show>
     </aside>
   );
 }

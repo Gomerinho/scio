@@ -4,12 +4,13 @@ import { eventToHotkey } from "../shared/hotkeys";
 import { t } from "../shared/i18n";
 import { DEFAULT_CONFIG } from "../shared/ipc";
 import type { HotkeyConfig } from "../shared/types";
+import { StudioButton } from "./StudioButton";
 
 type HotkeySlot = Exclude<keyof HotkeyConfig, "flashTimers">;
 
 const SLOTS: readonly (readonly [HotkeySlot, string, string])[] = [
-  ["toggleOverlay", "Afficher l'overlay", "Afficher ou masquer l'overlay"],
-  ["editLayout", "Déplacer les widgets", "Déplacer les widgets par-dessus le jeu"],
+  ["toggleOverlay", "Afficher", "Afficher ou masquer l'overlay"],
+  ["editLayout", "Déplacer", "Déplacer les widgets par-dessus le jeu"],
   ["interactiveUnlock", "Tout déplier", "Mode interactif : déplie tout, Échap reverrouille"],
 ];
 
@@ -57,6 +58,8 @@ export function HotkeysRow(props: { readonly hotkeys: HotkeyConfig; readonly onC
   const shown = (): HotkeyConfig => draft() ?? props.hotkeys;
   const duplicated = (): ReadonlySet<HotkeySlot> => duplicatedSlots(shown());
 
+  const atDefaults = (): boolean => SLOTS.every(([slot]) => shown()[slot] === DEFAULT_CONFIG.hotkeys[slot]);
+
   const commit = (next: HotkeyConfig): void => {
     const clash = duplicatedSlots(next).size > 0;
     setDraft(clash ? next : null);
@@ -64,9 +67,9 @@ export function HotkeysRow(props: { readonly hotkeys: HotkeyConfig; readonly onC
   };
 
   return (
-    <section class="space-y-2">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 class="mr-2 text-lg font-semibold">{t("Raccourcis")}</h2>
+    <section class="shrink-0 space-y-2">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 class="font-semibold">{t("Raccourcis")}</h2>
         <For each={SLOTS}>
           {([slot, label, title]) => (
             <span class="inline-flex items-center gap-2">
@@ -80,9 +83,10 @@ export function HotkeysRow(props: { readonly hotkeys: HotkeyConfig; readonly onC
             </span>
           )}
         </For>
-        <button type="button" class="scio-btn ml-auto" onClick={() => { setDraft(null); props.onChange({ ...DEFAULT_CONFIG.hotkeys, flashTimers: props.hotkeys.flashTimers }); }}>
-          {t("Par défaut")}
-        </button>
+        <StudioButton
+          class="ml-auto" label={t("Réinitialiser les raccourcis")} disabled={atDefaults()}
+          onClick={() => { setDraft(null); props.onChange({ ...DEFAULT_CONFIG.hotkeys, flashTimers: props.hotkeys.flashTimers }); }}
+        />
       </div>
       <Show when={duplicated().size > 0}>
         <p class="text-error" role="alert">{t("Deux raccourcis sont identiques : choisis une autre combinaison, rien n'est enregistré.")}</p>
