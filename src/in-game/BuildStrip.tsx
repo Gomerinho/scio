@@ -21,7 +21,7 @@ export function BuildStrip(props: { readonly game: InGameState; readonly rows: r
               }
             >
               <button
-                type="button" class="block w-full rounded-sm p-1 text-left hover:bg-panel" classList={{ "bg-panel text-base-content": row().isTarget }}
+                type="button" class="scio-hover block w-full rounded-sm p-1 text-left" classList={{ "bg-panel text-base-content": row().isTarget }}
                 aria-label={`${t("Viser")} ${row().item.name}`} aria-pressed={row().isTarget} onClick={() => { props.onSelectItem(row().item.id); }}
               >
                 <ItemIcon focusable={false} id={row().item.id} name={row().item.name} size={36} radius={4} />

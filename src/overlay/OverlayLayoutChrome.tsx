@@ -45,7 +45,7 @@ export function HoverPanel(props: { readonly class: string; readonly renderBody:
     }
   });
   return (
-    <div ref={(el) => { panelRef = el; }} class={`scio-surface absolute z-10 rounded-box px-2 py-1.5 ${placement()} ${props.class}`}>
+    <div ref={(el) => { panelRef = el; }} class={`scio-surface scio-hover absolute z-10 rounded-box px-2 py-1.5 ${placement()} ${props.class}`}>
       {props.renderBody()}
     </div>
   );
@@ -154,7 +154,7 @@ export function PositionedWidgetFrame(props: {
   readonly layout: WidgetLayout;
   readonly editing: boolean;
   readonly freePositioned: boolean;
-  readonly dimFactor: number;
+  readonly quiet: boolean;
   readonly highlighted: boolean;
   readonly focus: FocusCue | null;
   readonly onStartDrag: (origin: PointerOrigin) => void;
@@ -172,7 +172,7 @@ export function PositionedWidgetFrame(props: {
     const shown = cue();
     return shown !== null && CUES_WITH_HEADER.has(shown.textKey) ? shown : null;
   };
-  const fill = (): JSX.CSSProperties => ({ opacity: String(props.dimFactor), "--scio-fill": `calc(var(--scio-canvas-fill, 1) * ${String(props.layout.opacity)})` });
+  const fill = (): JSX.CSSProperties => ({ "--scio-fill": `calc(var(--scio-canvas-fill, 1) * ${String(props.layout.opacity)})` });
   const frameStyle = (): JSX.CSSProperties => {
     if (!props.freePositioned) { return fill(); }
     const placed = clampToFrame(props.layout, size());
@@ -183,8 +183,9 @@ export function PositionedWidgetFrame(props: {
       ref={(el) => { frame = el; }}
       style={frameStyle()}
       data-widget={props.widget}
-      class="relative transition-opacity duration-300"
-      classList={{ "rounded-box ring-1 ring-primary/60 p-1": props.editing, "sm:col-span-2": !props.freePositioned && props.widget === "mayhem" }}
+      data-quiet={props.quiet ? "" : undefined}
+      class="relative"
+      classList={{ "min-w-62": props.widget === "items", "rounded-box ring-1 ring-primary/60 p-1": props.editing, "sm:col-span-2": !props.freePositioned && props.widget === "mayhem" }}
     >
       <Show when={props.editing}>
         <div class="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded border border-primary/40 bg-primary/20 px-2 py-1 text-[11px]">

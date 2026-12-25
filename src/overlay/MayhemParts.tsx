@@ -46,7 +46,7 @@ export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }
     ["Boucliers", props.mods.shielding, false],
   ];
   return (
-    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-semibold" title="Équilibrage ARAM du champion">
+    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[12px] font-semibold" title="Équilibrage ARAM du champion">
       <For each={items()}>
         {([label, value, lowerIsBetter]) => {
           const delta = Math.round((value - 1) * 100);
@@ -87,7 +87,7 @@ export function MayhemStatusBanner(props: {
   return (
     <div class="flex items-center gap-2">
       <div class="flex shrink-0 items-center gap-1" title="Augments acquises">
-        <For each={props.picked} fallback={<span class="text-[10px] text-muted">Aucune augment</span>}>
+        <For each={props.picked} fallback={<span class="text-[12px] text-muted">Aucune augment</span>}>
           {(aug) => <AugmentIcon augment={aug} size={22} />}
         </For>
       </div>

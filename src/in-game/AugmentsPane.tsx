@@ -57,7 +57,7 @@ function OfferedCard(props: OfferedCardProps): JSX.Element {
       <button
         type="button" disabled={props.taken}
         class="mt-auto inline-flex h-9 items-center justify-center gap-2 rounded-sm font-semibold"
-        classList={{ "bg-signal text-signal-ink hover:brightness-110": props.best && !props.taken, "border border-frame bg-base-300 hover:border-muted": !props.best && !props.taken, "text-muted": props.taken }}
+        classList={{ "scio-cta h-9": props.best && !props.taken, "scio-btn border border-frame": !props.best && !props.taken, "text-muted": props.taken }}
         onClick={() => { props.onTake(); }}
       >
         <Show when={props.taken} fallback={t("Je l'ai pris")}><Icon name="check" size={16} />{t("Pris")}</Show>
@@ -91,7 +91,7 @@ function FixCard(props: { readonly mayhem: MayhemController; readonly onClose: (
         <For each={props.mayhem.searchResults().slice(0, 6)}>
           {(entry) => (
             <li>
-              <button type="button" class="flex w-full items-center gap-2 rounded-sm p-1 text-left hover:bg-base-300" onClick={() => { assign(entry); }}>
+              <button type="button" class="scio-hover flex w-full items-center gap-2 rounded-sm p-1 text-left" onClick={() => { assign(entry); }}>
                 <AugmentIcon augment={{ id: entry.apiName, name: entry.name, tier: rarityLabel(entry.rarity) }} size={24} />
                 {entry.name}
               </button>

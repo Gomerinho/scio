@@ -20,13 +20,12 @@ export function SegmentedControl<T extends string>(props: {
   const iconOnly = (segment: Segment<T>): boolean =>
     props.iconOnlyIdle === true && segment.iconUrl !== undefined && props.value !== segment.id;
   return (
-    <div role="tablist" aria-label={props.ariaLabel} class="scio-seg">
+    <div role="group" aria-label={props.ariaLabel} class="scio-seg">
       <For each={props.segments}>
         {(segment) => (
           <button
             type="button"
-            role="tab"
-            aria-selected={props.value === segment.id}
+            aria-pressed={props.value === segment.id}
             title={segment.hint ?? (iconOnly(segment) ? segment.label : undefined)}
             aria-label={iconOnly(segment) ? segment.label : undefined}
             onClick={() => { props.onChange(segment.id); }}
@@ -54,12 +53,11 @@ export function Tabs<T extends string>(props: {
   readonly onChange: (id: T) => void;
 }): JSX.Element {
   return (
-    <div role="tablist" aria-label={props.ariaLabel} class="flex min-w-0 gap-6 text-sm font-semibold whitespace-nowrap">
+    <div role="tablist" aria-label={props.ariaLabel} class="scio-tabs">
       <For each={props.segments}>
         {(segment) => (
           <button
             type="button" role="tab" aria-selected={props.value === segment.id} title={segment.hint}
-            class="h-8 transition-colors" classList={{ "text-muted hover:text-base-content": props.value !== segment.id }}
             onClick={() => { props.onChange(segment.id); }}
           >
             {segment.label}

@@ -21,34 +21,38 @@ const threatTags = (threat: EnemyThreatProfile, primary: EnemyThreatSummary): re
 
 const width = (share: number): string => `${String(Math.round(share * 100))}%`;
 
-function DamageBar(props: { readonly threat: EnemyThreatProfile }): JSX.Element {
+const TRUE_DAMAGE_LABEL_MIN = 0.15;
+
+function DamageBar(props: { readonly threat: EnemyThreatProfile; readonly expanded: boolean }): JSX.Element {
   return (
-    <div class="flex h-1 gap-px overflow-hidden rounded-full bg-base-content/10" title={damageTitle(props.threat)}>
-      <div class="rounded-full bg-info transition-[width] duration-500" style={{ width: width(props.threat.magicShare) }} />
-      <div class="rounded-full bg-warning transition-[width] duration-500" style={{ width: width(props.threat.physicalShare) }} />
-      <div class="rounded-full bg-base-content/80 transition-[width] duration-500" style={{ width: width(props.threat.trueShare) }} />
+    <div class="space-y-1" title={damageTitle(props.threat)}>
+      <div class="flex h-1.5 gap-px overflow-hidden rounded-full bg-base-content/10">
+        <div class="rounded-full bg-info transition-[width] duration-500" style={{ width: width(props.threat.magicShare) }} />
+        <div class="rounded-full bg-warning transition-[width] duration-500" style={{ width: width(props.threat.physicalShare) }} />
+        <div class="rounded-full bg-base-content/80 transition-[width] duration-500" style={{ width: width(props.threat.trueShare) }} />
+      </div>
+      <div class="flex justify-between text-[12px] leading-none font-semibold tabular-nums">
+        <span class="text-info">{formatPercent(props.threat.magicShare)} AP</span>
+        <Show when={props.expanded || props.threat.trueShare >= TRUE_DAMAGE_LABEL_MIN}><span>{formatPercent(props.threat.trueShare)} brut</span></Show>
+        <span class="text-warning">{formatPercent(props.threat.physicalShare)} AD</span>
+      </div>
     </div>
   );
 }
 
-function ThreatLine(props: { readonly threat: EnemyThreatProfile }): JSX.Element {
-  const isAp = (): boolean => props.threat.magicShare >= props.threat.physicalShare;
-  const share = (): string => formatPercent(isAp() ? props.threat.magicShare : props.threat.physicalShare);
+function ThreatLine(props: { readonly threat: EnemyThreatProfile; readonly expanded: boolean }): JSX.Element {
   return (
-    <Show when={props.threat.primaryThreat} fallback={<div class="mt-3"><DamageBar threat={props.threat} /></div>}>
+    <Show when={props.threat.primaryThreat} fallback={<div class="mt-3"><DamageBar threat={props.threat} expanded={props.expanded} /></div>}>
       {(primary) => (
-        <div class="mt-3 flex items-center gap-2" title={`Menace n°1 : ${primary().champion} (niv. ${String(primary().level)})`}>
-          <GameIcon src={championIconUrl(primary().champion)} label={primary().champion} size={24} round class="ring-[1.5px] ring-error" />
+        <div class="mt-3 flex items-start gap-2" title={`Menace n°1 : ${primary().champion} (niv. ${String(primary().level)})`}>
+          <GameIcon src={championIconUrl(primary().champion)} label={primary().champion} size={28} round class="ring-[1.5px] ring-error" />
           <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex items-baseline gap-2 text-[12px] leading-none">
+            <div class="flex flex-wrap gap-x-2 text-[12px] leading-4 font-semibold">
               <For each={threatTags(props.threat, primary())}>
-                {(tag, idx) => <span class="truncate" classList={{ "font-semibold": idx() === 0, "text-muted": idx() > 0 }}>{tag}</span>}
+                {(tag, idx) => <span classList={{ "text-muted": idx() > 0 }}>{tag}</span>}
               </For>
-              <span class="ml-auto shrink-0 text-[10px] font-semibold tabular-nums" classList={{ "text-info": isAp(), "text-warning": !isAp() }}>
-                {share()} {isAp() ? "AP" : "AD"}
-              </span>
             </div>
-            <DamageBar threat={props.threat} />
+            <DamageBar threat={props.threat} expanded={props.expanded} />
           </div>
         </div>
       )}
@@ -75,7 +79,7 @@ function SpikeLabel(props: { readonly spike: EnemySpike }): JSX.Element {
 
 function ExpandedThreat(props: { readonly players: readonly PlayerGoldBreakdown[]; readonly threat: EnemyThreatProfile }): JSX.Element {
   return (
-    <div class="mt-3 space-y-2">
+    <div class="mt-2 space-y-1.5">
       <div class="flex gap-2">
         <For each={props.players.filter((player) => !player.isAlly)}>
           {(enemy) => (
@@ -100,11 +104,6 @@ function ExpandedThreat(props: { readonly players: readonly PlayerGoldBreakdown[
             </p>
           )}
         </Show>
-        <p class="flex gap-2 tabular-nums">
-          <span class="text-info">{formatPercent(props.threat.magicShare)} AP</span>
-          <span class="text-warning">{formatPercent(props.threat.physicalShare)} AD</span>
-          <span class="text-base-content/80">{formatPercent(props.threat.trueShare)} brut</span>
-        </p>
         <Show when={props.threat.alerts.length > 0}>
           <p class="flex flex-wrap gap-x-2 text-base-content/80"><For each={props.threat.alerts}>{(alert) => <span>{alert}</span>}</For></p>
         </Show>
@@ -116,7 +115,7 @@ function ExpandedThreat(props: { readonly players: readonly PlayerGoldBreakdown[
 export function GoldThreatWidget(props: { readonly game: InGameState; readonly decision: MatchDecision | null; readonly expanded: boolean }): JSX.Element {
   const teamDiff = (): number => props.decision?.gold.teamGoldDiff ?? props.game.teamGoldDiff;
   return (
-    <section class="scio-surface relative w-max min-w-48 max-w-60 rounded-box p-2">
+    <section class="scio-surface relative w-max min-w-56 max-w-64 rounded-box p-2">
       <div class="flex items-baseline gap-4">
         <div class="flex items-baseline gap-1" title="Écart d'or équipé entre les équipes">
           <span class="scio-label">Équipe</span>
@@ -125,13 +124,14 @@ export function GoldThreatWidget(props: { readonly game: InGameState; readonly d
         <Show when={props.decision?.gold.laneDiff}>
           {(lane) => (
             <div class="ml-auto flex items-center gap-1 self-center" title={`Écart d'or avec ${lane().opponentChampion}`}>
-              <GameIcon src={championIconUrl(lane().opponentChampion)} label={lane().opponentChampion} size={16} round class="ring-1 ring-frame" />
+              <span class="scio-label">vs</span>
+              <GameIcon src={championIconUrl(lane().opponentChampion)} label={lane().opponentChampion} size={18} round class="ring-1 ring-frame" />
               <Gold amount={lane().diff} role="diff" class="text-[12px] leading-none font-semibold" />
             </div>
           )}
         </Show>
       </div>
-      <Show when={props.decision?.threat}>{(threat) => <ThreatLine threat={threat()} />}</Show>
+      <Show when={props.decision?.threat}>{(threat) => <ThreatLine threat={threat()} expanded={props.expanded} />}</Show>
       <Show when={props.game.spikeAlerts.length > 0}>
         <HoverPanel
           class="pointer-events-none mt-1 w-max space-y-1"

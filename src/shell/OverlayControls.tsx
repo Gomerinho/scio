@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import { Icon, type IconName } from "../shared/Icon";
@@ -7,27 +7,30 @@ import type { HotkeyConfig, OverlayInteractionMode, OverlayStatus, OverlayVisibi
 const VISIBILITY_LABELS: Readonly<Record<OverlayVisibilityState, string>> = {
   visible: "Overlay affiché",
   preview: "Overlay en aperçu",
-  waitingForGameFocus: "Overlay en attente du jeu",
+  waitingForGameFocus: "Overlay en attente",
   hidden: "Overlay masqué",
 };
 
-function IconToggle(props: { readonly label: string; readonly icon: IconName; readonly active: boolean; readonly title: string; readonly onClick: () => void }): JSX.Element {
+export type OverlayContext = "studio" | "inGame" | null;
+
+function ModeButton(props: { readonly label: string; readonly icon: IconName; readonly active: boolean; readonly title: string; readonly onClick: () => void }): JSX.Element {
   return (
     <button
       type="button"
-      aria-label={props.label}
       aria-pressed={props.active}
       title={props.title}
-      class="grid size-8 place-items-center rounded-sm transition-colors"
-      classList={{ "bg-base-content text-base-100": props.active, "text-muted hover:bg-panel hover:text-base-content": !props.active }}
+      class="scio-hover inline-flex h-9 items-center gap-2 rounded-sm border border-line px-3 font-semibold transition-colors"
+      classList={{ "bg-selected": props.active, "text-muted hover:text-base-content": !props.active }}
       onClick={() => { props.onClick(); }}
     >
-      <Icon name={props.icon} size={16} />
+      <Icon name={props.icon} size={16} class={props.active ? "text-signal" : ""} />
+      {props.label}
     </button>
   );
 }
 
 export function OverlayControls(props: {
+  readonly context: OverlayContext;
   readonly status: OverlayStatus;
   readonly hotkeys: HotkeyConfig;
   readonly onToggleOverlay: () => void;
@@ -37,34 +40,38 @@ export function OverlayControls(props: {
   const on = (): boolean => props.status.visibility !== "hidden";
   const waiting = (): boolean => props.status.visibility === "waitingForGameFocus";
   return (
-    <div class="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label="Overlay en jeu"
-        aria-pressed={on()}
-        title={`Afficher ou masquer l'overlay (${props.hotkeys.toggleOverlay})${waiting() ? ". Le jeu doit être en fenêtré sans bordure." : ""}`}
-        class="mr-2 inline-flex h-8 items-center gap-2 text-sm"
-        onClick={() => { props.onToggleOverlay(); }}
-      >
-        <span class="relative h-4 w-7 shrink-0 rounded-full" classList={{ "bg-base-300": !on(), "bg-base-content": on() && !waiting(), "bg-warning": waiting() }}>
-          <span class="absolute top-0.5 size-3 rounded-full transition-[left]" classList={{ "left-3.5 bg-base-100": on(), "left-0.5 bg-base-content": !on() }} />
-        </span>
-        {t(VISIBILITY_LABELS[props.status.visibility])}
-      </button>
-      <IconToggle
-        label="Interactif"
-        icon="pointer"
-        active={mode() === "interactive"}
-        title={`Interactif (${props.hotkeys.interactiveUnlock}) : déplie tous les widgets et active la saisie clavier. Échap pour reverrouiller.`}
-        onClick={() => { props.onSetMode(mode() === "interactive" ? "locked" : "interactive"); }}
-      />
-      <IconToggle
-        label="Disposer"
-        icon="move"
-        active={mode() === "edit"}
-        title={`Disposer (${props.hotkeys.editLayout}) : déplacer, redimensionner et masquer les widgets de l'overlay.`}
-        onClick={() => { props.onSetMode(mode() === "edit" ? "locked" : "edit"); }}
-      />
+    <div class="flex items-center gap-2">
+      <Show when={props.context !== null}>
+        <button
+          type="button"
+          aria-label={t("Overlay en jeu")}
+          aria-pressed={on()}
+          title={`Afficher ou masquer l'overlay (${props.hotkeys.toggleOverlay})${waiting() ? ". Le jeu doit être en fenêtré sans bordure." : ""}`}
+          class="mr-2 inline-flex h-9 items-center gap-2"
+          onClick={() => { props.onToggleOverlay(); }}
+        >
+          <span class="scio-toggle" data-on={on() ? "" : undefined} data-waiting={waiting() ? "" : undefined} />
+          {t(VISIBILITY_LABELS[props.status.visibility])}
+        </button>
+      </Show>
+      <Show when={props.context === "inGame" || mode() === "interactive"}>
+        <ModeButton
+          label={t("Interactif")}
+          icon="pointer"
+          active={mode() === "interactive"}
+          title={`Interactif (${props.hotkeys.interactiveUnlock}) : déplie tous les widgets et active la saisie clavier. Échap pour reverrouiller.`}
+          onClick={() => { props.onSetMode(mode() === "interactive" ? "locked" : "interactive"); }}
+        />
+      </Show>
+      <Show when={props.context !== null || mode() === "edit"}>
+        <ModeButton
+          label={t(props.context === "inGame" ? "Disposer" : "Disposer en jeu")}
+          icon="move"
+          active={mode() === "edit"}
+          title={`Disposer (${props.hotkeys.editLayout}) : déplacer, redimensionner et masquer les widgets de l'overlay.`}
+          onClick={() => { props.onSetMode(mode() === "edit" ? "locked" : "edit"); }}
+        />
+      </Show>
     </div>
   );
 }

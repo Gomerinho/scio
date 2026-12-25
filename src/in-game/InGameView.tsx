@@ -24,14 +24,18 @@ interface InGameViewProps {
 function InGameView(props: InGameViewProps): JSX.Element {
   const [pane, setPane] = createSignal<"game" | "augments">("game");
   const mayhem = createMayhemState(props);
+  let tabs: HTMLElement | undefined;
   const showAugments = (): boolean => props.game.mayhem !== null && pane() === "augments";
   const augmentsLabel = (): string => (mayhem.offered().length > 0 ? t("Augments à choisir") : t("Augments"));
   return (
     <div>
       <LocalPortrait game={props.game} decision={props.decision} matchups={props.matchups} pickedAugments={mayhem.picked()} overlayHidden={props.overlayHidden} />
       <Show when={props.game.mayhem !== null}>
-        <div class="mb-3">
-          <Tabs ariaLabel={t("Vue de la partie")} segments={[{ id: "game", label: t("Partie") }, { id: "augments", label: augmentsLabel() }]} value={pane()} onChange={(id) => { setPane(id); }} />
+        <div ref={(el) => { tabs = el; }} class="mb-3 border-b border-line">
+          <Tabs
+            ariaLabel={t("Vue de la partie")} segments={[{ id: "game", label: t("Partie") }, { id: "augments", label: augmentsLabel() }]}
+            value={pane()} onChange={(id) => { setPane(id); tabs?.closest("main")?.scrollTo({ top: 0 }); }}
+          />
         </div>
       </Show>
       <Show when={showAugments()} fallback={<GamePane game={props.game} decision={props.decision} error={props.error} onSelectTargetItem={props.onSelectTargetItem} onSelectBuildPage={props.onSelectBuildPage} />}>

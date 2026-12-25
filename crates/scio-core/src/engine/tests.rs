@@ -782,7 +782,7 @@ fn anti_heal_qss_and_enemy_counters_follow_threats_and_pool() -> Result<(), Core
         .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
     let d = evaluate_match(&g, GameMode::RankedSolo, &db, &m);
     assert_eq!(top_rec(&d), Some(3033));
-    assert!(d.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
+    assert!(d.threat.alerts.iter().any(|a| a == "Anti-soin requis"));
     assert!(has_sit(&d, Sck::QuicksilverSash, 3140) && has_sit(&d, Sck::AntiHeal, 3123));
 
     let ctrs = |c: &str| -> Vec<u32> {
@@ -2442,7 +2442,7 @@ fn focus_skips_wards_and_populates_via_evaluate_match() -> Result<(), CoreError>
         ..MatchDecision::default()
     };
     wd.threat.healing = 0.85;
-    wd.threat.alerts.push(String::from("Anti-heal requis"));
+    wd.threat.alerts.push(String::from("Anti-soin requis"));
     let c1 = chk_focus(&wd, &wg, W::Items, P::Other, "focus.skillUp")?;
     assert_eq!(focus_arg(&c1, "skill"), Some("Q"));
     wd.spike_ready = true;

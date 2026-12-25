@@ -36,7 +36,7 @@ export function TipLayer(): JSX.Element {
   return (
     <Show when={tip()}>
       {(current) => (
-        <div class="pointer-events-none fixed z-50 rounded-sm bg-base-300 px-3 py-2 text-sm" style={position(current())}>
+        <div class="pointer-events-none fixed z-50 rounded-sm border border-frame bg-base-200 px-3 py-2 text-sm" style={position(current())}>
           {current().body()}
         </div>
       )}

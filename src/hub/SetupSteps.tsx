@@ -24,7 +24,7 @@ function StepRow(props: { readonly index: number; readonly step: Step; readonly 
         <Show
           when={props.step.done}
           fallback={
-            <button type="button" class={props.next ? "scio-cta mt-3" : "mt-1 font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content"} onClick={() => { props.step.run(); }}>
+            <button type="button" class={props.next ? "scio-cta mt-3" : "scio-btn mt-3"} onClick={() => { props.step.run(); }}>
               {props.step.action}
             </button>
           }

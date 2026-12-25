@@ -23,7 +23,7 @@ function BuildRow(props: { readonly champion: string; readonly builds: ChampionB
   return (
     <li>
       <button
-        type="button" class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_120px_minmax(0,1fr)_auto_16px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
+        type="button" class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_120px_minmax(0,1fr)_auto_16px] items-center gap-4 rounded-sm px-2 py-2 text-left scio-hover"
         onClick={() => { props.onOpen(); }}
       >
         <GameIcon src={championIconUrl(props.champion)} label={props.champion} size={44} round />

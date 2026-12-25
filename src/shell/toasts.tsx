@@ -70,7 +70,7 @@ function ToastCard(props: { readonly toast: Toast }): JSX.Element {
   return (
     <div
       role={props.toast.tone === "error" ? "alert" : "status"}
-      class="scio-toast pointer-events-auto flex items-center gap-3 rounded-sm bg-base-300 px-4 py-3"
+      class="scio-toast pointer-events-auto flex items-center gap-3 rounded-sm border border-frame bg-base-200 px-4 py-3"
     >
       <Icon name={icon()[0]} size={14} class={icon()[1]} />
       <span class="min-w-0 flex-1">{props.toast.text}</span>
