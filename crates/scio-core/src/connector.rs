@@ -7,7 +7,6 @@ use crate::error::CoreError;
 use crate::http::LocalApiClient;
 use crate::lcu::item_sets::LcuItemSetPayload;
 use crate::lcu::lobby::Lobby;
-use crate::lcu::profile::{PlayerProfile, RiotId};
 use crate::lcu::records::PersonalRecord;
 use crate::lcu::{LcuClient, LcuPollResult, collect_valid_perks};
 use crate::live_client::{LiveClientConnector, LivePollResult};
@@ -81,13 +80,6 @@ impl LiveConnectorCoordinator {
 
     pub fn keep_lobby(&mut self, lobby: &Lobby) {
         self.lcu.keep_lobby(lobby);
-    }
-
-    pub async fn player_profile(
-        &mut self,
-        riot_id: Option<&RiotId>,
-    ) -> Result<PlayerProfile, CoreError> {
-        self.lcu.player_profile(riot_id).await
     }
 
     pub fn reset(&mut self) {
