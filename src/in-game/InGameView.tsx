@@ -23,13 +23,19 @@ interface InGameViewProps {
 
 function InGameView(props: InGameViewProps): JSX.Element {
   const [pane, setPane] = createSignal<"game" | "augments">("game");
+  let tabs: HTMLElement | undefined;
   const showAugments = (): boolean => props.game.mayhem !== null && pane() === "augments";
   const ranking = createAugmentRanking(() => props.game);
   return (
     <div class="space-y-8">
       <LocalPortrait game={props.game} />
       <Show when={props.game.mayhem !== null}>
-        <Tabs ariaLabel={t("Vue de la partie")} segments={[{ id: "game", label: t("Partie") }, { id: "augments", label: t("Augments") }]} value={pane()} onChange={(id) => { setPane(id); }} />
+        <div ref={(el) => { tabs = el; }} class="border-b border-line">
+          <Tabs
+            ariaLabel={t("Vue de la partie")} segments={[{ id: "game", label: t("Partie") }, { id: "augments", label: t("Augments") }]}
+            value={pane()} onChange={(id) => { setPane(id); tabs?.closest("main")?.scrollTo({ top: 0 }); }}
+          />
+        </div>
       </Show>
       <Show
         when={!showAugments()}

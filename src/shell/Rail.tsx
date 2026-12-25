@@ -69,8 +69,8 @@ function RailEntry(props: {
   return (
     <button
       type="button"
-      class="relative flex h-14 w-full flex-col items-center justify-center gap-1 text-xs font-medium transition-colors"
-      classList={{ "text-muted hover:text-base-content": !props.active }}
+      class="scio-hover relative flex h-14 w-full flex-col items-center justify-center gap-1 rounded-sm text-xs transition-colors"
+      classList={{ "bg-selected font-semibold": props.active, "font-medium text-muted hover:text-base-content": !props.active }}
       aria-current={props.active ? "page" : undefined}
       aria-keyshortcuts={`Control+${shortcutDigit(props.page)}`}
       title={`${t(props.label)} (Ctrl+${shortcutDigit(props.page)})`}
@@ -104,7 +104,7 @@ export function Rail(props: {
   );
   return (
     <>
-      <aside class="flex w-[72px] shrink-0 flex-col items-center gap-2 py-4">
+      <aside class="flex w-rail shrink-0 flex-col items-center gap-1 border-r border-line bg-ground px-1 py-4">
         <span class="mb-4 font-display text-title leading-none font-bold select-none" title="Scio">s</span>
         <For each={NAV}>{([page, icon, label]) => entry(page, icon, label)}</For>
         <div class="flex-1" />

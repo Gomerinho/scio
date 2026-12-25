@@ -16,7 +16,7 @@ function PoolFaces(props: { readonly pool: ChampionPoolConfig; readonly onPick: 
     <div class="flex flex-wrap gap-1 px-1">
       <For each={POOL_ROLES.flatMap((role) => props.pool[role].map((name) => [role, name] as const))}>
         {([role, name]) => (
-          <button type="button" class="rounded-sm p-1 hover:bg-base-300" title={`${name}, ${formatRoleLabel(role)}`} onClick={() => { props.onPick(name); }}>
+          <button type="button" class="rounded-sm p-1 scio-hover" title={`${name}, ${formatRoleLabel(role)}`} onClick={() => { props.onPick(name); }}>
             <GameIcon src={championIconUrl(name)} label={name} size={32} round />
           </button>
         )}
@@ -44,7 +44,7 @@ function SearchIdle(props: {
         <ComboHeading label={t("Ton pool")} />
         <PoolFaces pool={props.pool} onPick={props.pick} />
       </Show>
-      <button type="button" class="mt-2 w-full rounded-sm px-2 py-2 text-left font-semibold hover:bg-base-300" onClick={() => { props.onManagePool(); }}>
+      <button type="button" class="mt-2 w-full rounded-sm px-2 py-2 text-left font-semibold scio-hover" onClick={() => { props.onManagePool(); }}>
         {pooled() ? t("Gérer ton pool") : t("Configurer ton pool")}
       </button>
     </>

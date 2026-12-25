@@ -50,7 +50,7 @@ function PlayerTab(props: { readonly riotId: string; readonly rank: Rank | null;
   return (
     <button
       type="button" aria-pressed={props.active} title={rankLabel(props.rank)}
-      class="-mx-2 inline-flex h-9 items-center gap-2 rounded-sm px-2" classList={{ "bg-panel font-semibold": props.active, "text-muted hover:text-base-content": !props.active }}
+      class="scio-hover -mx-2 inline-flex h-9 items-center gap-2 rounded-sm px-2" classList={{ "bg-selected font-semibold": props.active, "text-muted hover:text-base-content": !props.active }}
       onClick={() => { props.onSelect(); }}
     >
       <RankSeal rank={props.rank} size={24} />
@@ -160,12 +160,12 @@ export function ProfilesView(props: { readonly memory: Memory; readonly onOpenDe
       <div class="space-y-4 pt-2">
         <div class="flex gap-2">
           <input
-            class="h-9 min-w-0 flex-1 rounded-sm bg-panel px-3 placeholder:text-muted"
+            class="scio-field min-w-0 flex-1"
             placeholder={t("Chercher un joueur, Nom#TAG")} aria-label={t("Riot ID du joueur")} value={draft()}
             onInput={(event) => { setDraft(event.currentTarget.value); }}
             onKeyDown={(event) => { if (event.key === "Enter") { search(); } }}
           />
-          <button type="button" class="h-9 rounded-sm bg-base-300 px-4 font-semibold hover:brightness-125" onClick={search}>{t("Chercher")}</button>
+          <button type="button" class="scio-btn" onClick={search}>{t("Chercher")}</button>
         </div>
         <div class="flex flex-wrap items-center gap-x-6 gap-y-1">
           <Show when={me.state === "ready" ? me() : undefined}>

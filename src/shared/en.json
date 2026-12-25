@@ -407,5 +407,13 @@
   "Gardé contre": "Kept against",
   "Ton build gardé": "Your kept build",
   "Proche de ton choix": "Close to your pick",
-  "Ce WR ne compte que les parties où ces objets sont finis. Il dépasse donc souvent celui du champion.": "This WR only counts games where these items were finished, so it is often above the champion's."
+  "Ce WR ne compte que les parties où ces objets sont finis. Il dépasse donc souvent celui du champion.": "This WR only counts games where these items were finished, so it is often above the champion's.",
+  "Overlay en jeu": "In-game overlay",
+  "Overlay affiché": "Overlay shown",
+  "Overlay en aperçu": "Overlay preview",
+  "Overlay en attente": "Overlay waiting",
+  "Overlay masqué": "Overlay hidden",
+  "Interactif": "Interactive",
+  "Disposer": "Arrange",
+  "Disposer en jeu": "Arrange in game"
 }

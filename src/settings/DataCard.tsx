@@ -42,7 +42,7 @@ function MetaHealthList(): JSX.Element {
     <div>
       <div class="flex items-center justify-between gap-4">
         {t("Sources méta")}
-        <button type="button" class="btn h-9" onClick={() => void refetch()}>{t("Actualiser")}</button>
+        <button type="button" class="scio-btn" onClick={() => void refetch()}>{t("Actualiser")}</button>
       </div>
       <Show when={hasSummary() || providers().length > 0} fallback={<p class="text-xs text-muted">{t("Aucune requête pour l'instant")}</p>}>
         <p class="text-xs text-muted">
@@ -96,7 +96,7 @@ export function MetaCard(props: {
           </FieldRow>
           <FieldRow label={() => (props.patchStatus === null ? t("Catalogue local intégré") : `${t("Patch")} ${props.patchStatus.patch}`)}>
             {() => (
-              <button type="button" class="btn h-9" disabled={props.syncingPatch} onClick={() => { props.onSyncPatch(); }}>
+              <button type="button" class="scio-btn" disabled={props.syncingPatch} onClick={() => { props.onSyncPatch(); }}>
                 {props.syncingPatch ? t("Synchronisation…") : t("Synchroniser")}
               </button>
             )}

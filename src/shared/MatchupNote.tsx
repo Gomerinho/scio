@@ -105,14 +105,14 @@ export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => v
   createEffect(() => { if (!note.loading()) { props.onDraft?.(note.draft()); } });
   return (
     <section>
-      <header class="flex items-baseline gap-4">
+      <header class="flex min-h-9 items-center gap-4">
         <h2 class="text-lg font-semibold">{t("Ta note contre")} {props.opponent}</h2>
         <Show when={props.onClose}>
-          {(close) => <button type="button" class="ml-auto font-semibold text-muted hover:text-base-content" onClick={() => { close()(); }}>{t("Fermer")}</button>}
+          {(close) => <button type="button" class="scio-btn ml-auto" onClick={() => { close()(); }}>{t("Fermer")}</button>}
         </Show>
       </header>
       <textarea
-        class="mt-2 block w-full resize-none rounded-sm bg-panel px-3 py-2 placeholder:text-muted"
+        class="mt-2 block w-full resize-none rounded-sm border border-line bg-panel px-3 py-2 placeholder:text-muted"
         rows={3} maxLength={MAX_NOTE_LENGTH} aria-label={`Note ${props.champion} vs ${props.opponent}`}
         placeholder="Ex. All-in niveau 3, garde ton flash pour son E." disabled={note.loading()} value={note.draft()}
         onInput={(event) => { note.edit(event.currentTarget.value); }}
