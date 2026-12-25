@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Amorce target/ d'un nouveau worktree par copie reflink (btrfs, xfs) du checkout compilé le plus récemment.
+# Amorce target/ d'un nouveau worktree par copie reflink (btrfs, xfs) du checkout le plus complet.
 set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -10,10 +10,11 @@ if [ -e target ]; then
   exit 0
 fi
 
+# Un autre profil dans Cargo.toml rendrait toute la copie inutile.
 mapfile -t SOURCES < <(git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r dir; do
   debug="$dir/target/debug"
-  if [ -f "$debug/.cargo-build-lock" ] && [ -d "$debug/build" ]; then
-    printf '%s\t%s\n' "$(stat -c %Y "$debug/build")" "$debug"
+  if [ -f "$debug/.cargo-build-lock" ] && [ -d "$debug/build" ] && cmp -s Cargo.toml "$dir/Cargo.toml"; then
+    printf '%s\t%s\n' "$(find "$debug/build" -mindepth 2 -maxdepth 2 | wc -l)" "$debug"
   fi
 done | sort -rn | cut -f 2-)
 
@@ -32,7 +33,7 @@ for src in "${SOURCES[@]}"; do
   exec 9<&-
   # Cargo compare des dates : du code de scio compilé sur une autre branche pourrait passer pour à jour.
   CARGO_TARGET_DIR="$SEED" cargo clean -q --offline -p scio -p scio-core
-  mv "$SEED" target
+  mv -T "$SEED" target
   echo "target/ amorcé depuis $src"
   exit 0
 done
