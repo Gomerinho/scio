@@ -1063,6 +1063,51 @@ mod tests {
         Ok(())
     }
 
+    fn player_reads(api: &FakeLocalApi, from: usize) -> Vec<String> {
+        api.calls()
+            .into_iter()
+            .skip(from)
+            .map(|call| call.url)
+            .filter(|url| url.contains("ranked-stats") || url.contains("match-history"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_later_lobby_read_asks_only_for_what_is_missing_until_the_game_changes()
+    -> Result<(), CoreError> {
+        let (_dir, api, coord) = mk_lcu(50_004, "pw", false)?;
+        let b = "https://127.0.0.1:50004";
+        seed_lobby_teams(&api, b);
+        api.set(
+            "GET",
+            &format!("{b}/lol-gameflow/v1/gameflow-phase"),
+            200,
+            r#""InProgress""#,
+        );
+        let unread = format!("{b}/lol-ranked/v1/ranked-stats/e5");
+        api.set("GET", &unread, 500, "");
+        let partial = coord.lcu_reader().lobby().await?;
+        assert_eq!(partial.map(|lobby| lobby.reads()), Some(19));
+
+        api.set("GET", &unread, 200, r#"{"queues":[]}"#);
+        let before = api.calls().len();
+        let lobby = coord.lcu_reader().lobby().await?;
+        assert_eq!(lobby.map(|lobby| lobby.complete), Some(true));
+        assert_eq!(player_reads(&api, before), [unread]);
+
+        let session = format!("{b}/lol-gameflow/v1/session");
+        api.set(
+            "GET",
+            &session,
+            200,
+            r#"{"gameData":{"gameId":43,"teamOne":[{"puuid":"me"}]}}"#,
+        );
+        let first_game = api.calls().len();
+        assert!(coord.lcu_reader().lobby().await?.is_some());
+        assert_eq!(player_reads(&api, first_game).len(), 2);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn finished_game_reads_the_history_detail_when_the_client_has_it() -> Result<(), CoreError>
     {
