@@ -5,7 +5,8 @@ import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import type { ScioStore } from "../shared/store";
 import type { AdaptedRunePage, ChampSelectBundle, ChampSelectState, RunePageRecommendation } from "../shared/types";
-import { ItemSetItem, RunesItem, SpellsItem } from "./ImportItems";
+import type { ChampSelectTab } from "../champ-select/ChampSelectView";
+import { ImportItem, itemSetState, runesState, spellsState } from "./ImportItems";
 import { pushToast } from "./toasts";
 
 interface ImportAction { readonly label: string; readonly run: () => void }
@@ -111,6 +112,7 @@ export function ImportBar(props: {
   readonly cs: ChampSelectState;
   readonly bundle: ChampSelectBundle;
   readonly runePageIdx: number;
+  readonly tab: ChampSelectTab;
 }): JSX.Element {
   const rune = (): AdaptedRunePage | null => props.bundle.runePages[props.runePageIdx] ?? props.bundle.runePages[0] ?? null;
   const spells = (): readonly [number, number] | null =>
@@ -124,11 +126,11 @@ export function ImportBar(props: {
   };
   const settle = (task: Promise<unknown>): void => { void task.finally(() => { setImporting(false); }); };
   return (
-    <div class="flex shrink-0 items-center gap-6 border-t border-line bg-panel px-6 py-3 lg:px-8">
-      <div class="flex min-w-0 flex-1 items-center gap-6">
-        <RunesItem cs={props.cs} rune={rune()} />
-        <ItemSetItem cs={props.cs} bundle={props.bundle} pageId={props.store.buildChoice().pageId} />
-        <Show when={spells()}>{(pair) => <SpellsItem cs={props.cs} spells={pair()} />}</Show>
+    <div class="flex shrink-0 items-center gap-6 border-t border-line bg-panel px-6 py-2 lg:px-8" classList={{ hidden: props.tab === "draft" && !props.cs.launchImminent }}>
+      <div class="flex min-w-0 flex-1 items-center gap-8">
+        <ImportItem label={t("Runes")} state={runesState(props.cs, rune())} />
+        <ImportItem label={t("Objets")} state={itemSetState(props.cs, props.bundle, props.store.buildChoice().pageId)} />
+        <Show when={spells()}>{(pair) => <ImportItem label={t("Sorts")} state={spellsState(props.cs, pair())} />}</Show>
       </div>
       <ImportButton
         busy={busy()}

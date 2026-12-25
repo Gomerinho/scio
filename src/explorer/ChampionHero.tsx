@@ -34,7 +34,7 @@ function Figures(props: { readonly result: ExploreResult; readonly scope: string
       <Show when={props.personal}>
         {(mine) => <p class="mt-1 text-muted">{t("Toi")} : {formatWinRatio(mine().wins, mine().games)} WR {t("sur")} {formatGamesExact(mine().games)}</p>}
       </Show>
-      <AramModifiers modifiers={props.result.aramModifiers} />
+      <AramModifiers modifiers={props.result.aramModifiers} class="mt-4" />
     </>
   );
 }

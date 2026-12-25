@@ -126,6 +126,8 @@ pub struct ChampSelectState {
     pub item_set_name: String,
     #[serde(default)]
     pub item_set_imported: bool,
+    #[serde(default)]
+    pub item_set_page_id: Option<String>,
     pub allies: Vec<DraftPick>,
     pub enemies: Vec<DraftPick>,
     pub bans: Vec<String>,

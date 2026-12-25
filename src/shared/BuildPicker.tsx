@@ -2,6 +2,7 @@ import { createUniqueId, For, Show, type JSX } from "solid-js";
 
 import { formatPercent, formatWinRate } from "./format";
 import { t } from "./i18n";
+import { Icon } from "./Icon";
 import { ItemIcon } from "./ItemIcon";
 import type { BuildPage, ResolvedItemRef } from "./types";
 
@@ -20,7 +21,7 @@ export function pageLabel(name: string): string {
 }
 
 function figures(page: BuildPage): readonly string[] {
-  if (page.games === 0) { return [t("sans statistiques")]; }
+  if (page.games === 0) { return [t("Build par défaut")]; }
   if (page.games < LOW_SAMPLE) { return [t("Peu de parties")]; }
   const winRate = `${formatWinRate(page.winRate)} WR`;
   return page.pickRate > 0 ? [winRate, `${formatPercent(page.pickRate)} ${t("joué")}`] : [winRate];
@@ -71,15 +72,24 @@ function FullOption(props: {
   );
 }
 
-function CompactOption(props: { readonly page: BuildPage; readonly radio: () => JSX.Element }): JSX.Element {
+export function SequenceArrow(): JSX.Element {
+  return <Icon name="chevronRight" size={10} class="text-muted" />;
+}
+
+function CompactOption(props: { readonly page: BuildPage; readonly note: string | null; readonly sequence: boolean; readonly radio: () => JSX.Element }): JSX.Element {
+  const lines = (): readonly string[] => [...figures(props.page).slice(0, props.note === null ? 2 : 1), ...(props.note === null ? [] : [props.note])];
   return (
     <>
       <span class="block truncate font-semibold" title={pageLabel(props.page.name)}>{pageLabel(props.page.name)}</span>
       <span class="flex items-center justify-between gap-2 text-xs text-muted">
-        <span><For each={figures(props.page)}>{(figure) => <span class="block">{figure}</span>}</For></span>
+        <span><For each={lines()}>{(line) => <span class="block">{line}</span>}</For></span>
         {props.radio()}
       </span>
-      <span class="mt-2 flex gap-1"><For each={coreItems(props.page)}>{(item) => <ItemIcon focusable={false} id={item.id} name={item.name} size={28} radius={4} />}</For></span>
+      <span class="mt-2 flex items-center" classList={{ "gap-1": !props.sequence }}>
+        <For each={coreItems(props.page)}>
+          {(item, idx) => <><Show when={props.sequence && idx() > 0}><SequenceArrow /></Show><ItemIcon focusable={false} id={item.id} name={item.name} size={28} radius={4} /></>}
+        </For>
+      </span>
     </>
   );
 }
@@ -89,6 +99,7 @@ export function BuildPicker(props: {
   readonly activeId: string | null;
   readonly noteOf?: (page: BuildPage) => string | null;
   readonly compact?: boolean;
+  readonly sequence?: boolean;
   readonly onSelect: (id: string) => void;
 }): JSX.Element {
   const group = createUniqueId();
@@ -102,7 +113,7 @@ export function BuildPicker(props: {
           return (
             <label class="@container block min-w-0 cursor-pointer rounded-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-signal" classList={{ "p-4": props.compact !== true, "p-2": props.compact, "bg-selected": checked(), "scio-hover bg-panel": !checked() }}>
               <Show when={props.compact} fallback={<FullOption page={page} active={active()} note={props.noteOf?.(page) ?? null} radio={radio} />}>
-                <CompactOption page={page} radio={radio} />
+                <CompactOption page={page} note={props.noteOf?.(page) ?? null} sequence={props.sequence === true} radio={radio} />
               </Show>
             </label>
           );

@@ -6,7 +6,7 @@ import type { SkillKey } from "./types";
 const SKILL_KEYS: readonly SkillKey[] = ["Q", "W", "E", "R"];
 const MAX_LEVEL = 18;
 
-function skillTitle(priority: readonly SkillKey[]): string {
+export function skillTitle(priority: readonly SkillKey[]): string {
   const [first, ...rest] = priority;
   return first === undefined ? t("Ordre des sorts") : [`${t("Monte")} ${first}`, ...rest].join(`, ${t("puis")} `);
 }
