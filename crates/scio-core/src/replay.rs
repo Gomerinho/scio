@@ -415,7 +415,8 @@ pub fn latest_replay_file(dir: &Path) -> io::Result<Option<PathBuf>> {
 }
 
 fn write_exchange_line<W: Write>(writer: &mut W, exchange: &RecordedExchange) -> io::Result<()> {
-    serde_json::to_writer(&mut *writer, exchange).map_err(io::Error::other)?;
+    let line = serde_json::to_vec(exchange).map_err(io::Error::other)?;
+    writer.write_all(&line)?;
     writer.write_all(b"\n")
 }
 
