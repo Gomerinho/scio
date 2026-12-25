@@ -1,6 +1,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 
-import { formatRoleLabel, formatWinRatio } from "../shared/format";
+import { formatGamesCount, formatRoleLabel, formatWinRatio } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
@@ -23,21 +23,21 @@ function RoleRow(props: {
 }): JSX.Element {
   const [adding, setAdding] = createSignal(false);
   return (
-    <div class="grid grid-cols-[110px_minmax(0,1fr)] items-start gap-3 border-t border-line py-3 first:border-t-0">
-      <span class="flex h-9 items-center gap-2 text-[13px] font-semibold">
+    <div class="grid grid-cols-[112px_minmax(0,1fr)] items-start gap-4 pb-6">
+      <span class="flex h-10 items-center gap-2 font-semibold">
         <img src={roleIconUrl(props.role)} alt="" class="size-4 opacity-80" />
         {formatRoleLabel(props.role)}
       </span>
       <div class="flex flex-wrap items-center gap-2">
         <For each={props.champions}>
           {(name) => (
-            <span class="flex h-9 items-center gap-2 rounded-full border border-line bg-panel pr-1 pl-1 text-[13px] font-semibold">
-              <GameIcon src={championIconUrl(name)} label={name} size={26} round />
+            <span class="flex h-10 items-center gap-2 rounded-sm bg-base-300 pr-1 pl-2 font-semibold">
+              <GameIcon src={championIconUrl(name)} label={name} size={24} round />
               {name}
               <Show when={findWinRate(props.stats.champions, name)}>
-                {(rate) => <span class="text-xs font-medium text-muted tabular-nums">{formatWinRatio(rate().wins, rate().games)} · {rate().games}</span>}
+                {(rate) => <span class="text-xs font-normal text-muted">{formatWinRatio(rate().wins, rate().games)} WR {t("sur")} {rate().games}</span>}
               </Show>
-              <button type="button" class="grid size-7 place-items-center rounded-full text-muted hover:bg-base-300 hover:text-error" aria-label={`${t("Retirer")} ${name}`} title={`${t("Retirer")} ${name}`} onClick={() => { props.onRemove(name); }}>
+              <button type="button" class="grid size-8 place-items-center rounded-sm text-muted hover:text-error" aria-label={`${t("Retirer")} ${name}`} title={`${t("Retirer")} ${name}`} onClick={() => { props.onRemove(name); }}>
                 <Icon name="close" size={14} />
               </button>
             </span>
@@ -46,17 +46,16 @@ function RoleRow(props: {
         <Show
           when={adding()}
           fallback={
-            <button type="button" class="flex h-9 items-center gap-1.5 rounded-full border border-dashed border-frame px-3 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { setAdding(true); }}>
-              <Icon name="plus" size={13} />
+            <button type="button" class="flex h-10 items-center gap-2 rounded-sm px-2 font-semibold text-muted hover:bg-base-300 hover:text-base-content" onClick={() => { setAdding(true); }}>
+              <Icon name="plus" size={14} />
               {props.champions.length === 0 ? `${t("Ajouter un champion")} ${formatRoleLabel(props.role)}` : t("Ajouter")}
             </button>
           }
         >
           <ChampionCombo
             names={props.names.filter((name) => !props.champions.includes(name))}
-            placeholder={t("Nom du champion")} ariaLabel={`${t("Ajouter un champion")} ${formatRoleLabel(props.role)}`}
-            align="left" autoFocus leading={() => <span class="w-1" />} hint={() => ""}
-            idle={() => <p class="px-2 py-2 text-xs text-muted">{t("Tape le début d'un nom.")}</p>}
+            placeholder={t("Champion")} ariaLabel={`${t("Ajouter un champion")} ${formatRoleLabel(props.role)}`}
+            align="left" autoFocus hint={() => ""}
             onPick={props.onAdd} onDismiss={() => { setAdding(false); }}
           />
         </Show>
@@ -88,34 +87,34 @@ function HistorySync(props: {
     props.onChange(next);
   };
   return (
-    <div class="space-y-2 border-t border-line pt-3">
-      <div class="flex flex-wrap items-center gap-3">
-        <button type="button" class="btn btn-sm btn-neutral border-frame text-base-content" disabled={loading()} onClick={() => { void sync(); }}>
-          {loading() ? "Synchronisation…" : "Importer depuis l'historique"}
-        </button>
-        <p class="min-w-0 flex-1 text-xs text-muted">Ajoute les champions joués au moins 2 fois dans tes dernières parties, au rôle où tu les as joués. Rien n'est retiré.</p>
-      </div>
-      <Show when={error()}>{(message) => <p class="text-xs text-error" role="alert">{message()}</p>}</Show>
+    <div class="space-y-4 pt-6">
+      <button type="button" class="btn bg-base-300 hover:brightness-125" disabled={loading()} onClick={() => { void sync(); }}>
+        {loading() ? t("Synchronisation…") : t("Importer depuis l'historique")}
+      </button>
+      <Show when={error()}>{(message) => <p class="text-error" role="alert">{message()}</p>}</Show>
       <Show when={imported() !== null && pending().length === 0}>
-        <p class="text-xs text-muted">Rien à ajouter : ton pool couvre déjà tes champions récents (2 parties minimum).</p>
+        <p class="text-muted">{t("Rien à ajouter : aucun autre champion joué au moins 2 fois récemment.")}</p>
       </Show>
       <Show when={pending().length > 0}>
-        <div class="space-y-2">
-          <ul class="space-y-1 text-sm">
+        <div class="space-y-3">
+          <ul>
             <For each={pending()}>
               {(entry) => (
-                <li class="flex items-center gap-2">
-                  <GameIcon src={championIconUrl(entry.champion)} label={entry.champion} size={22} round />
-                  <span class="min-w-0 flex-1 truncate">{formatRoleLabel(entry.role)} · {entry.champion}</span>
-                  <span class="text-xs text-muted tabular-nums">{formatWinRatio(entry.wins, entry.games)} · {entry.games}</span>
-                  <button type="button" class="grid size-7 place-items-center rounded-lg text-muted hover:bg-base-300 hover:text-base-content" aria-label={`Ajouter ${entry.champion} (${formatRoleLabel(entry.role)})`} title={`Ajouter ${entry.champion} (${formatRoleLabel(entry.role)})`} onClick={() => { add([entry]); }}>
-                    <Icon name="plus" size={14} />
+                <li>
+                  <button
+                    type="button" class="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 py-1 text-left hover:bg-base-300"
+                    aria-label={`${t("Ajouter")} ${entry.champion} (${formatRoleLabel(entry.role)})`} onClick={() => { add([entry]); }}
+                  >
+                    <GameIcon src={championIconUrl(entry.champion)} label={entry.champion} size={32} round />
+                    <span class="min-w-0 flex-1 truncate">{entry.champion} <span class="text-muted">{formatRoleLabel(entry.role)}</span></span>
+                    <span class="text-muted">{formatWinRatio(entry.wins, entry.games)} WR {t("sur")} {formatGamesCount(entry.games)}</span>
+                    <Icon name="plus" size={14} class="text-muted" />
                   </button>
                 </li>
               )}
             </For>
           </ul>
-          <button type="button" class="btn btn-xs btn-neutral border-frame text-base-content" onClick={() => { add(pending()); }}>Tout ajouter</button>
+          <button type="button" class="btn bg-base-300 hover:brightness-125" onClick={() => { add(pending()); }}>{t("Tout ajouter")}</button>
         </div>
       </Show>
     </div>

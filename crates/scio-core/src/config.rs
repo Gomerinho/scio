@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::data::types::normalize_lookup;
+use crate::engine::choice::BuildPick;
 use crate::error::CoreError;
 use crate::meta::types::LaneRole;
 
@@ -369,6 +370,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub champion_pool: ChampionPoolConfig,
     #[serde(default)]
+    pub build_picks: Vec<BuildPick>,
+    #[serde(default)]
     pub flash_key: FlashKey,
     pub hotkeys: HotkeyConfig,
     pub overlay: OverlayConfig,
@@ -386,6 +389,7 @@ impl Default for AppConfig {
             data_source: DataSourceMode::Live,
             lcu_lockfile_path: String::new(),
             champion_pool: ChampionPoolConfig::default(),
+            build_picks: Vec::new(),
             flash_key: FlashKey::default(),
             hotkeys: HotkeyConfig::default(),
             overlay: OverlayConfig::default(),
@@ -465,6 +469,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{AiProvider, AppConfig, EloBracket, OverlayWidget, WidgetLayout};
+    use crate::engine::choice::BuildPick;
     use crate::error::CoreError;
 
     #[test]
@@ -524,6 +529,33 @@ mod tests {
             AppConfig::load_or_default(&file),
             Err(CoreError::ConfigParse(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn kept_builds_survive_a_restart() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("config.toml");
+        let raw = AppConfig {
+            build_picks: vec![
+                BuildPick {
+                    champion_id: 103,
+                    opponent_id: None,
+                    aram: false,
+                    page_id: String::from("3118-3100-3089"),
+                },
+                BuildPick {
+                    champion_id: 103,
+                    opponent_id: Some(238),
+                    aram: true,
+                    page_id: String::from("6653-3157-3089"),
+                },
+            ],
+            ..AppConfig::default()
+        };
+        raw.save(&file)?;
+        let restarted = AppConfig::load_or_default(&file)?;
+        assert_eq!(restarted.build_picks, raw.build_picks);
         Ok(())
     }
 

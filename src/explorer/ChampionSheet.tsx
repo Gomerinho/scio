@@ -1,76 +1,53 @@
-import { Show, type JSX } from "solid-js";
+import { createResource, Show, type JSX } from "solid-js";
 
-import { formatRoleLabel } from "../shared/format";
-import { t } from "../shared/i18n";
-import { findWinRate, type Memory } from "../shared/memory";
-import type { BuildPage, ExploreResult } from "../shared/types";
-import { BuildBar, type OpponentProps } from "./BuildBar";
-import { ChampionHero, NoteBar } from "./ChampionHero";
-import { BottomSplit, PageDetails } from "./ChampionDetails";
-import { lastOutcomes, recentOpponents, type ChampionsState } from "./champions-model";
-
-const SHOWN_PAGES = 2;
+import { listNotedOpponents } from "../shared/ipc";
+import { SkillOrderGrid } from "../shared/SkillOrder";
+import type { ExploreResult } from "../shared/types";
+import { BuildSection } from "./BuildSection";
+import { lastOutcomes, recentOpponents } from "./champions-model";
+import { DuelNote } from "./DuelNote";
+import type { ChampionsPageProps } from "./explore-state";
+import { OpponentPicker, type OpponentProps } from "./OpponentPicker";
+import { RunesWide } from "./RunesPanel";
 
 interface SheetProps {
   readonly result: ExploreResult;
-  readonly state: ChampionsState;
-  readonly memory: Memory;
-  readonly names: readonly string[];
-  readonly onOpenMatchups: () => void;
+  readonly page: ChampionsPageProps;
+  readonly versus: (noted: readonly string[]) => JSX.Element;
 }
 
 function opponentProps(sheet: SheetProps): OpponentProps | null {
-  if (sheet.state.mode() === "aram") {
+  if (sheet.page.shell.state.mode() === "aram") {
     return null;
   }
-  const recent = recentOpponents(sheet.memory.matches(), sheet.result.champion);
   return {
-    names: sheet.names.filter((name) => name !== sheet.result.champion),
-    recent,
+    names: sheet.page.store.championNames().filter((name) => name !== sheet.result.champion),
+    recent: recentOpponents(sheet.page.memory.matches(), sheet.result.champion),
     matchups: sheet.result.matchups,
     base: sheet.result.winRate,
-    selected: sheet.state.opponent(),
-    onPick: sheet.state.pickOpponent,
+    selected: sheet.page.shell.state.opponent(),
+    onPick: sheet.page.shell.state.pickOpponent,
   };
 }
 
 export function ChampionSheet(props: SheetProps): JSX.Element {
-  const pages = (): readonly BuildPage[] => props.result.buildPages.slice(0, SHOWN_PAGES);
-  const page = (): BuildPage | null => pages().find((entry) => entry.id === props.state.pageId()) ?? pages()[0] ?? null;
-  const recommendedId = (): string | null => (props.result.opponent !== null && props.result.matchupBuild ? (pages()[0]?.id ?? null) : null);
-  const aram = (): boolean => props.state.mode() === "aram";
-  const personal = (): ReturnType<typeof findWinRate> => (aram() ? null : findWinRate(props.memory.stats().rift.champions, props.result.champion));
+  const [noted] = createResource(
+    () => ({ champion: props.result.champion, opponent: props.page.shell.state.opponent() }),
+    (pair) => listNotedOpponents(pair.champion),
+    { initialValue: [] },
+  );
   return (
-    <>
-      <ChampionHero result={props.result} scope={aram() ? t("ARAM du Chaos") : formatRoleLabel(props.state.role())} personal={personal()} />
-      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <BuildBar
-          pages={pages()}
-          activeId={page()?.id ?? null}
-          recommendedId={recommendedId()}
-          opponent={opponentProps(props)}
-          onSelectPage={(id) => { props.state.setPageId(id); }}
-        />
-        <Show when={page()}>
-          {(active) => <PageDetails result={props.result} page={active()} runeIdx={props.state.runeIdx()} />}
-        </Show>
-        <BottomSplit
-          result={props.result}
-          state={props.state}
-          onOpenMatchups={props.onOpenMatchups}
-          note={() => (
-            <Show when={props.result.opponent}>
-              {(opponent) => (
-                <NoteBar
-                  champion={props.result.champion}
-                  opponent={opponent()}
-                  outcomes={lastOutcomes(props.memory.matches(), props.result.champion, opponent())}
-                />
-              )}
-            </Show>
-          )}
-        />
+    <div class="space-y-12">
+      <div class="space-y-6">
+        <Show when={opponentProps(props)}>{(opponent) => <OpponentPicker opponent={opponent()} />}</Show>
+        <BuildSection result={props.result} page={props.page} />
       </div>
-    </>
+      <RunesWide pages={props.result.runePages} selected={props.page.shell.state.runeIdx()} opponent={props.result.opponent} onSelect={(idx) => { props.page.shell.state.setRuneIdx(idx); }} />
+      {props.versus(noted.error === undefined ? noted.latest : [])}
+      <SkillOrderGrid order={props.result.skillOrder} priority={props.result.skillPriority} />
+      <Show when={props.result.opponent}>
+        {(opponent) => <DuelNote champion={props.result.champion} opponent={opponent()} outcomes={lastOutcomes(props.page.memory.matches(), props.result.champion, opponent())} />}
+      </Show>
+    </div>
   );
 }

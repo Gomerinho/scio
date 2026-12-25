@@ -3,8 +3,10 @@ import { createEffect, createResource, createSignal, For, Match, Show, Switch, u
 import { t } from "../shared/i18n";
 import { fetchPlayerProfile } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
-import type { PlayerProfile, Rank } from "../shared/memory-types";
+import type { PlayerProfile, ProfileGame, Rank } from "../shared/memory-types";
 import { rankLabel, RankSeal, rankWinRate, RiotIdText } from "../shared/RankSeal";
+import { Skeleton } from "../shared/Skeleton";
+import { Portrait, PortraitName } from "../shell/Portrait";
 import { GameRow, GamesSummary } from "./ProfileGames";
 
 interface RecentPlayer { readonly riotId: string; readonly solo: Rank | null }
@@ -44,71 +46,78 @@ function errorText(error: unknown): string {
   return message.charAt(0).toUpperCase() + message.slice(1);
 }
 
-function PlayerRow(props: { readonly riotId: string; readonly rank: Rank | null; readonly active: boolean; readonly onSelect: () => void }): JSX.Element {
+function PlayerTab(props: { readonly riotId: string; readonly rank: Rank | null; readonly active: boolean; readonly onSelect: () => void }): JSX.Element {
   return (
     <button
-      type="button"
-      aria-pressed={props.active}
-      class="flex w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors"
-      classList={{ "border-frame bg-base-200": props.active, "border-transparent hover:bg-base-200": !props.active }}
+      type="button" aria-pressed={props.active} title={rankLabel(props.rank)}
+      class="-mx-2 inline-flex h-9 items-center gap-2 rounded-sm px-2" classList={{ "bg-panel font-semibold": props.active, "text-muted hover:text-base-content": !props.active }}
       onClick={() => { props.onSelect(); }}
     >
-      <RankSeal rank={props.rank} size={36} />
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-[13px] font-semibold"><RiotIdText riotId={props.riotId} /></span>
-        <span class="block truncate text-[11.5px] tabular-nums text-muted">
-          {rankLabel(props.rank)}<Show when={props.rank}>{(rank) => ` · ${String(rank().lp)} LP`}</Show>
-        </span>
-      </span>
+      <RankSeal rank={props.rank} size={24} />
+      <RiotIdText riotId={props.riotId} />
     </button>
   );
 }
 
-function RankBlock(props: { readonly queue: string; readonly rank: Rank | null }): JSX.Element {
+function RankLine(props: { readonly queue: string; readonly rank: Rank | null }): JSX.Element {
   return (
-    <div class="flex items-center gap-3">
-      <RankSeal rank={props.rank} size={60} />
-      <div>
-        <div class="scio-label text-muted">{props.queue}</div>
-        <div class="font-display text-[17px] font-bold">{rankLabel(props.rank)}</div>
-        <Show when={props.rank}>
-          {(rank) => (
-            <div class="text-[12.5px] tabular-nums text-muted">
-              {String(rank().lp)} LP{rankWinRate(rank())} · {String(rank().wins)} V · {String(rank().losses)} D
-            </div>
-          )}
-        </Show>
-      </div>
+    <div class="mt-4 flex items-center gap-3">
+      <RankSeal rank={props.rank} size={44} />
+      <p class="min-w-0">
+        <b class="block text-lg leading-tight font-semibold">{rankLabel(props.rank)}</b>
+        <span class="text-muted">
+          {props.queue}
+          <Show when={props.rank}>{(rank) => <>, {rank().lp} LP{rankWinRate(rank())}</>}</Show>
+        </span>
+      </p>
     </div>
   );
+}
+
+function favorite(games: readonly ProfileGame[]): string | null {
+  const counts = new Map<string, number>();
+  for (const game of games) { if (game.champion !== "") { counts.set(game.champion, (counts.get(game.champion) ?? 0) + 1); } }
+  return [...counts].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 function ProfileSheet(props: { readonly profile: PlayerProfile; readonly debriefIds: ReadonlyMap<number, number>; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
   return (
     <>
-      <h2 class="font-display text-[26px] font-bold"><RiotIdText riotId={props.profile.riotId} /></h2>
-      <div class="mt-4 mb-5 flex flex-wrap gap-x-11 gap-y-4">
-        <RankBlock queue={t("Solo/Duo")} rank={props.profile.solo} />
-        <RankBlock queue={t("Flex")} rank={props.profile.flex} />
-      </div>
-      <div class="flex flex-wrap items-baseline gap-3 border-t border-line pt-3">
-        <span class="scio-label text-muted">{t("Dernières parties")}</span>
-        <Show when={props.profile.games.length > 0}><GamesSummary games={props.profile.games} /></Show>
-      </div>
-      <div class="-mx-2.5 mt-1.5">
-        <For each={props.profile.games} fallback={<p class="px-2.5 py-6 text-sm text-muted">{t("Aucune partie récente dans le client.")}</p>}>
-          {(game) => <GameRow game={game} debriefId={props.debriefIds.get(game.gameId) ?? null} onOpen={props.onOpenDebrief} />}
-        </For>
-      </div>
+      <Portrait champion={favorite(props.profile.games)}>
+        {() => (
+          <>
+            <PortraitName name={gameName(props.profile.riotId)} />
+            <RankLine queue={t("Solo/Duo")} rank={props.profile.solo} />
+            <RankLine queue={t("Flex")} rank={props.profile.flex} />
+          </>
+        )}
+      </Portrait>
+      <Show when={props.profile.games.length > 0} fallback={<h2 class="text-title">{t("Aucune partie récente dans le client")}</h2>}>
+        <section>
+          <GamesSummary games={props.profile.games} />
+          <ul class="mt-6">
+            <For each={props.profile.games}>{(game) => <GameRow game={game} debriefId={props.debriefIds.get(game.gameId) ?? null} onOpen={props.onOpenDebrief} />}</For>
+          </ul>
+        </section>
+      </Show>
     </>
   );
 }
 
-function ProfilePane(props: { readonly state: ProfileState; readonly debriefIds: ReadonlyMap<number, number>; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
+const gameName = (riotId: string): string => riotId.split("#")[0] ?? riotId;
+
+function ProfilePane(props: { readonly target: string | null; readonly state: ProfileState; readonly debriefIds: ReadonlyMap<number, number>; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
   return (
-    <Switch fallback={<p class="py-6 text-sm text-muted">{t("Lecture du profil…")}</p>}>
+    <Switch
+      fallback={
+        <>
+          <Portrait champion={null}>{() => <PortraitName name={gameName(props.target ?? "")} />}</Portrait>
+          <Skeleton />
+        </>
+      }
+    >
       <Match when={props.state.kind === "error" ? props.state : undefined}>
-        {(error) => <p class="py-6 text-sm text-muted">{error().message}</p>}
+        {(error) => <p class="text-lg text-muted">{error().message}</p>}
       </Match>
       <Match when={props.state.kind === "ready" ? props.state : undefined}>
         {(ready) => <ProfileSheet profile={ready().profile} debriefIds={props.debriefIds} onOpenDebrief={props.onOpenDebrief} />}
@@ -147,41 +156,33 @@ export function ProfilesView(props: { readonly memory: Memory; readonly onOpenDe
   };
 
   return (
-    <div class="-mt-3.5 -mr-5 -mb-3.5 -ml-7 grid h-[calc(100%+1.75rem)] grid-cols-[290px_minmax(0,1fr)] max-[999px]:grid-cols-[250px_minmax(0,1fr)]">
-      <aside class="flex min-h-0 flex-col border-r border-line">
-        <div class="flex items-center gap-2 px-3.5 pt-3.5 pb-1.5">
+    <div class="space-y-12">
+      <div class="space-y-4 pt-2">
+        <div class="flex gap-2">
           <input
-            class="input input-sm h-[32px] min-w-0 flex-1 rounded-[10px]"
-            placeholder={t("Nom#TAG")}
-            aria-label={t("Riot ID du joueur")}
-            value={draft()}
+            class="h-9 min-w-0 flex-1 rounded-sm bg-panel px-3 placeholder:text-muted"
+            placeholder={t("Chercher un joueur, Nom#TAG")} aria-label={t("Riot ID du joueur")} value={draft()}
             onInput={(event) => { setDraft(event.currentTarget.value); }}
             onKeyDown={(event) => { if (event.key === "Enter") { search(); } }}
           />
-          <button type="button" class="btn btn-sm border-0 bg-signal text-signal-ink" onClick={search}>{t("Chercher")}</button>
+          <button type="button" class="h-9 rounded-sm bg-base-300 px-4 font-semibold hover:brightness-125" onClick={search}>{t("Chercher")}</button>
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-          <h2 class="scio-label px-2.5 pt-3 pb-1.5">{t("Toi")}</h2>
-          <Show when={me.state === "ready" ? me() : undefined} fallback={<p class="px-2.5 text-[12.5px] text-muted">{me.state === "errored" ? errorText(me.error) : t("Lecture…")}</p>}>
-            {(mine) => <PlayerRow riotId={mine().riotId} rank={myRank()} active={target() === null} onSelect={() => { setTarget(null); }} />}
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <Show when={me.state === "ready" ? me() : undefined}>
+            {(mine) => <PlayerTab riotId={mine().riotId} rank={myRank()} active={target() === null} onSelect={() => { setTarget(null); }} />}
           </Show>
-          <Show when={recents().length > 0}>
-            <h2 class="scio-label px-2.5 pt-4 pb-1.5">{t("Récents")}</h2>
-            <For each={recents()}>
-              {(player) => (
-                <PlayerRow
-                  riotId={player.riotId} rank={player.solo}
-                  active={target()?.toLowerCase() === player.riotId.toLowerCase()}
-                  onSelect={() => { setTarget(player.riotId); }}
-                />
-              )}
-            </For>
-          </Show>
+          <For each={recents()}>
+            {(player) => (
+              <PlayerTab
+                riotId={player.riotId} rank={player.solo}
+                active={target()?.toLowerCase() === player.riotId.toLowerCase()}
+                onSelect={() => { setTarget(player.riotId); }}
+              />
+            )}
+          </For>
         </div>
-      </aside>
-      <div class="min-h-0 overflow-y-auto px-[26px] py-[22px]">
-        <ProfilePane state={shown()} debriefIds={debriefIds()} onOpenDebrief={props.onOpenDebrief} />
       </div>
+      <ProfilePane target={target()} state={shown()} debriefIds={debriefIds()} onOpenDebrief={props.onOpenDebrief} />
     </div>
   );
 }

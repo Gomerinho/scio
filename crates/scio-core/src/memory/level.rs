@@ -1,101 +1,108 @@
+use std::cmp::Reverse;
+
 use serde::{Deserialize, Serialize};
 
+use crate::live_client::non_negative_f64_to_u32;
 use crate::memory::{MatchRecord, ScoreLine};
 use crate::state::GameMode;
 
-const LADDER: [RankTier; 7] = [
-    RankTier::Iron,
-    RankTier::Bronze,
-    RankTier::Silver,
-    RankTier::Gold,
-    RankTier::Platinum,
-    RankTier::Emerald,
-    RankTier::Diamond,
-];
 const RANKS: [RankTier; 4] = [
     RankTier::Gold,
     RankTier::Platinum,
     RankTier::Emerald,
     RankTier::Diamond,
 ];
-const REFERENCE_GAME_SEC: f64 = 1800.0;
-const LANE_SWING_CS: i32 = 8;
+const REFERENCE_GAME_MIN: f64 = 30.0;
+const LANE_MARGIN_CS: f64 = 8.0;
+const FIGHT_SHARE_PCT: f64 = 50.0;
+const DAMAGE_SHARE_PCT: f64 = 20.0;
 const MIN_TEAM_KILLS: u16 = 5;
+const MAX_TITLE_PARTS: usize = 2;
 const JUNGLE: usize = 1;
 const SUPPORT: usize = 4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RankTier {
-    Iron,
-    Bronze,
-    Silver,
     Gold,
     Platinum,
     Emerald,
     Diamond,
 }
 
-impl RankTier {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MeasureKind {
+    Kda,
+    Teamfight,
+    Farm,
+    Lane,
+    Vision,
+    Damage,
+}
+
+impl MeasureKind {
     const fn label(self) -> &'static str {
         match self {
-            Self::Iron => "Fer",
-            Self::Bronze => "Bronze",
-            Self::Silver => "Argent",
-            Self::Gold => "Or",
-            Self::Platinum => "Platine",
-            Self::Emerald => "Émeraude",
-            Self::Diamond => "Diamant",
+            Self::Kda => "KDA",
+            Self::Teamfight => "Combats",
+            Self::Farm => "Farm",
+            Self::Lane => "Lane",
+            Self::Vision => "Vision",
+            Self::Damage => "Dégâts",
         }
     }
 
-    fn step(self) -> usize {
-        LADDER.iter().position(|&r| r == self).unwrap_or(0)
-    }
-
-    fn row(self) -> usize {
-        self.step().saturating_sub(3)
-    }
-
-    fn up(self, steps: usize) -> Self {
-        LADDER[(self.step() + steps).min(LADDER.len() - 1)]
-    }
-
-    fn down(self, steps: usize) -> Self {
-        LADDER[self.step().saturating_sub(steps)]
+    const fn subject(self) -> &'static str {
+        match self {
+            Self::Kda => "ton KDA",
+            Self::Teamfight => "ta présence aux combats",
+            Self::Farm => "ton farm",
+            Self::Lane => "ta phase de lane",
+            Self::Vision => "ta vision",
+            Self::Damage => "tes dégâts",
+        }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum BadgeKind {
-    Farm,
-    Kda,
-    Vision,
-    Lane,
-    Teamfight,
-    Damage,
+pub enum Verdict {
+    Below,
+    Within,
+    Above,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Badge {
-    pub kind: BadgeKind,
-    pub good: bool,
+pub struct Scale {
+    pub ticks: [String; 3],
+    pub origin: u32,
+    pub value: u32,
+    pub low: u32,
+    pub median: u32,
+    pub high: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Measure {
+    pub kind: MeasureKind,
+    pub verdict: Verdict,
     pub label: String,
     pub value: String,
-    pub title: String,
+    pub reference: String,
     pub detail: String,
     pub advice: String,
-    pub ratio_pct: u16,
-    pub reached: RankTier,
+    pub scale: Scale,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RankBadges {
+pub struct RankLevel {
     pub rank: RankTier,
-    pub badges: Vec<Badge>,
+    pub title: String,
+    pub measures: Vec<Measure>,
 }
 
 const CS_PER_MIN: [[f64; 5]; 4] = [
@@ -132,193 +139,176 @@ fn fr(value: f64, decimals: usize) -> String {
     format!("{value:.decimals$}").replace('.', ",")
 }
 
-fn ratio_pct(ratio: f64) -> u16 {
-    let clamped = (ratio * 100.0).round().clamp(0.0, 300.0);
-    format!("{clamped:.0}").parse().unwrap_or(100)
-}
-
 struct Draft {
-    kind: BadgeKind,
-    label: &'static str,
+    kind: MeasureKind,
     value: String,
-    good_title: &'static str,
-    bad_title: &'static str,
+    reference: String,
     detail: String,
     advice: String,
+    at: f64,
+    median: f64,
+    low: f64,
+    high: f64,
+    floor: f64,
+    ceiling: f64,
+    ticks: [String; 3],
 }
 
 impl Draft {
-    fn judge(
-        self,
-        ratio: f64,
-        (good_at, bad_at): (f64, f64),
-        (reached, rank): (RankTier, RankTier),
-    ) -> Option<(f64, Badge)> {
-        let good = ratio >= good_at;
-        if !good && ratio > bad_at {
-            return None;
-        }
-        let reached = if good {
-            reached.max(rank)
-        } else {
-            reached.min(rank.down(1))
+    fn measure(self) -> Measure {
+        let place = |v: f64| {
+            non_negative_f64_to_u32(
+                ((v - self.floor) / (self.ceiling - self.floor) * 1000.0)
+                    .round()
+                    .min(1000.0),
+            )
         };
-        let strength = if good {
-            ratio / good_at
+        let verdict = if self.at <= self.low {
+            Verdict::Below
+        } else if self.at >= self.high {
+            Verdict::Above
         } else {
-            bad_at / ratio.max(0.01)
+            Verdict::Within
         };
-        Some((
-            strength,
-            Badge {
-                kind: self.kind,
-                good,
-                label: String::from(self.label),
-                value: self.value,
-                title: String::from(if good {
-                    self.good_title
-                } else {
-                    self.bad_title
-                }),
-                detail: self.detail,
-                advice: if good { String::new() } else { self.advice },
-                ratio_pct: ratio_pct(ratio),
-                reached,
+        Measure {
+            kind: self.kind,
+            verdict,
+            label: String::from(self.kind.label()),
+            value: self.value,
+            reference: self.reference,
+            detail: self.detail,
+            advice: if verdict == Verdict::Below {
+                self.advice
+            } else {
+                String::new()
             },
-        ))
+            scale: Scale {
+                ticks: self.ticks,
+                origin: place(0.0),
+                value: place(self.at),
+                low: place(self.low),
+                median: place(self.median),
+                high: place(self.high),
+            },
+        }
     }
 }
 
-fn climb(value: f64, table: &[[f64; 5]; 4], col: usize) -> RankTier {
-    if let Some(highest) = table.iter().rposition(|row| value >= row[col]) {
-        return RANKS[highest];
-    }
-    let ratio = value / table[0][col];
-    if ratio >= 0.85 {
-        RankTier::Silver
-    } else if ratio >= 0.7 {
-        RankTier::Bronze
-    } else {
-        RankTier::Iron
-    }
+fn ceiling(highest: f64, steps: &[f64]) -> f64 {
+    steps
+        .iter()
+        .copied()
+        .find(|&step| highest <= step)
+        .or_else(|| steps.last().copied())
+        .unwrap_or(highest)
 }
 
-fn relative(rank: RankTier, ratio: f64, (good_at, bad_at): (f64, f64)) -> RankTier {
-    if ratio >= good_at {
-        rank.up(if ratio >= good_at * 1.3 { 2 } else { 1 })
-    } else if ratio <= bad_at * 0.55 {
-        rank.down(3)
-    } else if ratio <= bad_at * 0.75 {
-        rank.down(2)
-    } else {
-        rank.down(1)
-    }
-}
-
-impl Draft {
-    fn judge_relative(
-        self,
-        ratio: f64,
-        bounds: (f64, f64),
-        rank: RankTier,
-    ) -> Option<(f64, Badge)> {
-        self.judge(ratio, bounds, (relative(rank, ratio, bounds), rank))
-    }
+fn ticks(top: f64, unit: &str) -> [String; 3] {
+    let decimals = usize::from(top % 2.0 > 0.0);
+    [
+        String::from("0"),
+        fr(top / 2.0, decimals),
+        format!("{}{unit}", fr(top, 0)),
+    ]
 }
 
 fn minutes(record: &MatchRecord) -> f64 {
     f64::from(record.duration_sec.max(60)) / 60.0
 }
 
-fn farm(record: &MatchRecord, rank: RankTier, col: usize) -> Option<(f64, Badge)> {
-    if col == SUPPORT {
-        return None;
-    }
-    let value = f64::from(record.creep_score) / minutes(record);
-    let median = CS_PER_MIN[rank.row()][col];
+fn farm(record: &MatchRecord, row: usize, col: usize) -> Draft {
+    let at = f64::from(record.creep_score) / minutes(record);
+    let median = CS_PER_MIN[row][col];
+    let top = ceiling(at.max(median * 1.2), &[10.0, 12.0, 14.0]);
     Draft {
-        kind: BadgeKind::Farm,
-        label: "Farm",
-        value: format!("{}/min", fr(value, 1)),
-        good_title: "Farm solide",
-        bad_title: "Farm en retard",
-        detail: format!("{} CS/min · médiane {} {}", fr(value, 1), rank.label(), fr(median, 1)),
+        kind: MeasureKind::Farm,
+        value: format!("{} CS/min", fr(at, 1)),
+        reference: format!("médiane {}", fr(median, 1)),
+        detail: format!(
+            "{} CS en {} min",
+            record.creep_score,
+            fr(minutes(record), 0)
+        ),
         advice: String::from(
             "Vise 80 CS à 10 min : derniers coups sous la tour, et ne quitte ta vague que si elle est poussée.",
         ),
+        at,
+        median,
+        low: median * 0.9,
+        high: median * 1.1,
+        floor: 0.0,
+        ceiling: top,
+        ticks: ticks(top, ""),
     }
-    .judge(value / median, (1.1, 0.9), (climb(value, &CS_PER_MIN, col), rank))
 }
 
-fn kda(record: &MatchRecord, rank: RankTier, col: usize) -> Option<(f64, Badge)> {
-    let value = f64::from(record.kills + record.assists) / f64::from(record.deaths.max(1));
-    let median = KDA[rank.row()][col];
+fn kda(record: &MatchRecord, row: usize, col: usize) -> Draft {
+    let at = f64::from(record.kills + record.assists) / f64::from(record.deaths.max(1));
+    let median = KDA[row][col];
+    let top = ceiling(at.max(median * 1.5), &[5.0, 10.0, 20.0]);
     Draft {
-        kind: BadgeKind::Kda,
-        label: "KDA",
-        value: fr(value, 1),
-        good_title: "KDA solide",
-        bad_title: "Trop de morts",
-        detail: format!(
-            "{}/{}/{} · KDA {} · médiane {} {}",
-            record.kills,
-            record.deaths,
-            record.assists,
-            fr(value, 1),
-            rank.label(),
-            fr(median, 1)
-        ),
+        kind: MeasureKind::Kda,
+        value: fr(at, 1),
+        reference: format!("médiane {}", fr(median, 1)),
+        detail: format!("{}/{}/{}", record.kills, record.deaths, record.assists),
         advice: String::from(
             "Avant de pousser seul, compte les adversaires visibles sur la minimap : s'il en manque deux, recule.",
         ),
+        at,
+        median,
+        low: median * 0.75,
+        high: median * 1.3,
+        floor: 0.0,
+        ceiling: top,
+        ticks: ticks(top, ""),
     }
-    .judge(value / median, (1.3, 0.75), (climb(value, &KDA, col), rank))
 }
 
-fn vision(
-    record: &MatchRecord,
-    me: &ScoreLine,
-    rank: RankTier,
-    col: usize,
-) -> Option<(f64, Badge)> {
-    let median = VISION_PER_GAME[rank.row()][col];
-    let scaled =
-        f64::from(me.vision_score) * REFERENCE_GAME_SEC / f64::from(record.duration_sec.max(60));
+fn vision(record: &MatchRecord, me: &ScoreLine, row: usize, col: usize) -> Draft {
+    let at = f64::from(me.vision_score) * REFERENCE_GAME_MIN / minutes(record);
+    let median = VISION_PER_GAME[row][col];
+    let top = ceiling(
+        at.max(median * 1.3),
+        &[40.0, 60.0, 80.0, 120.0, 160.0, 200.0],
+    );
     Draft {
-        kind: BadgeKind::Vision,
-        label: "Vision",
-        value: me.vision_score.to_string(),
-        good_title: "Bonne vision",
-        bad_title: "Vision faible",
+        kind: MeasureKind::Vision,
+        value: format!("{} par 30 min", fr(at, 0)),
+        reference: format!("médiane {}", fr(median, 0)),
         detail: format!(
-            "Score {} en {:.0} min · médiane {} {} sur une partie",
+            "Score de vision de {} en {} min",
             me.vision_score,
-            minutes(record),
-            rank.label(),
-            fr(median, 0)
+            fr(minutes(record), 0)
         ),
         advice: String::from(
             "Achète une balise de contrôle à chaque retour et pose-la sur le chemin du jungler adverse.",
         ),
+        at,
+        median,
+        low: median * 0.8,
+        high: median * 1.2,
+        floor: 0.0,
+        ceiling: top,
+        ticks: ticks(top, ""),
     }
-    .judge(scaled / median, (1.2, 0.8), (climb(scaled, &VISION_PER_GAME, col), rank))
 }
 
-fn lane(record: &MatchRecord, rank: RankTier) -> Option<(f64, Badge)> {
+fn lane(record: &MatchRecord) -> Option<Draft> {
     let cs = record.timeline.lane_cs?;
     let opponent = record.opponent.as_deref()?;
-    let diff = i32::from(cs.mine) - i32::from(cs.theirs);
-    let sign = match diff.signum() {
-        1 => "+",
-        -1 => "−",
-        _ => "",
+    let at = f64::from(cs.mine) - f64::from(cs.theirs);
+    let sign = if at > 0.0 {
+        "+"
+    } else if at < 0.0 {
+        "−"
+    } else {
+        ""
     };
-    Draft {
-        kind: BadgeKind::Lane,
-        label: "Lane",
-        value: format!("{sign}{} CS", diff.unsigned_abs()),
-        good_title: "Lane gagnée",
-        bad_title: "Lane perdue",
+    let top = ceiling(at.abs(), &[20.0, 40.0, 80.0]);
+    Some(Draft {
+        kind: MeasureKind::Lane,
+        value: format!("{sign}{} CS", fr(at.abs(), 0)),
+        reference: format!("contre {opponent}"),
         detail: format!(
             "{} CS contre {} pour {opponent} à {} min",
             cs.mine,
@@ -328,26 +318,30 @@ fn lane(record: &MatchRecord, rank: RankTier) -> Option<(f64, Badge)> {
         advice: format!(
             "Contre {opponent}, prends tes derniers coups d'abord et n'échange que quand il vient de rater un sort."
         ),
-    }
-    .judge_relative(
-        1.0 + f64::from(diff) / f64::from(LANE_SWING_CS * 4),
-        (1.25, 0.75),
-        rank,
-    )
+        at,
+        median: 0.0,
+        low: -LANE_MARGIN_CS,
+        high: LANE_MARGIN_CS,
+        floor: -top,
+        ceiling: top,
+        ticks: [
+            format!("−{}", fr(top, 0)),
+            String::from("0"),
+            format!("+{}", fr(top, 0)),
+        ],
+    })
 }
 
-fn teamfight(me: &ScoreLine, allies: &[&ScoreLine], rank: RankTier) -> Option<(f64, Badge)> {
+fn teamfight(me: &ScoreLine, allies: &[&ScoreLine]) -> Option<Draft> {
     let team_kills: u16 = allies.iter().map(|p| p.kills).sum();
     if team_kills < MIN_TEAM_KILLS {
         return None;
     }
-    let share = f64::from(me.kills + me.assists) / f64::from(team_kills);
-    Draft {
-        kind: BadgeKind::Teamfight,
-        label: "Combats",
-        value: format!("{} %", fr(share * 100.0, 0)),
-        good_title: "Présent aux combats",
-        bad_title: "Absent des combats",
+    let share = f64::from(me.kills + me.assists) / f64::from(team_kills) * 100.0;
+    Some(Draft {
+        kind: MeasureKind::Teamfight,
+        value: format!("{} % des kills", fr(share, 0)),
+        reference: format!("repère {} %", fr(FIGHT_SHARE_PCT, 0)),
         detail: format!(
             "Impliqué dans {} des {team_kills} kills de ton équipe",
             me.kills + me.assists
@@ -355,81 +349,136 @@ fn teamfight(me: &ScoreLine, allies: &[&ScoreLine], rank: RankTier) -> Option<(f
         advice: String::from(
             "Après ta vague, regarde la minimap : rejoins le combat quand ton jungler est déjà sur place.",
         ),
-    }
-    .judge_relative(share / 0.5, (1.3, 0.8), rank)
+        at: share,
+        median: FIGHT_SHARE_PCT,
+        low: FIGHT_SHARE_PCT * 0.8,
+        high: FIGHT_SHARE_PCT * 1.3,
+        floor: 0.0,
+        ceiling: 100.0,
+        ticks: ticks(100.0, " %"),
+    })
 }
 
-fn damage(
-    me: &ScoreLine,
-    allies: &[&ScoreLine],
-    col: Option<usize>,
-    rank: RankTier,
-) -> Option<(f64, Badge)> {
-    if col == Some(SUPPORT) {
-        return None;
-    }
+fn damage(me: &ScoreLine, allies: &[&ScoreLine]) -> Option<Draft> {
     let total: u32 = allies.iter().map(|p| p.damage_to_champions).sum();
     if total == 0 {
         return None;
     }
-    let share = f64::from(me.damage_to_champions) / f64::from(total);
+    let share = f64::from(me.damage_to_champions) / f64::from(total) * 100.0;
     let place = 1 + allies
         .iter()
         .filter(|p| p.damage_to_champions > me.damage_to_champions)
         .count();
-    Draft {
-        kind: BadgeKind::Damage,
-        label: "Dégâts",
-        value: format!("{} %", fr(share * 100.0, 0)),
-        good_title: "Gros dégâts",
-        bad_title: "Peu de dégâts",
-        detail: format!("{} % des dégâts de ton équipe aux champions · {place}e de l'équipe", fr(share * 100.0, 0)),
+    let top = ceiling(share, &[40.0, 60.0, 80.0, 100.0]);
+    Some(Draft {
+        kind: MeasureKind::Damage,
+        value: format!("{} % de l'équipe", fr(share, 0)),
+        reference: format!("repère {} %", fr(DAMAGE_SHARE_PCT, 0)),
+        detail: if place == 1 {
+            String::from("Plus gros total de ton équipe contre les champions")
+        } else {
+            format!("{place}e total de ton équipe contre les champions")
+        },
         advice: String::from(
             "Place-toi pour toucher la ligne de front adverse sans t'exposer : tes sorts doivent partir à chaque combat.",
         ),
-    }
-    .judge_relative(share / 0.2, (1.3, 0.75), rank)
+        at: share,
+        median: DAMAGE_SHARE_PCT,
+        low: DAMAGE_SHARE_PCT * 0.75,
+        high: DAMAGE_SHARE_PCT * 1.3,
+        floor: 0.0,
+        ceiling: top,
+        ticks: ticks(top, " %"),
+    })
 }
 
-fn rank_badges(record: &MatchRecord, rank: RankTier) -> Vec<Badge> {
+fn measures(record: &MatchRecord, row: usize) -> Vec<Measure> {
     let board = &record.timeline.scoreboard;
     let me = board.iter().find(|p| p.local);
     let allies: Vec<&ScoreLine> = board.iter().filter(|p| p.ally).collect();
     let rift = !matches!(record.mode, GameMode::Aram | GameMode::AramMayhem);
     let col = role_column(&record.role).filter(|_| rift);
-    let mut found: Vec<(f64, Badge)> = Vec::new();
-    if let Some(col) = col {
-        found.extend(farm(record, rank, col));
-        found.extend(kda(record, rank, col));
-        if let Some(me) = me {
-            found.extend(vision(record, me, rank, col));
-        }
-        if col != JUNGLE && col != SUPPORT {
-            found.extend(lane(record, rank));
+    let mut drafts: Vec<Draft> = Vec::new();
+    drafts.extend(col.map(|col| kda(record, row, col)));
+    drafts.extend(me.and_then(|me| teamfight(me, &allies)));
+    if let Some(col) = col.filter(|&col| col != SUPPORT) {
+        drafts.push(farm(record, row, col));
+        if col != JUNGLE {
+            drafts.extend(lane(record));
         }
     }
-    if let Some(me) = me {
-        found.extend(teamfight(me, &allies, rank));
-        found.extend(damage(me, &allies, col, rank));
+    drafts.extend(me.zip(col).map(|(me, col)| vision(record, me, row, col)));
+    if col != Some(SUPPORT) {
+        drafts.extend(me.and_then(|me| damage(me, &allies)));
     }
-    found.sort_by(|a, b| b.1.good.cmp(&a.1.good).then(b.0.total_cmp(&a.0)));
-    found.into_iter().map(|(_, badge)| badge).collect()
+    let mut found: Vec<Measure> = drafts.into_iter().map(Draft::measure).collect();
+    found.sort_by_key(|m| Reverse((m.verdict == Verdict::Below, shortfall(&m.scale))));
+    found
+}
+
+fn shortfall(scale: &Scale) -> u32 {
+    let margin = scale.median.saturating_sub(scale.low).max(1);
+    if scale.value > scale.low {
+        return 0;
+    }
+    (scale.median - scale.value) * 100 / margin
+}
+
+fn clause(measures: &[Measure], verdict: Verdict, adjective: &str) -> Option<String> {
+    let subjects: Vec<MeasureKind> = measures
+        .iter()
+        .filter(|m| m.verdict == verdict)
+        .map(|m| m.kind)
+        .take(MAX_TITLE_PARTS)
+        .collect();
+    let names: Vec<&str> = subjects.iter().map(|kind| kind.subject()).collect();
+    let (verb, plural) = match subjects.as_slice() {
+        [] => return None,
+        [one] if *one != MeasureKind::Damage => ("est", ""),
+        _ => ("sont", "s"),
+    };
+    let ending = if verdict == Verdict::Above {
+        plural
+    } else {
+        ""
+    };
+    Some(format!("{} {verb} {adjective}{ending}", names.join(" et ")))
+}
+
+fn title(measures: &[Measure]) -> String {
+    let parts: Vec<String> = [(Verdict::Above, "solide"), (Verdict::Below, "en retard")]
+        .into_iter()
+        .filter_map(|(verdict, adjective)| clause(measures, verdict, adjective))
+        .collect();
+    if parts.is_empty() {
+        return String::from("Rien ne dépasse et rien ne décroche, tout est dans la moyenne");
+    }
+    let text = parts.join(", ");
+    let mut letters = text.chars();
+    letters
+        .next()
+        .map_or_default(|first| first.to_uppercase().chain(letters).collect())
 }
 
 #[must_use]
-pub fn levels(record: &MatchRecord) -> Vec<RankBadges> {
+pub fn levels(record: &MatchRecord) -> Vec<RankLevel> {
     RANKS
         .iter()
-        .map(|&rank| RankBadges {
-            rank,
-            badges: rank_badges(record, rank),
+        .enumerate()
+        .map(|(row, &rank)| {
+            let measures = measures(record, row);
+            RankLevel {
+                rank,
+                title: title(&measures),
+                measures,
+            }
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BadgeKind, RankTier, VISION_PER_GAME, climb, levels};
+    use super::{MeasureKind, RankLevel, Verdict, levels};
     use crate::memory::{LaneCs, MatchOutcome, MatchRecord, MatchTimeline, ScoreLine};
     use crate::state::GameMode;
 
@@ -476,17 +525,14 @@ mod tests {
         }
     }
 
+    fn emerald(record: &MatchRecord) -> Option<RankLevel> {
+        levels(record).into_iter().nth(2)
+    }
+
     #[test]
-    fn rift_badges_compare_to_rank_medians_and_carry_reached_rank() {
-        use BadgeKind as B;
-        use RankTier as R;
-        assert_eq!(
-            (
-                climb(24.0, &VISION_PER_GAME, 2),
-                climb(22.5, &VISION_PER_GAME, 2)
-            ),
-            (R::Diamond, R::Silver)
-        );
+    fn rift_measures_compare_to_rank_medians_worst_first() {
+        use MeasureKind as M;
+        use Verdict as V;
         let game = rec(
             GameMode::RankedSolo,
             210,
@@ -497,38 +543,37 @@ mod tests {
                 line(false, false, (5, 3), 20_000, 30),
             ],
         );
-        let lvls = levels(&game);
-        let badges = |r: R| {
-            lvls.iter()
-                .find(|l| l.rank == r)
-                .map_or(&[][..], |l| l.badges.as_slice())
-        };
-        let has = |r: R, k: B, good: bool| badges(r).iter().any(|b| b.kind == k && b.good == good);
-        assert!(
-            has(R::Emerald, B::Kda, true)
-                && has(R::Emerald, B::Teamfight, true)
-                && has(R::Emerald, B::Damage, true)
-        );
-        assert!(
-            has(R::Emerald, B::Lane, false)
-                && has(R::Emerald, B::Vision, false)
-                && has(R::Gold, B::Farm, true)
-        );
-        assert!(!has(R::Emerald, B::Farm, true) && !has(R::Emerald, B::Farm, false));
-        let reached = |k: B| {
-            badges(R::Emerald)
-                .iter()
-                .find(|b| b.kind == k)
-                .map(|b| b.reached)
-        };
+        let level = emerald(&game);
+        let seen: Vec<(M, V)> = level
+            .iter()
+            .flat_map(|l| l.measures.iter().map(|m| (m.kind, m.verdict)))
+            .collect();
         assert_eq!(
-            (reached(B::Kda), reached(B::Vision), reached(B::Lane)),
-            (Some(R::Diamond), Some(R::Iron), Some(R::Platinum))
+            seen,
+            [
+                (M::Vision, V::Below),
+                (M::Lane, V::Below),
+                (M::Kda, V::Above),
+                (M::Teamfight, V::Above),
+                (M::Farm, V::Within),
+                (M::Damage, V::Above),
+            ]
+        );
+        assert_eq!(
+            level.as_ref().map(|l| l.title.as_str()),
+            Some(
+                "Ton KDA et ta présence aux combats sont solides, ta vision et ta phase de lane sont en retard"
+            )
+        );
+        let lane = level.iter().flat_map(|l| &l.measures).nth(1);
+        assert_eq!(
+            lane.map(|m| (m.value.as_str(), m.scale.origin, m.scale.value, m.scale.low)),
+            Some(("−12 CS", 500, 200, 300))
         );
     }
 
     #[test]
-    fn aram_keeps_only_game_relative_badges() {
+    fn aram_keeps_only_game_relative_measures() {
         let aram = rec(
             GameMode::Aram,
             60,
@@ -537,15 +582,11 @@ mod tests {
                 line(true, false, (10, 10), 40_000, 0),
             ],
         );
-        let all: Vec<_> = levels(&aram)
-            .into_iter()
-            .flat_map(|l| l.badges.into_iter().map(|b| b.kind))
-            .collect();
-        assert!(
-            !all.is_empty()
-                && all
-                    .iter()
-                    .all(|k| matches!(k, BadgeKind::Teamfight | BadgeKind::Damage))
+        let level = emerald(&aram);
+        assert_eq!(
+            level.as_ref().map(|l| l.title.as_str()),
+            Some("Ta présence aux combats et tes dégâts sont en retard")
         );
+        assert_eq!(level.map(|l| l.measures.len()), Some(2));
     }
 }

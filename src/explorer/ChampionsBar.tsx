@@ -3,7 +3,6 @@ import { For, Show, type JSX } from "solid-js";
 import { formatRoleLabel } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
-import { Icon } from "../shared/Icon";
 import { championIconUrl, roleIconUrl } from "../shared/icons";
 import { SegmentedControl } from "../shared/SegmentedControl";
 import type { ChampionPoolConfig, PoolRoleKey } from "../shared/types";
@@ -12,34 +11,13 @@ import { POOL_ROLES, poolRoleOf, type ChampionsMode } from "./champions-model";
 
 const RECENT_LIMIT = 4;
 
-function poolCount(pool: ChampionPoolConfig): number {
-  return POOL_ROLES.reduce((sum, role) => sum + pool[role].length, 0);
-}
-
-function poolSummary(pool: ChampionPoolConfig): string {
-  const count = poolCount(pool);
-  if (count === 0) {
-    return t("Ton pool est vide");
-  }
-  const empty = POOL_ROLES.filter((role) => pool[role].length === 0).map((role) => formatRoleLabel(role));
-  const champions = `${String(count)} ${t(count > 1 ? "champions" : "champion")}`;
-  return empty.length === 0 || empty.length === POOL_ROLES.length ? champions : `${champions} · ${empty.join(", ")} ${t(empty.length > 1 ? "vides" : "vide")}`;
-}
-
 function PoolFaces(props: { readonly pool: ChampionPoolConfig; readonly onPick: (name: string) => void }): JSX.Element {
   return (
-    <div class="flex flex-wrap gap-1.5 px-2 pt-1 pb-2">
+    <div class="flex flex-wrap gap-1 px-1">
       <For each={POOL_ROLES.flatMap((role) => props.pool[role].map((name) => [role, name] as const))}>
         {([role, name]) => (
-          <button
-            type="button"
-            class="flex h-[30px] items-center gap-1.5 rounded-full border border-line bg-panel pr-2 pl-[3px] text-xs font-semibold hover:border-frame"
-            title={formatRoleLabel(role)}
-            onClick={() => { props.onPick(name); }}
-          >
-            <GameIcon src={championIconUrl(name)} label={name} size={22} round />
-            {name}
-            <img src={roleIconUrl(role)} alt="" class="size-4 opacity-70" />
+          <button type="button" class="rounded-sm p-1 hover:bg-base-300" title={`${name}, ${formatRoleLabel(role)}`} onClick={() => { props.onPick(name); }}>
+            <GameIcon src={championIconUrl(name)} label={name} size={32} round />
           </button>
         )}
       </For>
@@ -53,6 +31,7 @@ function SearchIdle(props: {
   readonly pick: (name: string) => void;
   readonly onManagePool: () => void;
 }): JSX.Element {
+  const pooled = (): boolean => POOL_ROLES.some((role) => props.pool[role].length > 0);
   return (
     <>
       <Show when={props.recent.length > 0}>
@@ -61,27 +40,20 @@ function SearchIdle(props: {
           {(name) => <ComboRow name={name} hint={() => formatPoolRole(props.pool, name)} onPick={props.pick} />}
         </For>
       </Show>
-      <Show when={poolCount(props.pool) > 0}>
+      <Show when={pooled()}>
         <ComboHeading label={t("Ton pool")} />
         <PoolFaces pool={props.pool} onPick={props.pick} />
       </Show>
-      <div
-        class="flex items-center gap-2 px-2 pb-1"
-        classList={{ "mt-1 border-t border-line pt-2": props.recent.length > 0 || poolCount(props.pool) > 0 }}
-      >
-        <button type="button" class="flex h-7 items-center gap-1.5 text-xs font-semibold text-base-content/70 hover:text-base-content" onClick={() => { props.onManagePool(); }}>
-          <Icon name="pool" size={14} />
-          {poolCount(props.pool) > 0 ? t("Gérer ton pool") : t("Configurer ton pool")}
-        </button>
-        <span class="ml-auto text-[11.5px] text-muted">{poolSummary(props.pool)}</span>
-      </div>
+      <button type="button" class="mt-2 w-full rounded-sm px-2 py-2 text-left font-semibold hover:bg-base-300" onClick={() => { props.onManagePool(); }}>
+        {pooled() ? t("Gérer ton pool") : t("Configurer ton pool")}
+      </button>
     </>
   );
 }
 
 function formatPoolRole(pool: ChampionPoolConfig, name: string): string {
   const role = poolRoleOf(pool, name);
-  return role === null ? "" : `${t("Ton pool")} · ${formatRoleLabel(role)}`;
+  return role === null ? "" : formatRoleLabel(role);
 }
 
 export function ChampionsBar(props: {
@@ -97,37 +69,32 @@ export function ChampionsBar(props: {
   readonly onManagePool: () => void;
 }): JSX.Element {
   return (
-    <div class="flex h-[60px] shrink-0 items-center gap-3 border-b border-line pr-5 pl-6 max-[999px]:gap-2 max-[999px]:pr-3.5 max-[999px]:pl-[18px]">
+    <div class="flex flex-wrap items-center gap-2">
       <ChampionCombo
         names={props.names}
-        placeholder={props.champion ?? t("Chercher un champion")}
+        placeholder={t("Champion")}
         ariaLabel={t("Chercher un champion")}
         align="left"
-        leading={() => (
-          <Show when={props.champion} fallback={<span class="w-1" />}>
-            {(name) => <GameIcon src={championIconUrl(name())} label={name()} size={24} round />}
-          </Show>
-        )}
         hint={(name) => formatPoolRole(props.pool, name)}
-        idle={(pick) => <SearchIdle recent={props.recent} pool={props.pool} pick={pick} onManagePool={props.onManagePool} />}
+        idle={(pick, close) => <SearchIdle recent={props.recent} pool={props.pool} pick={pick} onManagePool={() => { close(); props.onManagePool(); }} />}
         onPick={props.onPickChampion}
       />
-      <SegmentedControl
-        dense
-        ariaLabel={t("Mode")}
-        value={props.mode}
-        segments={[{ id: "rift", label: t("Faille"), icon: "rift" }, { id: "aram", label: t("ARAM du Chaos"), icon: "dice" }]}
-        onChange={props.onMode}
-      />
-      <Show when={props.mode === "rift"}>
+      <Show when={props.champion !== null}>
         <SegmentedControl
-          dense
-          ariaLabel={t("Rôle")}
-          value={props.role}
-          iconOnlyIdle
-          segments={POOL_ROLES.map((role) => ({ id: role, label: formatRoleLabel(role), iconUrl: roleIconUrl(role) }))}
-          onChange={props.onRole}
+          ariaLabel={t("Mode")}
+          value={props.mode}
+          segments={[{ id: "rift", label: t("Faille") }, { id: "aram", label: t("ARAM du Chaos") }]}
+          onChange={props.onMode}
         />
+        <Show when={props.mode === "rift"}>
+          <SegmentedControl
+            ariaLabel={t("Rôle")}
+            value={props.role}
+            iconOnlyIdle
+            segments={POOL_ROLES.map((role) => ({ id: role, label: formatRoleLabel(role), iconUrl: roleIconUrl(role) }))}
+            onChange={props.onRole}
+          />
+        </Show>
       </Show>
     </div>
   );

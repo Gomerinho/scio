@@ -73,7 +73,7 @@ use tracing::{error, info, warn};
 
 use crate::connectors::{
     build_coordinator, effective_data_source, meta_query_for_champ_select, optional_lockfile_path,
-    spawn_patch_sync_loop, spawn_poller, sync_patch_now,
+    reconcile_build_choice, spawn_patch_sync_loop, spawn_poller, sync_patch_now,
 };
 use crate::draft::DraftStatsCache;
 use crate::memory::MemoryState;
@@ -221,6 +221,7 @@ pub(crate) struct AppRuntime {
 pub struct AppController {
     pub(crate) runtime: Mutex<AppRuntime>,
     pub(crate) coordinator: AsyncMutex<LiveConnectorCoordinator>,
+    pub(crate) lobby_lock: AsyncMutex<()>,
     pub(crate) ai_coordinator: AsyncMutex<AiCoordinator>,
     pub(crate) shared_http: ReqwestHttpClient,
     ai_http: Arc<dyn JsonHttpClient>,
@@ -281,6 +282,7 @@ impl AppController {
                 ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(coordinator),
+            lobby_lock: AsyncMutex::new(()),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             shared_http,
             ai_http: Arc::new(ai_base),
@@ -500,6 +502,9 @@ async fn save_config(
     }
     if mode_changed {
         clear_build_choice(&app, &controller);
+    }
+    if let Ok(current) = controller.with_runtime(|rt| Ok(rt.machine.snapshot().clone())) {
+        reconcile_build_choice(&app, &controller, current.phase, &current);
     }
     let hotkey_result = if hotkeys_changed {
         sync_global_hotkeys(&app, &saved.hotkeys)
@@ -1470,6 +1475,7 @@ async fn mock_select_scenario(
         .map_err(|err| err.to_string())?;
     controller.ai_coordinator.lock().await.reset();
     clear_build_choice(&app, &controller);
+    reconcile_build_choice(&app, &controller, prev_phase, &snapshot);
     if switched_from_live {
         controller.overlay_notify.notify_one();
         controller.augment_notify.notify_one();
@@ -1979,6 +1985,7 @@ mod tests {
                 ..AppRuntime::default()
             }),
             coordinator: AsyncMutex::new(LiveConnectorCoordinator::new(local_http, None, None)),
+            lobby_lock: AsyncMutex::new(()),
             ai_coordinator: AsyncMutex::new(AiCoordinator::default()),
             shared_http,
             summary_http: Arc::clone(&ai_http),

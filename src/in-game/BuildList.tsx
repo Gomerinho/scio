@@ -1,10 +1,12 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { activePage, formatGold, formatPercent, localOwnedIds, pageSlots } from "../shared/format";
+import { BuildPicker } from "../shared/BuildPicker";
+import { activePage, localOwnedIds, pageSlots, plainList } from "../shared/format";
+import { Gold } from "../shared/Gold";
+import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { ItemIcon } from "../shared/ItemIcon";
-import { SegmentedControl } from "../shared/SegmentedControl";
-import type { BuildPage, InGameState, MatchDecision, PageSlot, PlannedItem, ResolvedItemRef } from "../shared/types";
+import type { InGameState, MatchDecision, PageSlot, PlannedItem, ResolvedItemRef } from "../shared/types";
 
 interface Swap { readonly base: PlannedItem; readonly reason: string; readonly replaced: boolean }
 interface BuildRow { readonly item: ResolvedItemRef; readonly owned: boolean; readonly swap: Swap | null }
@@ -62,37 +64,36 @@ function eta(game: InGameState, goldNeeded: number): string {
 
 function SwapLine(props: { readonly swap: Swap }): JSX.Element {
   return (
-    <span class="mt-1 flex items-start gap-2 text-xs leading-snug text-base-content/70">
-      <Show when={props.swap.replaced}>
-        <span class="relative inline-flex shrink-0">
-          <ItemIcon id={props.swap.base.itemId} name={props.swap.base.name} size={20} radius={4} class="opacity-60" />
-          <svg viewBox="0 0 20 20" aria-hidden="true" class="absolute inset-0 size-full text-error">
-            <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2" />
-            <path d="M4 16 16 4" stroke="currentColor" stroke-width="2" />
-          </svg>
-        </span>
-      </Show>
-      <span class="min-w-0">
-        <span class="text-muted">{props.swap.replaced ? "Au lieu de" : "Avant"} {props.swap.base.name} : </span>
-        {props.swap.reason}
-      </span>
+    <span class="mt-1 block text-xs text-muted">
+      {props.swap.replaced ? t("Au lieu de") : t("Avant")} {props.swap.base.name} : {plainList(props.swap.reason)}
     </span>
   );
 }
 
 function PendingRow(props: { readonly row: PricedRow; readonly game: InGameState; readonly target: boolean; readonly onSelect: (itemId: number) => void }): JSX.Element {
+  const size = (): number => (props.target ? 56 : 36);
   return (
-    <button type="button" class="grid w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-lg py-2 text-left hover:bg-panel" aria-pressed={props.target} onClick={() => { props.onSelect(props.row.item.id); }}>
-      <ItemIcon focusable={false} id={props.row.item.id} name={props.row.item.name} size={40} radius={8} class={props.target ? "ring-2 ring-signal" : "ring-1 ring-frame"} />
+    <button type="button" class="grid w-full grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 rounded-sm py-1 text-left hover:bg-panel" aria-pressed={props.target} onClick={() => { props.onSelect(props.row.item.id); }}>
+      <span class="grid place-items-center"><ItemIcon focusable={false} id={props.row.item.id} name={props.row.item.name} size={size()} radius={4} /></span>
       <span class="min-w-0">
-        <span class="block truncate text-sm font-semibold">{props.row.item.name}</span>
+        <span class="block truncate font-semibold">{props.row.item.name}</span>
         <Show when={props.row.swap}>{(swap) => <SwapLine swap={swap()} />}</Show>
       </span>
-      <span class="self-start pt-0.5 text-right text-xs whitespace-nowrap text-muted tabular-nums">
-        <span class="block text-[13px] text-gold">{formatGold(props.row.goldNeeded)}</span>
-        {eta(props.game, props.row.goldNeeded)}
+      <span class="pr-2 text-right whitespace-nowrap">
+        <Show when={props.target}><Gold amount={props.row.goldNeeded} role="price" /></Show>
+        <span class="block text-xs text-muted">{eta(props.game, props.row.goldNeeded)}</span>
       </span>
     </button>
+  );
+}
+
+function OwnedRow(props: { readonly item: ResolvedItemRef }): JSX.Element {
+  return (
+    <div class="grid grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 py-1 text-muted">
+      <span class="grid place-items-center"><ItemIcon id={props.item.id} name={props.item.name} size={24} radius={4} class="opacity-50" /></span>
+      <span class="truncate">{props.item.name}</span>
+      <Icon name="check" size={16} class="mr-2" />
+    </div>
   );
 }
 
@@ -103,39 +104,29 @@ export function BuildList(props: {
   readonly onSelectPage: (pageId: string) => void;
 }): JSX.Element {
   const rows = (): readonly PricedRow[] => buildRows(props.game, props.decision);
-  const targetId = (): number | null => props.decision.targetItemId ?? rows().find((row) => !row.owned)?.item.id ?? null;
+  const target = (): PricedRow | undefined => rows().find((row) => !row.owned && row.item.id === props.decision.targetItemId) ?? rows().find((row) => !row.owned);
+  const title = (): string => {
+    const next = target();
+    if (next === undefined) { return rows().length === 0 ? t("Ton build") : t("Ton build est complet"); }
+    return `${t("Prochain achat :")} ${next.item.name}`;
+  };
   return (
-    <div class="space-y-2">
+    <section>
+      <h2 class="text-lg font-semibold">{title()}</h2>
       <Show when={props.decision.buildPages.length > 1}>
-        <SegmentedControl
-          ariaLabel="Page de build"
-          segments={props.decision.buildPages.map((page: BuildPage) => ({
-            id: page.id,
-            label: page.games > 0 ? `${page.name} · ${formatPercent(page.winRate)}` : page.name,
-            hint: page.games > 0 ? `${formatPercent(page.winRate)} WR · ${formatPercent(page.pickRate)} joué` : "Preset local",
-          }))}
-          value={activePage(props.decision.buildPages, props.decision.activePageId)?.id ?? ""}
-          onChange={props.onSelectPage}
-        />
+        <div class="mt-4">
+          <BuildPicker compact pages={props.decision.buildPages} activeId={activePage(props.decision.buildPages, props.decision.activePageId)?.id ?? null} onSelect={props.onSelectPage} />
+        </div>
       </Show>
-      <div>
-        <For each={rows()} fallback={<p class="py-2 text-sm text-muted">Aucune page de build pour ce champion.</p>}>
+      <div class="mt-4 space-y-1">
+        <For each={rows()} fallback={<p class="text-muted">{t("Aucune page de build pour ce champion.")}</p>}>
           {(row) => (
-            <Show
-              when={!row.owned}
-              fallback={
-                <div class="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 py-1">
-                  <ItemIcon id={row.item.id} name={row.item.name} size={28} radius={6} class="ml-1.5 opacity-45 ring-1 ring-frame" />
-                  <span class="truncate text-[12.5px] text-muted">{row.item.name}</span>
-                  <span class="text-muted"><Icon name="check" size={12} /></span>
-                </div>
-              }
-            >
-              <PendingRow row={row} game={props.game} target={row.item.id === targetId()} onSelect={props.onSelectItem} />
+            <Show when={!row.owned} fallback={<OwnedRow item={row.item} />}>
+              <PendingRow row={row} game={props.game} target={row.item.id === target()?.item.id} onSelect={props.onSelectItem} />
             </Show>
           )}
         </For>
       </div>
-    </div>
+    </section>
   );
 }

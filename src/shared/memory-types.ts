@@ -4,7 +4,9 @@ export type FocusPriority = "other" | "itemThreat" | "spikeOrBack" | "objectiveW
 export type MatchOutcome = "win" | "loss" | "unknown";
 export type RankTier = "iron" | "bronze" | "silver" | "gold" | "platinum" | "emerald" | "diamond";
 export type LadderTier = RankTier | "master" | "grandmaster" | "challenger";
-export type BadgeKind = "farm" | "kda" | "vision" | "lane" | "teamfight" | "damage";
+export type LevelRank = Extract<RankTier, "gold" | "platinum" | "emerald" | "diamond">;
+export type MeasureKind = "kda" | "teamfight" | "farm" | "lane" | "vision" | "damage";
+export type Verdict = "below" | "within" | "above";
 export type AdviceSource = "geminiFlashLite" | "openAiCompatible" | "jev" | "localHeuristic" | "mock";
 export type AugmentDecisionChoice = "augment1" | "augment2" | "augment3" | "reroll";
 
@@ -12,12 +14,11 @@ export interface GoldPoint { readonly sec: number; readonly diff: number }
 export interface Purchase { readonly sec: number; readonly itemId: number; readonly name: string; readonly recommended: boolean | null }
 export interface DeathMark { readonly sec: number; readonly gold: number }
 export interface CurveMark { readonly sec: number; readonly label: string; readonly ally: boolean }
-export interface Moment { readonly fromSec: number; readonly toSec: number }
+export type FindingKind = "idleGold" | "lateBuffer" | "purchases" | "gearLost" | "gearWon";
 export interface Finding {
-  readonly kind: "idleGold" | "lateBuffer" | "purchases" | "goldSwing" | "peakLead";
+  readonly kind: FindingKind;
   readonly text: string;
   readonly advice: string;
-  readonly moment: Moment | null;
 }
 
 export interface ScoreLine {
@@ -35,6 +36,22 @@ export interface ScoreLine {
   readonly gold: number;
   readonly visionScore: number;
   readonly items: readonly number[];
+  readonly rank: Rank | null;
+  readonly rankRead: boolean;
+  readonly party: Grouping | null;
+}
+
+export interface ScoreReason {
+  readonly kind: "kills" | "deaths" | "damage" | "damageAndHealing" | "protection" | "gold" | "objectives" | "vision";
+  readonly good: boolean;
+  readonly value: number;
+  readonly expected: number;
+}
+
+export interface PlayerScore {
+  readonly value: number;
+  readonly place: number;
+  readonly reasons: readonly ScoreReason[];
 }
 
 export interface MatchRecord {
@@ -62,31 +79,61 @@ export interface MatchRecord {
   readonly lesson: string | null;
 }
 
-export interface Badge {
-  readonly kind: BadgeKind;
-  readonly good: boolean;
+export interface Measure {
+  readonly kind: MeasureKind;
+  readonly verdict: Verdict;
   readonly label: string;
   readonly value: string;
-  readonly title: string;
+  readonly reference: string;
   readonly detail: string;
   readonly advice: string;
-  readonly ratioPct: number;
-  readonly reached: RankTier;
+  readonly scale: {
+    readonly ticks: readonly [string, string, string];
+    readonly origin: number;
+    readonly value: number;
+    readonly low: number;
+    readonly median: number;
+    readonly high: number;
+  };
 }
 
-export interface RankBadges { readonly rank: RankTier; readonly badges: readonly Badge[] }
+export interface RankLevel { readonly rank: LevelRank; readonly title: string; readonly measures: readonly Measure[] }
+export interface GearStory {
+  readonly title: string;
+  readonly detail: string;
+  readonly conclusive: boolean;
+  readonly ahead: boolean;
+  readonly splitSec: number | null;
+  readonly cause: CurveMark | null;
+}
 export interface MatchDebrief {
   readonly record: MatchRecord;
   readonly marks: readonly CurveMark[];
+  readonly gear: GearStory | null;
   readonly findings: readonly Finding[];
-  readonly levels: readonly RankBadges[];
+  readonly levels: readonly RankLevel[];
+  readonly scores: readonly (PlayerScore | null)[];
 }
 
-export interface WinRate { readonly champion: string; readonly subject: string; readonly games: number; readonly wins: number }
-export interface PlanStats { readonly followedGames: number; readonly followedWins: number; readonly ignoredGames: number; readonly ignoredWins: number }
+export interface WinRate {
+  readonly champion: string;
+  readonly subject: string;
+  readonly games: number;
+  readonly wins: number;
+  readonly lowPct: number;
+  readonly highPct: number;
+}
+export interface PlanStats {
+  readonly followedGames: number;
+  readonly followedWins: number;
+  readonly ignoredGames: number;
+  readonly ignoredWins: number;
+  readonly clear: boolean;
+}
 export interface StatGroup {
   readonly champions: readonly WinRate[];
   readonly matchups: readonly WinRate[];
+  readonly opponents: readonly WinRate[];
   readonly pages: readonly WinRate[];
   readonly augments: readonly WinRate[];
   readonly plan: PlanStats;
@@ -197,13 +244,15 @@ export interface PlayerProfile {
 }
 
 export interface Party { readonly id: number; readonly size: number }
+export type Grouping = Party | "alone";
 
 export interface LobbySeat {
   readonly riotId: string;
   readonly championId: number;
   readonly champion: string;
   readonly rank: Rank | null;
-  readonly party: Party | null;
+  readonly rankRead: boolean;
+  readonly party: Grouping | null;
   readonly local: boolean;
 }
 

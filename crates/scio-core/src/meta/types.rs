@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -358,36 +359,60 @@ pub fn weighted_meta_score(
     (smoothed + volume_bonus + pick_bonus - low_sample_penalty).clamp(0.0, 1.0)
 }
 
+impl RunePageRecommendation {
+    fn same_runes(&self, other: &Self) -> bool {
+        let runes = |page: &Self| {
+            page.selected_perk_ids
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>()
+        };
+        self.primary_style_id == other.primary_style_id
+            && self.sub_style_id == other.sub_style_id
+            && runes(self) == runes(other)
+    }
+
+    fn absorb(&mut self, other: &Self) {
+        let games = self.games.saturating_add(other.games);
+        if games > 0 {
+            let wins = self.win_rate.mul_add(
+                count_to_f32(self.games),
+                other.win_rate * count_to_f32(other.games),
+            );
+            self.win_rate = wins / count_to_f32(games);
+        }
+        self.games = games;
+        self.pick_rate = (self.pick_rate + other.pick_rate).min(1.0);
+        self.score = self.score.max(other.score);
+    }
+}
+
 #[must_use]
 pub(crate) fn dedup_ranked_rune_pages(
     mut pages: Vec<RunePageRecommendation>,
     base_name: &str,
     limit: usize,
 ) -> Vec<RunePageRecommendation> {
-    pages.sort_by(|a, b| {
+    pages.sort_by_key(|page| Reverse(page.games));
+    let mut seen = BTreeSet::new();
+    let mut out: Vec<RunePageRecommendation> = Vec::new();
+    for page in pages {
+        if !seen.insert((page.selected_perk_ids.clone(), page.stat_shard_ids.clone())) {
+            continue;
+        }
+        match out.iter_mut().find(|kept| kept.same_runes(&page)) {
+            Some(kept) => kept.absorb(&page),
+            None => out.push(page),
+        }
+    }
+    out.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
             .then_with(|| b.games.cmp(&a.games))
     });
-    let mut seen = std::collections::BTreeSet::new();
-    let mut out = Vec::new();
-    for mut page in pages {
-        let key = (
-            page.primary_style_id,
-            page.sub_style_id,
-            page.selected_perk_ids.clone(),
-            page.stat_shard_ids.clone(),
-        );
-        if !seen.insert(key) {
-            continue;
-        }
-        if !out.is_empty() {
-            page.name = format!("{base_name} #{}", out.len() + 1);
-        }
-        out.push(page);
-        if out.len() >= limit {
-            break;
-        }
+    out.truncate(limit);
+    for (idx, page) in out.iter_mut().enumerate().skip(1) {
+        page.name = format!("{base_name} #{}", idx + 1);
     }
     out
 }
@@ -420,7 +445,7 @@ pub fn is_valid_rune_setup(primary: u32, sub: u32, perks: &[u32], shards: &[u32]
     if perks.contains(&0) || shards.contains(&0) {
         return false;
     }
-    let unique: std::collections::BTreeSet<u32> = perks.iter().copied().collect();
+    let unique: BTreeSet<u32> = perks.iter().copied().collect();
     unique.len() == perks.len()
 }
 
@@ -447,5 +472,41 @@ pub const fn elo_tier_slug(elo: EloBracket) -> &'static str {
         EloBracket::EmeraldPlus => "emerald_plus",
         EloBracket::Gold => "gold",
         EloBracket::AllRanks => "all",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RunePageRecommendation, dedup_ranked_rune_pages};
+
+    fn page(minor: u32, shard: u32, games: u32, win_rate: f32) -> RunePageRecommendation {
+        RunePageRecommendation {
+            primary_style_id: 8000,
+            sub_style_id: 8300,
+            selected_perk_ids: vec![8010, 9111, 9104, minor, 8304, 8347],
+            stat_shard_ids: vec![5005, 5008, shard],
+            win_rate,
+            pick_rate: 0.1,
+            games,
+            score: win_rate,
+            ..RunePageRecommendation::default()
+        }
+    }
+
+    #[test]
+    fn pages_that_only_differ_by_a_shard_become_one() {
+        let pages = vec![
+            page(8014, 5011, 1_000, 0.56),
+            page(8014, 5001, 3_000, 0.52),
+            page(8014, 5001, 3_000, 0.52),
+            page(8299, 5001, 500, 0.50),
+        ];
+        let grouped = dedup_ranked_rune_pages(pages, "Lee Sin", 3);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[0].games, 4_000);
+        assert_eq!(grouped[0].stat_shard_ids, [5005, 5008, 5001]);
+        assert!((grouped[0].win_rate - 0.53).abs() < 0.0001);
+        assert!((grouped[0].pick_rate - 0.2).abs() < 0.0001);
+        assert_eq!(grouped[1].name, "Lee Sin #2");
     }
 }

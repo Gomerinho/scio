@@ -8,6 +8,7 @@ import type { InGameState, MatchDecision } from "./types";
 const OPENING_WINDOW_SEC = 120;
 const AUTOSAVE_DELAY_MS = 500;
 export const MAX_NOTE_LENGTH = 280;
+const NEAR_LIMIT = 40;
 
 export interface NotePair { readonly champion: string; readonly opponent: string }
 
@@ -94,49 +95,34 @@ export function createNoteState(pair: Accessor<NotePair>): NoteState {
   return { draft, loading, status, failed, edit, save };
 }
 
-export function MatchupNoteEditor(
-  props: NotePair & {
-    readonly onClose?: () => void;
-    readonly onDraft?: (draft: string) => void;
-    readonly withSave?: boolean;
-    readonly rows?: number;
-    readonly extra?: () => JSX.Element;
-  },
-): JSX.Element {
+function remaining(draft: string): string {
+  const left = MAX_NOTE_LENGTH - draft.length;
+  return left > NEAR_LIMIT ? "" : `${String(left)} ${t("caractères restants")}`;
+}
+
+export function MatchupNoteEditor(props: NotePair & { readonly onClose?: () => void; readonly onDraft?: (draft: string) => void }): JSX.Element {
   const note = createNoteState(() => ({ champion: props.champion, opponent: props.opponent }));
   createEffect(() => { if (!note.loading()) { props.onDraft?.(note.draft()); } });
   return (
-    <div class="space-y-2 px-4 pt-3.5">
-      <header class="flex items-center gap-3">
-        <h2 class="scio-label">{t("Note sur")} {props.opponent}</h2>
-        <span class="ml-auto text-xs tabular-nums text-muted">{note.draft().length}/{MAX_NOTE_LENGTH}</span>
+    <section>
+      <header class="flex items-baseline gap-4">
+        <h2 class="text-lg font-semibold">{t("Ta note contre")} {props.opponent}</h2>
         <Show when={props.onClose}>
-          {(close) => <button type="button" class="btn btn-ghost btn-xs" onClick={() => { close()(); }}>{t("Fermer")}</button>}
+          {(close) => <button type="button" class="ml-auto font-semibold text-muted hover:text-base-content" onClick={() => { close()(); }}>{t("Fermer")}</button>}
         </Show>
       </header>
       <textarea
-        class="textarea textarea-bordered w-full text-sm"
-        rows={props.rows ?? 3} maxLength={MAX_NOTE_LENGTH} aria-label={`Note ${props.champion} vs ${props.opponent}`}
+        class="mt-2 block w-full resize-none rounded-sm bg-panel px-3 py-2 placeholder:text-muted"
+        rows={3} maxLength={MAX_NOTE_LENGTH} aria-label={`Note ${props.champion} vs ${props.opponent}`}
         placeholder="Ex. All-in niveau 3, garde ton flash pour son E." disabled={note.loading()} value={note.draft()}
         onInput={(event) => { note.edit(event.currentTarget.value); }}
         onBlur={() => { note.save(); }}
         onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); note.save(); } }}
       />
-      <div class="flex items-center gap-3">
-        {props.extra?.()}
-        <Show
-          when={note.status()}
-          fallback={<Show when={props.withSave !== true}><p class="text-xs text-muted">{t("Enregistrée en quittant le champ")}</p></Show>}
-        >
-          {(text) => <p class="text-xs" classList={{ "text-error": note.failed(), "text-success": !note.failed() }} role="status">{text()}</p>}
-        </Show>
-        <Show when={props.withSave === true}>
-          <button type="button" class="ml-auto inline-flex h-8 items-center rounded-full bg-signal px-4 text-[13px] font-bold text-signal-ink transition-[filter] hover:brightness-110 disabled:opacity-50" disabled={note.loading()} onClick={() => { note.save(); }}>
-            {t("Enregistrer la note")}
-          </button>
-        </Show>
-      </div>
-    </div>
+      <p class="mt-1 min-h-4 text-xs" classList={{ "text-error": note.failed(), "text-muted": !note.failed() }} role="status">
+        {note.status() ?? remaining(note.draft())}
+      </p>
+    </section>
   );
 }
 

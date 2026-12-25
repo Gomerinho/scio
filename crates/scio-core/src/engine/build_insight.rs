@@ -5,8 +5,7 @@ use crate::meta::types::{BuildVariant, LOW_SAMPLE_THRESHOLD};
 
 const AXIS_GAP: f32 = 500.0;
 const GOLD_GAP: i64 = 250;
-const WIN_RATE_GAP: f32 = 0.01;
-const RARE_PICK_RATE: f32 = 0.05;
+const NICHE_RATIO: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,15 +67,12 @@ impl Profile {
 
 const AXIS_LABELS: [(&str, &str); 5] = [
     ("Plus de dégâts", "Moins de dégâts"),
-    ("Plus résistant (PV / armure / RM)", "Plus fragile"),
+    ("Plus résistant", "Plus fragile"),
     (
         "Plus d'accélération de compétences",
         "Moins d'accélération de compétences",
     ),
-    (
-        "Plus de sustain (vol de vie / omnivamp)",
-        "Moins de sustain",
-    ),
+    ("Plus de sustain", "Moins de sustain"),
     ("Plus mobile", "Moins mobile"),
 ];
 
@@ -248,33 +244,22 @@ struct Comparison<'a> {
 }
 
 impl Comparison<'_> {
-    fn win_rate(&self, pros: &mut Vec<String>, cons: &mut Vec<String>) {
-        let delta = self.variant.win_rate - mean(self.others.iter().map(|o| o.win_rate));
-        let gap = (delta * 100.0).abs();
-        let pts = decimal_fr(gap, 1);
-        let unit = if gap < 2.0 { "pt" } else { "pts" };
-        if delta >= WIN_RATE_GAP {
-            pros.push(format!(
-                "+{pts}\u{a0}{unit} de victoire face aux autres builds"
-            ));
-        } else if delta <= -WIN_RATE_GAP {
-            cons.push(format!(
-                "−{pts}\u{a0}{unit} de victoire face aux autres builds"
-            ));
+    fn sample(&self, cons: &mut Vec<String>) {
+        if self.variant.games > 0 && self.variant.games < LOW_SAMPLE_THRESHOLD {
+            cons.push(String::from("Peu de parties"));
+        } else if self.niche_lead() {
+            cons.push(String::from("Moins joué, WR à nuancer"));
         }
     }
 
-    fn popularity(&self, pros: &mut Vec<String>, cons: &mut Vec<String>) {
-        let pick = self.variant.pick_rate;
-        let pct = decimal_fr(pick * 100.0, 1);
-        if pick > 0.0 && self.others.iter().all(|o| o.pick_rate < pick) {
-            pros.push(format!("Le plus joué ({pct}\u{202f}%), donc éprouvé"));
-        } else if pick > 0.0 && pick < RARE_PICK_RATE {
-            cons.push(format!("Peu joué ({pct}\u{202f}%), moins éprouvé"));
-        }
-        if self.variant.games > 0 && self.variant.games < LOW_SAMPLE_THRESHOLD {
-            cons.push(String::from("Échantillon faible, victoires peu fiables"));
-        }
+    fn niche_lead(&self) -> bool {
+        self.others
+            .iter()
+            .max_by_key(|other| other.games)
+            .is_some_and(|top| {
+                self.variant.games.saturating_mul(NICHE_RATIO) <= top.games
+                    && self.variant.win_rate > top.win_rate
+            })
     }
 
     fn cost(&self, pros: &mut Vec<String>, cons: &mut Vec<String>) {
@@ -292,14 +277,9 @@ impl Comparison<'_> {
         }
         let delta = own - others.iter().sum::<i64>() / count;
         if delta <= -GOLD_GAP {
-            pros.push(format!(
-                "Moins cher (−{} po), pics de puissance plus tôt",
-                -delta
-            ));
+            pros.push(format!("Moins cher (−{} po)", -delta));
         } else if delta >= GOLD_GAP {
-            cons.push(format!(
-                "Plus cher (+{delta} po), pics de puissance plus tard"
-            ));
+            cons.push(format!("Plus cher (+{delta} po)"));
         }
     }
 
@@ -354,8 +334,7 @@ impl Comparison<'_> {
     fn insight(&self) -> BuildInsight {
         let mut pros = Vec::new();
         let mut cons = Vec::new();
-        self.win_rate(&mut pros, &mut cons);
-        self.popularity(&mut pros, &mut cons);
+        self.sample(&mut cons);
         self.cost(&mut pros, &mut cons);
         self.axes(&mut pros, &mut cons);
         self.tags(&mut pros, &mut cons);
@@ -433,20 +412,30 @@ mod tests {
         };
         assert_eq!(crit.style, "Critique / DPS");
         assert_eq!(tank.style, "Tank");
-        assert!(
-            crit.pros
-                .iter()
-                .any(|p| p.starts_with("+3,0\u{a0}pts de victoire"))
-        );
         assert!(crit.pros.iter().any(|p| p.starts_with("Plus de dégâts")));
         assert!(crit.cons.iter().any(|c| c == "Plus fragile"));
         assert!(tank.pros.iter().any(|p| p.starts_with("Plus résistant")));
-        assert!(
-            tank.cons
-                .iter()
-                .any(|c| c.starts_with("Échantillon faible"))
-        );
-        assert!(tank.cons.iter().any(|c| c.starts_with("Peu joué")));
+        assert!(tank.cons.iter().any(|c| c == "Peu de parties"));
         assert_eq!(tank.signature_items.len(), 2);
+    }
+
+    #[test]
+    fn warns_about_a_higher_win_rate_only_on_a_rarely_played_build() {
+        let db = builtin_fallback_db();
+        let warned = |win_rate: f32, games: u32| {
+            describe_build_variants(
+                &[
+                    variant(&[6673, 3031], 0.545, 0.72, 7_200),
+                    variant(&[3068, 3075], win_rate, 0.15, games),
+                ],
+                &db,
+            )
+            .iter()
+            .map(|insight| insight.cons.iter().any(|c| c == "Moins joué, WR à nuancer"))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(warned(0.577, 1_500), [false, true]);
+        assert_eq!(warned(0.530, 1_500), [false, false]);
+        assert_eq!(warned(0.577, 4_000), [false, false]);
     }
 }

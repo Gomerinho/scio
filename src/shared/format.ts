@@ -24,6 +24,11 @@ export function formatGameTime(totalSeconds: number): string {
   return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
 }
 
+export function formatMinuteSecond(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  return `${String(Math.floor(safe / 60))}:${String(safe % 60).padStart(2, "0")}`;
+}
+
 export function formatMatchDate(epochMs: number): string {
   return new Date(epochMs).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 }
@@ -44,6 +49,11 @@ export function formatGoldCompact(amount: number): string {
 
 export function formatGoldShort(diff: number): string {
   return diff === 0 ? formatGoldCompact(diff) : `${diff > 0 ? "+" : "−"}${formatGoldCompact(diff)}`;
+}
+
+export function formatGoldSigned(diff: number): string {
+  const amount = `${Math.abs(diff).toLocaleString("fr-FR")} ${t("or")}`;
+  return diff === 0 ? amount : `${diff > 0 ? "+" : "−"}${amount}`;
 }
 
 export function goldDiffTone(diff: number): string {
@@ -108,6 +118,10 @@ export function formatModifierPercent(multiplier: number): string {
   return delta === 0 ? `0${PERCENT_SIGN}` : `${delta > 0 ? "+" : "−"}${String(Math.abs(delta))}${PERCENT_SIGN}`;
 }
 
+export function plainList(text: string): string {
+  return text.replaceAll(/ [·•] /gu, ", ");
+}
+
 export function formatWinRatio(wins: number, games: number): string {
   return games > 0 ? formatPercent(wins / games) : `–${PERCENT_SIGN}`;
 }
@@ -116,10 +130,14 @@ export function pageSlots(page: BuildPage): readonly (PageSlot | null)[] {
   return [page.boots, ...page.items];
 }
 
-export function activePage(pages: readonly BuildPage[], activeId: string | null): BuildPage | null {
-  const wanted = new Set(activeId?.split("-"));
+export function matchedPage(pages: readonly BuildPage[], pageId: string | null): BuildPage | null {
+  const wanted = new Set(pageId?.split("-"));
   const similar = (page: BuildPage): boolean => page.id.split("-").filter((part) => wanted.has(part)).length >= 2;
-  return pages.find((page) => page.id === activeId) ?? pages.find((page) => similar(page)) ?? pages[0] ?? null;
+  return pages.find((page) => page.id === pageId) ?? pages.find((page) => similar(page)) ?? null;
+}
+
+export function activePage(pages: readonly BuildPage[], activeId: string | null): BuildPage | null {
+  return matchedPage(pages, activeId) ?? pages[0] ?? null;
 }
 
 export function localOwnedIds(game: InGameState): ReadonlySet<number> {

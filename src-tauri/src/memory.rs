@@ -5,15 +5,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scio_core::ai::types::{AdviceSource, DecisionAdvisor};
-use scio_core::lcu::lobby::LobbyPlayer;
+use scio_core::lcu::lobby::{Lobby, LobbyPlayer};
 use scio_core::lcu::profile::{Rank, RiotId};
 use scio_core::memory::audit::debrief;
 use scio_core::memory::builds::{BuildReview, review};
 use scio_core::memory::store::{MemoryStore, pool_suggestions};
-use scio_core::memory::{HistoryGame, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion};
+use scio_core::memory::{
+    HistoryGame, MatchDebrief, MatchRecord, PersonalStats, PoolSuggestion, PostGame,
+};
 use scio_core::state::AppPhase;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tracing::{info, warn};
 
 use crate::{AppController, resolve_active_db, resolve_ai_runtime};
@@ -56,6 +58,46 @@ fn with_store<T>(
     with_memory_state(&controller.memory, &controller.memory_path, f)
 }
 
+async fn read_lobby(controller: &AppController) -> Result<Option<Lobby>, String> {
+    let turn = controller.lobby_lock.lock().await;
+    let mut reader = controller.coordinator.lock().await.lcu_reader();
+    let lobby = reader.lobby().await.map_err(|err| err.to_string())?;
+    if let Some(lobby) = &lobby {
+        controller.coordinator.lock().await.keep_lobby(lobby);
+        controller
+            .with_runtime(|rt| {
+                if rt.machine.snapshot().phase == AppPhase::InGame {
+                    rt.recorder.note_lobby(lobby.clone());
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?;
+    }
+    drop(turn);
+    Ok(lobby)
+}
+
+pub(crate) fn read_lobby_in_background(app: &AppHandle, controller: &AppController) {
+    let due = controller
+        .with_runtime(|rt| {
+            let in_game = rt.machine.snapshot().phase == AppPhase::InGame;
+            Ok(in_game && rt.recorder.claim_lobby_read())
+        })
+        .unwrap_or(false);
+    if !due {
+        return;
+    }
+    let reader_app = app.clone();
+    drop(tauri::async_runtime::spawn(async move {
+        let ctrl = reader_app.state::<AppController>();
+        match read_lobby(&ctrl).await {
+            Ok(Some(lobby)) => info!(complete = lobby.complete, "rangs et groupes lus"),
+            Ok(None) => warn!("rangs et groupes : session de jeu illisible"),
+            Err(err) => warn!(%err, "rangs et groupes non lus"),
+        }
+    }));
+}
+
 pub(crate) async fn settle_finished_match(app: &AppHandle, controller: &AppController) {
     let waiting = controller
         .with_runtime(|rt| {
@@ -65,9 +107,22 @@ pub(crate) async fn settle_finished_match(app: &AppHandle, controller: &AppContr
     if !waiting {
         return;
     }
+    let fallback = controller
+        .with_runtime(|rt| Ok(rt.recorder.history_fallback()))
+        .unwrap_or_default();
     let (post, live) = {
         let mut coord = controller.coordinator.lock().await;
-        let post = coord.post_game().await;
+        let mut post = coord.post_game().await;
+        if let (PostGame::Pending, Some(game_id)) = (&post, fallback) {
+            match coord.finished_game(game_id).await {
+                Ok(Some(stats)) => {
+                    info!(game_id, "tableau relu dans l'historique du client");
+                    post = PostGame::Ended(stats);
+                }
+                Ok(None) => {}
+                Err(err) => warn!(%err, game_id, "détail de partie illisible"),
+            }
+        }
         (post, coord.live_outcome())
     };
     let settled = controller.with_runtime(|rt| {
@@ -238,10 +293,7 @@ pub(crate) async fn get_lobby(
     controller: State<'_, AppController>,
 ) -> Result<Option<LobbyView>, String> {
     let (_, _, db, _) = resolve_active_db(&controller)?;
-    let lobby = {
-        let mut coord = controller.coordinator.lock().await;
-        coord.lobby().await.map_err(|err| err.to_string())?
-    };
+    let lobby = read_lobby(&controller).await?;
     let seats = |players: Vec<LobbyPlayer>| -> Vec<LobbySeat> {
         players
             .into_iter()

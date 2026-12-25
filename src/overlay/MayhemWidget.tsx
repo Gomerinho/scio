@@ -4,8 +4,8 @@ import { Portal } from "solid-js/web";
 import { Icon } from "../shared/Icon";
 import { evaluateMayhemAugments, searchAugments } from "../shared/ipc";
 import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecision, MayhemAugmentSnapshot, MayhemPickAdvice, OfferedCard } from "../shared/types";
-import { AugmentRankingPanel, createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
-export { AugmentRankingPanel, createAugmentRanking };
+import { createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
+export { createAugmentRanking };
 import { createMayhemAiController } from "./mayhem-ai";
 import { AramModifiersBar, AugmentSearchBox, formatScore, MayhemStatusBanner, OfferedAugmentCard, rarityLabel } from "./MayhemParts";
 

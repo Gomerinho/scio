@@ -118,6 +118,7 @@ export interface ScioStore {
   readonly patchStatus: Accessor<DataSyncStatus | null>;
   readonly syncingPatch: Accessor<boolean>;
   readonly error: Accessor<string | null>;
+  readonly buildError: Accessor<string | null>;
   readonly loadScenario: (scenario: MockScenarioId) => Promise<void>;
   readonly setDataSource: (mode: DataSourceMode) => Promise<void>;
   readonly advanceTime: (deltaSec: number) => Promise<void>;
@@ -190,7 +191,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     championId: () => currentChampionId(s), champSelectBundle: s.champSelectBundle,
     opponentOverride: s.opponentOverride, roleOverride: s.roleOverride, draftCoach: s.draftCoach,
     importingItemSet: s.importingItemSet, championNames: s.championNames, secretStatus: s.secretStatus,
-    patchStatus: s.patchStatus, syncingPatch: s.syncingPatch, error: s.error,
+    patchStatus: s.patchStatus, syncingPatch: s.syncingPatch, error: s.error, buildError: s.buildError,
     loadScenario: (scenario) => { s.setOpponentOverride(null); s.setRoleOverride(null); ai.cancelAiMatchRequests(); return runSnap(s, () => selectMockScenario(scenario)); },
     setDataSource: (mode) => { ai.cancelAiMatchRequests(); return runSnap(s, () => setDataSourceMode(mode)); },
     advanceTime: (deltaSec) => runSnap(s, () => advanceMockTime(deltaSec)),
@@ -200,7 +201,7 @@ function buildStoreActions(s: StoreSignals, ai: DerivedEffectHandles): ScioStore
     requestAiMatchAdvice: ai.requestAiMatchAdvice,
     selectOpponentOverride: (name) => { s.setOpponentOverride(name); },
     selectRoleOverride: (role) => { s.setRoleOverride(role); },
-    selectBuildPage: (championId, pageId) => { saveChoice(s, { championId, pageId, targetItemId: null }); },
+    selectBuildPage: (championId, pageId) => { saveChoice(s, { championId, pageId, targetItemId: null, remembered: false }); },
     importRunes: (request) => runSnap(s, () => importRunes(request)),
     importItemSet: (request) => runImportItemSet(s, request),
     importSpells: (spells, id) => runSnap(s, () => importSummonerSpells(spells, id)),
@@ -232,13 +233,14 @@ export function createScioStore(overlayOnly = false): ScioStore {
   const [patchStatus, setPatchStatus] = createSignal<DataSyncStatus | null>(null);
   const [syncingPatch, setSyncingPatch] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [buildError, setBuildError] = createSignal<string | null>(null);
   const signals: StoreSignals = {
     snapshot, setSnapshot, config, setConfig, overlayStatus, setOverlayStatus, decision, setDecision,
     aiMatchAdvice, setAiMatchAdvice, aiLoading, setAiLoading, buildChoice, setBuildChoice,
     champSelectBundle, setChampSelectBundle, opponentOverride, setOpponentOverride,
     roleOverride, setRoleOverride, draftCoach, setDraftCoach, importingItemSet, setImportingItemSet,
     championNames, setChampionNames, secretStatus, setSecretStatus, patchStatus, setPatchStatus,
-    syncingPatch, setSyncingPatch, error, setError,
+    syncingPatch, setSyncingPatch, error, setError, buildError, setBuildError,
   };
   const aiHandles = attachDerivedEffects(signals, overlayOnly);
   attachInitialSubscriptions(signals, overlayOnly);

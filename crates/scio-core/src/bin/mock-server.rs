@@ -158,7 +158,9 @@ fn apply_snapshot(rt: &mut DevRuntime, next: AppSnapshot) -> (u16, String) {
     let previous = rt.machine.snapshot().phase;
     match rt.machine.transition_to(next) {
         Ok(snapshot) => {
-            let _ = rt.build_choice.reconcile(previous, snapshot);
+            let _ = rt
+                .build_choice
+                .reconcile(previous, snapshot, &rt.config.build_picks);
             json_ok(snapshot)
         }
         Err(err) => err_400(err),
@@ -532,7 +534,9 @@ fn sync_replay_snapshot(rt: &mut DevRuntime, elapsed_ms: u64) {
         .block_on(replay.coordinator.poll_next(&current, Some(&rt.db)));
     let prev_phase = rt.machine.snapshot().phase;
     if apply_live_snapshot(&mut rt.machine, next).is_ok_and(|changed| changed) {
-        let _ = rt.build_choice.reconcile(prev_phase, rt.machine.snapshot());
+        let _ =
+            rt.build_choice
+                .reconcile(prev_phase, rt.machine.snapshot(), &rt.config.build_picks);
     }
 }
 

@@ -29,6 +29,7 @@ export interface StoreSignals {
   readonly patchStatus: Accessor<DataSyncStatus | null>; readonly setPatchStatus: Setter<DataSyncStatus | null>;
   readonly syncingPatch: Accessor<boolean>; readonly setSyncingPatch: Setter<boolean>;
   readonly error: Accessor<string | null>; readonly setError: Setter<string | null>;
+  readonly buildError: Accessor<string | null>; readonly setBuildError: Setter<string | null>;
 }
 
 export interface DerivedEffectHandles {
@@ -84,8 +85,13 @@ function attachAiMatchEffect(s: StoreSignals): DerivedEffectHandles {
   return { aiPrefsKey, requestAiMatchAdvice: () => runFetch(true), cancelAiMatchRequests: cancelAi };
 }
 
+function failBuild(s: StoreSignals, buildShown: boolean, err: unknown): void {
+  (buildShown ? s.setError : s.setBuildError)(errorMessage(err));
+}
+
 function resetChampSelectState(s: StoreSignals, clearOverrides: boolean): void {
   s.setChampSelectBundle(null);
+  s.setBuildError(null);
   if (clearOverrides) { s.setOpponentOverride(null); s.setRoleOverride(null); }
 }
 
@@ -126,7 +132,7 @@ function attachChampSelectEffect(s: StoreSignals): void {
     const seq = ++csSeq;
     void fetchChampSelectBundle(opp, role)
       .then((bundle) => { if (seq === csSeq && prefs === prefsKey() && lobbyKey() === key) { s.setChampSelectBundle(bundle); } })
-      .catch((err: unknown) => { if (seq === csSeq) { s.setError(errorMessage(err)); } });
+      .catch((err: unknown) => { if (seq === csSeq) { failBuild(s, s.champSelectBundle() !== null, err); } });
   });
 }
 
@@ -180,7 +186,7 @@ export function attachDerivedEffects(s: StoreSignals, overlayOnly: boolean): Der
     const seq = ++decisionSeq;
     void fetchMatchDecision()
       .then((res) => { if (seq === decisionSeq && elo === eloBracket() && choice === s.buildChoice()) { s.setDecision(res); } })
-      .catch((err: unknown) => { if (seq === decisionSeq) { s.setError(errorMessage(err)); } });
+      .catch((err: unknown) => { if (seq === decisionSeq) { failBuild(s, s.decision() !== null, err); } });
   });
 
   if (!overlayOnly) {

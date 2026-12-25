@@ -4,110 +4,118 @@ import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import { ItemIcon } from "../shared/ItemIcon";
-import type { MatchOutcome, ScoreLine } from "../shared/types";
+import { tipOn } from "../shared/tip";
+import type { MatchDebrief, PlayerScore, ScoreLine } from "../shared/types";
+import { formatKda, isAram } from "./DebriefParts";
+import { kilo, missingScoreText, PlayerParty, playerName, PlayerRank, ScoreNote, ScoreReasons } from "./ScoreParts";
 
-const NARROW_HIDDEN = "@max-[640px]:hidden";
-const kilo = (value: number): string => `${(value / 1000).toFixed(1).replace(".", ",")} k`;
-const sum = (lines: readonly ScoreLine[], pick: (line: ScoreLine) => number): number =>
-  lines.reduce((total, line) => total + pick(line), 0);
+const PLACES = ["premier", "deuxième", "troisième", "quatrième", "cinquième", "sixième", "septième", "huitième", "neuvième", "dernier"] as const;
+const WIDE_ONLY = "@max-[760px]:hidden";
+const CELL = "px-2 py-2 whitespace-nowrap";
 
-function PlayerRow(props: { readonly line: ScoreLine; readonly maxDamage: number; readonly opponent: boolean; readonly aram: boolean }): JSX.Element {
-  const share = (): number => (props.maxDamage > 0 ? props.line.damageToChampions / props.maxDamage : 0);
+interface Row { readonly line: ScoreLine; readonly score: PlayerScore | null }
+interface Columns { readonly scored: boolean; readonly ranked: boolean; readonly vision: boolean }
+
+function boardTitle(rows: readonly Row[]): string {
+  const best = rows.find((row) => row.score?.place === 1)?.line;
+  const mine = rows.find((row) => row.line.local)?.score;
+  if (best === undefined) { return t("Les dix joueurs de la partie"); }
+  if (best.local) { return t("Tu as fait la meilleure partie"); }
+  const winner = `${best.champion} ${t("a fait la meilleure partie")}`;
+  const place = mine === null || mine === undefined ? undefined : PLACES[mine.place - 1];
+  return place === undefined ? winner : `${winner}, ${t("tu finis")} ${t(place)}`;
+}
+
+function PlayerRow(props: { readonly row: Row; readonly columns: Columns }): JSX.Element {
+  const line = (): ScoreLine => props.row.line;
+  const tip = tipOn(() => (
+    <Show when={props.row.score} fallback={t("Poste inconnu, pas de note")}>
+      {(score) => <><b class="font-semibold">{t("Ce qui fait la note")}</b><ScoreReasons reasons={score().reasons} /></>}
+    </Show>
+  ));
   return (
-    <tr class="border-t border-line" classList={{ "bg-base-200": props.line.local }}>
-      <td class="border-l-2 py-1.5 pr-2 pl-2" classList={{ "border-l-base-content": props.line.local, "border-l-transparent": !props.line.local }}>
-        <span class="flex min-w-0 items-center gap-2.5">
-          <GameIcon src={championIconUrl(props.line.champion)} label={props.line.champion} size={26} round />
+    <tr
+      class="[&>td:first-child]:rounded-l-sm [&>td:last-child]:rounded-r-sm" classList={{ "bg-panel": line().local }}
+      onPointerMove={(event) => { if (props.columns.scored) { tip.onPointerMove(event); } }} onPointerLeave={() => { tip.onPointerLeave(); }}
+    >
+      <td class="py-2 pr-2 pl-2">
+        <span class="flex min-w-0 items-center gap-3">
+          <GameIcon src={championIconUrl(line().champion)} label={`${line().champion}, ${t("niveau")} ${String(line().level)}`} size={36} round />
           <span class="min-w-0">
-            <span class="block truncate text-[12.5px] font-semibold">{props.line.local ? t("Toi") : props.line.name}</span>
-            <span class="block truncate text-[11px] text-muted">
-              {props.line.champion} · niv. {props.line.level}<Show when={props.opponent}> · {t("vis-à-vis")}</Show>
-            </span>
+            <span class="block truncate font-semibold">{line().local ? t("Toi") : playerName(line())}</span>
+            <Show when={props.columns.ranked}>
+              <span class="flex items-center gap-1 text-xs whitespace-nowrap"><PlayerRank line={line()} /><PlayerParty party={line().party} /></span>
+            </Show>
           </span>
         </span>
       </td>
-      <td class="px-2 text-right tabular-nums">{`${String(props.line.kills)}/${String(props.line.deaths)}/${String(props.line.assists)}`}</td>
-      <td class="px-2 text-right tabular-nums">{props.line.creepScore}</td>
-      <td class="px-2">
-        <span class="flex items-center gap-2">
-          <span class="h-1 w-12 shrink-0 rounded-full bg-base-300">
-            <span class="block h-full rounded-full" classList={{ "bg-base-content": props.line.local, "bg-base-content/40": !props.line.local }} style={{ width: `${String(Math.round(share() * 100))}%` }} />
-          </span>
-          <span class="ml-auto tabular-nums">{kilo(props.line.damageToChampions)}</span>
-        </span>
-      </td>
-      <td class={`px-2 text-right tabular-nums ${NARROW_HIDDEN}`}>{kilo(props.line.gold)}</td>
-      <td class="px-2 text-right tabular-nums">{props.aram ? "—" : props.line.visionScore}</td>
-      <td class={`py-1.5 pr-2 pl-3 ${NARROW_HIDDEN}`}>
-        <span class="flex gap-0.5"><For each={props.line.items.slice(0, 7)}>{(id) => <ItemIcon id={id} size={16} radius={3} />}</For></span>
+      <Show when={props.columns.scored}>
+        <td class={CELL}>
+          <Show when={props.row.score} fallback={<span class="text-xs text-muted">{t("sans note")}</span>}>
+            {(score) => <ScoreNote score={score()} />}
+          </Show>
+        </td>
+      </Show>
+      <td class={`${CELL} text-right`}>{formatKda(line())}</td>
+      <td class={`${CELL} text-right`}>{line().creepScore}</td>
+      <td class={`${CELL} text-right`}>{kilo(line().damageToChampions)}</td>
+      <td class={`${CELL} text-right ${WIDE_ONLY}`}>{kilo(line().gold)}</td>
+      <Show when={props.columns.vision}><td class={`${CELL} text-right ${WIDE_ONLY}`}>{line().visionScore}</td></Show>
+      <td class="py-2 pr-2 pl-4 @max-[560px]:hidden">
+        <span class="flex gap-1"><For each={line().items.slice(0, 6).filter((id) => id > 0)}>{(id) => <ItemIcon id={id} size={20} radius={2} />}</For></span>
       </td>
     </tr>
   );
 }
 
-function TeamRows(props: {
-  readonly lines: readonly ScoreLine[];
-  readonly ally: boolean;
-  readonly won: boolean | null;
-  readonly maxDamage: number;
-  readonly opponent: string | null;
-  readonly aram: boolean;
-}): JSX.Element {
-  const result = (): string | null => {
-    if (props.won === null) { return null; }
-    return props.won ? t("Victoire") : t("Défaite");
-  };
+function TeamRows(props: { readonly rows: readonly Row[]; readonly ally: boolean; readonly columns: Columns }): JSX.Element {
   return (
-    <>
+    <tbody>
       <tr>
-        <td colSpan={7} class="pt-4 pb-1.5 pl-0">
-          <span class="flex items-baseline gap-2.5">
-            <span class="scio-label" classList={{ "text-info": props.ally, "text-error": !props.ally }}>{props.ally ? t("Ton équipe") : t("Adversaires")}</span>
-            <Show when={result()}>
-              {(text) => <span class="text-[11.5px] font-semibold" classList={{ "text-success": props.won === true, "text-error": props.won === false }}>{text()}</span>}
-            </Show>
-            <span class="text-[11.5px] tabular-nums text-muted">
-              {sum(props.lines, (line) => line.kills)} kills · {kilo(sum(props.lines, (line) => line.gold))} or
-            </span>
-          </span>
-        </td>
+        <th scope="rowgroup" class="px-2 pt-6 pb-2 text-left text-sm font-semibold whitespace-nowrap">
+          {props.ally ? t("Ton équipe") : t("Adversaires")}
+        </th>
       </tr>
-      <For each={props.lines}>
-        {(line) => <PlayerRow line={line} maxDamage={props.maxDamage} opponent={!props.ally && props.opponent !== null && line.champion === props.opponent} aram={props.aram} />}
-      </For>
-    </>
+      <For each={props.rows}>{(row) => <PlayerRow row={row} columns={props.columns} />}</For>
+    </tbody>
   );
 }
 
-export function Scoreboard(props: {
-  readonly lines: readonly ScoreLine[];
-  readonly outcome: MatchOutcome;
-  readonly opponent: string | null;
-  readonly aram: boolean;
-}): JSX.Element {
-  const maxDamage = (): number => Math.max(0, ...props.lines.map((line) => line.damageToChampions));
-  const won = (): boolean | null => (props.outcome === "unknown" ? null : props.outcome === "win");
-  const head = "px-2 pb-1 text-right font-normal";
+export function Scoreboard(props: { readonly debrief: MatchDebrief }): JSX.Element {
+  const rows = (): readonly Row[] => props.debrief.record.timeline.scoreboard.map((line, index) => ({ line, score: props.debrief.scores[index] ?? null }));
+  const columns = (): Columns => ({
+    scored: props.debrief.scores.length > 0,
+    ranked: rows().some(({ line }) => line.rankRead || line.party !== null),
+    vision: !isAram(props.debrief.record),
+  });
+  const note = (): string =>
+    [
+      missingScoreText(props.debrief),
+      columns().ranked ? null : t("Rangs et groupes non lus pendant cette partie."),
+    ].filter((text) => text !== null).join(" ");
   return (
-    <section class="@container">
-      <h3 class="scio-label mb-1">{t("Tableau de la partie")}</h3>
-      <table class="w-full text-[12.5px]">
-        <thead class="scio-label">
-          <tr>
-            <th class="pb-1 pl-2 text-left font-normal">{t("Joueur")}</th>
-            <th class={head}>KDA</th>
-            <th class={head}>CS</th>
-            <th class="px-2 pb-1 text-left font-normal">{t("Dégâts")}</th>
-            <th class={`${head} ${NARROW_HIDDEN}`}>{t("Or")}</th>
-            <th class={head}>{t("Vision")}</th>
-            <th class={`pb-1 pl-3 text-left font-normal ${NARROW_HIDDEN}`}>{t("Objets")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <TeamRows lines={props.lines.filter((line) => line.ally)} ally won={won()} maxDamage={maxDamage()} opponent={props.opponent} aram={props.aram} />
-          <TeamRows lines={props.lines.filter((line) => !line.ally)} ally={false} won={won() === null ? null : won() === false} maxDamage={maxDamage()} opponent={props.opponent} aram={props.aram} />
-        </tbody>
-      </table>
-    </section>
+    <Show when={rows().length > 0} fallback={<p class="text-muted">{t("Tableau des joueurs non reçu du client pour cette partie.")}</p>}>
+      <section class="@container">
+        <h2 class="text-lg font-semibold">{boardTitle(rows())}</h2>
+        <Show when={note()}>{(text) => <p class="mt-1 text-muted">{text()}</p>}</Show>
+        <table class="mt-6 w-full table-fixed border-separate border-spacing-0">
+          <thead class="text-right text-xs text-muted">
+            <tr>
+              <th class="px-2 text-left font-normal"><span class="sr-only">{t("Joueur")}</span></th>
+              <Show when={columns().scored}><th class="w-14 px-2 text-left font-normal">{t("Note")}</th></Show>
+              <th class="w-[72px] px-2 font-normal">KDA</th>
+              <th class="w-12 px-2 font-normal">CS</th>
+              <th class="w-16 px-2 font-normal">{t("Dégâts")}</th>
+              <th class={`w-[60px] px-2 font-normal ${WIDE_ONLY}`}>{t("Or")}</th>
+              <Show when={columns().vision}><th class={`w-[52px] px-2 font-normal ${WIDE_ONLY}`}>{t("Vision")}</th></Show>
+              <th class="w-[156px] pr-2 pl-4 text-left font-normal @max-[560px]:hidden">{t("Objets")}</th>
+            </tr>
+          </thead>
+          <For each={[true, false]}>
+            {(ally) => <TeamRows rows={rows().filter((row) => row.line.ally === ally)} ally={ally} columns={columns()} />}
+          </For>
+        </table>
+      </section>
+    </Show>
   );
 }

@@ -20,6 +20,7 @@ use crate::state::GameMode;
 
 const NOTE_MAX_CHARS: usize = 280;
 const ADOPT_WINDOW_MS: i64 = 15 * 60 * 1000;
+const LIKELY_Z: f64 = 1.96;
 const POOL_MIN_GAMES: u32 = 2;
 const POOL_MAX_PER_ROLE: usize = 6;
 
@@ -158,14 +159,36 @@ fn bump(tally: &mut Tally, champion: &str, subject: &str, win: bool) {
     entry.1 += u32::from(win);
 }
 
+fn likely_range(games: u32, wins: u32) -> (u8, u8) {
+    if games == 0 {
+        return (0, 100);
+    }
+    let (n, p) = (f64::from(games), f64::from(wins) / f64::from(games));
+    let squared = LIKELY_Z * LIKELY_Z;
+    let center = p + squared / (2.0 * n);
+    let spread = LIKELY_Z * (p * (1.0 - p) / n + squared / (4.0 * n * n)).sqrt();
+    let pct = |bound: f64| {
+        let value = (bound / (1.0 + squared / n) * 100.0)
+            .round()
+            .clamp(0.0, 100.0);
+        format!("{value:.0}").parse().unwrap_or(0)
+    };
+    (pct(center - spread), pct(center + spread))
+}
+
 fn win_rates(tally: Tally) -> Vec<WinRate> {
     let mut rates: Vec<WinRate> = tally
         .into_iter()
-        .map(|((champion, subject), (games, wins))| WinRate {
-            champion,
-            subject,
-            games,
-            wins,
+        .map(|((champion, subject), (games, wins))| {
+            let (low_pct, high_pct) = likely_range(games, wins);
+            WinRate {
+                champion,
+                subject,
+                games,
+                wins,
+                low_pct,
+                high_pct,
+            }
         })
         .collect();
     rates.sort_by(|a, b| {
@@ -183,6 +206,7 @@ fn win_rates(tally: Tally) -> Vec<WinRate> {
 struct GroupTally {
     champions: Tally,
     matchups: Tally,
+    opponents: Tally,
     pages: Tally,
     augments: Tally,
     plan: PlanStats,
@@ -193,6 +217,7 @@ impl GroupTally {
         bump(&mut self.champions, &row.champion, "", row.win);
         if let Some(opponent) = &row.opponent {
             bump(&mut self.matchups, &row.champion, opponent, row.win);
+            bump(&mut self.opponents, "", opponent, row.win);
         }
         if let Some(page) = &row.page {
             bump(&mut self.pages, &row.champion, page, row.win);
@@ -211,10 +236,14 @@ impl GroupTally {
         }
     }
 
-    fn into_group(self) -> StatGroup {
+    fn into_group(mut self) -> StatGroup {
+        let followed = likely_range(self.plan.followed_games, self.plan.followed_wins);
+        let ignored = likely_range(self.plan.ignored_games, self.plan.ignored_wins);
+        self.plan.clear = followed.0 > ignored.1 || ignored.0 > followed.1;
         StatGroup {
             champions: win_rates(self.champions),
             matchups: win_rates(self.matchups),
+            opponents: win_rates(self.opponents),
             pages: win_rates(self.pages),
             augments: win_rates(self.augments),
             plan: self.plan,
@@ -499,7 +528,7 @@ pub fn pool_suggestions(games: &[HistoryGame], db: &PatchDatabase) -> Vec<PoolSu
 mod tests {
     use rusqlite::Connection;
 
-    use super::{MemoryStore, pool_suggestions};
+    use super::{MemoryStore, likely_range, pool_suggestions};
     use crate::data::builtin::builtin_fallback_db;
     use crate::data::types::{ChampionArchetype, ChampionProfile, PatchDatabase};
     use crate::error::CoreError;
@@ -747,13 +776,19 @@ mod tests {
             (6, 4, "Zed", "Voie standard", 0)
         );
         assert_eq!(st.aram.augments[0].subject, "Mage de combat");
+        assert_eq!(likely_range(56, 37), (53, 77));
+        assert_eq!(
+            (likely_range(1, 1), likely_range(0, 0)),
+            ((21, 100), (0, 100))
+        );
         assert_eq!(
             st.rift.plan,
             PlanStats {
                 followed_games: 2,
                 followed_wins: 1,
                 ignored_games: 2,
-                ignored_wins: 1
+                ignored_wins: 1,
+                clear: false
             }
         );
         assert_eq!(
@@ -762,7 +797,8 @@ mod tests {
                 followed_games: 1,
                 followed_wins: 1,
                 ignored_games: 0,
-                ignored_wins: 0
+                ignored_wins: 0,
+                clear: false
             }
         );
         Ok(())

@@ -1,10 +1,8 @@
 import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 
 import { roleKey } from "../shared/icons";
-import { t } from "../shared/i18n";
 import type { ScioStore } from "../shared/store";
-import type { BuildPage, ChampionPoolConfig, MatchOutcome, MatchRecord, PoolRoleKey, ResolvedCounter, TierLetter } from "../shared/types";
-import { saveSettings } from "../shell/toasts";
+import type { ChampionPoolConfig, MatchOutcome, MatchRecord, PoolRoleKey, ResolvedCounter } from "../shared/types";
 
 export type ChampionsMode = "rift" | "aram";
 export type CounterList = "hard" | "easy";
@@ -18,11 +16,9 @@ export interface ChampionsState {
   readonly mode: Accessor<ChampionsMode>;
   readonly role: Accessor<PoolRoleKey>;
   readonly opponent: Accessor<string | null>;
-  readonly pageId: Accessor<string | null>;
   readonly runeIdx: Accessor<number>;
   readonly selectMode: (mode: ChampionsMode) => void;
   readonly selectRole: (role: PoolRoleKey) => void;
-  readonly setPageId: Setter<string | null>;
   readonly setRuneIdx: Setter<number>;
   readonly pickChampion: (name: string, role: PoolRoleKey) => void;
   readonly pickOpponent: (name: string | null) => void;
@@ -33,40 +29,35 @@ export function createChampionsState(): ChampionsState {
   const [mode, setMode] = createSignal<ChampionsMode>("rift");
   const [role, setRole] = createSignal<PoolRoleKey>("mid");
   const [opponent, setOpponent] = createSignal<string | null>(null);
-  const [pageId, setPageId] = createSignal<string | null>(null);
   const [runeIdx, setRuneIdx] = createSignal(0);
-  const resetPage = (): void => {
-    setPageId(null);
-    setRuneIdx(0);
-  };
   const pickChampion = (name: string, nextRole: PoolRoleKey): void => {
     batch(() => {
       setChampion(name);
       setRole(nextRole);
       setOpponent(null);
-      resetPage();
+      setRuneIdx(0);
     });
   };
   const pickOpponent = (name: string | null): void => {
     batch(() => {
       setOpponent(name);
-      resetPage();
+      setRuneIdx(0);
     });
   };
   const selectMode = (next: ChampionsMode): void => {
     batch(() => {
       setMode(next);
-      resetPage();
+      setRuneIdx(0);
     });
   };
   const selectRole = (next: PoolRoleKey): void => {
     batch(() => {
       setRole(next);
       setOpponent(null);
-      resetPage();
+      setRuneIdx(0);
     });
   };
-  return { champion, mode, role, opponent, pageId, runeIdx, selectMode, selectRole, setPageId, setRuneIdx, pickChampion, pickOpponent };
+  return { champion, mode, role, opponent, runeIdx, selectMode, selectRole, setRuneIdx, pickChampion, pickOpponent };
 }
 
 export interface PoolDraft {
@@ -80,7 +71,7 @@ function createPoolDraft(props: { readonly store: ScioStore }): PoolDraft {
   const change = (next: ChampionPoolConfig): void => {
     setPending(next);
     queue = queue.then(async () => {
-      await saveSettings(props.store, { ...props.store.config(), championPool: next });
+      await props.store.updateConfig({ ...props.store.config(), championPool: next });
       if (pending() === next) {
         setPending(null);
       }
@@ -114,6 +105,10 @@ export function createChampionsShell(props: { readonly store: ScioStore }): Cham
 }
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+export function poolChampions(pool: ChampionPoolConfig): readonly string[] {
+  return [...new Set(POOL_ROLES.flatMap((role) => pool[role]))];
+}
 
 export function poolRoleOf(pool: ChampionPoolConfig, champion: string): PoolRoleKey | null {
   return POOL_ROLES.find((role) => pool[role].some((name) => sameName(name, champion))) ?? null;
@@ -151,34 +146,4 @@ export function counterList(matchups: readonly ResolvedCounter[], list: CounterL
 
 export function findMatchup(matchups: readonly ResolvedCounter[], name: string): ResolvedCounter | null {
   return matchups.find((entry) => sameName(entry.championName, name)) ?? null;
-}
-
-export function toTierLetter(raw: string | null): TierLetter | null {
-  const letter = raw?.charAt(0) ?? "";
-  return letter === "S" || letter === "A" || letter === "B" || letter === "C" || letter === "D" ? letter : null;
-}
-
-const lowerFirst = (text: string): string => (/^\p{Lu}\p{Ll}/u.test(text) ? `${text.charAt(0).toLowerCase()}${text.slice(1)}` : text);
-
-function insightParts(page: BuildPage): readonly string[] {
-  const { pros, cons } = page.insight;
-  return [...pros.slice(0, 2), ...cons.slice(0, 1).map((con) => `${t("mais")} ${lowerFirst(con)}`)];
-}
-
-export function pageLabel(name: string): string {
-  const [archetype = name, item] = name.split(" · ");
-  if (item !== undefined) {
-    return item;
-  }
-  const words = archetype.split(" ").map((word) => (word === "AP" || word === "AD" ? word : word.toLowerCase())).join(" ");
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-}
-
-export function whyText(page: BuildPage, opponent: string | null, adaptations: readonly string[]): string | null {
-  const tail = [...insightParts(page), ...(opponent === null ? [] : adaptations)].filter((part) => part.length > 0).map((part) => lowerFirst(part)).join(" · ");
-  if (tail.length === 0) {
-    return null;
-  }
-  const label = pageLabel(page.name);
-  return opponent === null ? `${label} : ${tail}` : `${t("Contre")} ${opponent} : ${label}, ${tail}`;
 }

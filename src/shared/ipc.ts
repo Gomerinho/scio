@@ -46,6 +46,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   flashKey: "d",
   lcuLockfilePath: "",
   championPool: { top: [], jungle: [], mid: [], bottom: [], support: [] },
+  buildPicks: [],
   hotkeys: {
     toggleOverlay: "F8",
     editLayout: "Alt+Shift+E",
@@ -56,7 +57,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   ai: { provider: "off", maxCallsPerGame: 8, model: "gemini-2.5-flash-lite", baseUrl: "" },
 };
 
-export const DEFAULT_BUILD_CHOICE: BuildChoice = { championId: 0, pageId: null, targetItemId: null };
+export const DEFAULT_BUILD_CHOICE: BuildChoice = { championId: 0, pageId: null, targetItemId: null, remembered: false };
 export const DEFAULT_SECRET_STATUS: SecretStatus = {
   geminiConfigured: false, geminiHint: "", openAiConfigured: false, openAiHint: "", jevConfigured: false, jevHint: "",
 };
@@ -64,8 +65,8 @@ export const DEFAULT_OVERLAY_STATUS: OverlayStatus = {
   visibility: "hidden", mode: "locked", hotkeyError: null, hoveredWidget: null,
 };
 
-const EMPTY_PLAN = { followedGames: 0, followedWins: 0, ignoredGames: 0, ignoredWins: 0 };
-const EMPTY_GROUP = { champions: [], matchups: [], pages: [], augments: [], plan: EMPTY_PLAN };
+const EMPTY_PLAN = { followedGames: 0, followedWins: 0, ignoredGames: 0, ignoredWins: 0, clear: false };
+const EMPTY_GROUP = { champions: [], matchups: [], opponents: [], pages: [], augments: [], plan: EMPTY_PLAN };
 export const EMPTY_STATS: PersonalStats = { rift: EMPTY_GROUP, aram: EMPTY_GROUP };
 export const EMPTY_BUILD_REVIEW: BuildReview = { matchId: null, champions: [], detour: null, milestones: [], firstItem: null };
 

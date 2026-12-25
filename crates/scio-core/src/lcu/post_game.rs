@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 
 use super::{mode_from_label, mode_from_queue_id};
 use crate::data::types::GameMap;
@@ -14,6 +16,12 @@ pub(super) const HISTORY_ENDPOINT: &str =
 const SMITE_SPELL_ID: u32 = 11;
 const MATCHED_GAME_TYPE: &str = "MATCHED_GAME";
 const MIN_HISTORY_DURATION_SEC: u32 = 300;
+const FULL_GAME_PLAYERS: usize = 10;
+const BOT_QUEUE_IDS: RangeInclusive<i64> = 800..=899;
+
+pub(super) fn game_endpoint(game_id: i64) -> String {
+    format!("/lol-match-history/v1/games/{game_id}")
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -50,6 +58,8 @@ struct EogPlayer {
     #[serde(deserialize_with = "null_default")]
     summoner_name: String,
     #[serde(deserialize_with = "null_default")]
+    detected_team_position: String,
+    #[serde(deserialize_with = "null_default")]
     items: Vec<u32>,
     #[serde(deserialize_with = "null_default")]
     stats: BTreeMap<String, f64>,
@@ -67,6 +77,10 @@ struct EogTeam {
 impl EogPlayer {
     fn stat(&self, key: &str) -> f64 {
         self.stats.get(key).copied().unwrap_or(0.0)
+    }
+
+    fn known(&self, key: &str) -> Option<u32> {
+        self.stats.get(key).copied().map(non_negative_f64_to_u32)
     }
 
     fn line(&self, ally: bool, local: bool) -> ScoreLine {
@@ -93,6 +107,14 @@ impl EogPlayer {
             gold: non_negative_f64_to_u32(self.stat("GOLD_EARNED")),
             vision_score: small(self.stat("VISION_SCORE")),
             items: self.items.iter().copied().filter(|&id| id > 0).collect(),
+            role: LaneRole::parse_rift_role(&self.detected_team_position),
+            damage_mitigated: self.known("TOTAL_DAMAGE_SELF_MITIGATED"),
+            ally_healing: self
+                .known("TOTAL_HEAL_ON_TEAMMATES")
+                .zip(self.known("TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES"))
+                .map(|(healed, shielded)| healed.saturating_add(shielded)),
+            damage_to_objectives: self.known("TOTAL_DAMAGE_DEALT_TO_OBJECTIVES"),
+            ..ScoreLine::default()
         }
     }
 }
@@ -255,6 +277,148 @@ impl HistoryEntry {
     }
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameWire {
+    game_id: i64,
+    queue_id: i64,
+    game_mode: String,
+    game_type: String,
+    game_duration: f64,
+    participants: Vec<GameParticipant>,
+    participant_identities: Vec<GameIdentity>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct GameIdentity {
+    participant_id: u32,
+    player: GamePlayer,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct GamePlayer {
+    puuid: Option<String>,
+    game_name: Option<String>,
+    summoner_name: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct GameParticipant {
+    participant_id: u32,
+    team_id: u32,
+    champion_id: u32,
+    stats: BTreeMap<String, Value>,
+}
+
+impl GamePlayer {
+    fn name(&self) -> String {
+        [&self.game_name, &self.summoner_name]
+            .into_iter()
+            .flatten()
+            .find(|name| !name.is_empty())
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+impl GameParticipant {
+    fn known(&self, key: &str) -> Option<u32> {
+        self.stats
+            .get(key)
+            .and_then(Value::as_f64)
+            .map(non_negative_f64_to_u32)
+    }
+
+    fn count(&self, key: &str) -> u16 {
+        u16::try_from(self.known(key).unwrap_or_default()).unwrap_or(u16::MAX)
+    }
+
+    fn flag(&self, key: &str) -> Option<bool> {
+        self.stats.get(key).and_then(Value::as_bool)
+    }
+
+    fn line(&self, name: String, me: &Self) -> ScoreLine {
+        ScoreLine {
+            champion_id: self.champion_id,
+            name,
+            ally: self.team_id == me.team_id,
+            local: self.participant_id == me.participant_id,
+            level: self.count("champLevel"),
+            kills: self.count("kills"),
+            deaths: self.count("deaths"),
+            assists: self.count("assists"),
+            creep_score: self
+                .count("totalMinionsKilled")
+                .saturating_add(self.count("neutralMinionsKilled")),
+            damage_to_champions: self
+                .known("totalDamageDealtToChampions")
+                .unwrap_or_default(),
+            damage_taken: self.known("totalDamageTaken").unwrap_or_default(),
+            gold: self.known("goldEarned").unwrap_or_default(),
+            vision_score: self.count("visionScore"),
+            items: (0..=6)
+                .filter_map(|slot| self.known(&format!("item{slot}")))
+                .filter(|&id| id > 0)
+                .collect(),
+            damage_mitigated: self.known("damageSelfMitigated"),
+            damage_to_objectives: self.known("damageDealtToObjectives"),
+            ..ScoreLine::default()
+        }
+    }
+}
+
+impl GameWire {
+    #[must_use]
+    pub fn into_stats(self, my_puuid: &str) -> Option<EogStats> {
+        let classified = !self.game_type.is_empty() && mode_from_label(&self.game_mode).is_some();
+        if !classified || self.participants.len() < FULL_GAME_PLAYERS {
+            return None;
+        }
+        let my_id = self
+            .participant_identities
+            .iter()
+            .find(|identity| identity.player.puuid.as_deref() == Some(my_puuid))?
+            .participant_id;
+        let me = self
+            .participants
+            .iter()
+            .find(|participant| participant.participant_id == my_id)?;
+        let name = |participant: &GameParticipant| {
+            self.participant_identities
+                .iter()
+                .find(|identity| identity.participant_id == participant.participant_id)
+                .map_or_default(|identity| identity.player.name())
+        };
+        let scoreboard: Vec<ScoreLine> = self
+            .participants
+            .iter()
+            .map(|participant| participant.line(name(participant), me))
+            .collect();
+        let mine = scoreboard.iter().find(|line| line.local)?;
+        Some(EogStats {
+            game_id: self.game_id,
+            champion_id: mine.champion_id,
+            duration_sec: non_negative_f64_to_u32(self.game_duration),
+            outcome: match me.flag("win") {
+                Some(true) => MatchOutcome::Win,
+                Some(false) => MatchOutcome::Loss,
+                None => MatchOutcome::Unknown,
+            },
+            kills: mine.kills,
+            deaths: mine.deaths,
+            assists: mine.assists,
+            creep_score: mine.creep_score,
+            counts: self.game_type == MATCHED_GAME_TYPE
+                && !BOT_QUEUE_IDS.contains(&self.queue_id)
+                && me.flag("gameEndedInEarlySurrender") != Some(true),
+            scoreboard,
+        })
+    }
+}
+
 fn history_role(participant: &HistoryParticipant) -> Option<LaneRole> {
     if participant.spell1_id == SMITE_SPELL_ID || participant.spell2_id == SMITE_SPELL_ID {
         return Some(LaneRole::Jungle);
@@ -282,9 +446,9 @@ fn history_role(participant: &HistoryParticipant) -> Option<LaneRole> {
 
 #[cfg(test)]
 mod tests {
-    use super::{EogWire, HistoryWire};
+    use super::{EogWire, GameWire, HistoryWire};
     use crate::error::CoreError;
-    use crate::memory::MatchOutcome;
+    use crate::memory::{EogStats, MatchOutcome};
     use crate::meta::types::LaneRole;
     use crate::state::GameMode;
 
@@ -386,6 +550,93 @@ mod tests {
                 None
             )
         );
+        Ok(())
+    }
+
+    #[test]
+    fn eog_lines_keep_role_and_tell_missing_stats_from_zero() -> Result<(), CoreError> {
+        let lines = serde_json::from_str::<EogWire>(r#"{"gameId":5,"localPlayer":{"championId":16},"teams":[{"isPlayerTeam":true,"players":[{"championId":16,"detectedTeamPosition":"UTILITY","stats":{"TOTAL_DAMAGE_SELF_MITIGATED":9000,"TOTAL_HEAL_ON_TEAMMATES":12000,"TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES":3000,"TOTAL_DAMAGE_DEALT_TO_OBJECTIVES":0}},{"championId":103,"detectedTeamPosition":null}]}]}"#)?
+            .into_stats().map_or_default(|x| x.scoreboard);
+        let read = |at: usize| {
+            let line = &lines[at];
+            (
+                line.role,
+                line.damage_mitigated,
+                line.ally_healing,
+                line.damage_to_objectives,
+            )
+        };
+        assert_eq!(
+            read(0),
+            (Some(LaneRole::Support), Some(9000), Some(15_000), Some(0))
+        );
+        assert_eq!(read(1), (None, None, None, None));
+        Ok(())
+    }
+
+    const ARAM_DETAIL: &str = r#""queueId":450,"gameMode":"ARAM","gameType":"MATCHED_GAME""#;
+
+    fn game_detail(
+        header: &str,
+        players: u32,
+        my_puuid: &str,
+    ) -> Result<Option<EogStats>, CoreError> {
+        let participants = (1..=players)
+            .map(|id| {
+                let team = if id <= 5 { 100 } else { 200 };
+                let win = id > 5;
+                format!(r#"{{"participantId":{id},"teamId":{team},"championId":{id},"stats":{{"win":{win},"kills":{id},"deaths":2,"assists":3,"totalMinionsKilled":100,"neutralMinionsKilled":7,"totalDamageDealtToChampions":18000,"damageSelfMitigated":9000,"goldEarned":11000,"visionScore":20,"item0":3031,"item1":0,"item6":3340}}}}"#)
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let identities = (1..=players)
+            .map(|id| format!(r#"{{"participantId":{id},"player":{{"puuid":"p{id}","gameName":"Joueur {id}","summonerName":null}}}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let body = format!(
+            r#"{{"gameId":77,{header},"gameDuration":1200,"participants":[{participants}],"participantIdentities":[{identities}]}}"#
+        );
+        Ok(serde_json::from_str::<GameWire>(&body)?.into_stats(my_puuid))
+    }
+
+    #[test]
+    fn game_detail_rebuilds_the_scoreboard_from_my_side() -> Result<(), CoreError> {
+        let stats =
+            game_detail(ARAM_DETAIL, 10, "p7")?.ok_or(CoreError::OfflineCacheUnavailable)?;
+        assert_eq!(
+            (stats.game_id, stats.champion_id, stats.outcome, stats.kills),
+            (77, 7, MatchOutcome::Win, 7)
+        );
+        assert!(stats.counts);
+        assert_eq!(stats.creep_score, 107);
+        let me = &stats.scoreboard[6];
+        assert_eq!(
+            (me.local, me.ally, me.name.as_str(), me.items.as_slice()),
+            (true, true, "Joueur 7", &[3031, 3340][..])
+        );
+        assert_eq!((me.damage_mitigated, me.ally_healing), (Some(9000), None));
+        assert_eq!(stats.scoreboard.iter().filter(|line| line.ally).count(), 5);
+
+        assert_eq!(game_detail(ARAM_DETAIL, 1, "p1")?, None);
+        assert_eq!(game_detail(ARAM_DETAIL, 10, "inconnu")?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn game_detail_counts_like_the_end_screen_and_gives_up_when_unclassified()
+    -> Result<(), CoreError> {
+        for (queue, mode, kind, counts) in [
+            (700, "CLASSIC", "MATCHED_GAME", Some(true)),
+            (9999, "CLASSIC", "MATCHED_GAME", Some(true)),
+            (890, "CLASSIC", "MATCHED_GAME", Some(false)),
+            (0, "CLASSIC", "CUSTOM_GAME", Some(false)),
+            (420, "CLASSIC", "", None),
+            (1700, "CHERRY", "MATCHED_GAME", None),
+        ] {
+            let header = format!(r#""queueId":{queue},"gameMode":"{mode}","gameType":"{kind}""#);
+            let stats = game_detail(&header, 10, "p7")?;
+            assert_eq!(stats.map(|stats| stats.counts), counts, "{header}");
+        }
         Ok(())
     }
 }

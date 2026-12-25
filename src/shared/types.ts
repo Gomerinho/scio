@@ -2,7 +2,7 @@ export type * from "./memory-types";
 export type * from "./meta-types";
 
 import type { BackWindow, EnemySummonerCooldowns, FocusCue, MayhemPickAdvice, SkillStep } from "./memory-types";
-import type { BuildPage, ChampSelectState } from "./meta-types";
+import type { BuildPage, BuildPick, ChampSelectState } from "./meta-types";
 
 export type AppPhase = "idle" | "client" | "champSelect" | "inGame";
 export type GameMode = "rankedSolo" | "rankedFlex" | "normalDraft" | "aram" | "aramMayhem";
@@ -69,6 +69,7 @@ export interface AppConfig {
   readonly flashKey: FlashKey;
   readonly lcuLockfilePath: string;
   readonly championPool: ChampionPoolConfig;
+  readonly buildPicks: readonly BuildPick[];
   readonly hotkeys: HotkeyConfig;
   readonly overlay: OverlayConfig;
   readonly ai: AiConfig;

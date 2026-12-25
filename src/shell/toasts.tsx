@@ -2,8 +2,7 @@ import { createRoot, createSignal, For, Show, type JSX } from "solid-js";
 
 import { t } from "../shared/i18n";
 import { Icon, type IconName } from "../shared/Icon";
-import type { ScioStore } from "../shared/store";
-import type { AppConfig } from "../shared/types";
+import { TipLayer } from "../shared/tip";
 
 export type ToastTone = "success" | "info" | "error";
 
@@ -71,7 +70,7 @@ function ToastCard(props: { readonly toast: Toast }): JSX.Element {
   return (
     <div
       role={props.toast.tone === "error" ? "alert" : "status"}
-      class="scio-toast pointer-events-auto flex items-center gap-2.5 rounded-[10px] border border-frame bg-base-200 py-2.5 pr-2 pl-3 text-[13px]"
+      class="scio-toast pointer-events-auto flex items-center gap-3 rounded-sm bg-base-300 px-4 py-3"
     >
       <Icon name={icon()[0]} size={14} class={icon()[1]} />
       <span class="min-w-0 flex-1">{props.toast.text}</span>
@@ -79,7 +78,7 @@ function ToastCard(props: { readonly toast: Toast }): JSX.Element {
         {(action) => (
           <button
             type="button"
-            class="btn btn-xs"
+            class="font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content"
             onClick={() => {
               action().run();
               dismiss(props.toast.id);
@@ -101,17 +100,13 @@ function ToastCard(props: { readonly toast: Toast }): JSX.Element {
   );
 }
 
-export async function saveSettings(store: ScioStore, next: AppConfig): Promise<void> {
-  await store.updateConfig(next);
-  if (store.error() === null) {
-    pushToast("success", t("Réglage enregistré"));
-  }
-}
-
 export function Toasts(): JSX.Element {
   return (
-    <div class="pointer-events-none absolute top-3.5 right-5 z-20 flex w-80 flex-col gap-2">
-      <For each={toasts()}>{(toast) => <ToastCard toast={toast} />}</For>
-    </div>
+    <>
+      <div class="pointer-events-none absolute top-2 right-6 z-20 flex w-80 flex-col gap-2 lg:right-8">
+        <For each={toasts()}>{(toast) => <ToastCard toast={toast} />}</For>
+      </div>
+      <TipLayer />
+    </>
   );
 }

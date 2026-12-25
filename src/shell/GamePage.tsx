@@ -20,10 +20,6 @@ export function GamePage(props: {
   readonly onSelectRunePage: (idx: number) => void;
   readonly nav: HubNavigation;
 }): JSX.Element {
-  const isLoading = (): boolean =>
-    props.store.snapshot().phase === "client" &&
-    (props.store.snapshot().lastEventNote?.includes("Chargement") ?? false);
-
   return (
     <Switch>
       <Match when={props.store.snapshot().champSelect !== null}>
@@ -32,9 +28,10 @@ export function GamePage(props: {
           state={props.store.snapshot().champSelect}
           gameMode={props.store.snapshot().gameMode}
           bundle={props.store.champSelectBundle()}
+          buildError={props.store.buildError()}
           opponentOverride={props.store.opponentOverride()}
           roleOverride={props.store.roleOverride()}
-          choicePageId={props.store.buildChoice().pageId}
+          buildChoice={props.store.buildChoice()}
           flashKey={props.store.config().flashKey}
           draftCoach={props.store.draftCoach()}
           runePageIdx={props.runePageIdx}
@@ -51,7 +48,7 @@ export function GamePage(props: {
         <InGameTab store={props.store} matchups={props.memory.stats().rift.matchups} />
       </Match>
       <Match when={true}>
-        <HubView store={props.store} memory={props.memory} loading={isLoading()} nav={props.nav} />
+        <HubView store={props.store} memory={props.memory} nav={props.nav} />
       </Match>
     </Switch>
   );

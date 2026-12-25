@@ -5,6 +5,7 @@ import { isEditableTarget } from "../shared/hotkeys";
 import { t } from "../shared/i18n";
 import { Icon, type IconName } from "../shared/Icon";
 import type { AppPhase } from "../shared/types";
+import { PortraitSlot } from "./Portrait";
 
 export type Page = "game" | "champions" | "history" | "overlay" | "settings";
 
@@ -68,20 +69,17 @@ function RailEntry(props: {
   return (
     <button
       type="button"
-      class="relative flex h-14 w-[58px] flex-col items-center justify-center gap-[5px] rounded-xl text-[11px] font-semibold transition-colors"
-      classList={{
-        "bg-base-200 text-base-content ring-1 ring-line ring-inset": props.active,
-        "text-muted hover:text-base-content": !props.active,
-      }}
+      class="relative flex h-14 w-full flex-col items-center justify-center gap-1 text-xs font-medium transition-colors"
+      classList={{ "text-muted hover:text-base-content": !props.active }}
       aria-current={props.active ? "page" : undefined}
       aria-keyshortcuts={`Control+${shortcutDigit(props.page)}`}
-      title={`${t(props.label)} · Ctrl+${shortcutDigit(props.page)}`}
+      title={`${t(props.label)} (Ctrl+${shortcutDigit(props.page)})`}
       onClick={() => { props.onSelect(props.page); }}
     >
-      <Icon name={props.icon} size={20} />
+      <Icon name={props.icon} size={20} class={props.active ? "text-signal" : ""} />
       {t(props.label)}
       <Show when={props.live}>
-        <span class="absolute top-2 right-3.5 h-1.5 w-1.5 rounded-full bg-success" />
+        <span class="absolute top-2 right-4 size-2 rounded-full bg-signal" />
       </Show>
     </button>
   );
@@ -91,7 +89,6 @@ export function Rail(props: {
   readonly page: Page;
   readonly phase: AppPhase;
   readonly isMock: boolean;
-  readonly version: string;
   readonly onSelect: (page: Page) => void;
 }): JSX.Element {
   useNavShortcuts((page) => { props.onSelect(page); });
@@ -106,23 +103,23 @@ export function Rail(props: {
     />
   );
   return (
-    <aside class="flex flex-col items-center gap-1 border-r border-line py-3.5">
-      <span class="mt-0.5 mb-[18px] font-display text-[34px] leading-none font-bold tracking-[-0.05em] select-none" title="Scio">s</span>
-      <For each={NAV}>{([page, icon, label]) => entry(page, icon, label)}</For>
-      <div class="flex-1" />
-      {entry("settings", "settings", "Réglages")}
-      <div class="mt-2.5 flex flex-col items-center gap-[3px] text-[11px] text-muted" title={formatPhaseLabel(props.phase)}>
-        <span class="flex items-center gap-1.5">
-          <span
-            class="h-1.5 w-1.5 rounded-full"
-            classList={{ "bg-success": props.phase !== "idle", "bg-base-content/30": props.phase === "idle" }}
-          />
-          <span classList={{ "text-warning": props.isMock }}>{props.isMock ? "Mock" : "Client"}</span>
-        </span>
-        <Show when={props.version !== ""}>
-          <span class="tabular-nums">v{props.version}</span>
-        </Show>
-      </div>
-    </aside>
+    <>
+      <aside class="flex w-[72px] shrink-0 flex-col items-center gap-2 py-4">
+        <span class="mb-4 font-display text-title leading-none font-bold select-none" title="Scio">s</span>
+        <For each={NAV}>{([page, icon, label]) => entry(page, icon, label)}</For>
+        <div class="flex-1" />
+        {entry("settings", "settings", "Réglages")}
+        <div class="mt-2 flex flex-col items-center text-xs text-muted" title={formatPhaseLabel(props.phase)}>
+          <span class="flex items-center gap-1">
+            <span
+              class="size-2 rounded-full"
+              classList={{ "bg-success": props.phase !== "idle", "bg-base-content/30": props.phase === "idle" }}
+            />
+            <span classList={{ "text-warning": props.isMock }}>{props.isMock ? "Mock" : "Client"}</span>
+          </span>
+        </div>
+      </aside>
+      <PortraitSlot />
+    </>
   );
 }

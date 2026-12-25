@@ -10,7 +10,7 @@ const SOLO_QUEUE: &str = "RANKED_SOLO_5x5";
 const FLEX_QUEUE: &str = "RANKED_FLEX_SR";
 const PROFILE_GAMES: u32 = 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Tier {
     Iron,
@@ -47,7 +47,7 @@ impl Tier {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rank {
     pub tier: Tier,

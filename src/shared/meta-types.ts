@@ -74,7 +74,8 @@ export interface BuildPage {
   readonly insight: BuildInsight;
 }
 
-export interface BuildChoice { readonly championId: number; readonly pageId: string | null; readonly targetItemId: number | null }
+export interface BuildChoice { readonly championId: number; readonly pageId: string | null; readonly targetItemId: number | null; readonly remembered: boolean }
+export interface BuildPick { readonly championId: number; readonly opponentId: number | null; readonly aram: boolean; readonly pageId: string }
 
 export interface ResolvedCounter {
   readonly championId: number;
@@ -180,7 +181,9 @@ export type TierLetter = "S" | "A" | "B" | "C" | "D";
 
 export interface ExploreResult {
   readonly champion: string;
+  readonly championId: number;
   readonly opponent: string | null;
+  readonly opponentId: number | null;
   readonly role: ExploreRole;
   readonly winRate: number;
   readonly games: number;
