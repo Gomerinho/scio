@@ -12,7 +12,7 @@ function CoreLine(props: { readonly page: BuildPage }): JSX.Element {
     <div>
       <h2 class="text-lg font-semibold">{pageLabel(props.page.name)}</h2>
       <p class="text-xs text-muted">{pageStats(props.page)}</p>
-      <ol class="mt-3 grid grid-cols-3 gap-2">
+      <ol class="mt-3 grid grid-cols-3 gap-4">
         <For each={coreItems(props.page)}>
           {(item, idx) => (
             <li class="min-w-0">

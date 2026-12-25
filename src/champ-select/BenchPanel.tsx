@@ -7,7 +7,7 @@ import { championIconUrl } from "../shared/icons";
 import type { BenchPick } from "../shared/types";
 import { activeModifiers, modifierTone, type Modifier } from "./AramModifiers";
 
-const ROOMY_BENCH = 6;
+const ROOMY_BENCH = 5;
 const SHOWN_MODIFIERS = 2;
 
 function pickSummary(pick: BenchPick, modifiers: readonly Modifier[]): string {
@@ -22,11 +22,11 @@ function BenchCell(props: { readonly pick: BenchPick; readonly dense: boolean })
   return (
     <li
       class="flex min-w-0 items-center rounded-sm border" title={pickSummary(props.pick, modifiers())}
-      classList={{ "border-base-content bg-base-300": props.pick.isCurrent, "border-transparent bg-panel": !props.pick.isCurrent, "gap-3 px-3 py-2": !props.dense, "flex-col gap-1 p-1 text-center": props.dense }}
+      classList={{ "border-base-content bg-base-300": props.pick.isCurrent, "border-transparent bg-panel": !props.pick.isCurrent, "gap-2 p-2 @min-[900px]:gap-3 @min-[900px]:px-3": !props.dense, "flex-col gap-1 p-1 text-center": props.dense }}
     >
       <GameIcon src={championIconUrl(props.pick.championName)} label={props.pick.championName} size={props.dense ? 28 : 36} round title="" />
       <div class="min-w-0 text-xs">
-        <p class="truncate" classList={{ "text-sm": !props.dense }}>
+        <p class="truncate" classList={{ "text-sm": !props.dense, "tracking-tighter @min-[900px]:tracking-normal": props.dense }}>
           <Show when={props.pick.winRate} fallback={<b class="font-semibold">{props.pick.championName}</b>}>
             {(rate) => <><b class="font-semibold">{formatWinRate(rate())}</b> <span class="text-muted">WR</span></>}
           </Show>
@@ -35,7 +35,7 @@ function BenchCell(props: { readonly pick: BenchPick; readonly dense: boolean })
           <For each={modifiers().slice(0, SHOWN_MODIFIERS)}>
             {(modifier) => <span class={modifierTone(modifier)}>{props.dense ? modifier.value.replace(/\s%$/u, "") : `${t(modifier.label)} ${modifier.value}`}</span>}
           </For>
-          <Show when={hidden() > 0 && !props.dense}><span class="text-muted">+{hidden()} {t(hidden() > 1 ? "autres écarts" : "autre écart")}</span></Show>
+          <Show when={hidden() > 0 && !props.dense}><span class="text-muted">+{hidden()} {t(hidden() > 1 ? "autres" : "autre")}</span></Show>
         </p>
       </div>
     </li>
