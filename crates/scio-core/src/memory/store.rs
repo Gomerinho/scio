@@ -400,8 +400,11 @@ impl MemoryStore {
 
     pub fn personal_stats(&self) -> Result<PersonalStats, CoreError> {
         let mut statement = self.conn.prepare(
-            "SELECT mode, champion, outcome, opponent, page, augments, timeline FROM matches \
-             WHERE outcome IN ('win', 'loss')",
+            "SELECT mode, champion, outcome, opponent, page, augments, \
+             CASE WHEN json_type(timeline, '$.purchases') = 'array' \
+             THEN json_object('purchases', json_extract(timeline, '$.purchases')) \
+             ELSE timeline END AS timeline \
+             FROM matches WHERE outcome IN ('win', 'loss')",
         )?;
         let rows = statement.query_map([], read_stat_row)?;
         let (mut rift, mut aram) = (GroupTally::default(), GroupTally::default());
@@ -739,6 +742,30 @@ mod tests {
             let _ = store.set_note(a, b, v)?;
         }
         assert_eq!(store.noted_opponents("leesin")?, ["elise", "zed"]);
+        Ok(())
+    }
+
+    #[test]
+    fn personal_stats_keeps_old_shapes_and_rejects_corrupt_timelines() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let store = open(&dir)?;
+        let _ = store.save_match(&rec(Some(1), 1000, MatchOutcome::Win))?;
+        for (timeline, readable) in [
+            (None, true),
+            (Some("{}"), true),
+            (Some(r#"{"gold":[]}"#), true),
+            (Some("null"), false),
+            (Some(r#"{"purchases":[{"sec":1}]}"#), true),
+            (Some(r#"{"purchases":null}"#), false),
+            (Some(r#"{"purchases":"[]"}"#), false),
+            (Some(r#"{"purchases":["#), false),
+            (Some(""), false),
+        ] {
+            let _ = store
+                .conn
+                .execute("UPDATE matches SET timeline = ?1", [timeline])?;
+            assert_eq!(store.personal_stats().is_ok(), readable, "{timeline:?}");
+        }
         Ok(())
     }
 
