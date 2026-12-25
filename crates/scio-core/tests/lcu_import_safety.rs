@@ -315,7 +315,9 @@ async fn s1_item_sets_preserve_personal_sets_and_reject_corrupt_reads() -> TestR
     let lcu = Arc::new(SimLcu::new(Vec::new(), 200, initial.to_string()));
     let mut coord = coordinator_for(&lcu, &lock);
 
-    let _ = coord.import_item_sets(&[valid_item_set()], None).await?;
+    let _ = coord
+        .import_item_sets(&[valid_item_set()], None, None)
+        .await?;
     let after: Value = serde_json::from_str(&lcu.item_sets_body())?;
     let sets = after
         .get("itemSets")
@@ -337,7 +339,7 @@ async fn s1_item_sets_preserve_personal_sets_and_reject_corrupt_reads() -> TestR
         let mut bad_coord = coordinator_for(&bad_lcu, &lock);
         assert!(
             bad_coord
-                .import_item_sets(&[valid_item_set()], None)
+                .import_item_sets(&[valid_item_set()], None, None)
                 .await
                 .is_err()
         );
@@ -359,7 +361,7 @@ async fn v0_invalid_imports_send_zero_requests_and_spells_only_send_spell_ids() 
     let mut bad_runes = valid_rune_page();
     bad_runes.selected_perk_ids = vec![8112, 8112];
     assert!(coord.import_runes(&bad_runes, None).await.is_err());
-    assert!(coord.import_item_sets(&[], None).await.is_err());
+    assert!(coord.import_item_sets(&[], None, None).await.is_err());
     assert!(coord.import_summoner_spells([4, 4]).await.is_err());
     assert!(coord.import_summoner_spells([0, 4]).await.is_err());
     assert!(coord.import_summoner_spells([4, 0]).await.is_err());

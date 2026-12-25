@@ -54,7 +54,7 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
         <Show when={shell.page() === "game" ? props.store.snapshot().champSelect : null}>
           {(cs) => (
             <Show when={props.store.champSelectBundle()}>
-              {(bundle) => <ImportBar store={props.store} cs={cs()} bundle={bundle()} runePageIdx={shell.runePageIdx()} />}
+              {(bundle) => <ImportBar store={props.store} cs={cs()} bundle={bundle()} runePageIdx={shell.runePageIdx()} tab={shell.champSelectTab()} />}
             </Show>
           )}
         </Show>

@@ -6,10 +6,10 @@ use crate::data::types::{
     known_champion_primary_role, normalize_lookup,
 };
 use crate::engine::build_pages::{BuildPage, build_pages};
-use crate::engine::draft::DraftThreats;
+use crate::engine::draft::{DraftThreats, pick_reasons, rift_needs, unavailable_champions};
 use crate::engine::rune_adapt::{AdaptedRunePage, adapt_rune_page};
 use crate::lcu::spells::arrange_spells;
-use crate::meta::types::{LaneRole, MetaBuildData, RunePageRecommendation, weighted_meta_score};
+use crate::meta::types::{LaneRole, MetaBuildData, RunePageRecommendation};
 use crate::state::{ChampSelectState, GameMode};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ pub struct ResolvedCounter {
     pub pick_rate: f32,
     pub games: u32,
     pub score: f32,
-    pub in_pool: bool,
+    pub reasons: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,7 +202,6 @@ pub fn build_champ_select_bundle(
         || resolve_items(ctx.db, &meta.starter_items),
         |page| page.starter_items.clone(),
     );
-    let counters = resolve_counters(resolved_role, &meta, opponent_meta, ctx.db, ctx.pool);
     let aram_modifiers = if matches!(mode, GameMode::Aram | GameMode::AramMayhem) {
         champ_profile.map(|champ| champ.aram_modifiers)
     } else {
@@ -210,6 +209,9 @@ pub fn build_champ_select_bundle(
     };
 
     let threats = DraftThreats::from_draft(cs, ctx.db, opponent_id);
+    let counters = opponent_meta.map_or_else(Vec::new, |opponent| {
+        resolve_counters(cs, opponent, &threats, ctx.db)
+    });
     let source_pages: Vec<&RunePageRecommendation> = if meta.rune_pages.is_empty() {
         meta.rune_page.iter().collect()
     } else {
@@ -272,63 +274,34 @@ pub fn launch_checks(
 }
 
 fn resolve_counters(
-    resolved_role: LaneRole,
-    local_meta: &MetaBuildData,
-    opponent_meta: Option<&MetaBuildData>,
+    cs: &ChampSelectState,
+    opponent: &MetaBuildData,
+    threats: &DraftThreats,
     db: &PatchDatabase,
-    pool: &ChampionPoolConfig,
 ) -> Vec<ResolvedCounter> {
-    let role_pool: Vec<String> = pool
-        .for_role(resolved_role.pool_key())
-        .iter()
-        .map(|name| normalize_lookup(name))
-        .collect();
-    let (source_counters, from_opponent, baseline_wr) = match opponent_meta {
-        Some(opp) if opp.counters.is_empty() => return Vec::new(),
-        Some(opp) => (&opp.counters, true, opp.baseline_win_rate),
-        None => (&local_meta.counters, false, local_meta.baseline_win_rate),
-    };
+    let unavailable = unavailable_champions(cs);
+    let needs = rift_needs(cs, db);
 
-    let mut out: Vec<ResolvedCounter> = source_counters
+    let mut out: Vec<ResolvedCounter> = opponent
+        .counters
         .iter()
-        .map(|entry| {
-            let champion_name = db.champion_by_id(entry.champion_id).map_or_else(
-                || format!("Champion #{}", entry.champion_id),
-                |c| c.name.clone(),
-            );
-            let norm = normalize_lookup(&champion_name);
-            let in_pool = from_opponent && role_pool.iter().any(|p| p == &norm);
-            let win_rate = if from_opponent {
-                (1.0 - entry.win_rate).clamp(0.0, 1.0)
-            } else {
-                entry.win_rate
-            };
-            let score = if entry.score > 0.0 {
-                entry.score
-            } else {
-                weighted_meta_score(
-                    (1.0 - entry.win_rate).clamp(0.0, 1.0),
-                    entry.pick_rate,
-                    entry.games,
-                    1.0 - baseline_wr,
-                )
-            };
-            ResolvedCounter {
+        .filter_map(|entry| {
+            let profile = db.champion_by_id(entry.champion_id)?;
+            (!unavailable.contains(&normalize_lookup(&profile.name))).then(|| ResolvedCounter {
                 champion_id: entry.champion_id,
-                champion_name,
-                win_rate,
+                champion_name: profile.name.clone(),
+                win_rate: (1.0 - entry.win_rate).clamp(0.0, 1.0),
                 pick_rate: entry.pick_rate,
                 games: entry.games,
-                score,
-                in_pool,
-            }
+                score: entry.score,
+                reasons: pick_reasons(profile, &needs, threats),
+            })
         })
         .collect();
 
     out.sort_by(|a, b| {
-        b.in_pool
-            .cmp(&a.in_pool)
-            .then_with(|| b.score.total_cmp(&a.score))
+        b.win_rate
+            .total_cmp(&a.win_rate)
             .then_with(|| b.games.cmp(&a.games))
     });
     out

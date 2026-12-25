@@ -116,6 +116,14 @@ const SUPPORT_PRESET: ArchetypePreset = ArchetypePreset {
 };
 
 #[must_use]
+pub fn build_offline_meta(query: &MetaQuery, db: Option<&PatchDatabase>) -> MetaBuildData {
+    MetaBuildData {
+        counters: Vec::new(),
+        ..build_fallback_meta(query, db)
+    }
+}
+
+#[must_use]
 pub fn build_fallback_meta(query: &MetaQuery, db: Option<&PatchDatabase>) -> MetaBuildData {
     let archetype = infer_primary_archetype(query, db);
     let preset = preset_for_archetype(archetype);

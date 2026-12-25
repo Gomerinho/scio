@@ -634,6 +634,7 @@ pub fn normalize_champ_select(
         runes_imported: false,
         item_set_name: String::new(),
         item_set_imported: false,
+        item_set_page_id: None,
         allies,
         enemies,
         bans,

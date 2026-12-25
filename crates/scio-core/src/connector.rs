@@ -19,6 +19,13 @@ use crate::state::{
 
 const IN_GAME_MISS_GRACE_TICKS: u8 = 2;
 
+#[derive(Debug, Clone)]
+struct ImportedItemSet {
+    champion_id: u32,
+    title: String,
+    page_id: Option<String>,
+}
+
 #[derive(Debug)]
 pub struct LiveConnectorCoordinator {
     lcu: LcuClient,
@@ -27,7 +34,7 @@ pub struct LiveConnectorCoordinator {
     in_game_miss_streak: u8,
     live_outcome: MatchOutcome,
     imported_rune_key: Option<ImportedRunes>,
-    imported_item_set_key: Option<(u32, String)>,
+    imported_item_set_key: Option<ImportedItemSet>,
 }
 
 impl LiveConnectorCoordinator {
@@ -221,11 +228,12 @@ impl LiveConnectorCoordinator {
             }
             state.imported_runes = Some(imported.clone());
         }
-        if let Some((champ_id, set_name)) = &self.imported_item_set_key
-            && *champ_id == state.local_champion_id
+        if let Some(imported) = &self.imported_item_set_key
+            && imported.champion_id == state.local_champion_id
         {
             state.item_set_imported = true;
-            state.item_set_name.clone_from(set_name);
+            state.item_set_name.clone_from(&imported.title);
+            state.item_set_page_id.clone_from(&imported.page_id);
         }
         let note = format!(
             "Champ Select • {} vs {}",
@@ -272,10 +280,15 @@ impl LiveConnectorCoordinator {
     pub async fn import_item_sets(
         &mut self,
         item_sets: &[LcuItemSetPayload],
+        page_id: Option<&str>,
         current_cs: Option<&ChampSelectState>,
     ) -> Result<String, CoreError> {
         let title = self.lcu.import_item_sets(item_sets).await?;
-        self.imported_item_set_key = current_cs.map(|cs| (cs.local_champion_id, title.clone()));
+        self.imported_item_set_key = current_cs.map(|cs| ImportedItemSet {
+            champion_id: cs.local_champion_id,
+            title: title.clone(),
+            page_id: page_id.map(str::to_owned),
+        });
         Ok(title)
     }
 }
@@ -909,10 +922,17 @@ mod tests {
             db: &db,
         })?;
         assert_eq!(
-            coord.import_item_sets(&payload, Some(cs)).await?,
+            coord
+                .import_item_sets(&payload, Some("6655-4645-3157"), Some(cs))
+                .await?,
             "Scio • BURST AP"
         );
-        assert!(cs_of(&coord.poll_next(&snap, Some(&db)).await)?.item_set_imported);
+        let after = coord.poll_next(&snap, Some(&db)).await;
+        assert!(cs_of(&after)?.item_set_imported);
+        assert_eq!(
+            cs_of(&after)?.item_set_page_id.as_deref(),
+            Some("6655-4645-3157")
+        );
         Ok(())
     }
 

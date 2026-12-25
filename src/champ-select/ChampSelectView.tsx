@@ -5,12 +5,12 @@ import { t } from "../shared/i18n";
 import { roleKey } from "../shared/icons";
 import { findWinRate } from "../shared/memory";
 import type { ChampSelectBundle, ChampSelectState, DraftCoach, GameMode, PoolRoleKey, StatGroup } from "../shared/types";
-import { BenchDetails } from "./BenchPanel";
+import { Bench } from "./BenchPanel";
 import { BuildLoading, BuildTab, type BuildChoices } from "./BuildTab";
-import { DraftPortrait, LaunchAlert, TeamsRow } from "./ChampSelectHero";
+import { DraftHeader, LaunchAlert } from "./ChampSelectHero";
 import { DraftPanel } from "./DraftCoachPanel";
 
-export type ChampSelectTab = "build" | "draft" | "bench" | "augments";
+export type ChampSelectTab = "build" | "draft" | "augments";
 interface TabSegment { readonly id: ChampSelectTab; readonly label: string }
 
 export function isAramMode(gameMode: GameMode | null): boolean {
@@ -25,9 +25,8 @@ export function champSelectSegments(
   if (!isAramMode(gameMode)) {
     return [build, { id: "draft", label: t("Draft") }];
   }
-  const bench: TabSegment = { id: "bench", label: t("Banc ARAM") };
   const augments = bundle.meta.augmentSynergies.length > 0 && gameMode === "aramMayhem";
-  return augments ? [build, bench, { id: "augments", label: t("Augments") }] : [build, bench];
+  return augments ? [build, { id: "augments", label: t("Augments") }] : [build];
 }
 
 export function visibleTab(segments: readonly TabSegment[], wanted: ChampSelectTab): ChampSelectTab {
@@ -62,7 +61,6 @@ function ChampSelectBundleTabs(props: {
       <Match when={tab() === "draft"}>
         <DraftPanel coach={props.view.draftCoach} opponentName={props.opponent} counters={props.bundle.counters} cs={props.cs} onOpenPool={props.view.onOpenPool} />
       </Match>
-      <Match when={tab() === "bench"}><BenchDetails bench={props.view.draftCoach?.bench ?? []} /></Match>
       <Match when={tab() === "augments"}><AugmentCard augments={props.bundle.meta.augmentSynergies} full /></Match>
     </Switch>
   );
@@ -77,16 +75,17 @@ function ActiveChampSelectBody(props: {
   const known = (): string | null => (props.isAram || (props.view.bundle?.opponentId ?? null) === null ? null : opponent());
   const activeRole = (): PoolRoleKey | null => props.view.roleOverride ?? roleKey(props.view.bundle?.resolvedRole ?? props.cs.assignedRole);
   return (
-    <div class="space-y-8">
+    <div class="@container space-y-3 @min-[900px]:space-y-4">
       <LaunchAlert imminent={props.cs.launchImminent} checks={props.view.bundle?.launchChecks ?? []} />
-      <DraftPortrait
+      <DraftHeader
         cs={props.cs} bundle={props.view.bundle} activeRole={activeRole()} opponent={opponent()} isAram={props.isAram}
         record={known() === null ? null : findWinRate(props.view.personalStats.matchups, props.cs.localChampion, opponent())}
+        onSelectOpponent={props.view.onSelectOpponent}
         onSelectRole={(role) => {
           if (role !== activeRole()) { props.view.onSelectRole(role === roleKey(props.cs.assignedRole) ? null : role); }
         }}
       />
-      <TeamsRow cs={props.cs} opponent={opponent()} isAram={props.isAram} onSelectOpponent={props.view.onSelectOpponent} />
+      <Show when={props.isAram}><Bench bench={props.view.draftCoach?.bench ?? []} /></Show>
       <Show when={props.view.bundle} fallback={<BuildLoading cs={props.cs} error={props.view.buildError} />}>
         {(bundle) => <ChampSelectBundleTabs cs={props.cs} bundle={bundle()} view={props.view} opponent={known()} />}
       </Show>
