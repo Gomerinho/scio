@@ -114,13 +114,22 @@ jobs:
           cargo test -q --workspace
 
   windows-check:
-    name: Windows — Clippy & Tests
+    name: Windows — ${{ matrix.name }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Clippy
+            command: cargo clippy -q --workspace --all-targets -- -D warnings
+          - name: Tests
+            command: cargo test -q --workspace
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - name: Exclude build paths from Windows Defender
+        background: true
         shell: pwsh
         run: |
           try {
@@ -148,27 +157,47 @@ jobs:
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.name }}
 
       - name: Prepare frontend dist placeholder
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path dist | Out-Null
 
-      - name: Run Rust clippy and tests on Windows
-        shell: pwsh
+      - name: Run ${{ matrix.name }}
+        run: ${{ matrix.command }}
+
+  packaging-changes:
+    name: Packaging — Detect Changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.files.outputs.changed }}
+    steps:
+      - name: Look for packaging files in the pull request
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          cargo clippy -q --workspace --all-targets -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -q --workspace
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          FILES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
+          if grep -E '^(src-tauri/(tauri\.conf\.json|build\.rs|icons/.*)|Cargo\.toml|package\.json|\.github/workflows/ci\.yml)$' <<< "$FILES"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
   windows-package:
     name: Windows — NSIS & Portable Packaging
+    needs: packaging-changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.packaging-changes.outputs.changed == 'true') }}
     runs-on: windows-latest
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     env:
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
       - name: Exclude build paths from Windows Defender
+        background: true
         shell: pwsh
         run: |
           try {
@@ -310,7 +339,7 @@ jobs:
   release:
     name: Release — Publish GitHub Release
     needs: [frontend, linux, windows-check, windows-package]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -366,3 +395,10 @@ jobs:
             > latest.json
           cat latest.json
           gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
+
+  release-gate-probe:
+    needs: [frontend, linux, windows-check, windows-package]
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
