@@ -395,10 +395,3 @@ jobs:
             > latest.json
           cat latest.json
           gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY" --clobber
-
-  release-gate-probe:
-    needs: [frontend, linux, windows-check, windows-package]
-    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo ok
