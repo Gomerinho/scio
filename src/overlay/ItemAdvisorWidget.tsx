@@ -98,6 +98,10 @@ function PageProgress(props: {
   );
 }
 
+function SkillUpHint(props: { readonly skill: string }): JSX.Element {
+  return <span class="flex items-center gap-1"><span class="scio-label">Monter</span><span class="scio-keycap">{props.skill}</span></span>;
+}
+
 function TargetRow(props: { readonly target: TargetInfo; readonly skillUp: string | null }): JSX.Element {
   const progress = (): number | null => {
     const total = props.target.total;
@@ -105,23 +109,17 @@ function TargetRow(props: { readonly target: TargetInfo; readonly skillUp: strin
   };
   const missing = (): boolean => props.target.remaining > 0 && props.target.remaining !== props.target.total;
   return (
-    <div class="flex items-center gap-2" title={`Objectif : ${props.target.name} — ${formatGold(props.target.remaining)} manquants`}>
+    <div class="flex items-start gap-2" title={`Objectif : ${props.target.name} — ${formatGold(props.target.remaining)} manquants`}>
       <ItemIcon id={props.target.itemId} name={props.target.name} size={32} radius={4} class="ring-1 ring-base-content/30" />
       <div class="min-w-0 flex-1 space-y-1">
-        <div class="flex items-baseline gap-2 leading-none">
-          <span class="truncate text-[12px] font-semibold">{props.target.name}</span>
+        <div class="flex items-baseline gap-2 leading-4">
+          <span class="line-clamp-2 text-[12px] font-semibold">{props.target.name}</span>
           <Show when={props.target.total}>
             {(total) => <Gold amount={total()} role="price" class="ml-auto shrink-0 text-[12px] font-semibold" />}
           </Show>
         </div>
-        <Show when={props.target.reason ?? props.skillUp}>
-          <div class="flex items-center gap-2">
-            <span class="min-w-0 flex-1 truncate text-[10px] leading-none text-muted">{props.target.reason}</span>
-            <Show when={props.skillUp}>
-              {(key) => <span class="scio-keycap shrink-0" title="Point de compétence à dépenser">+{key()}</span>}
-            </Show>
-          </div>
-        </Show>
+        <Show when={props.target.reason}>{(reason) => <p class="line-clamp-2 text-[12px] leading-4 text-muted">{reason()}</p>}</Show>
+        <Show when={props.skillUp}>{(key) => <SkillUpHint skill={key()} />}</Show>
         <Show when={missing()}>
           <div class="flex items-center gap-2">
             <Show when={progress() !== null}>
@@ -158,16 +156,16 @@ function DecisionBody(props: {
   const topThree = (): readonly ScoredItemRecommendation[] => props.decision.itemization.recommendedItems.slice(0, 3);
   const pickTarget = (itemId: number): void => { props.onSelectTarget(itemId); props.onQuickAction(); };
   return (
-    <div class="space-y-3">
+    <div class="space-y-2">
       <Show
         when={resolveTarget(props.decision, props.decision.targetItemId)}
-        fallback={<Show when={props.decision.skillUp}>{(key) => <span class="scio-keycap" title="Point de compétence à dépenser">+{key()}</span>}</Show>}
+        fallback={<Show when={props.decision.skillUp}>{(key) => <SkillUpHint skill={key()} />}</Show>}
       >
         {(target) => <TargetRow target={target()} skillUp={props.decision.skillUp} />}
       </Show>
       <Show when={props.decision.itemization.sellAdvice}>{(sale) => <SellRow sale={sale()} />}</Show>
       <Show when={props.showDetails || props.highlightedBack || props.decision.backWindow !== null ? props.decision.backBasket : null}>
-        {(basket) => <BackBasketRow basket={basket()} window={props.decision.backWindow} highlighted={props.highlightedBack} />}
+        {(basket) => <BackBasketRow basket={basket()} sitting={props.decision.itemization.sittingComponents} window={props.decision.backWindow} highlighted={props.highlightedBack} />}
       </Show>
       <Show when={props.showDetails}>
         <HoverPanel
@@ -235,7 +233,7 @@ export function ItemAdvisorWidget(props: {
   readonly onQuickAction: () => void;
 }): JSX.Element {
   return (
-    <section class="scio-surface relative w-56 rounded-box p-2">
+    <section class="scio-surface relative w-62 rounded-box p-2">
       <Show when={props.decision} fallback={<p class="text-[12px] text-muted">Calcul… <Gold amount={props.game.currentGold} role="balance" /></p>}>
         {(dec) => (
           <DecisionBody

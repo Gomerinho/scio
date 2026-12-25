@@ -4,7 +4,7 @@ import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
 import type { Updater } from "../shared/store";
 import { AdvancedCard, MetaCard } from "./DataCard";
-import { BUTTON, FIELD, FieldRow, Section, ToggleRow } from "./ToggleRow";
+import { BUTTON, FIELD, FieldRow, Range, Section, ToggleRow } from "./ToggleRow";
 
 const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   geminiFlashLite: "gemini-2.5-flash-lite", openAiCompatible: "llama-3.3-70b-versatile", jev: "jev-1", off: "",
@@ -128,10 +128,10 @@ function AiCard(props: {
                   {() => (
                     <div class="flex w-72 items-center gap-3 text-xs text-muted tabular-nums">
                       2
-                      <input
-                        type="range" min="2" max="12" step="1" value={props.ai.maxCallsPerGame} class="scio-range min-w-0 flex-1" aria-label={t("Appels maximum par partie")}
-                        onInput={(event) => { setCalls(Number(event.currentTarget.value)); }}
-                        onChange={(event) => { setCalls(null); props.onChangeAi({ ...props.ai, maxCallsPerGame: Number(event.currentTarget.value) }); }}
+                      <Range
+                        min={2} max={12} step={1} value={calls() ?? props.ai.maxCallsPerGame} ariaLabel={t("Appels maximum par partie")}
+                        onInput={(value) => { setCalls(value); }}
+                        onCommit={(maxCallsPerGame) => { setCalls(null); props.onChangeAi({ ...props.ai, maxCallsPerGame }); }}
                       />
                       12
                       <b class="w-6 text-right text-sm font-semibold text-base-content">{calls() ?? props.ai.maxCallsPerGame}</b>

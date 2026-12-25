@@ -1,13 +1,13 @@
 import { Show, type JSX } from "solid-js";
 
-export const FIELD = "scio-field border border-muted/60 bg-base-100";
-export const BUTTON = "btn h-9 border-muted/60 bg-base-300 hover:brightness-125";
+export const FIELD = "scio-field border border-frame bg-base-100";
+export const BUTTON = "scio-btn";
 
 export function Section(props: { readonly title: string; readonly children: () => JSX.Element }): JSX.Element {
   return (
     <section class="grid gap-x-8 gap-y-3 lg:grid-cols-[200px_minmax(0,672px)]">
       <h2 class="text-lg font-semibold lg:pt-3">{props.title}</h2>
-      <div class="max-w-2xl divide-y divide-line rounded-sm border border-frame bg-panel *:min-h-14 *:px-4 *:py-2 *:first:rounded-t-sm *:last:rounded-b-sm *:hover:bg-base-content/5">
+      <div class="max-w-2xl divide-y divide-line rounded-sm border border-frame bg-panel *:min-h-14 *:px-4 *:py-2 *:first:rounded-t-sm *:last:rounded-b-sm">
         {props.children()}
       </div>
     </section>
@@ -30,6 +30,24 @@ export function FieldRow(props: {
   );
 }
 
+export function Range(props: {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly value: number;
+  readonly ariaLabel?: string;
+  readonly onInput: (value: number) => void;
+  readonly onCommit: (value: number) => void;
+}): JSX.Element {
+  return (
+    <input
+      type="range" min={props.min} max={props.max} step={props.step} value={props.value} class="scio-range min-w-0 flex-1" aria-label={props.ariaLabel}
+      style={{ "--scio-range": String((props.value - props.min) / (props.max - props.min)) }}
+      onInput={(event) => { props.onInput(Number(event.currentTarget.value)); }}
+      onChange={(event) => { props.onCommit(Number(event.currentTarget.value)); }}
+    />
+  );
+}
 export function ToggleRow(props: {
   readonly label: string;
   readonly sub?: () => JSX.Element;
