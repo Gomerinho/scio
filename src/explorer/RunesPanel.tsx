@@ -53,7 +53,7 @@ export function RunesWide(props: {
             <div class="flex flex-wrap items-center gap-4">
               <GameIcon src={runeIconUrl(keystone())} label={runeName(keystone())} size={48} round class="bg-transparent!" />
               <h2 class="min-w-0 text-lg font-semibold" title={runeEffect(keystone()) ?? undefined}>{runeName(keystone())}</h2>
-              <Show when={props.pages.length > 1} fallback={<p class="ml-auto text-muted">{formatWinRate(entry().page.winRate)} WR</p>}>
+              <Show when={props.pages.length > 1} fallback={<Show when={entry().page.games > 0}><p class="ml-auto text-muted">{formatWinRate(entry().page.winRate)} WR</p></Show>}>
                 <div class="ml-auto">
                   <SegmentedControl
                     ariaLabel={t("Page de runes")} value={String(props.selected)} onChange={(id) => { props.onSelect(Number(id)); }}

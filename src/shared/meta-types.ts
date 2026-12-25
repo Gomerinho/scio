@@ -178,8 +178,16 @@ export interface DraftCoach {
   readonly missing: readonly string[];
 }
 
-export type ExploreRole = PoolRoleKey | "aramMayhem";
+export type ExploreRole = PoolRoleKey | "aram" | "aramMayhem";
 export type TierLetter = "S" | "A" | "B" | "C" | "D";
+
+export interface RoleStanding {
+  readonly role: ExploreRole;
+  readonly tier: TierLetter | null;
+  readonly rank: number | null;
+  readonly games: number;
+}
+export interface IndexedChampion { readonly name: string; readonly standings: readonly RoleStanding[] }
 
 export interface ExploreResult {
   readonly champion: string;
@@ -187,6 +195,7 @@ export interface ExploreResult {
   readonly opponent: string | null;
   readonly opponentId: number | null;
   readonly role: ExploreRole;
+  readonly measured: boolean;
   readonly winRate: number;
   readonly games: number;
   readonly tier: TierLetter | null;

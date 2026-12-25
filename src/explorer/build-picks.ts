@@ -5,7 +5,7 @@ import type { BuildPage, BuildPick, ExploreResult } from "../shared/types";
 
 interface KeptBuild { readonly page: BuildPage; readonly note: string }
 
-const isAram = (result: ExploreResult): boolean => result.role === "aramMayhem";
+const isAram = (result: ExploreResult): boolean => result.role === "aram" || result.role === "aramMayhem";
 
 function findPick(picks: readonly BuildPick[], result: ExploreResult, opponentId: number | null): BuildPick | undefined {
   return picks.find((pick) => pick.championId === result.championId && pick.aram === isAram(result) && pick.opponentId === opponentId);

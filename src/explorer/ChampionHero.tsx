@@ -16,10 +16,12 @@ function ordinal(rank: number): string {
 function Figures(props: { readonly result: ExploreResult; readonly scope: string; readonly personal: WinRate | null }): JSX.Element {
   return (
     <>
-      <p class="mt-3 text-lg">
-        <b class="font-semibold">{formatWinRate(props.result.winRate)} WR</b>
-        <Show when={props.result.games > 0}> {t("sur")} {formatGamesExact(props.result.games)}</Show>
-      </p>
+      <Show when={props.result.measured} fallback={<p class="mt-3">{t("Statistiques indisponibles, build générique")}</p>}>
+        <p class="mt-3 text-lg">
+          <b class="font-semibold">{formatWinRate(props.result.winRate)} WR</b>
+          <Show when={props.result.games > 0}> {t("sur")} {formatGamesExact(props.result.games)}</Show>
+        </p>
+      </Show>
       <Show when={props.result.tier}>
         {(tier) => (
           <p class="mt-2 flex items-center gap-2">
@@ -45,7 +47,7 @@ export function ChampionPortrait(props: {
   readonly state: ChampionsState;
   readonly memory: Memory;
 }): JSX.Element {
-  const aram = (): boolean => props.state.mode() === "aram";
+  const aram = (): boolean => props.state.mode() !== "rift";
   const personal = (): WinRate | null => (aram() ? null : findWinRate(props.memory.stats().rift.champions, props.champion));
   const reserved = (): string => {
     if (aram()) { return "min-h-[168px]"; }
@@ -58,7 +60,7 @@ export function ChampionPortrait(props: {
           <PortraitName name={props.champion} />
           <div class={reserved()}>
             <Show when={props.result}>
-              {(result) => <Figures result={result()} scope={aram() ? t("ARAM du Chaos") : formatRoleLabel(props.state.role())} personal={personal()} />}
+              {(result) => <Figures result={result()} scope={aram() ? t("ARAM") : formatRoleLabel(props.state.role())} personal={personal()} />}
             </Show>
           </div>
         </>

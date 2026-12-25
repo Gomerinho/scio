@@ -17,6 +17,7 @@ use scio_core::data::builtin::builtin_fallback_db;
 use scio_core::data::icons::icon_manifest;
 use scio_core::data::types::{AugmentPool, GameMap, PatchDatabase};
 use scio_core::engine::draft::{DraftInputs, DraftStats, build_draft_coach};
+use scio_core::engine::explore::champion_index;
 use scio_core::engine::threat::compute_enemy_threat;
 use scio_core::engine::{
     BuildChoice, ChampSelectContext, build_champ_select_bundle, evaluate_match_for_target,
@@ -588,6 +589,9 @@ fn route_at(
                 .collect();
             names.sort();
             json_ok(&names)
+        }
+        ("GET", "/champions/index") => {
+            json_ok(&champion_index(&rt.db, None, rt.config.elo_bracket))
         }
         ("POST", _) => {
             handle_mock_post(rt, path, body).unwrap_or_else(|| handle_data_post(rt, path, body))

@@ -1,19 +1,12 @@
-import { createSignal, For, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, onMount, Show, type JSX } from "solid-js";
 
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { championIconUrl } from "../shared/icons";
+import { searchNames } from "./champions-model";
 
 const RESULT_LIMIT = 7;
-
-function matchRank(name: string, needle: string): number {
-  const lower = name.toLowerCase();
-  if (lower === needle) {
-    return 0;
-  }
-  return lower.startsWith(needle) ? 1 : 2;
-}
 
 export function ComboRow(props: {
   readonly name: string;
@@ -43,6 +36,7 @@ export function ChampionCombo(props: {
   readonly ariaLabel: string;
   readonly align: "left" | "right";
   readonly autoFocus?: boolean;
+  readonly wide?: boolean;
   readonly hint: (name: string) => JSX.Element;
   readonly idle?: (pick: (name: string) => void, close: () => void) => JSX.Element;
   readonly onPick: (name: string) => void;
@@ -51,9 +45,9 @@ export function ChampionCombo(props: {
   const [query, setQuery] = createSignal("");
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
+  let list: HTMLDivElement | undefined;
   const results = (): readonly string[] => {
-    const needle = query().trim().toLowerCase();
-    return needle === "" ? [] : props.names.filter((name) => name.toLowerCase().includes(needle)).toSorted((x, y) => matchRank(x, needle) - matchRank(y, needle)).slice(0, RESULT_LIMIT);
+    return query().trim() === "" ? [] : searchNames(props.names, query()).slice(0, RESULT_LIMIT);
   };
   const close = (): void => {
     setOpen(false);
@@ -68,13 +62,14 @@ export function ChampionCombo(props: {
     leave();
     props.onPick(name);
   };
+  createEffect(on(results, () => { list?.scrollIntoView({ block: "nearest" }); }, { defer: true }));
   onMount(() => {
     if (props.autoFocus === true) {
       input?.focus();
     }
   });
   return (
-    <div class="relative w-[160px] shrink-0" onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { close(); } }}>
+    <div class="relative shrink-0" classList={{ "w-[160px]": props.wide !== true, "w-[208px]": props.wide }} onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { close(); } }}>
       <label class="flex h-9 items-center gap-2 rounded-sm border border-line px-3" classList={{ "bg-panel": !open(), "bg-base-300": open() }}>
         <Icon name="search" size={16} class="text-muted" />
         <input
@@ -90,6 +85,7 @@ export function ChampionCombo(props: {
           onInput={(event) => { setQuery(event.currentTarget.value); }}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
+              event.preventDefault();
               leave();
             } else if (event.key === "Enter" && results()[0] !== undefined) {
               pick(results()[0] ?? "");
@@ -99,7 +95,8 @@ export function ChampionCombo(props: {
       </label>
       <Show when={open() && (props.idle !== undefined || query().trim() !== "")}>
         <div
-          class="absolute top-10 z-20 w-[320px] rounded-sm border border-frame bg-base-200 p-2"
+          ref={(el) => { list = el; }}
+          class="absolute top-10 z-20 w-[320px] scroll-mb-6 rounded-sm border border-frame bg-base-200 p-2"
           classList={{ "left-0": props.align === "left", "right-0": props.align === "right" }}
           onMouseDown={(event) => { event.preventDefault(); }}
         >

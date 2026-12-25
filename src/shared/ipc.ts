@@ -6,7 +6,7 @@ import type { IconManifest } from "./icons";
 import type {
   AiProvider, AppConfig, AppSnapshot, AugmentAdviceEnvelope, AugmentEntry, AugmentSynergy,
   BuildChoice, BuildReview, ChampSelectBundle, DataSourceMode, DataSyncStatus, DraftCoach,
-  ExploreResult, ExploreRole, ImportItemSetRequest, ImportRunesRequest, InGameState,
+  ExploreResult, ExploreRole, ImportItemSetRequest, ImportRunesRequest, IndexedChampion, InGameState,
   MatchAdviceEnvelope, MatchDebrief, MatchDecision, MatchRecord, MayhemAugmentSnapshot,
   MayhemPickAdvice, MockScenarioId, ModeLayout, OverlayInteractionMode, OverlayStatus,
   Lobby, OverlayWidget, PersonalStats, PlayerProfile, PoolRoleKey, PoolSuggestion, SecretStatus, UpdateInfo,
@@ -184,6 +184,7 @@ export const evaluateMayhemAugments = (
 ): Promise<MayhemPickAdvice | null> =>
   callPost("evaluate_mayhem_augments", "/mayhem/evaluate", null, { offered, picked, rerollsRemaining, rerollAvailable });
 export const fetchChampionNames = (): Promise<readonly string[]> => callGet("list_champions", "/champions", []);
+export const fetchChampionIndex = (): Promise<readonly IndexedChampion[]> => callGet("list_champion_index", "/champions/index", []);
 export const fetchIconManifest = (): Promise<IconManifest | null> => callGet("get_icon_manifest", "/icons", null);
 export const fetchSecretStatus = (): Promise<SecretStatus> => callGet("get_secret_status", "/secrets", DEFAULT_SECRET_STATUS);
 export const saveAiApiKey = (provider: AiProvider, apiKey: string): Promise<SecretStatus> =>

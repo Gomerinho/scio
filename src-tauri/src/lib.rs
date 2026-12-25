@@ -1863,6 +1863,7 @@ fn with_commands(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
         clear_ai_api_key,
         get_meta_health,
         explorer::explore_champion,
+        explorer::list_champion_index,
         get_match_decision,
         get_overlay_preview,
         get_build_choice,
