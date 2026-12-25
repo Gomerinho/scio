@@ -114,18 +114,23 @@ export function MayhemStatusBanner(props: {
             {props.aiLoading ? "IA…" : "IA"}
           </button>
         </Show>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-sm border px-1.5 text-[10px] font-semibold leading-5 tabular-nums disabled:opacity-40"
-          classList={{ "border-warning/70 bg-warning/15 text-warning": reroll(), "border-line text-base-content/80 hover:border-accent": !reroll() }}
-          aria-label={`Relance ${String(props.rerolls)}`}
-          title={`Relance ${String(props.rerolls)}`}
-          disabled={props.rerolls === 0}
-          onClick={() => { props.onReroll(); }}
+        <Show
+          when={import.meta.env.DEV}
+          fallback={<span class="inline-flex items-center gap-1 text-[10px] font-semibold tabular-nums" classList={{ "text-warning": reroll() }} title={`Relances restantes : ${String(props.rerolls)}`}><Icon name="reroll" size={10} />{props.rerolls}</span>}
         >
-          <Icon name="reroll" size={10} />
-          {props.rerolls}
-        </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-sm border px-1.5 text-[10px] font-semibold leading-5 tabular-nums disabled:opacity-40"
+            classList={{ "border-warning/70 bg-warning/15 text-warning": reroll(), "border-line text-base-content/80 hover:border-accent": !reroll() }}
+            aria-label={`Relance ${String(props.rerolls)}`}
+            title={`Relance ${String(props.rerolls)}`}
+            disabled={props.rerolls === 0}
+            onClick={() => { props.onReroll(); }}
+          >
+            <Icon name="reroll" size={10} />
+            {props.rerolls}
+          </button>
+        </Show>
       </div>
     </div>
   );
@@ -187,7 +192,7 @@ export function OfferedAugmentCard(props: {
       <Show when={props.expanded}>
         <p class="line-clamp-2 text-[10px] leading-snug text-muted">{reason()}</p>
         <button type="button" class="self-end rounded-sm px-1.5 text-[10px] font-semibold leading-5 text-base-content/70 hover:bg-base-content/10 hover:text-base-content" onClick={() => { props.onPick(); }}>
-          Choisir
+          Je l'ai pris
         </button>
       </Show>
     </div>

@@ -6,7 +6,7 @@ import { evaluateMayhemAugments, searchAugments } from "../shared/ipc";
 import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecision, MayhemAugmentSnapshot, MayhemPickAdvice, OfferedCard } from "../shared/types";
 import { createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
 export { createAugmentRanking };
-import { createMayhemAiController } from "./mayhem-ai";
+import { createMayhemAiController, type MayhemAiController } from "./mayhem-ai";
 import { AramModifiersBar, AugmentSearchBox, formatScore, MayhemStatusBanner, OfferedAugmentCard, rarityLabel } from "./MayhemParts";
 
 interface MayhemWidgetProps {
@@ -84,7 +84,7 @@ const mayhemOfferedSignature = (game: InGameState): string =>
 const describesOffer = (ids: readonly string[], offered: readonly MayhemAugmentSnapshot[]): boolean =>
   ids.length === offered.length && offered.every((aug, idx) => aug.id === ids[idx]);
 
-function attachMayhemResetEffect(props: MayhemWidgetProps, onReset: (clearPicked: boolean) => void): void {
+function attachMayhemResetEffect(props: Pick<MayhemWidgetProps, "game">, onReset: (clearPicked: boolean) => void): void {
   let lastSig = "";
   let lastChamp = "";
   let lastTime = 0;
@@ -98,7 +98,7 @@ function attachMayhemResetEffect(props: MayhemWidgetProps, onReset: (clearPicked
   });
 }
 
-interface MayhemController {
+export interface MayhemController {
   readonly offered: () => readonly MayhemAugmentSnapshot[];
   readonly picked: () => readonly MayhemAugmentSnapshot[];
   readonly rerolls: () => number;
@@ -113,7 +113,7 @@ interface MayhemController {
   readonly onAssignResult: (entry: AugmentEntry) => void;
 }
 
-function createMayhemState(props: MayhemWidgetProps): MayhemController {
+export function createMayhemState(props: Pick<MayhemWidgetProps, "game">): MayhemController {
   const [customOffered, setCustomOffered] = createSignal<readonly MayhemAugmentSnapshot[] | null>(null);
   const [customPicked, setCustomPicked] = createSignal<readonly MayhemAugmentSnapshot[] | null>(null);
   const [customAdvice, setCustomAdvice] = createSignal<MayhemPickAdvice | null>(null);
@@ -169,20 +169,31 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
   return { offered, picked, rerolls, customAdvice, editingSlots, activeSlot, onFocusSlot: (slot: number) => { setActiveSlot(slot); }, query, searchResults, onQueryChange, onPickAugment, onAssignResult };
 }
 
-export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
-  const s = createMayhemState(props);
+interface MayhemAdvice {
+  readonly ai: MayhemAiController;
+  readonly activeAdvice: () => MayhemPickAdvice | null;
+  readonly aiAdvice: () => AugmentAdvice | null;
+}
+
+export function createMayhemAdvice(mayhem: () => MayhemController, props: Pick<MayhemWidgetProps, "decision" | "aiProvider" | "aiPrefsKey">): MayhemAdvice {
   const ai = createMayhemAiController({
     provider: () => props.aiProvider, prefsKey: () => props.aiPrefsKey,
-    offered: s.offered, picked: s.picked, rerolls: s.rerolls, pauseAuto: s.editingSlots,
+    offered: () => mayhem().offered(), picked: () => mayhem().picked(), rerolls: () => mayhem().rerolls(), pauseAuto: () => mayhem().editingSlots(),
   });
   const activeAdvice = (): MayhemPickAdvice | null => {
-    const advice = s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
-    return advice !== null && describesOffer(advice.evaluations.map((item) => item.id), s.offered()) ? advice : null;
+    const advice = mayhem().customAdvice() ?? props.decision?.mayhemAdvice ?? null;
+    return advice !== null && describesOffer(advice.evaluations.map((item) => item.id), mayhem().offered()) ? advice : null;
   };
   const aiAdvice = (): AugmentAdvice | null => {
     const advice = ai.advice();
-    return advice !== null && describesOffer(advice.scores.map((item) => item.augmentId), s.offered()) ? advice : null;
+    return advice !== null && describesOffer(advice.scores.map((item) => item.augmentId), mayhem().offered()) ? advice : null;
   };
+  return { ai, activeAdvice, aiAdvice };
+}
+
+export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
+  const s = createMayhemState(props);
+  const { ai, activeAdvice, aiAdvice } = createMayhemAdvice(() => s, props);
   const ranking = createAugmentRanking(() => (props.showTopAugments ? props.game : null));
 
   return (
