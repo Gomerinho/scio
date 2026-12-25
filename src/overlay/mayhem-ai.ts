@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, on, type Accessor } from "solid-js";
 
 import { fetchAiAugmentAdvice } from "../shared/ipc";
 import type {
@@ -43,15 +43,15 @@ export function createMayhemAiController(deps: MayhemAiDeps): MayhemAiController
   const runFetch = (force: boolean): void => {
     const offered = deps.offered();
     const provider = deps.provider();
+    const currentSeq = ++seq;
+    setLoading(false);
     if (provider === "off" || offered.length === 0) {
-      seq += 1;
       setEnvelope(null);
       return;
     }
     if (!force && (offered.length < 3 || deps.pauseAuto() || offered.some((aug) => aug.id.length === 0))) {
       return;
     }
-    const currentSeq = ++seq;
     setLoading(force);
     void fetchAiAugmentAdvice({
       offered,
@@ -72,15 +72,10 @@ export function createMayhemAiController(deps: MayhemAiDeps): MayhemAiController
       });
   };
 
-  createEffect(() => {
-    deps.provider();
-    deps.prefsKey();
-    deps.offered();
-    deps.picked();
-    deps.rerolls();
-    deps.pauseAuto();
-    runFetch(false);
-  });
+  const requestKey = createMemo(() =>
+    JSON.stringify([deps.provider(), deps.prefsKey(), deps.offered(), deps.picked(), deps.rerolls()]));
+  const pauseAuto = createMemo(() => deps.pauseAuto());
+  createEffect(on([requestKey, pauseAuto], () => { runFetch(false); }));
 
   return {
     advice: () => indicativeAugmentAdvice(envelope()),
