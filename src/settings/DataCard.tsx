@@ -4,7 +4,7 @@ import { t } from "../shared/i18n";
 import { Icon } from "../shared/Icon";
 import { fetchMetaHealth, type ProviderHealth, type ProviderStatus, type ResolutionSource } from "../shared/ipc";
 import type { AppConfig, DataSourceMode, DataSyncStatus, EloBracket } from "../shared/types";
-import { FieldRow, Section, StackedField } from "./ToggleRow";
+import { BUTTON, FIELD, FieldRow, Section } from "./ToggleRow";
 
 type Tone = "text-success" | "text-warning" | "text-error";
 const STATUS_BADGE: Readonly<Record<ProviderStatus, readonly [string, Tone]>> = {
@@ -39,30 +39,29 @@ function MetaHealthList(): JSX.Element {
     return report !== undefined && (report.activeSource !== null || report.snapshotAgeSecs !== null);
   };
   return (
-    <div>
-      <div class="flex items-center justify-between gap-4">
-        {t("Sources méta")}
-        <button type="button" class="scio-btn" onClick={() => void refetch()}>{t("Actualiser")}</button>
-      </div>
-      <Show when={hasSummary() || providers().length > 0} fallback={<p class="text-xs text-muted">{t("Aucune requête pour l'instant")}</p>}>
-        <p class="text-xs text-muted">
-          <Show when={health()?.activeSource}>{(source) => <>{t("Source active")} : <span class={SOURCE_BADGE[source()][1]}>{t(SOURCE_BADGE[source()][0])}</span>. </>}</Show>
-          <Show when={health()?.snapshotAgeSecs ?? null}>{(age) => <>{t("Âge du snapshot")} : {formatAge(age())}<Show when={health()?.snapshotPatch}>{(patch) => <>, {t("patch")} {patch()}</>}</Show>.</>}</Show>
-        </p>
-        <ul class="mt-3 space-y-2">
-          <For each={providers()}>
-            {(entry) => (
-              <li class="grid grid-cols-[minmax(0,1fr)_auto_48px] gap-x-4">
-                <span>{entry.provider}</span>
-                <span class={STATUS_BADGE[entry.status][1]}>{t(STATUS_BADGE[entry.status][0])}</span>
-                <span class="text-right text-muted">{new Date(entry.checkedAt * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
-                <Show when={entry.detail.length > 0}><span class="col-span-full text-xs break-words text-muted">{entry.detail}</span></Show>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Show>
-    </div>
+    <>
+      <FieldRow
+        label={t("Sources méta")}
+        sub={() => (
+          <Show when={hasSummary() || providers().length > 0} fallback={t("Aucune requête pour l'instant")}>
+            <Show when={health()?.activeSource}>{(source) => <>{t("Source active")} : <span class={SOURCE_BADGE[source()][1]}>{t(SOURCE_BADGE[source()][0])}</span>. </>}</Show>
+            <Show when={health()?.snapshotAgeSecs ?? null}>{(age) => <>{t("Âge du snapshot")} : {formatAge(age())}<Show when={health()?.snapshotPatch}>{(patch) => <>, {t("patch")} {patch()}</>}</Show>.</>}</Show>
+          </Show>
+        )}
+      >
+        {() => <button type="button" class={BUTTON} onClick={() => void refetch()}>{t("Actualiser")}</button>}
+      </FieldRow>
+      <For each={providers()}>
+        {(entry) => (
+          <div class="grid grid-cols-[minmax(0,1fr)_auto_48px] content-center gap-x-4">
+            <span>{entry.provider}</span>
+            <span class={STATUS_BADGE[entry.status][1]}>{t(STATUS_BADGE[entry.status][0])}</span>
+            <span class="text-right text-muted tabular-nums">{new Date(entry.checkedAt * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
+            <Show when={entry.detail.length > 0}><span class="col-span-full text-xs break-words text-muted">{entry.detail}</span></Show>
+          </div>
+        )}
+      </For>
+    </>
   );
 }
 
@@ -73,14 +72,18 @@ export function MetaCard(props: {
   readonly onSave: (next: AppConfig) => void;
   readonly onSyncPatch: () => void;
 }): JSX.Element {
+  const catalogStatus = (): string => {
+    const patch = props.patchStatus?.patch.split(".").slice(0, 2).join(".");
+    return patch === undefined ? t("Version intégrée à Scio, pas encore synchronisée.") : `${t("Patch")} ${patch}, ${t("mis à jour automatiquement.")}`;
+  };
   return (
     <Section title={t("Données")}>
       {() => (
         <>
-          <FieldRow label={() => t("Tranche Elo")}>
+          <FieldRow label={t("Tranche Elo")} sub={() => t("Parties prises en compte pour les builds et les taux de victoire.")}>
             {() => (
               <select
-                class="scio-field w-52"
+                class={`${FIELD} w-52`}
                 aria-label={t("Tranche Elo")}
                 value={props.config.eloBracket}
                 onChange={(event) => {
@@ -94,9 +97,9 @@ export function MetaCard(props: {
               </select>
             )}
           </FieldRow>
-          <FieldRow label={() => (props.patchStatus === null ? t("Catalogue local intégré") : `${t("Patch")} ${props.patchStatus.patch}`)}>
+          <FieldRow label={t("Catalogue du jeu")} sub={catalogStatus}>
             {() => (
-              <button type="button" class="scio-btn" disabled={props.syncingPatch} onClick={() => { props.onSyncPatch(); }}>
+              <button type="button" class={BUTTON} disabled={props.syncingPatch} onClick={() => { props.onSyncPatch(); }}>
                 {props.syncingPatch ? t("Synchronisation…") : t("Synchroniser")}
               </button>
             )}
@@ -113,33 +116,37 @@ export function AdvancedCard(props: { readonly config: AppConfig; readonly onSav
     <Section title={t("Avancé")}>
       {() => (
         <>
-          <button type="button" class="flex min-h-9 w-full items-center gap-3 text-left" aria-expanded={open()} onClick={() => { setOpen((prev) => !prev); }}>
+          <button type="button" class="flex w-full items-center gap-3 text-left" aria-expanded={open()} onClick={() => { setOpen((prev) => !prev); }}>
             {t("Connexion au client et état des sources")}
             <Icon name="chevronDown" size={16} class={`ml-auto text-muted transition-transform ${open() ? "rotate-180" : ""}`} />
           </button>
           <Show when={open()}>
-            <StackedField label={t("Source des données")}>
-              {() => (
-                <select
-                  class="scio-field w-full" value={props.config.dataSource}
-                  onChange={(event) => {
-                    const dataSource = parseDataSourceMode(event.currentTarget.value);
-                    if (dataSource !== null) { props.onSave({ ...props.config, dataSource }); }
-                  }}
-                >
-                  <option value="live">{t("Client LoL (LCU + Live API)")}</option>
-                  <Show when={import.meta.env.DEV || props.config.dataSource === "mock"}><option value="mock">{t("Serveur mock / replay (dev)")}</option></Show>
-                </select>
-              )}
-            </StackedField>
-            <StackedField label={t("Chemin du lockfile LCU")}>
+            <Show when={import.meta.env.DEV || props.config.dataSource === "mock"}>
+              <FieldRow label={t("Source des données")}>
+                {() => (
+                  <select
+                    class={`${FIELD} w-52`}
+                    aria-label={t("Source des données")}
+                    value={props.config.dataSource}
+                    onChange={(event) => {
+                      const dataSource = parseDataSourceMode(event.currentTarget.value);
+                      if (dataSource !== null) { props.onSave({ ...props.config, dataSource }); }
+                    }}
+                  >
+                    <option value="live">{t("Client LoL")}</option>
+                    <option value="mock">Mock / replay (dev)</option>
+                  </select>
+                )}
+              </FieldRow>
+            </Show>
+            <FieldRow label={t("Chemin du lockfile LCU")}>
               {() => (
                 <input
-                  type="text" class="scio-field w-full" placeholder={t("Détecté automatiquement")} value={props.config.lcuLockfilePath}
+                  type="text" class={`${FIELD} w-72`} aria-label={t("Chemin du lockfile LCU")} placeholder={t("Détecté automatiquement")} value={props.config.lcuLockfilePath}
                   onChange={(event) => { props.onSave({ ...props.config, lcuLockfilePath: event.currentTarget.value.trim() }); }}
                 />
               )}
-            </StackedField>
+            </FieldRow>
             <MetaHealthList />
           </Show>
         </>

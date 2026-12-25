@@ -4,10 +4,13 @@ import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
 import type { Updater } from "../shared/store";
 import { AdvancedCard, MetaCard } from "./DataCard";
-import { FieldRow, Range, Section, StackedField, ToggleRow } from "./ToggleRow";
+import { BUTTON, FIELD, FieldRow, Range, Section, ToggleRow } from "./ToggleRow";
 
 const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   geminiFlashLite: "gemini-2.5-flash-lite", openAiCompatible: "llama-3.3-70b-versatile", jev: "jev-1", off: "",
+};
+const DEFAULT_URLS: Readonly<Record<AiProvider, string>> = {
+  geminiFlashLite: "https://generativelanguage.googleapis.com/v1beta", openAiCompatible: "https://api.groq.com/openai/v1", jev: "https://api.typesafe.ai/v1/systemone", off: "",
 };
 
 function parseAiProvider(value: string): AiProvider | null {
@@ -27,38 +30,59 @@ function ApiKeyField(props: {
   readonly onClearApiKey: (provider: AiProvider) => void;
 }): JSX.Element {
   const [draft, setDraft] = createSignal("");
+  const [visible, setVisible] = createSignal(false);
+  const [replacing, setReplacing] = createSignal(false);
   const info = (): { readonly configured: boolean; readonly hint: string } => secretInfoForProvider(props.provider, props.status);
+  const closeEditor = (): void => { setDraft(""); setVisible(false); setReplacing(false); };
   return (
-    <div class="flex items-end gap-2">
-      <div class="min-w-0 flex-1">
-        <StackedField label={t("Clé API")} aside={info().configured ? `${t("Enregistrée")}, ${info().hint}` : t("Aucune clé")}>
-          {() => (
-            <input
-              type="password" class="scio-field w-full" placeholder={t("Colle ta clé")} value={draft()}
-              onInput={(event) => { setDraft(event.currentTarget.value); }}
-            />
-          )}
-        </StackedField>
-      </div>
-      <button type="button" class="scio-btn" disabled={draft().trim().length === 0} onClick={() => { props.onSaveApiKey(props.provider, draft()); setDraft(""); }}>{t("Enregistrer")}</button>
-      <Show when={info().configured}>
-        <button type="button" class="scio-btn text-error" onClick={() => { props.onClearApiKey(props.provider); }}>{t("Effacer")}</button>
-      </Show>
-    </div>
+    <FieldRow
+      label={t("Clé API")}
+      sub={() => (
+        <Show when={info().configured} fallback={<span class="text-warning">{t("Aucune clé, l'IA ne répondra pas.")}</span>}>
+          {t("Enregistrée")}, {info().hint}
+        </Show>
+      )}
+    >
+      {() => (
+        <Show
+          when={!info().configured || replacing()}
+          fallback={
+            <div class="flex gap-2">
+              <button type="button" class={BUTTON} onClick={() => { setReplacing(true); }}>{t("Remplacer")}</button>
+              <button type="button" class={`${BUTTON} text-error`} onClick={() => { props.onClearApiKey(props.provider); }}>{t("Effacer")}</button>
+            </div>
+          }
+        >
+          <form class="flex gap-2" onSubmit={(event) => { event.preventDefault(); props.onSaveApiKey(props.provider, draft()); closeEditor(); }}>
+            <div class={`${FIELD} flex w-60 items-center gap-2 outline-offset-2 outline-signal has-[input:focus-visible]:outline-2`}>
+              <input
+                ref={(el) => { if (replacing()) { queueMicrotask(() => { el.focus(); }); } }}
+                type={visible() ? "text" : "password"} class="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted" autocomplete="off" spellcheck={false}
+                aria-label={t("Clé API")} placeholder={t("Colle ta clé")} value={draft()} onInput={(event) => { setDraft(event.currentTarget.value); }}
+              />
+              <button type="button" class="text-xs text-muted hover:text-base-content" onClick={() => { setVisible((prev) => !prev); }}>{visible() ? t("Masquer") : t("Afficher")}</button>
+            </div>
+            <button type="submit" class={BUTTON} disabled={draft().trim().length === 0}>{t("Enregistrer")}</button>
+            <Show when={info().configured}><button type="button" class={BUTTON} onClick={closeEditor}>{t("Annuler")}</button></Show>
+          </form>
+        </Show>
+      )}
+    </FieldRow>
   );
 }
 
 function TextField(props: {
   readonly label: string;
+  readonly sub?: () => JSX.Element;
   readonly type: "text" | "url";
   readonly value: string;
   readonly placeholder: string;
   readonly onChange: (value: string) => void;
 }): JSX.Element {
   return (
-    <StackedField label={props.label}>
-      {() => <input type={props.type} class="scio-field w-full" placeholder={props.placeholder} value={props.value} onChange={(event) => { props.onChange(event.currentTarget.value.trim()); }} />}
-    </StackedField>
+    <FieldRow label={props.label} sub={props.sub}>
+      {() => <input type={props.type} class={`${FIELD} w-72`} aria-label={props.label} placeholder={props.placeholder} value={props.value} onChange={(event) => { props.onChange(event.currentTarget.value.trim()); }} />}
+    </FieldRow>
   );
 }
 
@@ -71,44 +95,51 @@ function AiCard(props: {
 }): JSX.Element {
   const [calls, setCalls] = createSignal<number | null>(null);
   return (
-    <Section title={t("Avis IA sur tes achats")}>
+    <Section title={t("Avis IA")}>
       {() => (
         <>
-          <FieldRow label={() => t("Fournisseur")}>
+          <FieldRow label={t("Fournisseur")} sub={() => t("Un second avis sur tes achats et tes augments, avec ta propre clé API.")}>
             {() => (
               <select
-                class="scio-field w-52"
+                class={`${FIELD} w-52`}
                 aria-label={t("Fournisseur")}
                 value={props.ai.provider}
                 onChange={(event) => {
                   const provider = parseAiProvider(event.currentTarget.value);
-                  if (provider !== null) {
-                    const model = props.ai.model.trim().length > 0 ? props.ai.model : DEFAULT_MODELS[provider];
-                    props.onChangeAi({ ...props.ai, provider, model });
-                  }
+                  if (provider !== null) { props.onChangeAi({ ...props.ai, provider, model: DEFAULT_MODELS[provider], baseUrl: "" }); }
                 }}
               >
-                <option value="off">{t("Désactivée")}</option>
+                <option value="off">{t("Désactivé")}</option>
                 <option value="geminiFlashLite">Gemini Flash-Lite</option>
-                <option value="openAiCompatible">{t("Compatible OpenAI (Groq, Cerebras)")}</option>
+                <option value="openAiCompatible">{t("Compatible OpenAI")}</option>
                 <option value="jev">Jev</option>
               </select>
             )}
           </FieldRow>
-          <Show when={props.ai.provider !== "off"}>
-            <TextField label={t("Modèle")} type="text" value={props.ai.model} placeholder={DEFAULT_MODELS[props.ai.provider]} onChange={(model) => { props.onChangeAi({ ...props.ai, model }); }} />
-            <ApiKeyField provider={props.ai.provider} status={props.secretStatus} onSaveApiKey={props.onSaveApiKey} onClearApiKey={props.onClearApiKey} />
-            <Show when={props.ai.provider !== "geminiFlashLite"}>
-              <TextField label={t("URL de l'API (optionnel)")} type="url" value={props.ai.baseUrl} placeholder="https://api.groq.com/openai/v1" onChange={(baseUrl) => { props.onChangeAi({ ...props.ai, baseUrl }); }} />
-            </Show>
-            <StackedField label={t("Appels maximum par partie")} aside={calls() ?? props.ai.maxCallsPerGame}>
-              {() => (
-                <Range
-                  min={2} max={12} step={1} value={calls() ?? props.ai.maxCallsPerGame} onInput={(value) => { setCalls(value); }}
-                  onCommit={(maxCallsPerGame) => { setCalls(null); props.onChangeAi({ ...props.ai, maxCallsPerGame }); }}
-                />
-              )}
-            </StackedField>
+          <Show when={props.ai.provider === "off" ? null : props.ai.provider} keyed>
+            {(provider) => (
+              <>
+                <ApiKeyField provider={provider} status={props.secretStatus} onSaveApiKey={props.onSaveApiKey} onClearApiKey={props.onClearApiKey} />
+                <TextField label={t("Modèle")} type="text" value={props.ai.model} placeholder={DEFAULT_MODELS[provider]} onChange={(model) => { props.onChangeAi({ ...props.ai, model }); }} />
+                <Show when={provider !== "geminiFlashLite" || props.ai.baseUrl !== ""}>
+                  <TextField label={t("URL de l'API")} sub={() => t("Facultative.")} type="url" value={props.ai.baseUrl} placeholder={DEFAULT_URLS[provider]} onChange={(baseUrl) => { props.onChangeAi({ ...props.ai, baseUrl }); }} />
+                </Show>
+                <FieldRow label={t("Appels maximum par partie")}>
+                  {() => (
+                    <div class="flex w-72 items-center gap-3 text-xs text-muted tabular-nums">
+                      2
+                      <Range
+                        min={2} max={12} step={1} value={calls() ?? props.ai.maxCallsPerGame} ariaLabel={t("Appels maximum par partie")}
+                        onInput={(value) => { setCalls(value); }}
+                        onCommit={(maxCallsPerGame) => { setCalls(null); props.onChangeAi({ ...props.ai, maxCallsPerGame }); }}
+                      />
+                      12
+                      <b class="w-6 text-right text-sm font-semibold text-base-content">{calls() ?? props.ai.maxCallsPerGame}</b>
+                    </div>
+                  )}
+                </FieldRow>
+              </>
+            )}
           </Show>
         </>
       )}
@@ -128,14 +159,14 @@ export function SettingsView(props: {
   readonly onClearApiKey: (provider: AiProvider) => void;
 }): JSX.Element {
   return (
-    <div class="space-y-12 pt-4">
+    <div class="space-y-8">
       <Section title={t("Général")}>
         {() => (
           <>
-            <FieldRow label={() => t("Langue")}>
+            <FieldRow label={t("Langue")}>
               {() => (
                 <select
-                  class="scio-field w-52"
+                  class={`${FIELD} w-52`}
                   aria-label={t("Langue")}
                   value={props.config.language}
                   onChange={(event) => { props.onSave({ ...props.config, language: event.currentTarget.value === "en" ? "en" : "fr" }); }}
@@ -146,7 +177,12 @@ export function SettingsView(props: {
               )}
             </FieldRow>
             <ToggleRow label={t("Lancer Scio au démarrage de Windows")} checked={props.config.autostart} onChange={(autostart) => { props.onSave({ ...props.config, autostart }); }} />
-            <ToggleRow label={t("Masquer cette fenêtre en jeu")} checked={props.config.autoHideMainOnGameStart} onChange={(autoHideMainOnGameStart) => { props.onSave({ ...props.config, autoHideMainOnGameStart }); }} />
+            <ToggleRow
+              label={t("Masquer cette fenêtre en jeu")}
+              sub={() => t("Scio et l'overlay restent actifs. Rouvre-la depuis l'icône près de l'horloge.")}
+              checked={props.config.autoHideMainOnGameStart}
+              onChange={(autoHideMainOnGameStart) => { props.onSave({ ...props.config, autoHideMainOnGameStart }); }}
+            />
           </>
         )}
       </Section>
@@ -154,9 +190,9 @@ export function SettingsView(props: {
       <Section title={t("Mises à jour")}>
         {() => (
           <>
-            <FieldRow label={() => <>{t("Version")} {props.updater.currentVersion()}</>} sub={() => props.updater.message()}>
+            <FieldRow label={`${t("Version")} ${props.updater.currentVersion()}`} sub={() => props.updater.message()}>
               {() => (
-                <button type="button" class="scio-btn" disabled={props.updater.busy() || !props.updater.allowed()} onClick={() => void props.updater.check()}>
+                <button type="button" class={BUTTON} disabled={props.updater.busy() || !props.updater.allowed()} onClick={() => void props.updater.check()}>
                   {props.updater.busy() ? t("Recherche…") : t("Rechercher")}
                 </button>
               )}
