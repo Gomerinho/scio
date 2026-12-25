@@ -13,7 +13,7 @@ use scio_core::http::{LocalApiClient, LoopbackHttpClient};
 use scio_core::lcu::item_set_sync::{DraftOverrides, ItemSetKey};
 use scio_core::lcu::item_sets::ImportItemSetRequest;
 use scio_core::meta::types::{LaneRole, MetaQuery};
-use scio_core::replay::{RecordingLocalClient, default_replays_dir};
+use scio_core::replay::{RecordingLocalClient, requested_replays_dir};
 use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
@@ -54,7 +54,7 @@ pub(crate) fn build_coordinator(config: &AppConfig) -> Result<LiveConnectorCoord
         .ok()
         .filter(|raw| !raw.trim().is_empty());
     let http: Arc<dyn LocalApiClient> =
-        match default_replays_dir().filter(|_| live_base_url.is_none()) {
+        match requested_replays_dir().filter(|_| live_base_url.is_none()) {
             Some(dir) => Arc::new(RecordingLocalClient::new(loopback, dir)),
             None => loopback,
         };
