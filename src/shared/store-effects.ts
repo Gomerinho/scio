@@ -42,6 +42,23 @@ export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function isNode(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function share<T>(prev: T, next: T): T {
+  if (!isNode(prev) || !isNode(next) || Array.isArray(prev) !== Array.isArray(next)) { return next; }
+  const target: Record<string, unknown> = next;
+  const keys = Object.keys(target);
+  let same = keys.length === Object.keys(prev).length;
+  for (const key of keys) {
+    const kept = share(prev[key], target[key]);
+    same &&= kept === prev[key] && key in prev;
+    target[key] = kept;
+  }
+  return same ? prev : next;
+}
+
 const choiceKey = (choice: BuildChoice): string => `${choice.pageId ?? ""}|${String(choice.targetItemId ?? "")}`;
 
 function buildAiTriggerKey(s: StoreSignals, aiPrefsKey: string): string | null {
@@ -185,7 +202,7 @@ export function attachDerivedEffects(s: StoreSignals, overlayOnly: boolean): Der
     }
     const seq = ++decisionSeq;
     void fetchMatchDecision()
-      .then((res) => { if (seq === decisionSeq && elo === eloBracket() && choice === s.buildChoice()) { s.setDecision(res); } })
+      .then((res) => { if (seq === decisionSeq && elo === eloBracket() && choice === s.buildChoice()) { s.setDecision((prev) => share(prev, res)); } })
       .catch((err: unknown) => { if (seq === decisionSeq) { failBuild(s, s.decision() !== null, err); } });
   });
 
@@ -213,7 +230,7 @@ export function attachInitialSubscriptions(s: StoreSignals, overlayOnly: boolean
       hydrate(initial, (value) => { if (!receivedLive) { apply(value); } });
     };
 
-    syncChannel(subscribeState, fetchSnapshot(), (snap) => { s.setSnapshot(snap); });
+    syncChannel(subscribeState, fetchSnapshot(), (snap) => { s.setSnapshot((prev) => share(prev, snap)); });
     syncChannel(subscribeBuildChoice, fetchBuildChoice(), (choice) => { s.setBuildChoice(choice); });
     syncChannel(subscribeConfig, fetchConfig(), (cfg) => { s.setConfig(cfg); });
     syncChannel(subscribeOverlayStatus, fetchOverlayStatus(), (status) => { s.setOverlayStatus(status); });

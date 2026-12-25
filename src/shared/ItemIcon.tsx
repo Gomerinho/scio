@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { createEffect, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { GameIcon } from "./GameIcon";
@@ -56,10 +56,11 @@ function cardPosition(anchor: Anchor): JSX.CSSProperties {
 
 function ItemCardPopup(props: { readonly domId: string; readonly itemId: number; readonly name: string; readonly anchor: Anchor }): JSX.Element {
   const [card, setCard] = createSignal<ItemCard | null>(null);
+  const itemId = createMemo(() => props.itemId);
   createEffect(() => {
     let live = true;
     setCard(null);
-    void loadCard(props.itemId).then((loaded) => {
+    void loadCard(itemId()).then((loaded) => {
       if (live) {
         setCard(loaded);
       }
