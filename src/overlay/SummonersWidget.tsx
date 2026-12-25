@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 
 import { playObjectiveReminderTone } from "../shared/audio";
 import { formatCooldown } from "../shared/format";
@@ -22,7 +22,8 @@ function SpellButton(props: {
   readonly onReset: () => void;
 }): JSX.Element {
   const running = (): boolean => props.remainingSec > 0;
-  createEffect(on(() => props.reminder, (due) => { if (due && props.soundAlerts) { playObjectiveReminderTone("t30"); } }, { defer: true }));
+  const reminderDue = createMemo(() => props.reminder);
+  createEffect(on(reminderDue, (due) => { if (due && props.soundAlerts) { playObjectiveReminderTone("t30"); } }, { defer: true }));
   const sweep = (): string => `${String(Math.min(100, (props.remainingSec / Math.max(1, props.spell.realCooldownSec)) * 100))}%`;
   return (
     <button
