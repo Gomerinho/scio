@@ -2,7 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use scio_core::data::types::GameMap;
-use scio_core::engine::explore::{ExploreInputs, ExploreSheet, build_explore_sheet};
+use scio_core::engine::explore::{
+    ExploreInputs, ExploreSheet, IndexedChampion, build_explore_sheet, champion_index,
+};
 use scio_core::meta::types::{LaneRole, MetaQuery};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -91,6 +93,19 @@ pub async fn explore_champion(
         role,
         sheet,
     })
+}
+
+#[tauri::command]
+pub async fn list_champion_index(
+    controller: State<'_, AppController>,
+) -> Result<Vec<IndexedChampion>, String> {
+    let (elo, patch, db, local_only) = resolve_active_db(&controller)?;
+    let snapshot = if local_only {
+        None
+    } else {
+        controller.meta_service.snapshot_for(&patch).await
+    };
+    Ok(champion_index(&db, snapshot.as_deref(), elo))
 }
 
 fn pool_queue(controller: &AppController) -> Option<Vec<(LaneRole, String)>> {

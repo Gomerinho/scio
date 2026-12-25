@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createResource } from "solid-js";
+import { createMemo, createResource } from "solid-js";
 
-import { exploreChampion, type ExploreResult, type ExploreRole } from "../shared/ipc";
+import { exploreChampion, fetchChampionIndex, type ExploreResult, type ExploreRole } from "../shared/ipc";
 import type { Memory } from "../shared/memory";
 import type { ScioStore } from "../shared/store";
 import { errorMessage } from "../shared/store-effects";
-import { defaultRole, POOL_ROLES, recentChampions, type ChampionsShell } from "./champions-model";
+import type { IndexedChampion } from "../shared/types";
+import type { ChampionsMode, ChampionsShell } from "./champions-model";
 
 interface ExploreRequest {
   readonly champion: string;
@@ -19,35 +20,40 @@ export interface ChampionsPageProps {
   readonly onBackToHub: () => void;
 }
 
-export function useDefaultChampion(props: ChampionsPageProps): void {
-  createEffect(() => {
-    const { state, pool } = props.shell;
-    if (state.champion() !== null || props.store.championNames().length === 0) {
-      return;
-    }
-    const current = pool.pool();
-    const candidate = recentChampions(props.memory.matches(), 1)[0] ?? POOL_ROLES.flatMap((role) => current[role])[0];
-    if (candidate !== undefined) {
-      state.pickChampion(candidate, defaultRole(candidate, current, props.memory.matches()));
-    }
-  });
+const ARAM_ROLES: Readonly<Record<Exclude<ChampionsMode, "rift">, ExploreRole>> = { aram: "aram", mayhem: "aramMayhem" };
+
+export function useChampionIndex(props: ChampionsPageProps): () => readonly IndexedChampion[] | undefined {
+  const [index] = createResource(
+    () => `${props.store.config().eloBracket}:${props.store.patchStatus()?.patch ?? ""}:${String(props.store.championNames().length)}`,
+    fetchChampionIndex,
+  );
+  return () => {
+    if (index.error !== undefined) { return []; }
+    return index.state === "ready" || index.state === "refreshing" ? index.latest : undefined;
+  };
 }
 
-export function useExplore(props: ChampionsPageProps): { readonly failure: () => string | null; readonly shown: () => ExploreResult | undefined } {
+export interface Explore {
+  readonly failure: () => string | null;
+  readonly shown: () => ExploreResult | undefined;
+  readonly retry: () => void;
+}
+
+export function useExplore(props: ChampionsPageProps): Explore {
   const request = createMemo<ExploreRequest | null>(() => {
     const { state } = props.shell;
     const champion = state.champion();
     if (champion === null) {
       return null;
     }
-    const aram = state.mode() === "aram";
-    return { champion, opponent: aram ? null : state.opponent(), role: aram ? "aramMayhem" : state.role() };
+    const mode = state.mode();
+    return mode === "rift" ? { champion, opponent: state.opponent(), role: state.role() } : { champion, opponent: null, role: ARAM_ROLES[mode] };
   });
-  const [result] = createResource(request, async (req) => ({ request: req, data: await exploreChampion(req.champion, req.opponent, req.role) }));
+  const [result, { refetch }] = createResource(request, async (req) => ({ request: req, data: await exploreChampion(req.champion, req.opponent, req.role) }));
   const shown = (): ExploreResult | undefined => {
     const latest = result.state === "ready" || result.state === "refreshing" ? result.latest : undefined;
     const req = request();
     return latest !== undefined && req !== null && latest.request.champion === req.champion && latest.request.role === req.role ? latest.data : undefined;
   };
-  return { failure: () => (result.error === undefined ? null : errorMessage(result.error)), shown };
+  return { failure: () => (result.error === undefined ? null : errorMessage(result.error)), shown, retry: () => { void refetch(); } };
 }

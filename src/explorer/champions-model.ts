@@ -1,10 +1,11 @@
 import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 
 import { roleKey } from "../shared/icons";
+import { normalizeKey } from "../shared/runes";
 import type { ScioStore } from "../shared/store";
-import type { ChampionPoolConfig, MatchOutcome, MatchRecord, PoolRoleKey, ResolvedCounter } from "../shared/types";
+import type { ChampionPoolConfig, IndexedChampion, MatchOutcome, MatchRecord, PoolRoleKey, ResolvedCounter, RoleStanding } from "../shared/types";
 
-export type ChampionsMode = "rift" | "aram";
+export type ChampionsMode = "rift" | "aram" | "mayhem";
 export type CounterList = "hard" | "easy";
 
 export const POOL_ROLES: readonly PoolRoleKey[] = ["top", "jungle", "mid", "bottom", "support"];
@@ -17,11 +18,18 @@ export interface ChampionsState {
   readonly role: Accessor<PoolRoleKey>;
   readonly opponent: Accessor<string | null>;
   readonly runeIdx: Accessor<number>;
+  readonly query: Accessor<string>;
+  readonly setQuery: Setter<string>;
+  readonly roleFilter: Accessor<PoolRoleKey | null>;
+  readonly setRoleFilter: Setter<PoolRoleKey | null>;
+  readonly listScroll: Accessor<number>;
+  readonly setListScroll: Setter<number>;
   readonly selectMode: (mode: ChampionsMode) => void;
   readonly selectRole: (role: PoolRoleKey) => void;
   readonly setRuneIdx: Setter<number>;
   readonly pickChampion: (name: string, role: PoolRoleKey) => void;
   readonly pickOpponent: (name: string | null) => void;
+  readonly showList: () => void;
 }
 
 export function createChampionsState(): ChampionsState {
@@ -30,6 +38,9 @@ export function createChampionsState(): ChampionsState {
   const [role, setRole] = createSignal<PoolRoleKey>("mid");
   const [opponent, setOpponent] = createSignal<string | null>(null);
   const [runeIdx, setRuneIdx] = createSignal(0);
+  const [query, setQuery] = createSignal("");
+  const [roleFilter, setRoleFilter] = createSignal<PoolRoleKey | null>(null);
+  const [listScroll, setListScroll] = createSignal(0);
   const pickChampion = (name: string, nextRole: PoolRoleKey): void => {
     batch(() => {
       setChampion(name);
@@ -57,7 +68,11 @@ export function createChampionsState(): ChampionsState {
       setRuneIdx(0);
     });
   };
-  return { champion, mode, role, opponent, runeIdx, selectMode, selectRole, setRuneIdx, pickChampion, pickOpponent };
+  const showList = (): void => { setChampion(null); };
+  return {
+    champion, mode, role, opponent, runeIdx, query, setQuery, roleFilter, setRoleFilter, listScroll, setListScroll,
+    selectMode, selectRole, setRuneIdx, pickChampion, pickOpponent, showList,
+  };
 }
 
 export interface PoolDraft {
@@ -114,9 +129,46 @@ export function poolRoleOf(pool: ChampionPoolConfig, champion: string): PoolRole
   return POOL_ROLES.find((role) => pool[role].some((name) => sameName(name, champion))) ?? null;
 }
 
-export function defaultRole(champion: string, pool: ChampionPoolConfig, matches: readonly MatchRecord[]): PoolRoleKey {
+export function poolSize(pool: ChampionPoolConfig): number {
+  return POOL_ROLES.reduce((sum, role) => sum + pool[role].length, 0);
+}
+
+function matchRank(name: string, needle: string): number {
+  const key = normalizeKey(name);
+  if (key === needle) {
+    return 0;
+  }
+  return key.startsWith(needle) ? 1 : 2;
+}
+
+export function searchNames(names: readonly string[], query: string): readonly string[] {
+  const needle = normalizeKey(query);
+  const found = names.filter((name) => normalizeKey(name).includes(needle));
+  return needle === "" ? found : found.toSorted((a, b) => matchRank(a, needle) - matchRank(b, needle));
+}
+
+export interface ListedChampion { readonly name: string; readonly standing: RoleStanding | null }
+
+export function listChampions(names: readonly string[], index: readonly IndexedChampion[], role: PoolRoleKey | "aram" | null): readonly ListedChampion[] {
+  if (role === null) {
+    return names.map((name) => ({ name, standing: null }));
+  }
+  const byName = new Map(index.map((entry) => [entry.name, entry.standings]));
+  const rankOf = (entry: ListedChampion): number => entry.standing?.rank ?? Number.MAX_SAFE_INTEGER;
+  return names
+    .map((name) => ({ name, standing: byName.get(name)?.find((entry) => entry.role === role) ?? null }))
+    .filter((entry) => role === "aram" || entry.standing !== null)
+    .toSorted((a, b) => rankOf(a) - rankOf(b));
+}
+
+export function mainRole(index: readonly IndexedChampion[], champion: string): PoolRoleKey | null {
+  const standings = index.find((entry) => sameName(entry.name, champion))?.standings ?? [];
+  return POOL_ROLES.find((role) => role === standings[0]?.role) ?? null;
+}
+
+export function defaultRole(champion: string, pool: ChampionPoolConfig, matches: readonly MatchRecord[], main: PoolRoleKey | null = null): PoolRoleKey {
   const played = matches.find((match) => match.mode !== "aram" && match.mode !== "aramMayhem" && sameName(match.champion, champion));
-  return poolRoleOf(pool, champion) ?? (played === undefined ? null : roleKey(played.role)) ?? "mid";
+  return poolRoleOf(pool, champion) ?? (played === undefined ? null : roleKey(played.role)) ?? main ?? "mid";
 }
 
 export function recentChampions(matches: readonly MatchRecord[], limit: number): readonly string[] {

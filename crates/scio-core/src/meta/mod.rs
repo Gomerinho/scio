@@ -23,7 +23,7 @@ use crate::meta::health::{HealthLog, MetaHealthReport, ProviderHealth, Resolutio
 use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
 use crate::meta::opgg::OpGgProvider;
-use crate::meta::snapshot::SnapshotStore;
+use crate::meta::snapshot::{MetaSnapshot, SnapshotStore};
 use crate::meta::types::{
     AugmentSynergy, BuildVariant, ChampionMatchups, ItemSlot, LaneRole, META_CACHE_SCHEMA_VERSION,
     MetaBuildData, MetaQuery, MetaSource, WinRateStat, elo_tier_slug, weighted_meta_score,
@@ -186,15 +186,18 @@ impl MetaService {
         self.health.report()
     }
 
+    pub async fn snapshot_for(&self, patch: &str) -> Option<Arc<MetaSnapshot>> {
+        self.snapshot
+            .get_for_patch(patch, self.cache_ttl, &self.health)
+            .await
+    }
+
     async fn resolve_from_snapshot(
         &self,
         query: &MetaQuery,
         db: Option<&PatchDatabase>,
     ) -> Option<MetaBuildData> {
-        let snap = self
-            .snapshot
-            .get_for_patch(&query.patch, self.cache_ttl, &self.health)
-            .await?;
+        let snap = self.snapshot_for(&query.patch).await?;
         let mut data = snap.lookup(query)?;
         if data.source == MetaSource::Lolalytics {
             data = enrich_with_fallback(data, query, db);

@@ -4,7 +4,7 @@ import { t } from "../shared/i18n";
 import type { ExploreResult } from "../shared/types";
 import { POOL_ROLES } from "./champions-model";
 import type { ChampionsPageProps } from "./explore-state";
-import { PoolSheetBody } from "./PoolRoleRow";
+import { PoolSheetBody } from "./PoolSheet";
 import { MatchupsSheet, Sheet } from "./Sheets";
 
 export function ChampionDrawers(props: { readonly page: ChampionsPageProps; readonly data: ExploreResult | undefined; readonly onClose: () => void }): JSX.Element {
@@ -24,7 +24,7 @@ export function ChampionDrawers(props: { readonly page: ChampionsPageProps; read
       </Show>
       <Show when={props.page.shell.poolOpen()}>
         <Sheet
-          title={t("Ton champion pool")}
+          narrow title={t("Mon pool")}
           onClose={() => { if (props.page.shell.closePool()) { props.page.onBackToHub(); } }}
         >
           {() => (

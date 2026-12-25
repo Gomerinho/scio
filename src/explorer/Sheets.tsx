@@ -11,26 +11,36 @@ import type { ResolvedCounter, WinRate } from "../shared/types";
 
 type MatchupSort = "hard" | "easy" | "games";
 
-const closeOnEscape = (close: () => void) => (event: { readonly key: string }): void => {
-  if (event.key === "Escape") { close(); }
+const closeOnEscape = (close: () => void) => (event: { readonly key: string; readonly defaultPrevented: boolean }): void => {
+  if (event.key === "Escape" && !event.defaultPrevented) { close(); }
 };
 
-export function Sheet(props: { readonly title: string; readonly onClose: () => void; readonly children: () => JSX.Element }): JSX.Element {
+export function Sheet(props: { readonly title: string; readonly narrow?: boolean; readonly onClose: () => void; readonly children: () => JSX.Element }): JSX.Element {
+  const opener = document.activeElement;
+  let panel: HTMLElement | undefined;
   onMount(() => {
+    panel?.focus();
     const onKey = closeOnEscape(() => { props.onClose(); });
     document.addEventListener("keydown", onKey);
-    onCleanup(() => { document.removeEventListener("keydown", onKey); });
+    onCleanup(() => {
+      document.removeEventListener("keydown", onKey);
+      queueMicrotask(() => { if (opener instanceof HTMLElement) { opener.focus(); } });
+    });
   });
   return (
     <div class="fixed inset-y-0 right-0 left-[72px] z-30 flex justify-end bg-base-100/70" onClick={(event) => { if (event.target === event.currentTarget) { props.onClose(); } }}>
-      <section role="dialog" aria-modal="true" aria-label={props.title} class="flex h-full w-[min(720px,100%)] flex-col bg-base-200">
-        <header class="flex items-start gap-3 px-8 pt-8 pb-6">
+      <section
+        ref={(el) => { panel = el; }} role="dialog" aria-modal="true" aria-label={props.title} tabindex="-1"
+        class="flex h-full flex-col border-l border-line bg-base-200 outline-none"
+        classList={{ "w-[min(480px,100%)]": props.narrow, "w-[min(720px,100%)]": props.narrow !== true }}
+      >
+        <header class="flex items-start gap-3 pt-6" classList={{ "px-6 pb-2": props.narrow, "px-8 pb-6": props.narrow !== true }}>
           <h2 class="min-w-0 flex-1 text-title">{props.title}</h2>
           <button type="button" class="grid size-8 place-items-center rounded-sm text-muted hover:bg-base-300 hover:text-base-content" aria-label={t("Fermer")} title={t("Fermer")} onClick={() => { props.onClose(); }}>
             <Icon name="close" size={16} />
           </button>
         </header>
-        <div class="min-h-0 flex-1 overflow-y-auto px-8 pb-8">{props.children()}</div>
+        <div class="min-h-0 flex-1 overflow-y-auto" classList={{ "px-6 pb-6": props.narrow, "px-8 pb-8": props.narrow !== true }}>{props.children()}</div>
       </section>
     </div>
   );

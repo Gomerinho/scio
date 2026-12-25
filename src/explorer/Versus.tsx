@@ -1,4 +1,4 @@
-import { Show, type JSX } from "solid-js";
+import { Match, Switch, type JSX } from "solid-js";
 
 import type { ExploreResult } from "../shared/types";
 import { AugmentCard } from "./AugmentCard";
@@ -12,11 +12,16 @@ export function Versus(props: {
   readonly onOpenAll: () => void;
 }): JSX.Element {
   return (
-    <Show when={props.state.mode() === "rift"} fallback={<AugmentCard augments={props.data.augments} />}>
-      <MatchupCard
-        matchups={props.data.matchups} selected={props.state.opponent()} noted={props.noted}
-        onPick={(name) => { props.state.pickOpponent(name); }} onOpenAll={() => { props.onOpenAll(); }}
-      />
-    </Show>
+    <Switch>
+      <Match when={props.state.mode() === "rift"}>
+        <MatchupCard
+          matchups={props.data.matchups} selected={props.state.opponent()} noted={props.noted}
+          onPick={(name) => { props.state.pickOpponent(name); }} onOpenAll={() => { props.onOpenAll(); }}
+        />
+      </Match>
+      <Match when={props.state.mode() === "mayhem"}>
+        <AugmentCard augments={props.data.augments} />
+      </Match>
+    </Switch>
   );
 }

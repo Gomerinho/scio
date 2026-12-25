@@ -17,7 +17,7 @@ interface SheetProps {
 }
 
 function opponentProps(sheet: SheetProps): OpponentProps | null {
-  if (sheet.page.shell.state.mode() === "aram") {
+  if (sheet.page.shell.state.mode() !== "rift") {
     return null;
   }
   return {
