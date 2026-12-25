@@ -37,7 +37,7 @@ function SearchIdle(props: {
         <div class="flex flex-wrap gap-1 px-1">
           <For each={POOL_ROLES.flatMap((role) => props.pool[role].map((name) => [role, name] as const))}>
             {([role, name]) => (
-              <button type="button" class="rounded-sm p-1 hover:bg-base-300" title={`${name}, ${formatRoleLabel(role)}`} onClick={() => { props.pick(name); }}>
+              <button type="button" class="rounded-sm p-1 scio-hover" title={`${name}, ${formatRoleLabel(role)}`} onClick={() => { props.pick(name); }}>
                 <GameIcon src={championIconUrl(name)} label={name} size={32} round />
               </button>
             )}
@@ -64,7 +64,7 @@ function Bar(props: {
     <div class="@container space-y-2">
       <div class="flex items-center gap-2">
         {props.search()}
-        <button type="button" class="ml-auto flex h-9 shrink-0 items-center gap-2 rounded-sm bg-panel px-3 font-semibold hover:bg-base-300" onClick={() => { props.onOpenPool(); }}>
+        <button type="button" class="ml-auto flex h-9 shrink-0 items-center gap-2 rounded-sm bg-panel px-3 font-semibold scio-hover" onClick={() => { props.onOpenPool(); }}>
           <Icon name="pool" size={16} class="text-muted" />
           {t("Mon pool")}
           <span class="text-muted tabular-nums">{poolSize(props.pool)}</span>
@@ -125,7 +125,7 @@ export function SheetBar(props: {
       state={props.state} pool={props.pool} onOpenPool={props.onOpenPool}
       search={() => (
         <>
-          <button type="button" class="flex h-9 shrink-0 items-center gap-1 rounded-sm bg-panel pr-3 pl-2 font-semibold hover:bg-base-300" title={t("Retour aux champions")} onClick={() => { props.state.showList(); }}>
+          <button type="button" class="flex h-9 shrink-0 items-center gap-1 rounded-sm bg-panel pr-3 pl-2 font-semibold scio-hover" title={t("Retour aux champions")} onClick={() => { props.state.showList(); }}>
             <Icon name="chevronRight" size={16} class="rotate-180 text-muted" />
             {t("Champions")}
           </button>

@@ -1,33 +1,25 @@
-import { Show, type JSX } from "solid-js";
+import { createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
 
 import { formatPercent } from "../shared/format";
 import { t } from "../shared/i18n";
-import { MatchupNoteEditor } from "../shared/MatchupNote";
+import { fetchMatchupNote } from "../shared/ipc";
+import { MatchupNoteEditor, type NotePair } from "../shared/MatchupNote";
 import type { WinRate } from "../shared/memory-types";
 import { runeIconUrl, runeIdByName } from "../shared/runes";
 import type { InGameState, MatchDecision, PlayerSnapshot } from "../shared/types";
 
-interface Duel {
-  readonly local: string;
-  readonly opponent: PlayerSnapshot;
-}
+const LINK = "font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content";
 
-function laneDuel(game: InGameState, decision: MatchDecision): Duel | null {
-  const lane = decision.gold.laneDiff;
-  const opponent = game.players.find((player) => !player.isLocalPlayer && player.champion === lane?.opponentChampion);
-  return lane === null || opponent === undefined ? null : { local: lane.localChampion, opponent };
-}
-
-function RuneLine(props: { readonly name: string; readonly size: number }): JSX.Element {
+function Keystone(props: { readonly name: string }): JSX.Element {
   const icon = (): string | null => {
     const rune = runeIdByName(props.name);
     return rune === null ? null : runeIconUrl(rune);
   };
   return (
-    <span class="flex items-center gap-2">
-      <Show when={icon()}>{(src) => <img src={src()} alt="" draggable={false} width={props.size} height={props.size} />}</Show>
+    <p class="mt-1 flex items-center gap-2">
+      <Show when={icon()}>{(src) => <img src={src()} alt="" draggable={false} width={24} height={24} />}</Show>
       {props.name}
-    </span>
+    </p>
   );
 }
 
@@ -39,33 +31,52 @@ function duelText(local: string, rate: number | null, record: WinRate | undefine
   return parts.length === 0 ? "" : `${parts.join(" ; ")}.`;
 }
 
+function MatchupNote(props: NotePair): JSX.Element {
+  const pair = createMemo<NotePair | null>(
+    () => ({ champion: props.champion, opponent: props.opponent }),
+    null,
+    { equals: (a, b) => a?.champion === b?.champion && a?.opponent === b?.opponent },
+  );
+  const [note, { mutate }] = createResource(pair, (current) => fetchMatchupNote(current.champion, current.opponent).catch(() => ""));
+  const [editing, setEditing] = createSignal(false);
+  return (
+    <Show
+      when={editing()}
+      fallback={
+        <div>
+          <p class="line-clamp-4 break-words empty:hidden">{note.latest}</p>
+          <button type="button" class={LINK} onClick={() => { setEditing(true); }}>
+            {(note.latest ?? "") === "" ? `${t("Ajouter une note contre")} ${props.opponent}` : t("Modifier ta note")}
+          </button>
+        </div>
+      }
+    >
+      <MatchupNoteEditor champion={props.champion} opponent={props.opponent} onDraft={(draft) => { mutate(draft); }} onClose={() => { setEditing(false); }} />
+    </Show>
+  );
+}
+
 export function LaneOpponent(props: {
   readonly game: InGameState;
-  readonly decision: MatchDecision;
+  readonly decision: MatchDecision | null;
   readonly matchups: readonly WinRate[];
 }): JSX.Element {
-  const duel = (): Duel | null => laneDuel(props.game, props.decision);
-
+  const lane = (): NonNullable<MatchDecision["gold"]["laneDiff"]> | null => props.decision?.gold.laneDiff ?? null;
   return (
-    <Show when={duel()}>
-      {(current) => {
+    <Show when={lane()}>
+      {(duel) => {
+        const opponent = (): PlayerSnapshot | undefined => props.game.players.find((player) => !player.isLocalPlayer && player.champion === duel().opponentChampion);
         const record = (): WinRate | undefined =>
-          props.matchups.find((entry) => entry.champion === current().local && entry.subject === current().opponent.champion && entry.games > 0);
-        const text = (): string => duelText(current().local, props.decision.laneWinRate, record());
+          props.matchups.find((entry) => entry.champion === duel().localChampion && entry.subject === duel().opponentChampion && entry.games > 0);
         return (
-          <>
-            <Show when={text() !== "" || current().opponent.keystoneRune !== null}>
-              <section>
-                <h2 class="text-lg font-semibold">{t("Face à")} {current().opponent.champion}</h2>
-                <p class="mt-1 text-muted empty:hidden">{text()}</p>
-                <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 empty:hidden">
-                  <Show when={current().opponent.keystoneRune}>{(name) => <RuneLine name={name()} size={32} />}</Show>
-                  <Show when={current().opponent.secondaryRuneTree}>{(name) => <RuneLine name={name()} size={20} />}</Show>
-                </div>
-              </section>
-            </Show>
-            <MatchupNoteEditor champion={current().local} opponent={current().opponent.champion} />
-          </>
+          <section class="space-y-2">
+            <div>
+              <h2 class="font-semibold">{t("Face à")} {duel().opponentChampion}</h2>
+              <p class="text-muted empty:hidden">{duelText(duel().localChampion, props.decision?.laneWinRate ?? null, record())}</p>
+              <Show when={opponent()?.keystoneRune}>{(name) => <Keystone name={name()} />}</Show>
+            </div>
+            <MatchupNote champion={duel().localChampion} opponent={duel().opponentChampion} />
+          </section>
         );
       }}
     </Show>

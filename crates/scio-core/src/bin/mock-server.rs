@@ -411,7 +411,8 @@ fn mock_next(
                 .champ_select
                 .as_ref()
                 .map(|cs| format!("Scio • {}", cs.local_champion));
-            Ok(rt.mock.simulate_item_set_import(title.as_deref()))
+            let page_id = field(body, "pageId").unwrap_or_default();
+            Ok(rt.mock.simulate_item_set_import(title.as_deref(), page_id))
         }
         "/mock/import-spells" => {
             field(body, "spells").map(|s| rt.mock.simulate_summoner_spells_import(s))

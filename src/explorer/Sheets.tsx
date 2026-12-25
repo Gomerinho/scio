@@ -28,15 +28,15 @@ export function Sheet(props: { readonly title: string; readonly narrow?: boolean
     });
   });
   return (
-    <div class="fixed inset-y-0 right-0 left-[72px] z-30 flex justify-end bg-base-100/70" onClick={(event) => { if (event.target === event.currentTarget) { props.onClose(); } }}>
+    <div class="fixed inset-y-0 right-0 left-rail z-30 flex justify-end bg-ground/70" onClick={(event) => { if (event.target === event.currentTarget) { props.onClose(); } }}>
       <section
         ref={(el) => { panel = el; }} role="dialog" aria-modal="true" aria-label={props.title} tabindex="-1"
-        class="flex h-full flex-col border-l border-line bg-base-200 outline-none"
+        class="flex h-full flex-col border-l border-frame bg-panel outline-none"
         classList={{ "w-[min(480px,100%)]": props.narrow, "w-[min(720px,100%)]": props.narrow !== true }}
       >
         <header class="flex items-start gap-3 pt-6" classList={{ "px-6 pb-2": props.narrow, "px-8 pb-6": props.narrow !== true }}>
           <h2 class="min-w-0 flex-1 text-title">{props.title}</h2>
-          <button type="button" class="grid size-8 place-items-center rounded-sm text-muted hover:bg-base-300 hover:text-base-content" aria-label={t("Fermer")} title={t("Fermer")} onClick={() => { props.onClose(); }}>
+          <button type="button" class="grid size-8 place-items-center rounded-sm text-muted scio-hover hover:text-base-content" aria-label={t("Fermer")} title={t("Fermer")} onClick={() => { props.onClose(); }}>
             <Icon name="close" size={16} />
           </button>
         </header>
@@ -60,7 +60,7 @@ function formatGap(gap: number): string {
 function MatchupRow(props: { readonly entry: ResolvedCounter; readonly base: number; readonly mine: WinRate | null; readonly onPick: (name: string) => void }): JSX.Element {
   const gap = (): number => props.entry.winRate - props.base;
   return (
-    <tr class="cursor-pointer hover:bg-base-300 [&>td:first-child]:rounded-l-sm [&>td:last-child]:rounded-r-sm" onClick={() => { props.onPick(props.entry.championName); }}>
+    <tr class="cursor-pointer scio-hover [&>td:first-child]:rounded-l-sm [&>td:last-child]:rounded-r-sm" onClick={() => { props.onPick(props.entry.championName); }}>
       <td class="py-1 pr-3 pl-2">
         <button type="button" class="flex items-center gap-3 font-semibold">
           <GameIcon src={championIconUrl(props.entry.championName)} label={props.entry.championName} size={32} round />
@@ -99,7 +99,7 @@ export function MatchupsSheet(props: {
           <div class="mb-6 flex items-center gap-3">
             <input
               type="text" value={filter()} placeholder={t("Filtrer")} aria-label={t("Filtrer les matchups")}
-              class="h-9 w-56 rounded-sm bg-base-300 px-3 placeholder:text-muted"
+              class="scio-field w-56"
               onInput={(event) => { setFilter(event.currentTarget.value); }}
             />
             <SegmentedControl

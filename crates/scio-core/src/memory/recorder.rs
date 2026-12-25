@@ -259,6 +259,7 @@ impl Draft {
                     line.rank = seat.rank;
                     line.rank_read = seat.rank_read;
                     line.party = seat.party;
+                    line.riot_id.clone_from(&seat.riot_id);
                 }
                 line
             })
@@ -863,7 +864,7 @@ mod tests {
 
     fn lobby(complete: bool) -> Lobby {
         let seat = |champion_id: u32, rank: Option<Rank>, read: bool| LobbyPlayer {
-            riot_id: String::new(),
+            riot_id: format!("Joueur{champion_id}#EUW"),
             champion_id,
             rank,
             rank_read: read,
@@ -985,7 +986,11 @@ mod tests {
             let record = rec
                 .settle(&PostGame::Ended(report), MatchOutcome::Win, Some(&db), 5)
                 .ok_or(CoreError::OfflineCacheUnavailable)?;
-            assert_eq!(record.timeline.scoreboard[0].rank_read, kept);
+            let me = &record.timeline.scoreboard[0];
+            assert_eq!(
+                (me.rank_read, me.riot_id.as_str()),
+                (kept, if kept { "Joueur103#EUW" } else { "" })
+            );
         }
         Ok(())
     }

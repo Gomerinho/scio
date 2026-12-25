@@ -30,8 +30,9 @@ use crate::engine::swap::SellAdvice;
 use crate::engine::tempo::{BackWindow, compute_back_window};
 use crate::engine::threat::{EnemyThreatProfile, EnemyThreatSummary, compute_enemy_threat};
 use crate::engine::{
-    BuildSelection, ChampSelectContext, MatchDecision, build_champ_select_bundle, evaluate_match,
-    evaluate_match_for_target, meta_query_for_match, resolve_lane_role,
+    BuildSelection, ChampSelectBundle, ChampSelectContext, MatchDecision,
+    build_champ_select_bundle, evaluate_match, evaluate_match_for_target, meta_query_for_match,
+    resolve_lane_role,
 };
 use crate::error::CoreError;
 use crate::lcu::item_sets::{ItemSetBuildInput, build_scio_item_sets};
@@ -782,7 +783,7 @@ fn anti_heal_qss_and_enemy_counters_follow_threats_and_pool() -> Result<(), Core
         .insert(ItemSlot::Slot4, vec![stat(3139, 0.530, 0.20)]);
     let d = evaluate_match(&g, GameMode::RankedSolo, &db, &m);
     assert_eq!(top_rec(&d), Some(3033));
-    assert!(d.threat.alerts.iter().any(|a| a == "Anti-heal requis"));
+    assert!(d.threat.alerts.iter().any(|a| a == "Anti-soin requis"));
     assert!(has_sit(&d, Sck::QuicksilverSash, 3140) && has_sit(&d, Sck::AntiHeal, 3123));
 
     let ctrs = |c: &str| -> Vec<u32> {
@@ -1184,31 +1185,43 @@ fn augments_pivot_item_pool_and_synergize_by_stats() -> Result<(), CoreError> {
     Ok(())
 }
 
-#[test]
-fn champ_select_bundle_resolves_counters_and_aram() -> Result<(), CoreError> {
-    let db = builtin_fallback_db();
-    let cs = need(
+fn ranked_draft() -> Result<ChampSelectState, CoreError> {
+    need(
         MockEngine::default()
             .load_scenario(MockScenarioId::ChampSelectRanked)
             .champ_select,
-    )?;
-    let q = |id, key: &str, opp| MetaQuery {
+    )
+}
+
+fn mid_meta(db: &PatchDatabase, id: u32, key: &str, opponent_id: Option<u32>) -> MetaBuildData {
+    let query = MetaQuery {
         patch: String::from("offline"),
         champion_id: id,
         champion_key: String::from(key),
         role: LaneRole::Mid,
         elo: EloBracket::EmeraldPlus,
-        opponent_id: opp,
+        opponent_id,
     };
-    let lm = build_fallback_meta(&q(103, "Ahri", Some(238)), Some(&db));
-    let om = build_fallback_meta(&q(238, "Zed", None), Some(&db));
-    let pool = ChampionPoolConfig {
-        mid: vec![String::from("Orianna")],
-        ..ChampionPoolConfig::default()
-    };
+    build_fallback_meta(&query, Some(db))
+}
+
+fn counter_names(bundle: &ChampSelectBundle) -> Vec<&str> {
+    bundle
+        .counters
+        .iter()
+        .map(|counter| counter.champion_name.as_str())
+        .collect()
+}
+
+#[test]
+fn champ_select_bundle_resolves_counters_and_aram() -> Result<(), CoreError> {
+    let db = builtin_fallback_db();
+    let cs = ranked_draft()?;
+    let lm = mid_meta(&db, 103, "Ahri", Some(238));
+    let om = mid_meta(&db, 238, "Zed", None);
     let ctx = ChampSelectContext {
         db: &db,
-        pool: &pool,
+        pool: &ChampionPoolConfig::default(),
         opponent_override: Some("Zed"),
         role_override: None,
         flash_key: FlashKey::D,
@@ -1222,9 +1235,14 @@ fn champ_select_bundle_resolves_counters_and_aram() -> Result<(), CoreError> {
             .as_ref()
             .is_some_and(|r| r.matchup_specific)
     );
+    assert_eq!(
+        counter_names(&bundle),
+        ["Fizz", "Sylas", "Orianna", "Ahri", "Viktor"]
+    );
     assert!(
-        bundle.counters[0].champion_name == "Orianna"
-            && bundle.counters[0].in_pool
+        bundle.counters[2]
+            .reasons
+            .contains(&String::from("Apporte : Dégâts AP, Waveclear"))
             && bundle.aram_modifiers.is_none()
     );
     let aram = build_champ_select_bundle(
@@ -1238,6 +1256,30 @@ fn champ_select_bundle_resolves_counters_and_aram() -> Result<(), CoreError> {
         },
     );
     assert!(aram.aram_modifiers.is_some());
+    Ok(())
+}
+
+#[test]
+fn counters_skip_unavailable_champions_and_need_an_opponent() -> Result<(), CoreError> {
+    let db = builtin_fallback_db();
+    let mut cs = ranked_draft()?;
+    cs.bans.push(String::from("Fizz"));
+    cs.allies[0].champion = String::from("Sylas");
+    cs.enemies[0].champion = String::from("Viktor");
+    let lm = mid_meta(&db, 103, "Ahri", None);
+    let om = mid_meta(&db, 238, "Zed", None);
+    let ctx = ChampSelectContext {
+        db: &db,
+        pool: &ChampionPoolConfig::default(),
+        opponent_override: None,
+        role_override: None,
+        flash_key: FlashKey::D,
+    };
+    let known = build_champ_select_bundle(&cs, GameMode::RankedSolo, lm.clone(), Some(&om), ctx);
+    assert_eq!(counter_names(&known), ["Orianna", "Ahri"]);
+    assert_ne!(lm.counters, []);
+    let blind = build_champ_select_bundle(&cs, GameMode::RankedSolo, lm, None, ctx);
+    assert_eq!(blind.counters, []);
     Ok(())
 }
 
@@ -2442,7 +2484,7 @@ fn focus_skips_wards_and_populates_via_evaluate_match() -> Result<(), CoreError>
         ..MatchDecision::default()
     };
     wd.threat.healing = 0.85;
-    wd.threat.alerts.push(String::from("Anti-heal requis"));
+    wd.threat.alerts.push(String::from("Anti-soin requis"));
     let c1 = chk_focus(&wd, &wg, W::Items, P::Other, "focus.skillUp")?;
     assert_eq!(focus_arg(&c1, "skill"), Some("Q"));
     wd.spike_ready = true;

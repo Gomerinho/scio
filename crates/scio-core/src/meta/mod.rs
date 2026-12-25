@@ -18,7 +18,7 @@ use crate::config::EloBracket;
 use crate::data::types::PatchDatabase;
 use crate::error::CoreError;
 use crate::http::{BoxFuture, HttpClient};
-use crate::meta::fallback::build_fallback_meta;
+use crate::meta::fallback::{build_fallback_meta, build_offline_meta};
 use crate::meta::health::{HealthLog, MetaHealthReport, ProviderHealth, ResolutionSource};
 use crate::meta::lolalytics::LolalyticsProvider;
 use crate::meta::mayhem::{has_augment_stats, synergies_for, synergies_from_stats};
@@ -249,7 +249,7 @@ impl MetaService {
                     .fetch_ugg(query)
                     .await
                     .or(other)
-                    .unwrap_or_else(|| build_fallback_meta(query, db)),
+                    .unwrap_or_else(|| build_offline_meta(query, db)),
             },
         }
     }

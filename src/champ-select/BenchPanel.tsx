@@ -1,57 +1,54 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { formatGamesExact, formatModifierPercent, formatWinRate, plainList } from "../shared/format";
+import { formatGamesExact, formatWinRate } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { t } from "../shared/i18n";
 import { championIconUrl } from "../shared/icons";
 import type { BenchPick } from "../shared/types";
+import { activeModifiers, modifierTone, type Modifier } from "./AramModifiers";
 
-function modifiersText(pick: BenchPick): readonly string[] {
-  const { dmgDealt, dmgTaken } = pick.modifiers;
-  return dmgDealt === 1 && dmgTaken === 1 ? [] : [`${t("Infligés")} ${formatModifierPercent(dmgDealt)}, ${t("subis")} ${formatModifierPercent(dmgTaken)}`];
+const ROOMY_BENCH = 5;
+const SHOWN_MODIFIERS = 2;
+
+function pickSummary(pick: BenchPick, modifiers: readonly Modifier[]): string {
+  const rate = pick.winRate === null ? [] : [`${formatWinRate(pick.winRate)} WR, ${formatGamesExact(pick.games)}`];
+  const balance = modifiers.map((modifier) => `${t(modifier.label)} ${modifier.value}`);
+  return [pick.isCurrent ? `${pick.championName}, ${t("ton champion")}` : pick.championName, ...rate, ...balance, ...pick.reasons].join("\n");
 }
 
-export function PickRow(props: {
-  readonly name: string;
-  readonly mark: string | null;
-  readonly details: readonly string[];
-  readonly winRate: number | null;
-  readonly games?: number;
-}): JSX.Element {
+function BenchCell(props: { readonly pick: BenchPick; readonly dense: boolean }): JSX.Element {
+  const modifiers = (): readonly Modifier[] => activeModifiers(props.pick.modifiers);
+  const hidden = (): number => modifiers().length - SHOWN_MODIFIERS;
   return (
-    <li class="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-4">
-      <GameIcon src={championIconUrl(props.name)} label={props.name} size={48} round />
-      <div class="min-w-0">
-        <p class="truncate"><b class="font-semibold">{props.name}</b><Show when={props.mark}> <span class="text-muted">{props.mark}</span></Show></p>
-        <For each={props.details}>{(detail) => <p class="text-xs text-muted">{plainList(detail)}</p>}</For>
+    <li
+      class="flex min-w-0 items-center rounded-sm border" title={pickSummary(props.pick, modifiers())}
+      classList={{ "border-base-content bg-base-300": props.pick.isCurrent, "border-transparent bg-panel": !props.pick.isCurrent, "gap-2 p-2 @min-[900px]:gap-3 @min-[900px]:px-3": !props.dense, "flex-col gap-1 p-1 text-center": props.dense }}
+    >
+      <GameIcon src={championIconUrl(props.pick.championName)} label={props.pick.championName} size={props.dense ? 28 : 36} round title="" />
+      <div class="min-w-0 text-xs">
+        <p class="truncate" classList={{ "text-sm": !props.dense, "tracking-tighter @min-[900px]:tracking-normal": props.dense }}>
+          <Show when={props.pick.winRate} fallback={<b class="font-semibold">{props.pick.championName}</b>}>
+            {(rate) => <><b class="font-semibold">{formatWinRate(rate())}</b> <span class="text-muted">WR</span></>}
+          </Show>
+        </p>
+        <p class="flex min-h-4 whitespace-nowrap" classList={{ "flex-col": !props.dense, "justify-center gap-1": props.dense }}>
+          <For each={modifiers().slice(0, SHOWN_MODIFIERS)}>
+            {(modifier) => <span class={modifierTone(modifier)}>{props.dense ? modifier.value.replace(/\s%$/u, "") : `${t(modifier.label)} ${modifier.value}`}</span>}
+          </For>
+          <Show when={hidden() > 0 && !props.dense}><span class="text-muted">+{hidden()} {t(hidden() > 1 ? "autres" : "autre")}</span></Show>
+        </p>
       </div>
-      <Show when={props.winRate}>
-        {(rate) => (
-          <p class="text-right whitespace-nowrap">
-            <b class="font-semibold">{formatWinRate(rate())}</b> <span class="text-muted">WR</span>
-            <Show when={props.games}>{(games) => <span class="block text-xs text-muted">{formatGamesExact(games())}</span>}</Show>
-          </p>
-        )}
-      </Show>
     </li>
   );
 }
 
-function benchTitle(bench: readonly BenchPick[]): string {
-  const best = bench.filter((pick) => pick.winRate !== null).toSorted((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0))[0];
-  if (best === undefined) { return t("Ton banc"); }
-  return best.isCurrent ? `${t("Garde")} ${best.championName}, ${t("personne ne gagne plus sur le banc")}` : `${best.championName} ${t("gagne le plus sur ton banc")}`;
-}
-
-export function BenchDetails(props: { readonly bench: readonly BenchPick[] }): JSX.Element {
+export function Bench(props: { readonly bench: readonly BenchPick[] }): JSX.Element {
+  const dense = (): boolean => props.bench.length > ROOMY_BENCH;
   return (
-    <section class="@container">
-      <h2 class="text-title">{benchTitle(props.bench)}</h2>
-      <ul class="mt-6 grid gap-x-12 gap-y-6 @min-[700px]:grid-cols-2">
-        <For each={props.bench}>
-          {(pick) => <PickRow name={pick.championName} mark={pick.isCurrent ? t("ton champion") : null} details={[...modifiersText(pick), ...pick.reasons]} winRate={pick.winRate} games={pick.games} />}
-        </For>
+    <Show when={props.bench.length > 0}>
+      <ul class="grid auto-cols-fr grid-flow-col" classList={{ "gap-2": !dense(), "gap-1": dense() }} aria-label={t("Ton banc")}>
+        <For each={props.bench}>{(pick) => <BenchCell pick={pick} dense={dense()} />}</For>
       </ul>
-    </section>
+    </Show>
   );
 }

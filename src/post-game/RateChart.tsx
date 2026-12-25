@@ -15,7 +15,7 @@ export const gamesOf = (rows: readonly WinRate[]): number => rows.reduce((total,
 export const rate = (row: WinRate): string => formatPercent(row.wins / row.games);
 export const count = (value: number, word: string): string => `${String(value)} ${t(value > 1 ? `${word}s` : word)}`;
 
-const AXIS: readonly (readonly [string, string])[] = [["left-1/4 -translate-x-1/2", "25"], ["left-1/2 -translate-x-1/2 text-base-content", "50 % de victoires"], ["left-3/4 -translate-x-1/2", "75"]];
+const AXIS: readonly (readonly [string, string])[] = [["left-1/4 -translate-x-1/2 @max-[640px]:hidden", "25"], ["left-1/2 -translate-x-1/2 text-base-content", "50 % de victoires"], ["left-3/4 -translate-x-1/2 @max-[640px]:hidden", "75"]];
 const ROW_GRID = "grid grid-cols-[136px_minmax(0,1fr)_64px_72px] items-center gap-x-4";
 
 function RateRow(props: { readonly row: WinRate; readonly sure: boolean }): JSX.Element {

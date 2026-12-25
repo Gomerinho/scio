@@ -156,7 +156,7 @@ fn resolve_matchups(input: &ExploreInputs<'_>) -> Vec<ResolvedCounter> {
             pick_rate: entry.pick_rate,
             games: entry.games,
             score: entry.score,
-            in_pool: false,
+            reasons: Vec::new(),
         })
         .collect();
     out.sort_by(|a, b| a.win_rate.total_cmp(&b.win_rate));

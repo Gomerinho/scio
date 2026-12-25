@@ -84,6 +84,7 @@ export interface ResolvedCounter {
   readonly pickRate: number;
   readonly games: number;
   readonly score: number;
+  readonly reasons: readonly string[];
 }
 
 export interface ChampSelectBundle {
@@ -117,7 +118,7 @@ interface ImportContext {
 export interface ImportItemSetRequest extends ImportContext { readonly pageId: string | null }
 export interface ImportRunesRequest extends ImportContext { readonly page: RunePageRecommendation | null }
 export interface DraftPick { readonly role: string; readonly champion: string; readonly isLocalPlayer: boolean }
-export interface ImportedRunes { readonly championId: number; readonly opponentId: number | null }
+export interface ImportedRunes { readonly championId: number; readonly opponentId: number | null; readonly perkIds: readonly number[] }
 
 export interface ChampSelectState {
   readonly localChampion: string;
@@ -129,6 +130,7 @@ export interface ChampSelectState {
   readonly runesImported: boolean;
   readonly itemSetName: string;
   readonly itemSetImported: boolean;
+  readonly itemSetPageId: string | null;
   readonly allies: readonly DraftPick[];
   readonly enemies: readonly DraftPick[];
   readonly bans: readonly string[];

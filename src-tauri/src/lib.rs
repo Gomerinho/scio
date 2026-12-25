@@ -48,7 +48,7 @@ use scio_core::lcu::item_sets::{ImportItemSetRequest, ItemSetBuildInput, build_s
 use scio_core::lcu::types::ImportRunesRequest;
 use scio_core::memory::recorder::MatchRecorder;
 use scio_core::meta::MetaService;
-use scio_core::meta::fallback::build_fallback_meta;
+use scio_core::meta::fallback::build_offline_meta;
 use scio_core::meta::health::{HealthStatus, MetaHealthReport};
 use scio_core::meta::mayhem::{
     MayhemPickAdvice, evaluate_offered_augments, has_augment_stats, synergies_for,
@@ -700,7 +700,7 @@ async fn resolve_meta_with_policy(
     local_only: bool,
 ) -> Result<MetaBuildData, String> {
     if local_only {
-        let mut meta = build_fallback_meta(query, Some(db));
+        let mut meta = build_offline_meta(query, Some(db));
         if query.role.is_aram_like() {
             meta.augment_synergies = synergies_for(&query.champion_key, Some(db));
         }
@@ -1311,7 +1311,7 @@ async fn import_item_set(
     if is_mock {
         let title = cs_opt.map(|cs| format!("Scio • {}", cs.local_champion));
         return apply_mock_transition(&app, &controller, |m| {
-            m.simulate_item_set_import(title.as_deref())
+            m.simulate_item_set_import(title.as_deref(), req.page_id)
         });
     }
     import_live_item_set(&app, &controller, (mode, cs_opt, &pool), &req).await
@@ -1335,7 +1335,7 @@ pub(crate) async fn import_live_item_set(
         .coordinator
         .lock()
         .await
-        .import_item_sets(&item_sets, Some(&cs))
+        .import_item_sets(&item_sets, req.page_id.as_deref(), Some(&cs))
         .await
         .map_err(|err| err.to_string())?;
 
@@ -1348,6 +1348,7 @@ pub(crate) async fn import_live_item_set(
         |active_cs| {
             active_cs.item_set_imported = true;
             imported_title.clone_into(&mut active_cs.item_set_name);
+            active_cs.item_set_page_id.clone_from(&req.page_id);
         },
     )
 }

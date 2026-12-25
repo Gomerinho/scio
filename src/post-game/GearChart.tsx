@@ -59,7 +59,6 @@ function Axes(props: { readonly plot: Plot; readonly end: number }): JSX.Element
       <For each={levels()}>{(level) => <text x={LEFT - 12} y={props.plot.y(level) + 4} text-anchor="end">{thousands(level)}</text>}</For>
       <For each={minutes()}>{(minute) => <text x={props.plot.x(minute * 60)} y={HEIGHT - 4} text-anchor="middle">{minute} min</text>}</For>
       <line x1={LEFT} x2={props.plot.right} y1={props.plot.y(0)} y2={props.plot.y(0)} class="stroke-base-content/30" />
-      <text x={LEFT + 12} y={props.plot.y(EVEN) + 16}>{t("Zone d'égalité")}</text>
     </>
   );
 }
@@ -144,6 +143,7 @@ function Curve(props: { readonly debrief: MatchDebrief; readonly story: GearStor
       <Show when={colored() > 0}>
         <path d={stepPath(plot(), points(), 0, colored())} class="fill-none stroke-base-content/60" stroke-width="2" />
       </Show>
+      <text x={LEFT + 12} y={plot().y(EVEN) + 16} class="stroke-panel" stroke-width="4" stroke-linejoin="round" style={{ "paint-order": "stroke" }}>{t("Zone d'égalité")}</text>
       <Show when={props.story.conclusive ? turn() : null}>{(sec) => <Turn plot={plot()} sec={sec()} cause={props.story.cause} />}</Show>
       <Deaths plot={plot()} deaths={record().timeline.deaths} />
       <Show when={hovering()}>

@@ -16,7 +16,7 @@ export function ComboRow(props: {
   return (
     <button
       type="button"
-      class="flex w-full items-center gap-3 rounded-sm px-2 py-1 text-left font-semibold hover:bg-base-300"
+      class="flex w-full items-center gap-3 rounded-sm px-2 py-1 text-left font-semibold scio-hover"
       onClick={() => { props.onPick(props.name); }}
     >
       <GameIcon src={championIconUrl(props.name)} label={props.name} size={32} round />
@@ -70,7 +70,7 @@ export function ChampionCombo(props: {
   });
   return (
     <div class="relative shrink-0" classList={{ "w-[160px]": props.wide !== true, "w-[208px]": props.wide }} onFocusOut={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { close(); } }}>
-      <label class="flex h-9 items-center gap-2 rounded-sm px-3" classList={{ "bg-panel": !open(), "bg-base-300": open() }}>
+      <label class="flex h-9 items-center gap-2 rounded-sm border border-line px-3" classList={{ "bg-panel": !open(), "bg-base-300": open() }}>
         <Icon name="search" size={16} class="text-muted" />
         <input
           ref={(el) => { input = el; }}

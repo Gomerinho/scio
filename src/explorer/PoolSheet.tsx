@@ -6,9 +6,6 @@ import type { ChampionPoolConfig, PoolRoleKey, PoolSuggestion, StatGroup } from 
 import { poolSize } from "./champions-model";
 import { PoolRoleCard } from "./PoolRoleCard";
 
-const PRIMARY = "bg-signal text-signal-ink";
-const SECONDARY = "bg-base-300 hover:brightness-125";
-
 const inPool = (pool: ChampionPoolConfig, role: PoolRoleKey, name: string): boolean =>
   pool[role].some((item) => item.toLowerCase() === name.toLowerCase());
 
@@ -44,9 +41,9 @@ export function PoolSheetBody(props: {
       <p class="text-muted">{t("En Draft, Scio classe ces champions et propose les bans qui les protègent.")}</p>
       <div class="mt-4 flex flex-wrap gap-2">
         <Show when={pending().length > 0}>
-          <button type="button" class={`btn ${PRIMARY}`} onClick={() => { add(pending()); }}>{t("Tout ajouter")} ({pending().length})</button>
+          <button type="button" class="scio-cta" onClick={() => { add(pending()); }}>{t("Tout ajouter")} ({pending().length})</button>
         </Show>
-        <button type="button" class={`btn ${poolSize(props.pool) === 0 && pending().length === 0 ? PRIMARY : SECONDARY}`} disabled={loading()} onClick={() => { void sync(); }}>
+        <button type="button" class={poolSize(props.pool) === 0 && pending().length === 0 ? "scio-cta" : "scio-btn"} disabled={loading()} onClick={() => { void sync(); }}>
           {loading() ? t("Synchronisation…") : t("Importer depuis l'historique")}
         </button>
       </div>

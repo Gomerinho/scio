@@ -33,9 +33,14 @@ function patch(): string {
   return manifest()?.patch ?? "16.23.1";
 }
 
+const KEY_ALIASES: Readonly<Record<string, string>> = {
+  belveth: "Belveth", chogath: "Chogath", kaisa: "Kaisa", khazix: "Khazix", leblanc: "Leblanc",
+  nunuwillump: "Nunu", renataglasc: "Renata", velkoz: "Velkoz", wukong: "MonkeyKing",
+};
+
 function championKey(name: string): string | null {
   const norm = normalizeKey(name);
-  return norm.length === 0 ? null : (championKeys().get(norm) ?? name.replaceAll(/[^A-Za-z0-9]/gu, ""));
+  return norm.length === 0 ? null : (championKeys().get(norm) ?? KEY_ALIASES[norm] ?? name.replaceAll(/[^A-Za-z0-9]/gu, ""));
 }
 
 export function championIconUrl(name: string): string | null {

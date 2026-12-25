@@ -172,6 +172,37 @@ fn brings(filled: &[&str]) -> Option<String> {
     (!filled.is_empty()).then(|| format!("Apporte : {}", filled.join(", ")))
 }
 
+pub(crate) fn rift_needs(cs: &ChampSelectState, db: &PatchDatabase) -> Vec<DraftNeed> {
+    missing_needs(&ally_kits(cs, db), true)
+}
+
+pub(crate) fn pick_reasons(
+    profile: &ChampionProfile,
+    needs: &[DraftNeed],
+    threats: &DraftThreats,
+) -> Vec<String> {
+    let kit = kit_for(profile);
+    brings(&filled_needs(&kit, needs))
+        .into_iter()
+        .chain(threats.fit_reasons(&kit))
+        .collect()
+}
+
+pub(crate) fn unavailable_champions(cs: &ChampSelectState) -> BTreeSet<String> {
+    cs.bans
+        .iter()
+        .map(String::as_str)
+        .chain(
+            cs.allies
+                .iter()
+                .filter(|ally| !ally.is_local_player)
+                .map(|ally| ally.champion.as_str()),
+        )
+        .chain(cs.enemies.iter().map(|enemy| enemy.champion.as_str()))
+        .map(normalize_lookup)
+        .collect()
+}
+
 fn count_f32(count: usize) -> f32 {
     f32::from(u16::try_from(count).unwrap_or(u16::MAX))
 }
@@ -229,8 +260,10 @@ fn rank_bench(
         .map(|id| bench_pick(id, cs, inputs, needs))
         .collect();
     picks.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
+        b.win_rate
+            .unwrap_or(0.0)
+            .total_cmp(&a.win_rate.unwrap_or(0.0))
+            .then_with(|| b.score.total_cmp(&a.score))
             .then_with(|| a.champion_id.cmp(&b.champion_id))
     });
     picks
@@ -289,23 +322,10 @@ struct PoolTable<'a> {
 
 impl<'a> PoolTable<'a> {
     fn new(cs: &ChampSelectState, inputs: DraftInputs<'a>, role: LaneRole) -> Self {
-        let unavailable = cs
-            .bans
-            .iter()
-            .map(String::as_str)
-            .chain(
-                cs.allies
-                    .iter()
-                    .filter(|ally| !ally.is_local_player)
-                    .map(|ally| ally.champion.as_str()),
-            )
-            .chain(cs.enemies.iter().map(|enemy| enemy.champion.as_str()))
-            .map(normalize_lookup)
-            .collect();
         Self {
             inputs,
             role,
-            unavailable,
+            unavailable: unavailable_champions(cs),
         }
     }
 

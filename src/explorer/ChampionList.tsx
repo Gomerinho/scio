@@ -14,7 +14,7 @@ function Faces(props: { readonly names: readonly string[]; readonly onPick: (nam
   return (
     <For each={props.names}>
       {(name) => (
-        <button type="button" class="rounded-full hover:brightness-125" title={name} onClick={() => { props.onPick(name); }}>
+        <button type="button" class="rounded-full scio-hover" title={name} onClick={() => { props.onPick(name); }}>
           <GameIcon src={championIconUrl(name)} label={name} size={40} round />
         </button>
       )}
@@ -33,7 +33,7 @@ function PoolShelf(props: {
       fallback={
         <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
           <p class="min-w-0 flex-1 basis-80">{t("Ajoute les champions que tu joues : en Draft, Scio les classe et propose les bans qui les protègent.")}</p>
-          <button type="button" class="btn bg-signal text-signal-ink" onClick={() => { props.onOpenPool(); }}>{t("Configurer mon pool")}</button>
+          <button type="button" class="scio-cta" onClick={() => { props.onOpenPool(); }}>{t("Configurer mon pool")}</button>
         </div>
       }
     >
@@ -56,7 +56,7 @@ function PoolShelf(props: {
 
 function Tile(props: { readonly entry: ListedChampion; readonly onPick: () => void }): JSX.Element {
   return (
-    <button type="button" class="flex w-full min-w-0 flex-col items-center gap-2 rounded-sm px-1 py-2 hover:bg-panel" title={props.entry.name} onClick={() => { props.onPick(); }}>
+    <button type="button" class="flex w-full min-w-0 flex-col items-center gap-2 rounded-sm px-1 py-2 scio-hover" title={props.entry.name} onClick={() => { props.onPick(); }}>
       <span class="relative">
         <GameIcon src={championIconUrl(props.entry.name)} label={props.entry.name} size={56} round />
         <Show when={props.entry.standing?.tier}>{(tier) => <span class="absolute -right-1 -bottom-1"><TierBadge tier={tier()} size={20} /></span>}</Show>
@@ -75,7 +75,7 @@ function NoResult(props: { readonly state: ChampionsState }): JSX.Element {
         <Show when={filtered()}>{(role) => <> {t("au rôle")} {formatRoleLabel(role())}</>}</Show>
       </p>
       <button
-        type="button" class="btn mt-4 bg-base-300 hover:brightness-125"
+        type="button" class="scio-btn mt-4"
         onClick={() => { if (filtered() === null) { props.state.setQuery(""); } else { props.state.setRoleFilter(null); } }}
       >
         {filtered() === null ? t("Effacer la recherche") : t("Chercher dans tous les rôles")}

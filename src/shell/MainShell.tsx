@@ -1,4 +1,4 @@
-import { Show, type JSX } from "solid-js";
+import { createEffect, on, Show, type JSX } from "solid-js";
 
 import { PageContent } from "../PageContent";
 import type { ScioStore } from "../shared/store";
@@ -12,6 +12,8 @@ import { createShell } from "./useShell";
 
 export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
   const shell = createShell(props);
+  let main: HTMLElement | undefined;
+  createEffect(on([shell.page, shell.champSelectTab, shell.historyTab], () => { main?.scrollTo({ top: 0 }); }, { defer: true }));
   return (
     <div class="flex h-screen bg-base-100 text-sm text-base-content">
       <Rail
@@ -22,14 +24,9 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
           page={shell.page()} store={props.store} tab={shell.champSelectTab()}
           onSelectTab={(next) => { shell.setChampSelectTab(next); }}
           historyTab={shell.historyTab()} onSelectHistoryTab={(next) => { shell.setHistoryTab(next); }}
-          onEditLayout={() => {
-            if (shell.page() !== "overlay" && !(shell.page() === "game" && shell.phase() === "inGame")) {
-              shell.setPage("overlay");
-            }
-          }}
         />
         <div class="relative min-h-0 flex-1">
-          <main class="h-full space-y-6 overflow-y-auto px-6 pt-2 pb-12 lg:px-8">
+          <main ref={(el) => { main = el; }} class="h-full space-y-6 overflow-y-auto px-6 pt-6 pb-12 lg:px-8">
             <Show when={props.store.overlayStatus().hotkeyError}>
               {(err) => <Banner tone="warning" icon="alert">{() => err()}</Banner>}
             </Show>
@@ -54,7 +51,7 @@ export function MainShell(props: { readonly store: ScioStore }): JSX.Element {
         <Show when={shell.page() === "game" ? props.store.snapshot().champSelect : null}>
           {(cs) => (
             <Show when={props.store.champSelectBundle()}>
-              {(bundle) => <ImportBar store={props.store} cs={cs()} bundle={bundle()} runePageIdx={shell.runePageIdx()} />}
+              {(bundle) => <ImportBar store={props.store} cs={cs()} bundle={bundle()} runePageIdx={shell.runePageIdx()} tab={shell.champSelectTab()} />}
             </Show>
           )}
         </Show>

@@ -145,7 +145,11 @@ impl MockEngine {
         self.snapshot.clone()
     }
 
-    pub fn simulate_item_set_import(&mut self, custom_name: Option<&str>) -> AppSnapshot {
+    pub fn simulate_item_set_import(
+        &mut self,
+        custom_name: Option<&str>,
+        page_id: Option<String>,
+    ) -> AppSnapshot {
         let Some(champ_select) = self.snapshot.champ_select.as_mut() else {
             return self.snapshot.clone();
         };
@@ -159,6 +163,7 @@ impl MockEngine {
             );
         champ_select.item_set_name.clone_from(&title);
         champ_select.item_set_imported = true;
+        champ_select.item_set_page_id = page_id;
         self.snapshot.last_event_note = Some(format!("Set d'items importé (simulé) : {title}"));
         self.snapshot.clone()
     }
