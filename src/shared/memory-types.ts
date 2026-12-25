@@ -39,6 +39,7 @@ export interface ScoreLine {
   readonly rank: Rank | null;
   readonly rankRead: boolean;
   readonly party: Grouping | null;
+  readonly riotId: string;
 }
 
 export interface ScoreReason {

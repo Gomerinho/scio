@@ -11,8 +11,8 @@ import { MatchTip } from "./MatchList";
 
 const RESULTS: Readonly<Record<MatchOutcome, string>> = { win: "V", loss: "D", unknown: "?" };
 
-export function RecentBand(props: { readonly memory: Memory; readonly listing: boolean; readonly onList: (open: boolean) => void }): JSX.Element {
-  const isShown = (match: MatchRecord): boolean => !props.listing && props.memory.selected()?.record.id === match.id;
+export function RecentBand(props: { readonly memory: Memory; readonly onList: () => void }): JSX.Element {
+  const isShown = (match: MatchRecord): boolean => props.memory.selected()?.record.id === match.id;
   return (
     <div class="flex items-start gap-4">
       <ul class="-m-1 flex min-w-0 flex-1 gap-2 overflow-x-auto p-1">
@@ -24,7 +24,7 @@ export function RecentBand(props: { readonly memory: Memory; readonly listing: b
                 <button
                   type="button" aria-pressed={isShown(match)} aria-label={match.champion}
                   class="block rounded-sm text-center text-xs" classList={{ "text-muted hover:text-base-content": !isShown(match), "font-semibold": isShown(match) }}
-                  onClick={() => { props.onList(false); void props.memory.select(match.id); }} {...tip}
+                  onClick={() => { void props.memory.select(match.id); }} {...tip}
                 >
                   <GameIcon
                     src={championIconUrl(match.champion)} label={match.champion} title="" size={48} radius={4}
@@ -38,9 +38,9 @@ export function RecentBand(props: { readonly memory: Memory; readonly listing: b
         </For>
       </ul>
       <button
-        type="button" aria-pressed={props.listing} aria-label={t("Toutes les parties")} title={t("Toutes les parties")}
-        class="grid size-12 shrink-0 place-items-center rounded-sm" classList={{ "bg-base-content text-base-100": props.listing, "bg-panel text-muted hover:text-base-content": !props.listing }}
-        onClick={() => { props.onList(!props.listing); }}
+        type="button" aria-label={t("Toutes les parties")} title={t("Toutes les parties")}
+        class="grid size-12 shrink-0 place-items-center rounded-sm bg-panel text-muted hover:text-base-content"
+        onClick={() => { props.onList(); }}
       >
         <Icon name="search" size={20} />
       </button>

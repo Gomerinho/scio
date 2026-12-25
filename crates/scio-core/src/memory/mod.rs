@@ -94,6 +94,7 @@ pub struct ScoreLine {
     pub rank: Option<Rank>,
     pub rank_read: bool,
     pub party: Option<Grouping>,
+    pub riot_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

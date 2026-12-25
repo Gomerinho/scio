@@ -60,9 +60,9 @@ export function PageContent(props: {
           <HistoryView
             memory={props.memory}
             config={props.store.config()}
+            phase={props.store.snapshot().phase}
             tab={props.historyTab}
             onOpenDebrief={(matchId) => { props.onOpenHistory("games", matchId); }}
-            onOpenChampions={() => { props.onOpenPage("champions"); }}
           />
         </Match>
         <Match when={props.page === "overlay"}>

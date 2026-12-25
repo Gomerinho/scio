@@ -28,8 +28,8 @@ export function GamePortrait(props: { readonly record: MatchRecord }): JSX.Eleme
             <OutcomeWord outcome={props.record.outcome} />
             <Show when={props.record.opponent}>{(opponent) => <> {t("contre")} {opponent()}</>}</Show>
           </p>
-          <p class="mt-1 text-muted">{formatKda(props.record)}, {props.record.creepScore} CS, {formatMinuteSecond(props.record.durationSec)}</p>
-          <p class="mt-1 text-xs text-muted">{formatModeLabel(props.record.mode)}, {formatMatchDate(props.record.endedAtMs)}</p>
+          <p class="mt-1 text-muted tabular-nums">{formatKda(props.record)}, {props.record.creepScore} CS, {formatMinuteSecond(props.record.durationSec)}</p>
+          <p class="mt-1 text-xs text-muted tabular-nums">{formatModeLabel(props.record.mode)}, {formatMatchDate(props.record.endedAtMs)}</p>
         </>
       )}
     </Portrait>

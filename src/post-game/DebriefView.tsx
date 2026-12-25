@@ -4,7 +4,7 @@ import { t } from "../shared/i18n";
 import { MatchupNoteEditor } from "../shared/MatchupNote";
 import type { Memory } from "../shared/memory";
 import type { AiProvider, EloBracket, MatchDebrief, MatchRecord } from "../shared/types";
-import { FindingsSection, GamePortrait, LessonSection, PurchasesSection } from "./DebriefParts";
+import { FindingsSection, LessonSection, PurchasesSection } from "./DebriefParts";
 import { GearSection } from "./GearChart";
 import { LevelSection } from "./Levels";
 import { Scoreboard } from "./Scoreboard";
@@ -18,7 +18,6 @@ export function DebriefDetail(props: {
   const record = (): MatchRecord => props.debrief.record;
   return (
     <article class="space-y-12">
-      <GamePortrait record={record()} />
       <Show when={props.debrief.gear} fallback={<p class="text-muted">{t("Pas d'écart d'équipement pour cette partie : Scio n'était pas ouvert, ou elle a duré moins de 10 minutes.")}</p>}>
         {(story) => (
           <Show
