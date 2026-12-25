@@ -4,20 +4,23 @@ import { formatGamesCount } from "../shared/format";
 import { GameIcon } from "../shared/GameIcon";
 import { championIconUrl } from "../shared/icons";
 import { t } from "../shared/i18n";
-import type { MatchRecord, StatGroup, WinRate } from "../shared/memory-types";
-import { dayLabel, MatchRow } from "./MatchList";
+import type { Memory } from "../shared/memory";
+import type { StatGroup, WinRate } from "../shared/memory-types";
+import { ImportGames } from "./EmptyHistory";
+import { dayLabel, gamesIn, MatchRow } from "./MatchList";
 import { count, FIRST_PERCENT_GAMES, gamesOf, winsOf } from "./RateChart";
 
 const RECENT_GAMES = 5;
 
-export function TooEarly(props: { readonly group: StatGroup; readonly matches: readonly MatchRecord[]; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
+export function TooEarly(props: { readonly group: StatGroup; readonly aram: boolean; readonly memory: Memory; readonly clientOpen: boolean; readonly onOpenDebrief: (matchId: number) => void }): JSX.Element {
   const games = (): number => gamesOf(props.group.champions);
   const closest = (): WinRate | undefined => props.group.champions[0];
   return (
     <>
       <section>
         <h2 class="text-title text-balance">{count(winsOf(props.group.champions), "victoire")} {t("sur")} {games()}, {t("trop tôt pour un pourcentage")}</h2>
-        <ul class="mt-6"><For each={props.matches.slice(0, RECENT_GAMES)}>{(match) => <MatchRow match={match} when={dayLabel(match.endedAtMs, new Date())} onSelect={() => { props.onOpenDebrief(match.id); }} />}</For></ul>
+        <div class="mt-4"><ImportGames memory={props.memory} clientOpen={props.clientOpen} /></div>
+        <ul class="mt-6"><For each={gamesIn(props.memory.matches(), props.aram).slice(0, RECENT_GAMES)}>{(match) => <MatchRow match={match} when={dayLabel(match.endedAtMs, new Date())} onSelect={() => { props.onOpenDebrief(match.id); }} />}</For></ul>
       </section>
       <Show when={closest()}>
         {(row) => (
