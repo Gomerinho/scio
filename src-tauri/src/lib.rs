@@ -209,7 +209,7 @@ pub(crate) struct AppRuntime {
     pub(crate) last_lcu_patch_attempt: Option<String>,
     pub(crate) item_set_sync: ItemSetSync,
     pub(crate) draft_overrides: (u32, DraftOverrides),
-    pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant)>,
+    pub(crate) cached_meta: Vec<(MetaQuery, MetaBuildData, Instant, Option<u64>)>,
     pub(crate) champ_select_build: Option<ChampSelectBuildPin>,
     pub(crate) build_choice: BuildChoice,
     pub(crate) detected_augments: Option<DetectedAugments>,
@@ -716,12 +716,13 @@ async fn resolve_cached_meta(
     query: &MetaQuery,
     db: Option<&PatchDatabase>,
 ) -> Result<MetaBuildData, String> {
+    let snapshot = controller.meta_service.snapshot_generated_at();
     let hit = controller
         .with_runtime(|rt| {
             Ok(rt
                 .cached_meta
                 .iter()
-                .find(|(cached_query, data, stored_at)| {
+                .find(|(cached_query, data, stored_at, from)| {
                     let ttl = match data.source {
                         MetaSource::LocalPreset | MetaSource::Ugg => FALLBACK_META_MEMORY_TTL,
                         _ if cached_query.role == LaneRole::AramMayhem
@@ -731,9 +732,9 @@ async fn resolve_cached_meta(
                         }
                         _ => META_MEMORY_TTL,
                     };
-                    cached_query == query && stored_at.elapsed() < ttl
+                    cached_query == query && *from == snapshot && stored_at.elapsed() < ttl
                 })
-                .map(|(_, data, _)| data.clone()))
+                .map(|(_, data, _, _)| data.clone()))
         })
         .map_err(|err| err.to_string())?;
     if let Some(meta) = hit {
@@ -752,12 +753,12 @@ async fn resolve_cached_meta(
     }
     controller
         .with_runtime(|rt| {
-            rt.cached_meta.retain(|(q, _, _)| q != query);
+            rt.cached_meta.retain(|(q, _, _, _)| q != query);
             if rt.cached_meta.len() >= META_CACHE_CAPACITY {
                 let _ = rt.cached_meta.remove(0);
             }
             rt.cached_meta
-                .push((query.clone(), resolved.clone(), Instant::now()));
+                .push((query.clone(), resolved.clone(), Instant::now(), snapshot));
             Ok(())
         })
         .map_err(|err| err.to_string())?;
@@ -1591,9 +1592,10 @@ pub(crate) fn preload_meta(app: &AppHandle) {
         .ok()
         .flatten();
         if let Some(db) = db {
-            app.state::<AppController>()
+            let _ = app
+                .state::<AppController>()
                 .meta_service
-                .preload(&db.patch)
+                .snapshot_for(&db.patch)
                 .await;
         }
     }));
@@ -1953,7 +1955,10 @@ mod tests {
         ReqwestHttpClient,
     };
     use scio_core::meta::MetaService;
-    use scio_core::meta::types::{LaneRole, MetaQuery};
+    use scio_core::meta::snapshot::{
+        MetaSnapshot, SNAPSHOT_SCHEMA_VERSION, encode_gzip, snapshot_key, unix_now_secs,
+    };
+    use scio_core::meta::types::{LaneRole, MetaBuildData, MetaQuery, MetaSource};
     use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState, StateMachine};
     use tokio::sync::{Mutex as AsyncMutex, Notify};
 
@@ -2121,7 +2126,7 @@ mod tests {
                 .checked_sub(FALLBACK_META_MEMORY_TTL + Duration::from_secs(1))
                 .ok_or_else(|| String::from("horloge monotone insuffisante"))?;
             ctrl.with_runtime(|rt| {
-                for (q, _, at) in &mut rt.cached_meta {
+                for (q, _, at, _) in &mut rt.cached_meta {
                     if q == &query {
                         *at = expired;
                     }
@@ -2137,6 +2142,80 @@ mod tests {
             assert!(after_other > after_exp);
             let _ = resolve_cached_meta(&ctrl, &query, None).await?;
             assert_eq!(calls(), after_other);
+            Ok(())
+        })
+    }
+
+    #[derive(Debug)]
+    struct SnapshotHttp(Vec<u8>);
+
+    impl HttpClient for SnapshotHttp {
+        fn get_text<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<String, CoreError>> {
+            let url = url.to_owned();
+            Box::pin(async move {
+                Err(CoreError::Http {
+                    url,
+                    message: String::from("hors-ligne"),
+                })
+            })
+        }
+
+        fn get_bytes<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<u8>, CoreError>> {
+            Box::pin(async move { Ok(self.0.clone()) })
+        }
+    }
+
+    #[test]
+    fn refreshed_snapshot_replaces_the_build_kept_in_memory() -> Result<(), String> {
+        let query = MetaQuery {
+            patch: String::from("16.23.1"),
+            champion_id: 103,
+            champion_key: String::from("Ahri"),
+            role: LaneRole::Mid,
+            elo: EloBracket::EmeraldPlus,
+            opponent_id: None,
+        };
+        let snapshot = |generated_at, item| {
+            let mut data = MetaBuildData::empty_for(&query);
+            data.source = MetaSource::Composite;
+            data.core_items = vec![item];
+            encode_gzip(&MetaSnapshot {
+                schema_version: SNAPSHOT_SCHEMA_VERSION,
+                patch: query.patch.clone(),
+                generated_at,
+                entries: [(snapshot_key(103, query.role, query.elo), data)].into(),
+                matchups: std::collections::BTreeMap::new(),
+                aram_win_rates: std::collections::BTreeMap::new(),
+            })
+            .map_err(|e| e.to_string())
+        };
+        let now = unix_now_secs();
+        let dir = std::env::temp_dir().join("scio_test_meta_refresh");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("meta-snapshot.json.gz");
+        std::fs::write(&path, snapshot(now - 25_200, 3118)?).map_err(|e| e.to_string())?;
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| {
+                file.set_modified(std::time::SystemTime::now() - Duration::from_hours(7))
+            })
+            .map_err(|e| e.to_string())?;
+        let (_, mut ctrl) = test_controller("meta_refresh")?;
+        ctrl.meta_service = MetaService::new(dir, Arc::new(SnapshotHttp(snapshot(now, 6655)?)));
+        tauri::async_runtime::block_on(async {
+            let first = resolve_cached_meta(&ctrl, &query, None).await?;
+            assert_eq!(first.core_items, [3118]);
+            for _ in 0..200 {
+                if ctrl.meta_service.health_report().snapshot_age_secs < Some(3600) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let direct = ctrl.meta_service.resolve_meta(&query, None).await;
+            assert_eq!(direct.core_items, [6655]);
+            let second = resolve_cached_meta(&ctrl, &query, None).await?;
+            assert_eq!(second.core_items, [6655]);
             Ok(())
         })
     }

@@ -350,7 +350,7 @@ impl SnapshotStore {
         self.memory(patch, cache_ttl, health).map(|(snap, _)| snap)
     }
 
-    pub(crate) async fn preload(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) {
+    async fn preload(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) {
         if self.memory(patch, cache_ttl, health).is_some() {
             return;
         }

@@ -81,10 +81,9 @@ impl MetaService {
         self
     }
 
-    pub async fn preload(&self, patch: &str) {
-        self.snapshot
-            .preload(patch, self.cache_ttl, &self.health)
-            .await;
+    #[must_use]
+    pub fn snapshot_generated_at(&self) -> Option<u64> {
+        self.snapshot.loaded().map(|snap| snap.generated_at)
     }
 
     pub async fn fetch_matchups(
