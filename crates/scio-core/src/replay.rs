@@ -599,8 +599,8 @@ mod tests {
             "\"PUT\"",
             "\"POST\"",
             "\"PATCH\"",
-            "\"Lobby\"",
-            "\"InProgress\"",
+            "Lobby",
+            "InProgress",
         ] {
             assert!(!decoded.contains(bad));
         }

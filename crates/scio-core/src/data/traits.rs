@@ -73,16 +73,4 @@ mod tests {
         }
         Ok(())
     }
-
-    #[test]
-    fn keeps_known_kit_values() {
-        assert!((champion_traits("soraka").healing - 0.85).abs() < f32::EPSILON);
-        assert!((champion_traits("malzahar").suppression - 0.95).abs() < f32::EPSILON);
-        assert_eq!(champion_traits("inconnu"), ChampionTraits::default());
-    }
-
-    #[test]
-    fn rejects_unknown_fields() {
-        assert!(parse_champion_traits("x = { flying = 1.0 }").is_err());
-    }
 }

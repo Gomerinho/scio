@@ -362,6 +362,7 @@ async fn v0_invalid_imports_send_zero_requests_and_spells_only_send_spell_ids() 
     assert!(coord.import_item_sets(&[], None).await.is_err());
     assert!(coord.import_summoner_spells([4, 4]).await.is_err());
     assert!(coord.import_summoner_spells([0, 4]).await.is_err());
+    assert!(coord.import_summoner_spells([4, 0]).await.is_err());
     assert!(lcu.calls().is_empty());
 
     coord.import_summoner_spells([4, 14]).await?;

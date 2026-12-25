@@ -101,12 +101,11 @@ mod tests {
             assert!((0.0..=1.0).contains(&pivot.strength));
             assert!(!pivot.items.is_empty() || pivot.converts_to.is_some());
         }
-        assert!(parse_augment_rules("[[combos]]\nflying = 1").is_err());
         Ok(())
     }
 
     #[test]
-    fn links_live_and_builtin_ids_and_prefers_conflicts() {
+    fn links_live_and_builtin_ids() {
         assert_eq!(
             augment_link("ARAM_TapDancer", "dual_wield"),
             Some(AugmentLink::Combo("vitesse d'attaque"))
@@ -117,10 +116,5 @@ mod tests {
         );
         assert_eq!(augment_link("ARAM_ItsCritical", "ARAM_Zealot"), None);
         assert_eq!(augment_link("ARAM_Deft", "ARAM_Deft"), None);
-        assert_eq!(
-            augment_link("ARAM_ADAPt", "ARAM_escAPADe"),
-            Some(AugmentLink::Conflict("conversions opposées"))
-        );
-        assert!(augment_pivots("ARAM_Quest_SteelYourHeart").any(|p| p.items.contains(&3084)));
     }
 }

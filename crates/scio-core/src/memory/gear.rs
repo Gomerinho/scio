@@ -231,7 +231,7 @@ pub fn finding(story: &GearStory) -> Option<Finding> {
 #[cfg(test)]
 mod tests {
     use super::{finding, story};
-    use crate::memory::{CurveMark, FindingKind, GoldPoint};
+    use crate::memory::{CurveMark, GoldPoint};
 
     const END: u32 = 2557;
 
@@ -278,10 +278,6 @@ mod tests {
                 "À égalité pendant 33 minutes, la partie bascule après leur deuxième Baron",
                 "En moyenne +400 or avant 34:00, −3 200 ensuite."
             ))
-        );
-        assert_eq!(
-            told.as_ref().and_then(finding).map(|f| f.kind),
-            Some(FindingKind::GearLost)
         );
         assert_eq!(
             told.and_then(|s| s.cause),

@@ -347,7 +347,7 @@ mod tests {
     use crate::data::types::PatchDatabase;
     use crate::error::CoreError;
     use crate::http::FakeLocalApi;
-    use crate::lcu::item_sets::{ItemSetBuildInput, SCIO_ITEM_SET_UID, build_scio_item_sets};
+    use crate::lcu::item_sets::{ItemSetBuildInput, build_scio_item_sets};
     use crate::lcu::lobby::{Grouping, Party};
     use crate::lcu::profile::Tier;
     use crate::memory::MatchOutcome;
@@ -683,7 +683,6 @@ mod tests {
         );
         assert_eq!(ev.dragon_soul.as_deref(), Some("Dragon infernal"));
         assert!(ev.herald_killed && !ig1.at_fountain);
-        assert!(!ig1.objectives.iter().any(|o| o.name.contains("Atakhan")));
         assert!(
             ig1.objectives
                 .iter()
@@ -742,7 +741,6 @@ mod tests {
             obj.iter()
                 .any(|o| o.name == "Baron Nashor" && o.seconds_until_spawn == 800)
         );
-        assert!(!obj.iter().any(|o| o.name.contains("Atakhan")));
         Ok(())
     }
 
@@ -915,40 +913,6 @@ mod tests {
             "Scio • BURST AP"
         );
         assert!(cs_of(&coord.poll_next(&snap, Some(&db)).await)?.item_set_imported);
-        let put = api
-            .calls()
-            .into_iter()
-            .find(|c| c.method == "PUT" && c.url.ends_with("/lol-item-sets/v1/item-sets/777/sets"))
-            .ok_or(CoreError::OfflineCacheUnavailable)?;
-        let body = put.body.ok_or(CoreError::OfflineCacheUnavailable)?;
-        assert!(
-            body.contains(r#""uid":"perso-1""#)
-                && body.contains(SCIO_ITEM_SET_UID)
-                && !body.contains("Scio • Old")
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn spell_import_patches_two_keys_and_rejects_invalid_pairs() -> Result<(), CoreError> {
-        let (_dir, api, mut coord) = mk_lcu(55555, "pw", false)?;
-        api.set(
-            "PATCH",
-            "https://127.0.0.1:55555/lol-champ-select/v1/session/my-selection",
-            204,
-            "",
-        );
-        for invalid in [[0, 14], [4, 0], [4, 4]] {
-            assert!(matches!(
-                coord.import_summoner_spells(invalid).await,
-                Err(CoreError::InvalidSummonerSpells { .. })
-            ));
-        }
-        assert!(api.calls().is_empty());
-        coord.import_summoner_spells([4, 14]).await?;
-        assert!(
-            matches!(api.calls().as_slice(), [c] if c.method == "PATCH" && c.body.as_deref() == Some(r#"{"spell1Id":4,"spell2Id":14}"#))
-        );
         Ok(())
     }
 

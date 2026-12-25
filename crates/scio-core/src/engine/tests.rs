@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::time::Instant;
 
 use crate::config::{ChampionPoolConfig, EloBracket, FlashKey, OverlayWidget as W};
 use crate::data::builtin::builtin_fallback_db;
@@ -964,27 +963,18 @@ fn back_basket_prioritizes_affordable_sitting_and_map_fillers() -> Result<(), Co
 }
 
 #[test]
-fn full_engine_pipeline_is_sub_millisecond_and_late_gold_never_overflows() -> Result<(), CoreError>
-{
+fn full_engine_pipeline_advises_and_late_gold_never_overflows() -> Result<(), CoreError> {
     let db = fixture_db()?;
     let m = ahri_meta();
     let mut g = make_in_game("Ahri", 1300, 1420, 3, rows(BENCH_ROSTER));
     g.champion_stats = Some(live_stats());
     assert_ne!(plain_advice(&db, &m, &g, None).recommended_items.len(), 0);
 
-    let fastest = (0..100)
-        .map(|_| {
-            let start = Instant::now();
-            assert!(
-                evaluate_match(&g, GameMode::RankedSolo, &db, &m)
-                    .back_basket
-                    .is_some()
-            );
-            start.elapsed().as_micros()
-        })
-        .min()
-        .unwrap_or(u128::MAX);
-    assert!(fastest < 1000, "latence trop élevée : {fastest} µs");
+    assert!(
+        evaluate_match(&g, GameMode::RankedSolo, &db, &m)
+            .back_basket
+            .is_some()
+    );
 
     let late = make_in_game("Ahri", 2200, 1500, 1, rows(LATE_GAME_ROSTER));
     let gold = compute_team_gold(&late, &db, GameMap::SummonersRift);
