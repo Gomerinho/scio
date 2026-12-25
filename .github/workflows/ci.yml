@@ -18,9 +18,11 @@ env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.100.1"
 
+# Un commit « chore(release): v… » est poussé avec son tag : seul le passage du tag tourne.
 jobs:
   frontend:
     name: Frontend — Policy, Typecheck, Lint & Build
+    if: ${{ github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'chore(release)') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -70,6 +72,7 @@ jobs:
 
   linux:
     name: Linux — Rust Format, Clippy & Tests
+    if: ${{ github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'chore(release)') }}
     runs-on: ubuntu-latest
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -115,6 +118,7 @@ jobs:
 
   windows-check:
     name: Windows — ${{ matrix.name }}
+    if: ${{ github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'chore(release)') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -190,7 +194,7 @@ jobs:
   windows-package:
     name: Windows — NSIS & Portable Packaging
     needs: packaging-changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.packaging-changes.outputs.changed == 'true') }}
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'chore(release)')) && (github.event_name != 'pull_request' || needs.packaging-changes.outputs.changed == 'true') }}
     runs-on: windows-latest
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     env:
