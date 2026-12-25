@@ -1,6 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-import { ToggleRow } from "../settings/ToggleRow";
+import { Range, ToggleRow } from "../settings/ToggleRow";
 import { playObjectiveReminderTone } from "../shared/audio";
 import { formatPercent, formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
@@ -13,14 +13,6 @@ import type { StudioLayout, StudioMode } from "./studio-preview";
 const STUDIO_MODES: readonly Segment<StudioMode>[] = [
   { id: "normal", label: "Normal" }, { id: "interactive", label: "Interactif" }, { id: "combat", label: "Combat" },
 ];
-
-function LinkButton(props: { readonly label: string; readonly onClick: () => void }): JSX.Element {
-  return (
-    <button type="button" class="shrink-0 font-semibold text-muted hover:text-base-content" onClick={() => { props.onClick(); }}>
-      {props.label}
-    </button>
-  );
-}
 
 export function StudioToolbar(props: {
   readonly aram: boolean;
@@ -35,7 +27,7 @@ export function StudioToolbar(props: {
       <ModeSwitch aram={props.aram} onChange={props.onAram} />
       <SegmentedControl ariaLabel={t("Aperçu")} segments={STUDIO_MODES} value={props.mode} onChange={props.onMode} />
       <span class="min-w-0 flex-1 truncate text-muted" title={props.note}>{props.note}</span>
-      <LinkButton label={t("Positions par défaut")} onClick={props.onReset} />
+      <button type="button" class="scio-btn" onClick={() => { props.onReset(); }}>{t("Positions par défaut")}</button>
     </div>
   );
 }
@@ -46,13 +38,13 @@ export function StudioHint(props: {
   readonly onReset: (widget: OverlayWidget) => void;
 }): JSX.Element {
   return (
-    <div class="min-h-[72px] space-y-1">
+    <div class="min-h-20 space-y-1">
       <Show when={props.widget} fallback={<p class="text-muted">{t("Glisse un widget pour le déplacer.")}</p>}>
         {(widget) => (
           <>
-            <div class="flex items-baseline justify-between gap-3">
+            <div class="flex items-center justify-between gap-3">
               <h2 class="text-lg font-semibold">{formatWidgetLabel(widget())}</h2>
-              <LinkButton label={t("Remettre à sa place")} onClick={() => { props.onReset(widget()); }} />
+              <button type="button" class="scio-btn" onClick={() => { props.onReset(widget()); }}>{t("Remettre à sa place")}</button>
             </div>
             <p class="max-w-[72ch] text-muted">{widgetHint(widget())}</p>
             <For each={props.warningsFor(widget())}>
@@ -77,11 +69,7 @@ function Slider(props: { readonly label: string; readonly value: number; readonl
         {props.label}
         <b class="font-semibold">{formatPercent(props.value)}</b>
       </span>
-      <input
-        type="range" min="0.35" max="1" step="0.01" value={props.value} class="scio-range"
-        onInput={(event) => { props.onInput(Number(event.currentTarget.value)); }}
-        onChange={(event) => { props.onCommit(Number(event.currentTarget.value)); }}
-      />
+      <Range min={0.35} max={1} step={0.01} value={props.value} onInput={props.onInput} onCommit={props.onCommit} />
     </label>
   );
 }
@@ -89,7 +77,7 @@ function Slider(props: { readonly label: string; readonly value: number; readonl
 function WidgetRow(props: { readonly widget: OverlayWidget; readonly layout: StudioLayout; readonly selected: boolean; readonly onSelect: () => void }): JSX.Element {
   const on = (): boolean => props.layout.enabled(props.widget);
   return (
-    <div class="-mx-2 flex items-center rounded-sm pr-2" classList={{ "bg-base-300": props.selected, "hover:bg-panel": !props.selected }}>
+    <div class="scio-hover -mx-2 flex items-center rounded-sm pr-2" classList={{ "bg-selected": props.selected }}>
       <button type="button" class="min-w-0 flex-1 py-2 pl-2 text-left font-semibold" classList={{ "text-muted": !on() }} onClick={() => { props.onSelect(); }}>{formatWidgetLabel(props.widget)}</button>
       <input type="checkbox" class="scio-toggle" aria-label={formatWidgetLabel(props.widget)} checked={on()} onChange={(event) => { props.layout.toggle(props.widget, event.currentTarget.checked); }} />
     </div>
@@ -134,7 +122,7 @@ function DisplaySection(props: { readonly layout: StudioLayout }): JSX.Element {
       <ToggleRow
         label={t("Bip avant un objectif")}
         sub={() => t("À 60, 30 et 10 s")}
-        action={() => <LinkButton label={t("Tester")} onClick={() => { playObjectiveReminderTone("t30"); }} />}
+        action={() => <button type="button" class="scio-btn" onClick={() => { playObjectiveReminderTone("t30"); }}>{t("Tester")}</button>}
         checked={props.layout.app().overlay.soundAlerts}
         onChange={(soundAlerts) => { saveOverlay({ soundAlerts }); }}
       />

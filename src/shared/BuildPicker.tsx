@@ -100,7 +100,7 @@ export function BuildPicker(props: {
           const checked = (): boolean => page.id === props.activeId;
           const radio = (): JSX.Element => <input type="radio" class="scio-radio" name={group} aria-label={`${pageLabel(page.name)}, ${pageStats(page)}`} checked={checked()} onChange={() => { props.onSelect(page.id); }} />;
           return (
-            <label class="@container block min-w-0 cursor-pointer rounded-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-signal" classList={{ "p-4": props.compact !== true, "p-2": props.compact, "bg-base-300": checked(), "bg-panel hover:bg-base-300": !checked() }}>
+            <label class="@container block min-w-0 cursor-pointer rounded-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-signal" classList={{ "p-4": props.compact !== true, "p-2": props.compact, "bg-selected": checked(), "scio-hover bg-panel": !checked() }}>
               <Show when={props.compact} fallback={<FullOption page={page} active={active()} note={props.noteOf?.(page) ?? null} radio={radio} />}>
                 <CompactOption page={page} radio={radio} />
               </Show>
