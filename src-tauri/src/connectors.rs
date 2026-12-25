@@ -22,7 +22,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     AppController, builtin_db, emit_build_choice, emit_snapshot, ensure_cached_db,
-    import_live_item_set, memory, read_champ_select_import_state, window,
+    import_live_item_set, memory, preload_meta, read_champ_select_import_state, window,
 };
 
 const ACTIVE_POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -265,6 +265,9 @@ async fn poll_once(app: &AppHandle, has_live_override: bool) -> Option<AppPhase>
     }
 
     let next_phase = next.phase;
+    if current.phase == AppPhase::Idle && next_phase != AppPhase::Idle {
+        preload_meta(app);
+    }
 
     if let Some(detected_patch) = client_patch {
         maybe_trigger_lcu_patch_sync(app, &controller, &detected_patch);

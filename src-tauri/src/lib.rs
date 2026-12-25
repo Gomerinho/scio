@@ -266,7 +266,9 @@ impl AppController {
             Arc::new(ai_base.with_timeout(memory::SUMMARY_HTTP_TIMEOUT));
         let memory_path = config_path.with_file_name("memory.db");
         let sync_service = DataSyncService::new(cache_dir.clone(), sync_http)?;
-        let meta_service = MetaService::new(cache_dir, meta_http);
+        let snapshot_http: Arc<dyn HttpClient> =
+            Arc::new(shared_http.with_timeout(Duration::from_mins(2)));
+        let meta_service = MetaService::new(cache_dir, meta_http).with_snapshot_http(snapshot_http);
         let mut machine = StateMachine::default();
         if active_data_source == DataSourceMode::Live {
             let _ = machine.transition_to(live_idle_snapshot())?;
@@ -1578,6 +1580,25 @@ fn suspend_main_webview(window: &tauri::WebviewWindow) {
     }
 }
 
+pub(crate) fn preload_meta(app: &AppHandle) {
+    let app = app.clone();
+    drop(tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        let db = tauri::async_runtime::spawn_blocking(move || {
+            ensure_cached_db(&handle.state::<AppController>())
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(db) = db {
+            app.state::<AppController>()
+                .meta_service
+                .preload(&db.patch)
+                .await;
+        }
+    }));
+}
+
 fn resume_main_webview(window: &tauri::WebviewWindow) {
     if MAIN_SUSPENDED.swap(false, Ordering::AcqRel) {
         window::win32::resume_webview(window);
@@ -1790,11 +1811,7 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         schedule_working_set_trim(app_handle.clone());
     } else {
         let _ = ensure_window(app_handle, "main")?;
-        let warm_handle = app_handle.clone();
-        drop(tauri::async_runtime::spawn_blocking(move || {
-            let ctrl = warm_handle.state::<AppController>();
-            let _ = ensure_cached_db(&ctrl);
-        }));
+        preload_meta(app_handle);
     }
     setup_tray(app_handle)?;
     let boot_handle = app_handle.clone();

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -29,8 +29,12 @@ pub const SNAPSHOT_MAX_AGE: Duration = Duration::from_hours(72);
 const SNAPSHOT_CACHE_FILENAME: &str = "meta-snapshot.json.gz";
 const SNAPSHOT_RETRY_COOLDOWN: Duration = Duration::from_mins(5);
 const IN_FLIGHT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const FOREGROUND_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(500)
+} else {
+    Duration::from_secs(10)
+};
 const MAX_SNAPSHOT_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024;
-const DECODE_BUFFER_BYTES: usize = 64 * 1024;
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,17 +133,21 @@ fn decode_within(bytes: &[u8], max_bytes: u64) -> Result<MetaSnapshot, CoreError
     if !bytes.starts_with(&GZIP_MAGIC) {
         return serde_json::from_slice(bytes).map_err(|err| invalid(err.to_string()));
     }
-    let mut reader = BufReader::with_capacity(
-        DECODE_BUFFER_BYTES,
-        GzDecoder::new(bytes).take(max_bytes + 1),
-    );
-    let parsed = serde_json::from_reader(&mut reader);
-    if reader.get_ref().limit() == 0 {
+    let size_hint = bytes
+        .last_chunk::<4>()
+        .map_or(0, |tail| u64::from(u32::from_le_bytes(*tail)))
+        .min(max_bytes);
+    let mut json = Vec::with_capacity(usize::try_from(size_hint).unwrap_or(0));
+    let read = GzDecoder::new(bytes)
+        .take(max_bytes + 1)
+        .read_to_end(&mut json)
+        .map_err(|err| invalid(err.to_string()))?;
+    if read as u64 > max_bytes {
         return Err(invalid(String::from(
             "snapshot décompressé trop volumineux",
         )));
     }
-    parsed.map_err(|err| invalid(err.to_string()))
+    serde_json::from_slice(&json).map_err(|err| invalid(err.to_string()))
 }
 
 fn require_coverage(label: &str, found: usize, total: usize, min: usize) -> Result<(), CoreError> {
@@ -273,23 +281,17 @@ impl MetaSnapshot {
 struct SnapshotState {
     loaded: Option<(Arc<MetaSnapshot>, Instant)>,
     last_failure: Option<Instant>,
-    in_flight: bool,
+    refresh_started: Option<Instant>,
 }
 
-struct InFlightGuard(Arc<Mutex<SnapshotState>>);
+struct RefreshGuard(Arc<Mutex<SnapshotState>>);
 
-impl Drop for InFlightGuard {
+impl Drop for RefreshGuard {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.0.lock() {
-            guard.in_flight = false;
+            guard.refresh_started = None;
         }
     }
-}
-
-enum RemoteClaim {
-    Acquired(InFlightGuard),
-    Wait,
-    Cooldown,
 }
 
 #[derive(Debug, Clone)]
@@ -298,6 +300,7 @@ pub(crate) struct SnapshotStore {
     url: String,
     http: Arc<dyn HttpClient>,
     state: Arc<Mutex<SnapshotState>>,
+    rejected_disk: Arc<Mutex<Option<(String, SystemTime)>>>,
 }
 
 impl SnapshotStore {
@@ -307,7 +310,12 @@ impl SnapshotStore {
             url: String::from(SNAPSHOT_URL),
             http,
             state: Arc::new(Mutex::new(SnapshotState::default())),
+            rejected_disk: Arc::default(),
         }
+    }
+
+    pub(crate) fn set_http(&mut self, http: Arc<dyn HttpClient>) {
+        self.http = http;
     }
 
     pub(crate) fn loaded(&self) -> Option<Arc<MetaSnapshot>> {
@@ -323,109 +331,109 @@ impl SnapshotStore {
         cache_ttl: Duration,
         health: &HealthLog,
     ) -> Option<Arc<MetaSnapshot>> {
-        loop {
-            let now = unix_now_secs();
-            if let Some(mem) = self.fresh_memory(patch, cache_ttl, now, health) {
-                return Some(mem);
+        self.preload(patch, cache_ttl, health).await;
+        if let Some((snap, stale)) = self.memory(patch, cache_ttl, health) {
+            if stale {
+                let _ = self.start_refresh(patch, cache_ttl, health);
             }
-            match self.try_claim_remote(cache_ttl) {
-                RemoteClaim::Wait => {
-                    tokio::time::sleep(IN_FLIGHT_POLL_INTERVAL).await;
-                }
-                RemoteClaim::Cooldown => {
-                    return self.use_disk_fallback(patch, now, cache_ttl, health);
-                }
-                RemoteClaim::Acquired(guard) => {
-                    let result = self.load_or_fetch(patch, now, cache_ttl, health).await;
-                    drop(guard);
-                    return result;
-                }
-            }
-        }
-    }
-
-    async fn load_or_fetch(
-        &self,
-        patch: &str,
-        now: u64,
-        cache_ttl: Duration,
-        health: &HealthLog,
-    ) -> Option<Arc<MetaSnapshot>> {
-        let disk = self.read_disk(patch, now);
-        if let Some(ref snap) = disk
-            && is_file_fresh(&self.cache_path, cache_ttl)
-        {
-            self.activate_loaded(Arc::clone(snap), cache_ttl, health, true);
-            return Some(Arc::clone(snap));
-        }
-        if let Some(remote) = self.fetch_remote(patch, now, cache_ttl, health).await {
-            return Some(remote);
-        }
-        self.record_failure();
-        if let Some(snap) = disk {
-            let retry_ttl = cache_ttl.min(SNAPSHOT_RETRY_COOLDOWN);
-            self.activate_loaded(Arc::clone(&snap), retry_ttl, health, false);
             return Some(snap);
         }
-        self.clear_loaded(health);
-        None
+        if !self.start_refresh(patch, cache_ttl, health) {
+            return None;
+        }
+        while self
+            .refresh_started()
+            .is_some_and(|at| at.elapsed() < FOREGROUND_WAIT)
+        {
+            tokio::time::sleep(IN_FLIGHT_POLL_INTERVAL).await;
+        }
+        self.memory(patch, cache_ttl, health).map(|(snap, _)| snap)
     }
 
-    fn use_disk_fallback(
-        &self,
-        patch: &str,
-        now: u64,
-        cache_ttl: Duration,
-        health: &HealthLog,
-    ) -> Option<Arc<MetaSnapshot>> {
-        let snap = self.read_disk(patch, now)?;
-        let retry_ttl = cache_ttl.min(SNAPSHOT_RETRY_COOLDOWN);
-        self.activate_loaded(Arc::clone(&snap), retry_ttl, health, false);
-        Some(snap)
+    pub(crate) async fn preload(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) {
+        if self.memory(patch, cache_ttl, health).is_some() {
+            return;
+        }
+        let (store, patch, health) = (self.clone(), patch.to_owned(), health.clone());
+        let _ =
+            tokio::task::spawn_blocking(move || store.load_disk(&patch, cache_ttl, &health)).await;
     }
 
-    fn fresh_memory(
+    fn load_disk(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) {
+        let Ok(mut rejected) = self.rejected_disk.lock() else {
+            return;
+        };
+        if self.memory(patch, cache_ttl, health).is_some() {
+            return;
+        }
+        let Ok(modified) = fs::metadata(&self.cache_path).and_then(|meta| meta.modified()) else {
+            return;
+        };
+        if rejected
+            .as_ref()
+            .is_some_and(|(known, at)| known == patch && *at == modified)
+        {
+            return;
+        }
+        let Ok(bytes) = fs::read(&self.cache_path) else {
+            return;
+        };
+        let snap = decode_snapshot(&bytes)
+            .ok()
+            .filter(|snap| snap.is_usable_for(patch, unix_now_secs()));
+        drop(bytes);
+        let Some(snap) = snap else {
+            *rejected = Some((patch.to_owned(), modified));
+            return;
+        };
+        let fresh = is_file_fresh(&self.cache_path, cache_ttl);
+        let ttl = if fresh { cache_ttl } else { Duration::ZERO };
+        self.activate_loaded(Arc::new(snap), ttl, health, fresh);
+    }
+
+    fn memory(
         &self,
         patch: &str,
         ttl: Duration,
-        now: u64,
         health: &HealthLog,
-    ) -> Option<Arc<MetaSnapshot>> {
-        let loaded = self.state.lock().ok()?.loaded.clone()?;
-        let (snap, fresh_until) = loaded;
-        if !snap.is_usable_for(patch, now) {
+    ) -> Option<(Arc<MetaSnapshot>, bool)> {
+        let (snap, fresh_until) = self.state.lock().ok()?.loaded.clone()?;
+        if !snap.is_usable_for(patch, unix_now_secs()) {
             self.clear_loaded(health);
             return None;
         }
-        if ttl.is_zero() || Instant::now() >= fresh_until {
-            return None;
-        }
-        Some(snap)
+        Some((snap, ttl.is_zero() || Instant::now() >= fresh_until))
     }
 
-    fn read_disk(&self, patch: &str, now: u64) -> Option<Arc<MetaSnapshot>> {
-        let bytes = fs::read(&self.cache_path).ok()?;
-        let snap = decode_snapshot(&bytes).ok()?;
-        snap.is_usable_for(patch, now).then(|| Arc::new(snap))
+    fn refresh_started(&self) -> Option<Instant> {
+        self.state.lock().ok()?.refresh_started
     }
 
-    fn try_claim_remote(&self, cache_ttl: Duration) -> RemoteClaim {
+    fn start_refresh(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) -> bool {
         let Ok(mut guard) = self.state.lock() else {
-            return RemoteClaim::Cooldown;
+            return false;
         };
-        if guard.in_flight {
-            return RemoteClaim::Wait;
+        if guard.refresh_started.is_some() {
+            return true;
         }
         if !cache_ttl.is_zero()
             && guard
                 .last_failure
                 .is_some_and(|at| at.elapsed() < SNAPSHOT_RETRY_COOLDOWN)
         {
-            return RemoteClaim::Cooldown;
+            return false;
         }
-        guard.in_flight = true;
+        guard.refresh_started = Some(Instant::now());
         drop(guard);
-        RemoteClaim::Acquired(InFlightGuard(Arc::clone(&self.state)))
+        let running = RefreshGuard(Arc::clone(&self.state));
+        let (store, patch, health) = (self.clone(), patch.to_owned(), health.clone());
+        drop(tokio::spawn(async move {
+            let _running = running;
+            if !store.fetch_remote(&patch, cache_ttl, &health).await {
+                store.record_failure();
+            }
+        }));
+        true
     }
 
     fn record_failure(&self) {
@@ -460,35 +468,33 @@ impl SnapshotStore {
         }
     }
 
-    async fn fetch_remote(
-        &self,
-        patch: &str,
-        now: u64,
-        cache_ttl: Duration,
-        health: &HealthLog,
-    ) -> Option<Arc<MetaSnapshot>> {
+    async fn fetch_remote(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) -> bool {
         let bytes = match self.http.get_bytes(&self.url).await {
             Ok(bytes) => bytes,
             Err(err) => {
                 health.record::<()>("Snapshot", &Err(err));
-                return None;
+                return false;
             }
         };
-        let snap = match decode_snapshot(&bytes) {
-            Ok(snap) => snap,
-            Err(err) => {
-                health.record::<()>("Snapshot", &Err(err));
-                return None;
+        let (store, patch, health) = (self.clone(), patch.to_owned(), health.clone());
+        tokio::task::spawn_blocking(move || {
+            let snap = match decode_snapshot(&bytes) {
+                Ok(snap) => snap,
+                Err(err) => {
+                    health.record::<()>("Snapshot", &Err(err));
+                    return false;
+                }
+            };
+            if let Err(rejection) = snap.check_usability(&patch, unix_now_secs()) {
+                health.record_status("Snapshot", rejection.status(), rejection.detail());
+                return false;
             }
-        };
-        if let Err(rejection) = snap.check_usability(patch, now) {
-            health.record_status("Snapshot", rejection.status(), rejection.detail());
-            return None;
-        }
-        let _ = crate::write_atomic_bytes(&self.cache_path, &bytes);
-        let arc = Arc::new(snap);
-        self.activate_loaded(Arc::clone(&arc), cache_ttl, health, true);
-        Some(arc)
+            let _ = crate::write_atomic_bytes(&store.cache_path, &bytes);
+            store.activate_loaded(Arc::new(snap), cache_ttl, &health, true);
+            true
+        })
+        .await
+        .unwrap_or(false)
     }
 }
 
@@ -502,14 +508,20 @@ pub fn unix_now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant, SystemTime};
 
     use super::{
-        MetaSnapshot, SNAPSHOT_MAX_AGE, SNAPSHOT_SCHEMA_VERSION, SnapshotCoverage,
-        SnapshotRejection, decode_snapshot, decode_within, encode_gzip, snapshot_key,
+        FOREGROUND_WAIT, MetaSnapshot, SNAPSHOT_CACHE_FILENAME, SNAPSHOT_MAX_AGE,
+        SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_URL, SnapshotCoverage, SnapshotRejection, SnapshotStore,
+        decode_snapshot, decode_within, encode_gzip, snapshot_key, unix_now_secs,
         validate_snapshot,
     };
     use crate::config::EloBracket;
     use crate::error::CoreError;
+    use crate::http::StubHttp;
+    use crate::meta::health::HealthLog;
     use crate::meta::types::{LaneRole, MetaBuildData, MetaQuery, MetaSource, WinRateStat};
 
     fn sample_snapshot(generated_at: u64) -> MetaSnapshot {
@@ -650,5 +662,125 @@ mod tests {
         );
         snap.aram_win_rates.clear();
         assert!(validate_snapshot(&snap, good, 10, true).is_err());
+    }
+
+    const TTL: Duration = Duration::from_hours(6);
+    const PATCH: &str = "16.23.1";
+
+    fn write_disk(dir: &Path, snap: &MetaSnapshot, file_age: Duration) -> Result<(), CoreError> {
+        let path = dir.join(SNAPSHOT_CACHE_FILENAME);
+        std::fs::write(&path, encode_gzip(snap)?)?;
+        std::fs::File::options()
+            .write(true)
+            .open(path)?
+            .set_modified(SystemTime::now() - file_age)?;
+        Ok(())
+    }
+
+    fn remote(snap: &MetaSnapshot, delay: Duration) -> Result<Arc<StubHttp>, CoreError> {
+        let stub = StubHttp::new(BTreeMap::new()).with_bytes(SNAPSHOT_URL, encode_gzip(snap)?);
+        Ok(Arc::new(stub.with_delay(delay)))
+    }
+
+    async fn settle(store: &SnapshotStore) {
+        while store.refresh_started().is_some() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn stale_copy_is_served_at_once_and_swapped_by_a_single_refresh() -> Result<(), CoreError>
+    {
+        let dir = tempfile::tempdir()?;
+        let now = unix_now_secs();
+        let (old, new) = (sample_snapshot(now - 30_000), sample_snapshot(now - 60));
+        write_disk(dir.path(), &old, TTL * 2)?;
+        let http = remote(&new, FOREGROUND_WAIT / 2)?;
+        let store = SnapshotStore::new(dir.path(), Arc::<StubHttp>::clone(&http));
+        let health = HealthLog::default();
+        let start = Instant::now();
+        let (first, second) = tokio::join!(
+            store.get_for_patch(PATCH, TTL, &health),
+            store.get_for_patch(PATCH, TTL, &health)
+        );
+        assert!(start.elapsed() < FOREGROUND_WAIT / 2);
+        assert_eq!(
+            (
+                first.map(|s| s.generated_at),
+                second.map(|s| s.generated_at)
+            ),
+            (Some(old.generated_at), Some(old.generated_at))
+        );
+        settle(&store).await;
+        let swapped = store.get_for_patch(PATCH, TTL, &health).await;
+        assert_eq!(
+            (swapped.map(|s| s.generated_at), http.call_count()),
+            (Some(new.generated_at), 1)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_refresh_keeps_the_stale_copy_and_cools_down() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let old = sample_snapshot(unix_now_secs() - 30_000);
+        write_disk(dir.path(), &old, TTL * 2)?;
+        let http = Arc::new(StubHttp::new(BTreeMap::new()));
+        let store = SnapshotStore::new(dir.path(), Arc::<StubHttp>::clone(&http));
+        let health = HealthLog::default();
+        for _ in 0..3 {
+            let served = store.get_for_patch(PATCH, TTL, &health).await;
+            assert_eq!(served.map(|s| s.generated_at), Some(old.generated_at));
+            settle(&store).await;
+        }
+        assert_eq!(http.call_count(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn other_patch_or_expired_copy_is_never_served_nor_decoded_twice() -> Result<(), CoreError>
+    {
+        let now = unix_now_secs();
+        let mut other_patch = sample_snapshot(now - 60);
+        other_patch.patch = String::from("16.22.1");
+        let expired = sample_snapshot(now - SNAPSHOT_MAX_AGE.as_secs() - 60);
+        for unusable in [other_patch, expired] {
+            let dir = tempfile::tempdir()?;
+            write_disk(dir.path(), &unusable, Duration::ZERO)?;
+            let store = SnapshotStore::new(dir.path(), Arc::new(StubHttp::new(BTreeMap::new())));
+            let health = HealthLog::default();
+            assert!(store.get_for_patch(PATCH, TTL, &health).await.is_none());
+            assert!(store.loaded().is_none());
+
+            let path = dir.path().join(SNAPSHOT_CACHE_FILENAME);
+            let modified = std::fs::metadata(&path)?.modified()?;
+            std::fs::write(&path, encode_gzip(&sample_snapshot(now))?)?;
+            let file = std::fs::File::options().write(true).open(&path)?;
+            file.set_modified(modified)?;
+            assert!(store.get_for_patch(PATCH, TTL, &health).await.is_none());
+            file.set_modified(modified + Duration::from_secs(1))?;
+            assert!(store.get_for_patch(PATCH, TTL, &health).await.is_some());
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn slow_first_download_stops_blocking_and_lands_later() -> Result<(), CoreError> {
+        let dir = tempfile::tempdir()?;
+        let new = sample_snapshot(unix_now_secs() - 60);
+        let http = remote(&new, FOREGROUND_WAIT * 2)?;
+        let store = SnapshotStore::new(dir.path(), Arc::<StubHttp>::clone(&http));
+        let health = HealthLog::default();
+        assert!(store.get_for_patch(PATCH, TTL, &health).await.is_none());
+        let start = Instant::now();
+        assert!(store.get_for_patch(PATCH, TTL, &health).await.is_none());
+        assert!(start.elapsed() < FOREGROUND_WAIT / 2);
+        settle(&store).await;
+        let landed = store.get_for_patch(PATCH, TTL, &health).await;
+        assert_eq!(
+            (landed.map(|s| s.generated_at), http.call_count()),
+            (Some(new.generated_at), 1)
+        );
+        Ok(())
     }
 }

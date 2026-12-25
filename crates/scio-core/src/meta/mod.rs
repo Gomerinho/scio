@@ -75,6 +75,18 @@ impl MetaService {
         self
     }
 
+    #[must_use]
+    pub fn with_snapshot_http(mut self, http: Arc<dyn HttpClient>) -> Self {
+        self.snapshot.set_http(http);
+        self
+    }
+
+    pub async fn preload(&self, patch: &str) {
+        self.snapshot
+            .preload(patch, self.cache_ttl, &self.health)
+            .await;
+    }
+
     pub async fn fetch_matchups(
         &self,
         champion_id: u32,
