@@ -68,8 +68,8 @@ export function MatchRow(props: { readonly match: MatchRecord; readonly when: st
     <li>
       <button
         type="button" aria-current={props.shown === true ? "true" : undefined}
-        class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_80px_72px_88px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
-        classList={{ "bg-panel": props.shown === true }}
+        class="scio-hover -mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_88px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left"
+        classList={{ "bg-selected": props.shown === true }}
         onClick={() => { props.onSelect(); }}
       >
         <GameIcon src={championIconUrl(props.match.champion)} label={props.match.champion} size={44} round />
@@ -106,7 +106,7 @@ export function MatchList(props: { readonly memory: Memory; readonly onClose: ()
       <div class="flex h-12 items-center gap-4">
         <input
           ref={(el) => { queueMicrotask(() => { el.focus(); }); }}
-          class="h-9 min-w-0 flex-1 rounded-sm bg-panel px-3 placeholder:text-muted"
+          class="scio-field min-w-0 flex-1"
           placeholder={t("Chercher un champion")} aria-label={t("Chercher un champion")} value={query()}
           onInput={(event) => { setQuery(event.currentTarget.value); }}
           onKeyDown={(event) => { if (event.key !== "Escape") { return; } if (query() === "") { props.onClose(); } else { setQuery(""); } }}

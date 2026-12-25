@@ -1,101 +1,108 @@
-import { For, Show, type JSX } from "solid-js";
+import { lazy, Show, Suspense, type JSX } from "solid-js";
 
-import type { ModeLayout, OverlayConfig } from "../shared/types";
-import { Icon } from "../shared/Icon";
+import { formatEloLabel } from "../shared/format";
 import { t } from "../shared/i18n";
-import { DEFAULT_MODE_LAYOUT } from "../shared/ipc";
-import { Portrait, PortraitName } from "../shell/Portrait";
+import { DEFAULT_CONFIG, DEFAULT_MODE_LAYOUT } from "../shared/ipc";
+import type { Memory } from "../shared/memory";
+import { SegmentedControl, type Segment } from "../shared/SegmentedControl";
+import type { ScioStore } from "../shared/store";
+import type { EloBracket, ModeLayout, OverlayConfig } from "../shared/types";
+import type { HubNavigation } from "./HubView";
+import { PoolStep } from "./PoolStep";
 
-interface Step {
+const OverlayPreview = lazy(() => import("./OverlayPreview").then((m) => ({ default: m.OverlayPreview })));
+
+const ELO_BRACKETS: readonly EloBracket[] = ["emeraldPlus", "gold", "allRanks"];
+const eloSegments = (): readonly Segment<EloBracket>[] => ELO_BRACKETS.map((id) => ({ id, label: formatEloLabel(id) }));
+
+function SetupRow(props: {
+  readonly index: number | null;
   readonly title: string;
-  readonly action: string;
-  readonly done: string | null;
-  readonly run: () => void;
-}
-
-function StepRow(props: { readonly index: number; readonly step: Step; readonly next: boolean }): JSX.Element {
+  readonly benefit: string;
+  readonly state: string;
+  readonly todo?: boolean;
+  readonly children: () => JSX.Element;
+}): JSX.Element {
   return (
-    <li class="grid grid-cols-[32px_minmax(0,1fr)] gap-x-4">
-      <span class="font-display text-title leading-none font-bold" classList={{ "text-muted": props.step.done !== null }}>
-        <Show when={props.step.done === null} fallback={<Icon name="check" size={24} />}>{props.index + 1}</Show>
-      </span>
-      <div>
-        <h2 class="text-lg font-semibold">{props.step.title}</h2>
-        <Show
-          when={props.step.done}
-          fallback={
-            <button type="button" class={props.next ? "scio-cta mt-3" : "mt-1 font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content"} onClick={() => { props.step.run(); }}>
-              {props.step.action}
-            </button>
-          }
-        >
-          {(done) => (
-            <p class="mt-1 text-muted">
-              {done()}.{" "}
-              <button type="button" class="font-semibold underline underline-offset-4 hover:text-base-content" onClick={() => { props.step.run(); }}>{t("Changer")}</button>
-            </p>
-          )}
-        </Show>
+    <li class="flex gap-4 p-4">
+      <Show when={props.index}>
+        {(index) => <span class="w-6 shrink-0 font-display text-title leading-none font-bold" classList={{ "text-muted": props.todo !== true }}>{index()}</span>}
+      </Show>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-baseline justify-between gap-4">
+          <h2 class="text-lg font-semibold">{props.title}</h2>
+          <span class="shrink-0 text-xs" classList={{ "text-muted": props.todo !== true, "font-semibold": props.todo === true }}>{props.state}</span>
+        </div>
+        <p class="mt-1 mb-3 text-muted">{props.benefit}</p>
+        {props.children()}
       </div>
     </li>
   );
 }
 
-function arranged(layout: ModeLayout): boolean {
-  const moved = DEFAULT_MODE_LAYOUT.enabledWidgets.some((widget) => {
+function moved(layout: ModeLayout): boolean {
+  return DEFAULT_MODE_LAYOUT.enabledWidgets.some((widget) => {
     const current = layout.widgets[widget];
     const base = DEFAULT_MODE_LAYOUT.widgets[widget];
-    return current.x !== base.x || current.y !== base.y || current.width !== base.width;
+    return !layout.enabledWidgets.includes(widget) || current.x !== base.x || current.y !== base.y || current.width !== base.width;
   });
-  return moved || layout.enabledWidgets.length !== DEFAULT_MODE_LAYOUT.enabledWidgets.length;
 }
 
-function overlayDone(overlay: OverlayConfig): string | null {
-  return arranged(overlay) || arranged(overlay.aram) ? `${String(overlay.enabledWidgets.length)} ${t("widgets")}` : null;
+const customized = (overlay: OverlayConfig): boolean => moved(overlay) || moved(overlay.aram);
+
+export function PresetRows(props: { readonly store: ScioStore; readonly numbered: boolean; readonly onOpenOverlay: () => void }): JSX.Element {
+  const elo = (): EloBracket => props.store.config().eloBracket;
+  return (
+    <>
+      <SetupRow
+        index={props.numbered ? 2 : null} title={t("Ta tranche Elo")} benefit={t("Builds et stats viennent de ce niveau.")}
+        state={elo() === DEFAULT_CONFIG.eloBracket ? t("Par défaut") : t("Personnalisé")}
+      >
+        {() => (
+          <SegmentedControl
+            ariaLabel={t("Tranche Elo")} segments={eloSegments()} value={elo()}
+            onChange={(eloBracket) => { void props.store.updateConfig({ ...props.store.config(), eloBracket }); }}
+          />
+        )}
+      </SetupRow>
+      <SetupRow
+        index={props.numbered ? 3 : null} title={t("Ton overlay")} benefit={t("Place chaque widget où il ne gêne pas.")}
+        state={customized(props.store.config().overlay) ? t("Personnalisé") : t("Par défaut")}
+      >
+        {() => (
+          <button type="button" class="scio-btn" onClick={() => { props.onOpenOverlay(); }}>{t("Disposer l'overlay")}</button>
+        )}
+      </SetupRow>
+    </>
+  );
 }
 
-export function SetupSteps(props: {
-  readonly pool: readonly string[];
-  readonly eloLabel: string;
-  readonly overlay: OverlayConfig;
-  readonly onOpenPool: () => void;
-  readonly onOpenSettings: () => void;
-  readonly onOpenOverlay: () => void;
-}): JSX.Element {
-  const steps = (): readonly Step[] => [
-    {
-      title: t("Ton Champion Pool"),
-      action: t("Configurer mon pool"),
-      done: props.pool.length > 0 ? `${String(props.pool.length)} ${t("champions")}` : null,
-      run: props.onOpenPool,
-    },
-    {
-      title: t("Ta tranche Elo"),
-      action: t("Choisir"),
-      done: props.eloLabel,
-      run: props.onOpenSettings,
-    },
-    {
-      title: t("Ton overlay"),
-      action: t("Disposer l'overlay"),
-      done: overlayDone(props.overlay),
-      run: props.onOpenOverlay,
-    },
-  ];
-  const nextIndex = (): number => steps().findIndex((step) => step.done === null);
+export function SetupSteps(props: { readonly store: ScioStore; readonly memory: Memory; readonly nav: HubNavigation }): JSX.Element {
   return (
     <section>
-      <Show when={props.pool[0]}>
-        {(champion) => (
-          <Portrait champion={champion()} dim>
-            {() => <><PortraitName name={champion()} /><p class="mt-2 text-lg">{t("Premier de ton pool")}</p></>}
-          </Portrait>
-        )}
-      </Show>
-      <h1 class="text-title">{t("Prépare Scio en 3 étapes")}</h1>
-      <ol class="mt-8 space-y-8">
-        <For each={steps()}>{(step, index) => <StepRow index={index()} step={step} next={index() === nextIndex()} />}</For>
-      </ol>
+      <h1 class="text-title text-balance">{t("Choisis ton pool, le reste est déjà réglé")}</h1>
+      <div class="mt-6 grid items-start gap-6 @3xl:grid-cols-2">
+        <ol class="scio-panel divide-y divide-line">
+          <SetupRow index={1} title={t("Ton Champion Pool")} benefit={t("Tes builds et ta draft partent de là.")} state={t("À faire")} todo>
+            {() => (
+              <PoolStep
+                connected={props.store.snapshot().phase === "client"}
+                onImport={props.memory.importHistory}
+                onSave={(championPool) => { void props.store.updateConfig({ ...props.store.config(), championPool }); }}
+                onOpenPool={props.nav.onOpenPool}
+              />
+            )}
+          </SetupRow>
+          <PresetRows store={props.store} numbered onOpenOverlay={props.nav.onOpenOverlay} />
+        </ol>
+        <section class="scio-panel p-4">
+          <h2 class="text-lg font-semibold">{t("Ce que tu verras en jeu")}</h2>
+          <p class="mt-1 mb-3 text-muted">{t("Une partie d'exemple avec ta disposition.")}</p>
+          <Suspense fallback={<div class="aspect-video rounded-sm bg-base-300" />}>
+            <OverlayPreview store={props.store} onOpen={props.nav.onOpenOverlay} />
+          </Suspense>
+        </section>
+      </div>
     </section>
   );
 }

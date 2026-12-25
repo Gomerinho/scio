@@ -1834,9 +1834,9 @@ fn maybe_anti_heal_sitting(
         })?;
     let needed = ctx.threat.healing.mul_add(0.45, 0.50);
     let (priority, reason) = if ctx.allies.anti_heal_covered {
-        (needed * 0.5, "Anti-heal déjà pris par l'équipe")
+        (needed * 0.5, "Anti-soin déjà pris par l'équipe")
     } else {
-        (needed, "Anti-heal 800g")
+        (needed, "Anti-soin 800g")
     };
     build_sitting(
         ctx,

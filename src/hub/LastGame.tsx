@@ -23,7 +23,7 @@ function MyScore(props: { readonly debrief: MatchDebrief }): JSX.Element {
       {(score) => (
         <>
           <h2 class="flex items-baseline gap-2 text-lg font-semibold"><ScoreNote score={score()} />{placeSentence(score(), props.debrief.record.outcome === "loss")}</h2>
-          <div class="mt-2"><ScoreReasons reasons={score().reasons} /></div>
+          <div class="mt-1"><ScoreReasons reasons={score().reasons} /></div>
         </>
       )}
     </Show>
@@ -68,7 +68,7 @@ function Foes(props: { readonly debrief: MatchDebrief }): JSX.Element {
     <Show when={ranked() || foes().some((foe) => foe.score !== null)}>
       <div>
         <h2 class="text-lg font-semibold">{t("Adversaires")}</h2>
-        <ul class="mt-4 grid grid-cols-5 gap-x-4"><For each={foes()}>{(foe) => <FoeTile foe={foe} ranked={ranked()} />}</For></ul>
+        <ul class="mt-3 grid grid-cols-5 gap-x-4"><For each={foes()}>{(foe) => <FoeTile foe={foe} ranked={ranked()} />}</For></ul>
         <div class="grid grid-cols-5 gap-x-4 text-xs">
           <For each={brackets()}>
             {(bracket) => (
@@ -91,15 +91,13 @@ export function LastGame(props: { readonly debrief: MatchDebrief; readonly onOpe
       <GamePortrait record={props.debrief.record} />
       <section>
         <h1 class="max-w-[30em] text-title text-balance">{headline()}</h1>
-        <Show when={lead()}>{(finding) => <p class="mt-2 max-w-[72ch] text-muted">{finding().advice}</p>}</Show>
-        <button type="button" class="scio-cta mt-6" onClick={() => { props.onOpenDebrief(); }}>{t("Ouvrir le débrief")}</button>
-      </section>
-      <Show when={props.debrief.record.timeline.scoreboard.length > 0}>
-        <section class="grid gap-x-12 gap-y-8 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <Show when={lead()}>{(finding) => <p class="mt-1 max-w-[72ch] text-muted">{finding().advice}</p>}</Show>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-4">
           <div><MyScore debrief={props.debrief} /></div>
-          <Foes debrief={props.debrief} />
-        </section>
-      </Show>
+          <button type="button" class="scio-cta" onClick={() => { props.onOpenDebrief(); }}>{t("Ouvrir le débrief")}</button>
+        </div>
+      </section>
+      <Foes debrief={props.debrief} />
     </>
   );
 }

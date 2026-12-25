@@ -41,7 +41,6 @@ export function PageContent(props: {
             onSelectRunePage={props.onSelectRunePage}
             nav={{
               onOpenPool: () => { props.onOpenPage("champions"); props.champions.openPool(true); },
-              onOpenSettings: () => { props.onOpenPage("settings"); },
               onOpenOverlay: () => { props.onOpenPage("overlay"); },
               onOpenChampion: openChampion,
               onOpenDebrief: (matchId) => { props.onOpenHistory("games", matchId); },

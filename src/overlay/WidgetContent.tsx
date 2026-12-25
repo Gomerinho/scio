@@ -27,8 +27,12 @@ export interface OverlayViewProps {
   readonly onSetMode: (mode: OverlayInteractionMode) => void;
 }
 
+const spawnRank = (obj: ObjectiveTimerSnapshot): number => (obj.secondsUntilSpawn === 0 ? UPCOMING_WINDOW_SEC + 1 : obj.secondsUntilSpawn);
+
 const upcomingObjectives = (game: InGameState): readonly ObjectiveTimerSnapshot[] =>
-  game.objectives.filter((obj) => obj.secondsUntilSpawn <= UPCOMING_WINDOW_SEC);
+  game.objectives
+    .filter((obj) => obj.secondsUntilSpawn <= UPCOMING_WINDOW_SEC)
+    .toSorted((a, b) => spawnRank(a) - spawnRank(b));
 
 function reminderLevel(seconds: number): AlertUrgency | null {
   if (seconds <= 0 || seconds > 60) { return null; }
@@ -37,9 +41,9 @@ function reminderLevel(seconds: number): AlertUrgency | null {
 }
 
 function urgencyClass(seconds: number): string {
-  if (seconds === 0) { return "text-success"; }
-  if (seconds <= 10) { return "text-error ring-1 ring-error/70"; }
-  return seconds <= 30 ? "text-warning" : "text-base-content";
+  if (seconds === 0) { return "text-[12px] text-success"; }
+  if (seconds > 60) { return "text-[12px]"; }
+  return `text-[16px] ${seconds <= 10 ? "bg-error text-error-content" : "bg-warning text-warning-content"}`;
 }
 
 function ObjectiveChip(props: { readonly objective: ObjectiveTimerSnapshot }): JSX.Element {
@@ -48,7 +52,7 @@ function ObjectiveChip(props: { readonly objective: ObjectiveTimerSnapshot }): J
   return (
     <div class="flex items-center gap-1" title={`${props.objective.name} : ${props.objective.status}`}>
       <img src={objectiveIconUrl(props.objective.name)} alt={props.objective.name} draggable={false} class="h-5 w-5" />
-      <span class={`rounded-sm px-1 text-[12px] font-semibold leading-[18px] tabular-nums transition-colors duration-300 ${urgencyClass(sec())}`}>
+      <span class={`rounded-sm px-1.5 font-semibold leading-5 tabular-nums ${urgencyClass(sec())}`}>
         {sec() === 0 ? live() : formatCooldown(sec())}
       </span>
     </div>
@@ -59,10 +63,10 @@ function ActiveTimerChip(props: { readonly timer: ActiveTimerSnapshot }): JSX.El
   const tone = (): string => (props.timer.favorsAlly ? "text-success" : "text-error");
   return (
     <div class="flex items-center gap-1" title={`${props.timer.label} : ${props.timer.favorsAlly ? "avantage allié" : "avantage ennemi"}`}>
-      <Show when={props.timer.kind !== "inhibitor"} fallback={<span class="text-[10px] font-semibold text-muted">{props.timer.label}</span>}>
+      <Show when={props.timer.kind !== "inhibitor"} fallback={<span class="text-[12px] font-semibold whitespace-nowrap">{props.timer.label}</span>}>
         <img src={objectiveIconUrl(props.timer.label)} alt={props.timer.label} draggable={false} class="h-5 w-5" />
       </Show>
-      <span class={`px-1 text-[12px] font-semibold leading-[18px] tabular-nums ${tone()}`}>
+      <span class={`text-[12px] font-semibold leading-5 tabular-nums ${tone()}`}>
         {formatCooldown(props.timer.secondsRemaining)}
       </span>
     </div>
@@ -90,7 +94,7 @@ function ObjectivesWidget(props: { readonly game: InGameState; readonly expanded
   });
 
   return (
-    <section class="scio-surface relative ml-auto flex w-fit max-w-full items-center gap-3 rounded-box px-2 py-1">
+    <section class="scio-surface relative ml-auto flex w-fit max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-box px-2 py-1">
       <Show when={upcomingObjectives(props.game).length + props.game.activeTimers.length === 0}>
         <span class="scio-label py-1">Objectifs</span>
       </Show>

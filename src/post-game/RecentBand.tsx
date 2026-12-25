@@ -39,7 +39,7 @@ export function RecentBand(props: { readonly memory: Memory; readonly onList: ()
       </ul>
       <button
         type="button" aria-label={t("Toutes les parties")} title={t("Toutes les parties")}
-        class="grid size-12 shrink-0 place-items-center rounded-sm bg-panel text-muted hover:text-base-content"
+        class="scio-hover grid size-12 shrink-0 place-items-center rounded-sm bg-panel text-muted hover:text-base-content"
         onClick={() => { props.onList(); }}
       >
         <Icon name="search" size={20} />

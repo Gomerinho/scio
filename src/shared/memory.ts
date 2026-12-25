@@ -10,10 +10,15 @@ import type { AppPhase } from "./types";
 
 export type LoadState = "loading" | "ready" | "failed";
 
+export type LatestDebrief =
+  | { readonly status: "loading" | "none" | "failed" }
+  | { readonly status: "ready"; readonly debrief: MatchDebrief };
+
 export interface Memory {
   readonly gamesState: Accessor<LoadState>;
   readonly debriefState: Accessor<LoadState>;
   readonly statsState: Accessor<LoadState>;
+  readonly latest: Accessor<LatestDebrief>;
   readonly reload: () => void;
   readonly debrief: Accessor<MatchDebrief | null>;
   readonly matches: Accessor<readonly MatchRecord[]>;
@@ -53,6 +58,7 @@ interface Selection {
   readonly selected: Accessor<MatchDebrief | null>;
   readonly setSelected: Setter<MatchDebrief | null>;
   readonly debriefState: Accessor<LoadState>;
+  readonly latest: Accessor<LatestDebrief>;
   readonly select: (matchId: number) => Promise<void>;
   readonly loadLatest: () => Promise<void>;
   readonly showLatest: (next: MatchDebrief) => void;
@@ -64,6 +70,12 @@ function createSelection(onError: (message: string | null) => void): Selection {
   const [debriefState, setDebriefState] = createSignal<LoadState>("loading");
   let selectSeq = 0;
 
+  const latest = (): LatestDebrief => {
+    const found = debrief();
+    if (found !== null) { return { status: "ready", debrief: found }; }
+    const state = debriefState();
+    return { status: state === "ready" ? "none" : state };
+  };
   const select = (matchId: number): Promise<void> =>
     reportErrors(onError, async () => {
       selectSeq += 1;
@@ -76,10 +88,10 @@ function createSelection(onError: (message: string | null) => void): Selection {
   const loadLatest = (): Promise<void> => {
     const seq = selectSeq;
     return reportErrors(onError, async () => {
-      const latest = await fetchLatestDebrief();
-      setDebrief((current) => current ?? latest);
+      const next = await fetchLatestDebrief();
+      setDebrief((current) => current ?? next);
       if (seq === selectSeq) {
-        setSelected(latest);
+        setSelected(next);
       }
     }, setDebriefState);
   };
@@ -89,11 +101,27 @@ function createSelection(onError: (message: string | null) => void): Selection {
     setSelected(next);
     setDebriefState("ready");
   };
-  return { debrief, setDebrief, selected, setSelected, debriefState, select, loadLatest, showLatest };
+  return { debrief, setDebrief, selected, setSelected, debriefState, latest, select, loadLatest, showLatest };
 }
 
 function fetchInsights(): Promise<readonly [PersonalStats, BuildReview]> {
   return Promise.all([fetchPersonalStats(), fetchBuildReview()]);
+}
+
+function listenDebriefs(onNext: (debrief: MatchDebrief) => void, onError: (message: string) => void): void {
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void subscribeDebrief(onNext).then((stop) => {
+    if (disposed) {
+      stop();
+    } else {
+      unlisten = stop;
+    }
+  }).catch((err: unknown) => { onError(errorMessage(err)); });
+  onCleanup(() => {
+    disposed = true;
+    unlisten?.();
+  });
 }
 
 export function createMemory(
@@ -101,7 +129,7 @@ export function createMemory(
   onError: (message: string | null) => void,
   onDebrief?: (debrief: MatchDebrief) => void,
 ): Memory {
-  const { debrief, setDebrief, selected, setSelected, debriefState, select, loadLatest, showLatest } = createSelection(onError);
+  const { debrief, setDebrief, selected, setSelected, debriefState, latest, select, loadLatest, showLatest } = createSelection(onError);
   const [matches, setMatches] = createSignal<readonly MatchRecord[]>([]);
   const [stats, setStats] = createSignal<PersonalStats>(EMPTY_STATS);
   const [builds, setBuilds] = createSignal<BuildReview>(EMPTY_BUILD_REVIEW);
@@ -119,27 +147,15 @@ export function createMemory(
   };
 
   onMount(() => {
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
     void loadLatest();
     void refreshStats();
     void refreshMatches();
-    void subscribeDebrief((next) => {
+    listenDebriefs((next) => {
       showLatest(next);
       onDebrief?.(next);
       void refreshStats();
       void refreshMatches();
-    }).then((stop) => {
-      if (disposed) {
-        stop();
-      } else {
-        unlisten = stop;
-      }
-    }).catch((err: unknown) => { onError(errorMessage(err)); });
-    onCleanup(() => {
-      disposed = true;
-      unlisten?.();
-    });
+    }, onError);
   });
 
   createEffect(on(phase, (current) => {
@@ -155,9 +171,9 @@ export function createMemory(
     setSummarizingId(matchId);
     onError(null);
     try {
-      const replaceIfSame = sameRecordOr(await summarizeDebrief(matchId));
-      setDebrief(replaceIfSame);
-      setSelected(replaceIfSame);
+      const summarized = await summarizeDebrief(matchId);
+      setDebrief(sameRecordOr(summarized));
+      setSelected(sameRecordOr(summarized));
     } catch (err: unknown) {
       onError(errorMessage(err));
     } finally {
@@ -169,7 +185,7 @@ export function createMemory(
     importMatchHistory().then(async (suggestions) => { await refreshStats(); return suggestions; });
 
   return {
-    gamesState, debriefState, statsState, reload, debrief, matches, selected, select, stats, builds, summarizingId, summarize, importHistory,
+    gamesState, debriefState, statsState, latest, reload, debrief, matches, selected, select, stats, builds, summarizingId, summarize, importHistory,
   };
 }
 
