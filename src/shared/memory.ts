@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
 
 import {
   EMPTY_BUILD_REVIEW, EMPTY_STATS, fetchBuildReview, fetchDebrief, fetchLatestDebrief,
@@ -8,8 +8,13 @@ import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggest
 import { errorMessage } from "./store-effects";
 import type { AppPhase } from "./types";
 
+export type LatestDebrief =
+  | { readonly status: "loading" | "none" | "failed" }
+  | { readonly status: "ready"; readonly debrief: MatchDebrief };
+
 export interface Memory {
-  readonly debrief: Accessor<MatchDebrief | null>;
+  readonly latest: Accessor<LatestDebrief>;
+  readonly reload: () => void;
   readonly matches: Accessor<readonly MatchRecord[]>;
   readonly selected: Accessor<MatchDebrief | null>;
   readonly select: (matchId: number) => Promise<void>;
@@ -30,12 +35,47 @@ async function reportErrors(onError: (message: string | null) => void, task: () 
   }
 }
 
-function sameRecordOr(summarized: MatchDebrief): (shown: MatchDebrief | null) => MatchDebrief | null {
-  return (shown) => (shown?.record.id === summarized.record.id ? summarized : shown);
-}
-
 function fetchInsights(): Promise<readonly [PersonalStats, BuildReview]> {
   return Promise.all([fetchPersonalStats(), fetchBuildReview()]);
+}
+
+function createLatest(onError: (message: string | null) => void): {
+  readonly latest: Accessor<LatestDebrief>;
+  readonly setLatest: Setter<LatestDebrief>;
+  readonly loadLatest: () => Promise<LatestDebrief>;
+} {
+  const [latest, setLatest] = createSignal<LatestDebrief>({ status: "loading" });
+  const settle = (next: LatestDebrief): LatestDebrief => {
+    setLatest((current) => (current.status === "ready" ? current : next));
+    return next;
+  };
+  const loadLatest = async (): Promise<LatestDebrief> => {
+    settle({ status: "loading" });
+    try {
+      const debrief = await fetchLatestDebrief();
+      return settle(debrief === null ? { status: "none" } : { status: "ready", debrief });
+    } catch (err: unknown) {
+      onError(errorMessage(err));
+      return settle({ status: "failed" });
+    }
+  };
+  return { latest, setLatest, loadLatest };
+}
+
+function listenDebriefs(onNext: (debrief: MatchDebrief) => void, onError: (message: string) => void): void {
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void subscribeDebrief(onNext).then((stop) => {
+    if (disposed) {
+      stop();
+    } else {
+      unlisten = stop;
+    }
+  }).catch((err: unknown) => { onError(errorMessage(err)); });
+  onCleanup(() => {
+    disposed = true;
+    unlisten?.();
+  });
 }
 
 export function createMemory(
@@ -43,7 +83,7 @@ export function createMemory(
   onError: (message: string | null) => void,
   onDebrief?: (debrief: MatchDebrief) => void,
 ): Memory {
-  const [debrief, setDebrief] = createSignal<MatchDebrief | null>(null);
+  const { latest, setLatest, loadLatest } = createLatest(onError);
   const [matches, setMatches] = createSignal<readonly MatchRecord[]>([]);
   const [selected, setSelected] = createSignal<MatchDebrief | null>(null);
   const [stats, setStats] = createSignal<PersonalStats>(EMPTY_STATS);
@@ -63,36 +103,31 @@ export function createMemory(
       }
     });
 
-  onMount(() => {
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
-    const mountSeq = selectSeq;
-    void fetchLatestDebrief().then((latest) => {
-      setDebrief((current) => current ?? latest);
-      if (mountSeq === selectSeq) {
-        setSelected(latest);
+  const loadAll = (): void => {
+    const seq = selectSeq;
+    void loadLatest().then((loaded) => {
+      if (loaded.status !== "failed" && seq === selectSeq) {
+        setSelected(loaded.status === "ready" ? loaded.debrief : null);
       }
-    }, (err: unknown) => { onError(errorMessage(err)); });
+    });
     void refreshStats();
     void refreshMatches();
-    void subscribeDebrief((next) => {
+  };
+  const reload = (): void => {
+    onError(null);
+    loadAll();
+  };
+
+  onMount(() => {
+    loadAll();
+    listenDebriefs((next) => {
       selectSeq += 1;
-      setDebrief(next);
+      setLatest({ status: "ready", debrief: next });
       setSelected(next);
       onDebrief?.(next);
       void refreshStats();
       void refreshMatches();
-    }).then((stop) => {
-      if (disposed) {
-        stop();
-      } else {
-        unlisten = stop;
-      }
-    }).catch((err: unknown) => { onError(errorMessage(err)); });
-    onCleanup(() => {
-      disposed = true;
-      unlisten?.();
-    });
+    }, onError);
   });
 
   createEffect(on(phase, (current) => {
@@ -108,9 +143,10 @@ export function createMemory(
     setSummarizingId(matchId);
     onError(null);
     try {
-      const replaceIfSame = sameRecordOr(await summarizeDebrief(matchId));
-      setDebrief(replaceIfSame);
-      setSelected(replaceIfSame);
+      const summarized = await summarizeDebrief(matchId);
+      const same = (shown: MatchDebrief): boolean => shown.record.id === summarized.record.id;
+      setLatest((shown) => (shown.status === "ready" && same(shown.debrief) ? { status: "ready", debrief: summarized } : shown));
+      setSelected((shown) => (shown !== null && same(shown) ? summarized : shown));
     } catch (err: unknown) {
       onError(errorMessage(err));
     } finally {
@@ -121,7 +157,7 @@ export function createMemory(
   const importHistory = (): Promise<readonly PoolSuggestion[]> =>
     importMatchHistory().then(async (suggestions) => { await refreshStats(); return suggestions; });
 
-  return { debrief, matches, selected, select, stats, builds, summarizingId, summarize, importHistory };
+  return { latest, reload, matches, selected, select, stats, builds, summarizingId, summarize, importHistory };
 }
 
 export function findWinRate(rows: readonly WinRate[], champion: string, subject = ""): WinRate | null {
