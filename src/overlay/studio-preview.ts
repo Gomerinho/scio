@@ -4,7 +4,7 @@ import { formatWidgetLabel } from "../shared/format";
 import { t } from "../shared/i18n";
 import { fetchOverlayPreview } from "../shared/ipc";
 import type { InGameState, MatchDecision, OverlayWidget, WidgetLayout } from "../shared/types";
-import { DIMMED_FACTOR, isWidgetDimmed } from "./adaptive-hud";
+import { isWidgetDimmed } from "./adaptive-hud";
 import { type Box, clampToFrame, coveredZones, type FrameSize, type HudZone, STUDIO_WIDGETS } from "./frame-bounds";
 import type { StudioLayout } from "./studio-layout";
 export type { StudioLayout };
@@ -22,9 +22,9 @@ export interface StudioPreview {
   readonly placed: (widget: OverlayWidget) => WidgetLayout;
   readonly setSize: (widget: OverlayWidget, size: FrameSize) => void;
   readonly setBox: (widget: OverlayWidget, box: Box) => void;
-  readonly warningsFor: (widget: OverlayWidget) => readonly HudZone[];
+  readonly collision: (selected: OverlayWidget | null) => string;
   readonly hits: Accessor<ReadonlySet<string>>;
-  readonly opacityFor: (widget: OverlayWidget) => number;
+  readonly quietFor: (widget: OverlayWidget) => boolean;
   readonly fillFor: (widget: OverlayWidget) => number;
   readonly note: Accessor<string>;
 }
@@ -43,7 +43,13 @@ function modeNote(layout: StudioLayout, mode: StudioMode, names: readonly string
   if (!layout.view().adaptiveHud) {
     return t("« Estomper en combat » est coupé.");
   }
-  return names.length === 0 ? "" : t("En combat, {names} passent à 50 %.").replace("{names}", joinNames(names));
+  return names.length === 0 ? "" : t("En combat, {names} : bordure masquée, texte grisé.").replace("{names}", joinNames(names));
+}
+
+function collisionText(widget: OverlayWidget, zones: readonly HudZone[]): string {
+  return t("« {widget} » cache {zones} : déplace-le.")
+    .replace("{widget}", formatWidgetLabel(widget))
+    .replace("{zones}", joinNames(zones.map((zone) => t(zone.object))));
 }
 
 export function createStudioPreview(layout: StudioLayout): StudioPreview {
@@ -60,7 +66,7 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
   const placed = (widget: OverlayWidget): WidgetLayout => clampToFrame(layout.layoutFor(widget), sizes()[widget] ?? null);
   const warningsFor = (widget: OverlayWidget): readonly HudZone[] => {
     const box = boxes()[widget];
-    if (box === undefined || !shown().includes(widget)) {
+    if (box === undefined || game() === null || !shown().includes(widget)) {
       return [];
     }
     const at = placed(widget);
@@ -72,7 +78,14 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
   };
 
   const hits = createMemo<ReadonlySet<string>>(() => new Set(shown().flatMap((widget) => warningsFor(widget).map((zone) => zone.id))));
+  const collision = (selected: OverlayWidget | null): string => {
+    const covering = shown().filter((widget) => warningsFor(widget).length > 0);
+    const widget = covering.find((entry) => entry === selected) ?? covering[0];
+    return widget === undefined ? "" : collisionText(widget, warningsFor(widget));
+  };
+  const unavailable = (): boolean => data.state === "errored" || (data.state === "ready" && data.latest === null);
   const note = (): string => {
+    if (unavailable()) { return t("L'aperçu ne charge pas. Les positions restent réglables."); }
     const names = shown().filter((widget) => dimmed(widget)).map((widget) => formatWidgetLabel(widget));
     return modeNote(layout, mode(), names);
   };
@@ -87,9 +100,9 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
     placed,
     setSize: (widget, size) => { setSizes((prev) => ({ ...prev, [widget]: size })); },
     setBox: (widget, box) => { setBoxes((prev) => ({ ...prev, [widget]: box })); },
-    warningsFor,
+    collision,
     hits,
-    opacityFor: (widget) => (dimmed(widget) ? DIMMED_FACTOR : 1),
+    quietFor: dimmed,
     fillFor: (widget) => layout.view().opacity * layout.layoutFor(widget).opacity,
     note,
   };

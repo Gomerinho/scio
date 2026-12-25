@@ -29,7 +29,7 @@ export function GameRow(props: { readonly game: ProfileGame; readonly debriefId:
     <li>
       <button
         type="button" disabled={props.debriefId === null} title={props.debriefId === null ? undefined : t("Ouvrir le débrief")}
-        class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_104px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left enabled:hover:bg-panel disabled:cursor-default"
+        class="scio-hover -mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_104px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left disabled:cursor-default"
         onClick={() => { if (props.debriefId !== null) { props.onOpen(props.debriefId); } }}
       >
         <GameIcon src={championIconUrl(props.game.champion)} label={champion()} size={44} round />

@@ -20,7 +20,7 @@ function Face(props: {
 }): JSX.Element {
   return (
     <button
-      type="button" class="relative flex min-w-0 flex-col items-center gap-1 rounded-sm py-2 hover:bg-panel" classList={{ "bg-base-300!": props.selected }}
+      type="button" class="relative flex min-w-0 flex-col items-center gap-1 rounded-sm py-2 scio-hover" classList={{ "bg-selected": props.selected }}
       aria-pressed={props.selected} onClick={() => { props.onClick(); }}
     >
       <GameIcon src={championIconUrl(props.entry.championName)} label={props.entry.championName} size={48} round />

@@ -26,7 +26,7 @@ export function SpellKeys(props: { readonly spells: readonly [number, number]; r
             )}
           </For>
           <Show when={props.spells.includes(FLASH_ID)}>
-            <button type="button" class="grid size-8 place-items-center rounded-sm bg-panel text-muted hover:bg-base-300 hover:text-base-content" aria-label={swapLabel()} title={swapLabel()} onClick={() => { props.onSetFlashKey(otherKey()); }}>
+            <button type="button" class="grid size-8 place-items-center rounded-sm bg-panel text-muted scio-hover hover:text-base-content" aria-label={swapLabel()} title={swapLabel()} onClick={() => { props.onSetFlashKey(otherKey()); }}>
               <Icon name="swap" size={16} />
             </button>
           </Show>

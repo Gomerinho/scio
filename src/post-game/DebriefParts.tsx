@@ -28,8 +28,8 @@ export function GamePortrait(props: { readonly record: MatchRecord }): JSX.Eleme
             <OutcomeWord outcome={props.record.outcome} />
             <Show when={props.record.opponent}>{(opponent) => <> {t("contre")} {opponent()}</>}</Show>
           </p>
-          <p class="mt-1 text-muted">{formatKda(props.record)}, {props.record.creepScore} CS, {formatMinuteSecond(props.record.durationSec)}</p>
-          <p class="mt-1 text-xs text-muted">{formatModeLabel(props.record.mode)}, {formatMatchDate(props.record.endedAtMs)}</p>
+          <p class="mt-1 text-muted tabular-nums">{formatKda(props.record)}, {props.record.creepScore} CS, {formatMinuteSecond(props.record.durationSec)}</p>
+          <p class="mt-1 text-xs text-muted tabular-nums">{formatModeLabel(props.record.mode)}, {formatMatchDate(props.record.endedAtMs)}</p>
         </>
       )}
     </Portrait>
@@ -84,7 +84,7 @@ export function LessonSection(props: { readonly debrief: MatchDebrief; readonly 
       <Show
         when={props.debrief.record.lesson}
         fallback={
-          <button type="button" class="font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content disabled:opacity-50" disabled={props.summarizing} onClick={() => { props.onSummarize(); }}>
+          <button type="button" class="scio-btn" disabled={props.summarizing} onClick={() => { props.onSummarize(); }}>
             {props.summarizing ? t("Synthèse en cours…") : t("Demander une synthèse à l'IA (1 appel)")}
           </button>
         }

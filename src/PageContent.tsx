@@ -41,7 +41,6 @@ export function PageContent(props: {
             onSelectRunePage={props.onSelectRunePage}
             nav={{
               onOpenPool: () => { props.onOpenPage("champions"); props.champions.openPool(true); },
-              onOpenSettings: () => { props.onOpenPage("settings"); },
               onOpenOverlay: () => { props.onOpenPage("overlay"); },
               onOpenChampion: openChampion,
               onOpenDebrief: (matchId) => { props.onOpenHistory("games", matchId); },
@@ -60,9 +59,9 @@ export function PageContent(props: {
           <HistoryView
             memory={props.memory}
             config={props.store.config()}
+            phase={props.store.snapshot().phase}
             tab={props.historyTab}
             onOpenDebrief={(matchId) => { props.onOpenHistory("games", matchId); }}
-            onOpenChampions={() => { props.onOpenPage("champions"); }}
           />
         </Match>
         <Match when={props.page === "overlay"}>

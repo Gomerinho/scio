@@ -37,7 +37,7 @@ function PoolSection(props: { readonly coach: DraftCoach | null; readonly oppone
       <h2 class="text-lg font-semibold">{title()}</h2>
       <Show
         when={pool().length > 0}
-        fallback={<button type="button" class="btn mt-3" onClick={() => { props.onOpenPool(); }}>{t("Configurer ton pool")}</button>}
+        fallback={<button type="button" class="scio-btn mt-3" onClick={() => { props.onOpenPool(); }}>{t("Configurer ton pool")}</button>}
       >
         <ul class={LIST}>
           <For each={pool()}>

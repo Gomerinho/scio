@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
 import { Icon } from "../shared/Icon";
@@ -6,7 +6,7 @@ import { evaluateMayhemAugments, searchAugments } from "../shared/ipc";
 import type { AiProvider, AugmentAdvice, AugmentEntry, InGameState, MatchDecision, MayhemAugmentSnapshot, MayhemPickAdvice, OfferedCard } from "../shared/types";
 import { createAugmentRanking, TopOfferedRarity } from "./AugmentRanking";
 export { createAugmentRanking };
-import { createMayhemAiController } from "./mayhem-ai";
+import { createMayhemAiController, type MayhemAiController } from "./mayhem-ai";
 import { AramModifiersBar, AugmentSearchBox, formatScore, MayhemStatusBanner, OfferedAugmentCard, rarityLabel } from "./MayhemParts";
 
 interface MayhemWidgetProps {
@@ -22,47 +22,46 @@ interface MayhemWidgetProps {
 }
 
 const BADGE_BOTTOM_VH = 16;
-const REROLL_CHIP_TOP_VH = 72.5;
-const cardAnchor = (card: OfferedCard): JSX.CSSProperties => ({ left: `${String(card.centerPermille / 10)}%`, "max-width": `${String(card.widthPermille / 10)}%` });
+
+function CardVerdict(props: { readonly best: boolean; readonly reroll: boolean; readonly locked: boolean }): JSX.Element {
+  return (
+    <Switch>
+      <Match when={props.reroll}><span class="inline-flex items-center gap-1 text-warning"><Icon name="reroll" size={12} />Relance gratuite</span></Match>
+      <Match when={props.best}><span class="text-success">Meilleur</span></Match>
+      <Match when={props.locked}><span class="text-muted">Sans relance</span></Match>
+    </Switch>
+  );
+}
 
 function AugmentCardBadges(props: { readonly cards: readonly OfferedCard[]; readonly advice: MayhemPickAdvice | null; readonly aiPick: number | null }): JSX.Element {
   return (
     <Show when={props.advice}>
       {(advice) => (
-        <div class="pointer-events-none fixed inset-0">
+        <div class="scio-overlay pointer-events-none fixed inset-0">
           <For each={props.cards}>
-            {(card, idx) => (
-              <>
-                <Show when={advice().evaluations[idx()]}>
+            {(card, idx) => {
+              const best = (): boolean => advice().bestIndex === idx() && !advice().shouldReroll;
+              return (
+                <Show when={advice().evaluations.find((item, at) => at === idx() && item.id.length > 0)}>
                   {(ev) => (
-                    <Show when={ev().id.length > 0}>
-                      {(() => {
-                        const best = (): boolean => advice().bestIndex === idx() && !advice().shouldReroll;
-                        return (
-                          <div
-                            class="scio-toast absolute flex -translate-x-1/2 -translate-y-full flex-col items-center gap-1 rounded-box border bg-base-100/90 px-2 py-1 text-center"
-                            classList={{ "border-success/80": best(), "border-frame": !best() }}
-                            style={{ ...cardAnchor(card), top: `${String(BADGE_BOTTOM_VH)}vh` }}
-                          >
-                            <span class="flex items-baseline gap-2 leading-none font-semibold tabular-nums">
-                              <span classList={{ "text-[16px] text-success": best(), "text-[12px]": !best() }}>{ev().tier} {formatScore(ev().score)}</span>
-                              <Show when={best()}><span class="text-[12px] text-success">Meilleur</span></Show>
-                            </span>
-                            <Show when={props.aiPick === idx()}><span class="text-[10px] font-semibold text-secondary">Choix IA</span></Show>
-                            <span class="line-clamp-2 w-full text-[10px] leading-tight text-base-content/70">{ev().reason}</span>
-                          </div>
-                        );
-                      })()}
-                    </Show>
+                    <div
+                      class="scio-toast absolute h-17 rounded-box border bg-base-100/90 px-2 py-1.5"
+                      classList={{ "border-success outline-1 outline-success": best(), "border-frame": !best() }}
+                      style={{ left: `${String((card.centerPermille - card.widthPermille / 2) / 10)}%`, width: `${String(card.widthPermille / 10)}%`, bottom: `${String(100 - BADGE_BOTTOM_VH)}vh` }}
+                    >
+                      <div class="flex items-center justify-between gap-2 text-[12px] leading-5 font-semibold whitespace-nowrap tabular-nums">
+                        <span class="text-[16px]" classList={{ "text-success": best() }}>{ev().tier} {formatScore(ev().score)}</span>
+                        <CardVerdict best={best()} reroll={advice().rerollIndices.includes(idx())} locked={advice().rerollIndices.length > 0 && !card.rerollAvailable} />
+                      </div>
+                      <p class="line-clamp-2 text-[12px] leading-4 text-base-content/80">
+                        <Show when={props.aiPick === idx()}><span class="font-semibold text-secondary">Choix IA </span></Show>
+                        {ev().reason}
+                      </p>
+                    </div>
                   )}
                 </Show>
-                <Show when={advice().rerollIndices.includes(idx())}>
-                  <span class="absolute inline-flex -translate-x-1/2 items-center gap-1 rounded-box border border-warning/80 bg-base-100/90 px-2 py-0.5 text-[12px] font-semibold text-warning" style={{ ...cardAnchor(card), top: `${String(REROLL_CHIP_TOP_VH)}vh` }}>
-                    <Icon name="reroll" size={12} />Relance
-                  </span>
-                </Show>
-              </>
-            )}
+              );
+            }}
           </For>
         </div>
       )}
@@ -84,7 +83,7 @@ const mayhemOfferedSignature = (game: InGameState): string =>
 const describesOffer = (ids: readonly string[], offered: readonly MayhemAugmentSnapshot[]): boolean =>
   ids.length === offered.length && offered.every((aug, idx) => aug.id === ids[idx]);
 
-function attachMayhemResetEffect(props: MayhemWidgetProps, onReset: (clearPicked: boolean) => void): void {
+function attachMayhemResetEffect(props: Pick<MayhemWidgetProps, "game">, onReset: (clearPicked: boolean) => void): void {
   let lastSig = "";
   let lastChamp = "";
   let lastTime = 0;
@@ -98,7 +97,7 @@ function attachMayhemResetEffect(props: MayhemWidgetProps, onReset: (clearPicked
   });
 }
 
-interface MayhemController {
+export interface MayhemController {
   readonly offered: () => readonly MayhemAugmentSnapshot[];
   readonly picked: () => readonly MayhemAugmentSnapshot[];
   readonly rerolls: () => number;
@@ -113,7 +112,7 @@ interface MayhemController {
   readonly onAssignResult: (entry: AugmentEntry) => void;
 }
 
-function createMayhemState(props: MayhemWidgetProps): MayhemController {
+export function createMayhemState(props: Pick<MayhemWidgetProps, "game">): MayhemController {
   const [customOffered, setCustomOffered] = createSignal<readonly MayhemAugmentSnapshot[] | null>(null);
   const [customPicked, setCustomPicked] = createSignal<readonly MayhemAugmentSnapshot[] | null>(null);
   const [customAdvice, setCustomAdvice] = createSignal<MayhemPickAdvice | null>(null);
@@ -169,20 +168,31 @@ function createMayhemState(props: MayhemWidgetProps): MayhemController {
   return { offered, picked, rerolls, customAdvice, editingSlots, activeSlot, onFocusSlot: (slot: number) => { setActiveSlot(slot); }, query, searchResults, onQueryChange, onPickAugment, onAssignResult };
 }
 
-export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
-  const s = createMayhemState(props);
+interface MayhemAdvice {
+  readonly ai: MayhemAiController;
+  readonly activeAdvice: () => MayhemPickAdvice | null;
+  readonly aiAdvice: () => AugmentAdvice | null;
+}
+
+export function createMayhemAdvice(mayhem: () => MayhemController, props: Pick<MayhemWidgetProps, "decision" | "aiProvider" | "aiPrefsKey">): MayhemAdvice {
   const ai = createMayhemAiController({
     provider: () => props.aiProvider, prefsKey: () => props.aiPrefsKey,
-    offered: s.offered, picked: s.picked, rerolls: s.rerolls, pauseAuto: s.editingSlots,
+    offered: () => mayhem().offered(), picked: () => mayhem().picked(), rerolls: () => mayhem().rerolls(), pauseAuto: () => mayhem().editingSlots(),
   });
   const activeAdvice = (): MayhemPickAdvice | null => {
-    const advice = s.customAdvice() ?? props.decision?.mayhemAdvice ?? null;
-    return advice !== null && describesOffer(advice.evaluations.map((item) => item.id), s.offered()) ? advice : null;
+    const advice = mayhem().customAdvice() ?? props.decision?.mayhemAdvice ?? null;
+    return advice !== null && describesOffer(advice.evaluations.map((item) => item.id), mayhem().offered()) ? advice : null;
   };
   const aiAdvice = (): AugmentAdvice | null => {
     const advice = ai.advice();
-    return advice !== null && describesOffer(advice.scores.map((item) => item.augmentId), s.offered()) ? advice : null;
+    return advice !== null && describesOffer(advice.scores.map((item) => item.augmentId), mayhem().offered()) ? advice : null;
   };
+  return { ai, activeAdvice, aiAdvice };
+}
+
+export function MayhemWidget(props: MayhemWidgetProps): JSX.Element {
+  const s = createMayhemState(props);
+  const { ai, activeAdvice, aiAdvice } = createMayhemAdvice(() => s, props);
   const ranking = createAugmentRanking(() => (props.showTopAugments ? props.game : null));
 
   return (

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount, type Accessor, type Setter } from "solid-js";
 
 import {
   EMPTY_BUILD_REVIEW, EMPTY_STATS, fetchBuildReview, fetchDebrief, fetchLatestDebrief,
@@ -8,7 +8,18 @@ import type { BuildReview, MatchDebrief, MatchRecord, PersonalStats, PoolSuggest
 import { errorMessage } from "./store-effects";
 import type { AppPhase } from "./types";
 
+export type LoadState = "loading" | "ready" | "failed";
+
+export type LatestDebrief =
+  | { readonly status: "loading" | "none" | "failed" }
+  | { readonly status: "ready"; readonly debrief: MatchDebrief };
+
 export interface Memory {
+  readonly gamesState: Accessor<LoadState>;
+  readonly debriefState: Accessor<LoadState>;
+  readonly statsState: Accessor<LoadState>;
+  readonly latest: Accessor<LatestDebrief>;
+  readonly reload: () => void;
   readonly debrief: Accessor<MatchDebrief | null>;
   readonly matches: Accessor<readonly MatchRecord[]>;
   readonly selected: Accessor<MatchDebrief | null>;
@@ -22,10 +33,17 @@ export interface Memory {
 
 const HISTORY_LIMIT = 30;
 
-async function reportErrors(onError: (message: string | null) => void, task: () => Promise<void>): Promise<void> {
+async function reportErrors(
+  onError: (message: string | null) => void,
+  task: () => Promise<void>,
+  setState?: Setter<LoadState>,
+): Promise<void> {
+  setState?.((state) => (state === "failed" ? "loading" : state));
   try {
     await task();
+    setState?.("ready");
   } catch (err: unknown) {
+    setState?.((state) => (state === "ready" ? state : "failed"));
     onError(errorMessage(err));
   }
 }
@@ -34,25 +52,30 @@ function sameRecordOr(summarized: MatchDebrief): (shown: MatchDebrief | null) =>
   return (shown) => (shown?.record.id === summarized.record.id ? summarized : shown);
 }
 
-function fetchInsights(): Promise<readonly [PersonalStats, BuildReview]> {
-  return Promise.all([fetchPersonalStats(), fetchBuildReview()]);
+interface Selection {
+  readonly debrief: Accessor<MatchDebrief | null>;
+  readonly setDebrief: Setter<MatchDebrief | null>;
+  readonly selected: Accessor<MatchDebrief | null>;
+  readonly setSelected: Setter<MatchDebrief | null>;
+  readonly debriefState: Accessor<LoadState>;
+  readonly latest: Accessor<LatestDebrief>;
+  readonly select: (matchId: number) => Promise<void>;
+  readonly loadLatest: () => Promise<void>;
+  readonly showLatest: (next: MatchDebrief) => void;
 }
 
-export function createMemory(
-  phase: Accessor<AppPhase>,
-  onError: (message: string | null) => void,
-  onDebrief?: (debrief: MatchDebrief) => void,
-): Memory {
+function createSelection(onError: (message: string | null) => void): Selection {
   const [debrief, setDebrief] = createSignal<MatchDebrief | null>(null);
-  const [matches, setMatches] = createSignal<readonly MatchRecord[]>([]);
   const [selected, setSelected] = createSignal<MatchDebrief | null>(null);
-  const [stats, setStats] = createSignal<PersonalStats>(EMPTY_STATS);
-  const [builds, setBuilds] = createSignal<BuildReview>(EMPTY_BUILD_REVIEW);
-  const [summarizingId, setSummarizingId] = createSignal<number | null>(null);
+  const [debriefState, setDebriefState] = createSignal<LoadState>("loading");
   let selectSeq = 0;
 
-  const refreshStats = (): Promise<void> => reportErrors(onError, async () => { const [next, review] = await fetchInsights(); setStats(next); setBuilds(review); });
-  const refreshMatches = (): Promise<void> => reportErrors(onError, async () => { setMatches(await fetchRecentMatches(HISTORY_LIMIT)); });
+  const latest = (): LatestDebrief => {
+    const found = debrief();
+    if (found !== null) { return { status: "ready", debrief: found }; }
+    const state = debriefState();
+    return { status: state === "ready" ? "none" : state };
+  };
   const select = (matchId: number): Promise<void> =>
     reportErrors(onError, async () => {
       selectSeq += 1;
@@ -61,38 +84,78 @@ export function createMemory(
       if (seq === selectSeq) {
         setSelected(fetched);
       }
-    });
-
-  onMount(() => {
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
-    const mountSeq = selectSeq;
-    void fetchLatestDebrief().then((latest) => {
-      setDebrief((current) => current ?? latest);
-      if (mountSeq === selectSeq) {
-        setSelected(latest);
+    }, setDebriefState);
+  const loadLatest = (): Promise<void> => {
+    const seq = selectSeq;
+    return reportErrors(onError, async () => {
+      const next = await fetchLatestDebrief();
+      setDebrief((current) => current ?? next);
+      if (seq === selectSeq) {
+        setSelected(next);
       }
-    }, (err: unknown) => { onError(errorMessage(err)); });
+    }, setDebriefState);
+  };
+  const showLatest = (next: MatchDebrief): void => {
+    selectSeq += 1;
+    setDebrief(next);
+    setSelected(next);
+    setDebriefState("ready");
+  };
+  return { debrief, setDebrief, selected, setSelected, debriefState, latest, select, loadLatest, showLatest };
+}
+
+function fetchInsights(): Promise<readonly [PersonalStats, BuildReview]> {
+  return Promise.all([fetchPersonalStats(), fetchBuildReview()]);
+}
+
+function listenDebriefs(onNext: (debrief: MatchDebrief) => void, onError: (message: string) => void): void {
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void subscribeDebrief(onNext).then((stop) => {
+    if (disposed) {
+      stop();
+    } else {
+      unlisten = stop;
+    }
+  }).catch((err: unknown) => { onError(errorMessage(err)); });
+  onCleanup(() => {
+    disposed = true;
+    unlisten?.();
+  });
+}
+
+export function createMemory(
+  phase: Accessor<AppPhase>,
+  onError: (message: string | null) => void,
+  onDebrief?: (debrief: MatchDebrief) => void,
+): Memory {
+  const { debrief, setDebrief, selected, setSelected, debriefState, latest, select, loadLatest, showLatest } = createSelection(onError);
+  const [matches, setMatches] = createSignal<readonly MatchRecord[]>([]);
+  const [stats, setStats] = createSignal<PersonalStats>(EMPTY_STATS);
+  const [builds, setBuilds] = createSignal<BuildReview>(EMPTY_BUILD_REVIEW);
+  const [summarizingId, setSummarizingId] = createSignal<number | null>(null);
+  const [gamesState, setGamesState] = createSignal<LoadState>("loading");
+  const [statsState, setStatsState] = createSignal<LoadState>("loading");
+
+  const refreshStats = (): Promise<void> => reportErrors(onError, async () => { const [next, review] = await fetchInsights(); setStats(next); setBuilds(review); }, setStatsState);
+  const refreshMatches = (): Promise<void> => reportErrors(onError, async () => { setMatches(await fetchRecentMatches(HISTORY_LIMIT)); }, setGamesState);
+  const reload = (): void => {
+    onError(null);
+    void loadLatest();
     void refreshStats();
     void refreshMatches();
-    void subscribeDebrief((next) => {
-      selectSeq += 1;
-      setDebrief(next);
-      setSelected(next);
+  };
+
+  onMount(() => {
+    void loadLatest();
+    void refreshStats();
+    void refreshMatches();
+    listenDebriefs((next) => {
+      showLatest(next);
       onDebrief?.(next);
       void refreshStats();
       void refreshMatches();
-    }).then((stop) => {
-      if (disposed) {
-        stop();
-      } else {
-        unlisten = stop;
-      }
-    }).catch((err: unknown) => { onError(errorMessage(err)); });
-    onCleanup(() => {
-      disposed = true;
-      unlisten?.();
-    });
+    }, onError);
   });
 
   createEffect(on(phase, (current) => {
@@ -108,9 +171,9 @@ export function createMemory(
     setSummarizingId(matchId);
     onError(null);
     try {
-      const replaceIfSame = sameRecordOr(await summarizeDebrief(matchId));
-      setDebrief(replaceIfSame);
-      setSelected(replaceIfSame);
+      const summarized = await summarizeDebrief(matchId);
+      setDebrief(sameRecordOr(summarized));
+      setSelected(sameRecordOr(summarized));
     } catch (err: unknown) {
       onError(errorMessage(err));
     } finally {
@@ -121,7 +184,9 @@ export function createMemory(
   const importHistory = (): Promise<readonly PoolSuggestion[]> =>
     importMatchHistory().then(async (suggestions) => { await refreshStats(); return suggestions; });
 
-  return { debrief, matches, selected, select, stats, builds, summarizingId, summarize, importHistory };
+  return {
+    gamesState, debriefState, statsState, latest, reload, debrief, matches, selected, select, stats, builds, summarizingId, summarize, importHistory,
+  };
 }
 
 export function findWinRate(rows: readonly WinRate[], champion: string, subject = ""): WinRate | null {

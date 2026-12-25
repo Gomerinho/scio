@@ -87,13 +87,13 @@ function ImportButton(props: { readonly busy: boolean; readonly actions: readonl
       </button>
       <Show when={open()}>
         <div class="fixed inset-0 z-30" onClick={() => { setOpen(false); }} />
-        <div role="menu" class="absolute right-0 bottom-full z-40 mb-2 w-64 rounded-sm bg-base-300 p-2">
+        <div role="menu" class="absolute right-0 bottom-full z-40 mb-2 w-64 rounded-sm border border-frame bg-base-200 p-2">
           <For each={props.actions}>
             {(action) => (
               <button
                 type="button"
                 role="menuitem"
-                class="flex w-full items-center rounded-xs px-3 py-2 text-left font-semibold hover:bg-panel disabled:opacity-50"
+                class="flex w-full items-center rounded-xs px-3 py-2 text-left font-semibold scio-hover disabled:opacity-50"
                 disabled={props.busy}
                 onClick={() => { setOpen(false); action.run(); }}
               >
@@ -126,7 +126,7 @@ export function ImportBar(props: {
   };
   const settle = (task: Promise<unknown>): void => { void task.finally(() => { setImporting(false); }); };
   return (
-    <div class="flex shrink-0 items-center gap-6 bg-panel px-6 py-2 lg:px-8" classList={{ hidden: props.tab === "draft" && !props.cs.launchImminent }}>
+    <div class="flex shrink-0 items-center gap-6 border-t border-line bg-panel px-6 py-2 lg:px-8" classList={{ hidden: props.tab === "draft" && !props.cs.launchImminent }}>
       <div class="flex min-w-0 flex-1 items-center gap-8">
         <ImportItem label={t("Runes")} state={runesState(props.cs, rune())} />
         <ImportItem label={t("Objets")} state={itemSetState(props.cs, props.bundle, props.store.buildChoice().pageId)} />

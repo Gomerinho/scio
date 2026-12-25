@@ -16,7 +16,7 @@ import type {
 export const DEFAULT_WIDGET_LAYOUTS: Readonly<Record<OverlayWidget, WidgetLayout>> = {
   goldDiff: { x: 0.8, y: 12.0, width: 20.0, opacity: 0.85 },
   objectives: { x: 80.0, y: 4.0, width: 19.6, opacity: 0.85 },
-  items: { x: 2.0, y: 72.0, width: 18.0, opacity: 0.85 },
+  items: { x: 0.8, y: 37.5, width: 18.0, opacity: 0.85 },
   summoners: { x: 90.5, y: 30.0, width: 9.0, opacity: 0.85 },
   mayhem: { x: 32.5, y: 2.0, width: 36.0, opacity: 0.85 },
 };
@@ -240,23 +240,23 @@ export const rerollMockAugments = (): Promise<AppSnapshot> => callSnap("mock_rer
 export const copyText = (text: string): Promise<void> =>
   isTauriRuntime() ? invoke("copy_text", { text }) : navigator.clipboard.writeText(text);
 
-const NO_MEM = "Mémoire locale indisponible hors application Tauri.";
-const NO_UPD = "Mises à jour indisponibles hors application Tauri.";
+const NO_APP = "Disponible seulement dans l'application Scio.";
+const NO_CLIENT = "client LoL indisponible";
 export const fetchLatestDebrief = (): Promise<MatchDebrief | null> => call("get_latest_debrief", undefined, null);
 export const fetchRecentMatches = (limit: number): Promise<readonly MatchRecord[]> => call("get_recent_matches", { limit }, []);
 export const fetchDebrief = (matchId: number): Promise<MatchDebrief | null> => call("get_debrief", { matchId }, null);
-export const summarizeDebrief = (matchId: number): Promise<MatchDebrief> => callOrReject("summarize_debrief", { matchId }, NO_MEM);
+export const summarizeDebrief = (matchId: number): Promise<MatchDebrief> => callOrReject("summarize_debrief", { matchId }, NO_APP);
 export const listNotedOpponents = (champion: string): Promise<readonly string[]> => call("list_noted_opponents", { champion }, []);
 export const fetchMatchupNote = (champion: string, opponent: string): Promise<string> =>
   call("get_matchup_note", { champion, opponent }, "");
 export const saveMatchupNote = (champion: string, opponent: string, note: string): Promise<string> =>
-  callOrReject("save_matchup_note", { champion, opponent, note }, NO_MEM);
+  callOrReject("save_matchup_note", { champion, opponent, note }, NO_APP);
 export const fetchPersonalStats = (): Promise<PersonalStats> => call("get_personal_stats", undefined, EMPTY_STATS);
 export const fetchBuildReview = (): Promise<BuildReview> => call("get_build_review", undefined, EMPTY_BUILD_REVIEW);
-export const importMatchHistory = (): Promise<readonly PoolSuggestion[]> => callOrReject("import_match_history", undefined, NO_MEM);
+export const importMatchHistory = (): Promise<readonly PoolSuggestion[]> => callOrReject("import_match_history", undefined, NO_APP);
 export const fetchPlayerProfile = (riotId: string | null): Promise<PlayerProfile> =>
-  callOrReject("player_profile", { riotId }, "Profils indisponibles hors application Tauri.");
-export const fetchLobby = (): Promise<Lobby | null> => callOrReject("get_lobby", undefined, "Joueurs indisponibles hors application Tauri.");
+  callOrReject("player_profile", { riotId }, NO_CLIENT);
+export const fetchLobby = (): Promise<Lobby | null> => callOrReject("get_lobby", undefined, NO_CLIENT);
 
 const NOOP_UNLISTEN: UnlistenFn = () => {};
 export const subscribeState = (cb: (snapshot: AppSnapshot) => void): Promise<UnlistenFn> =>
@@ -276,9 +276,9 @@ export const subscribeDebrief = (cb: (debrief: MatchDebrief) => void): Promise<U
 
 export const fetchAppVersion = (): Promise<string> => (isTauriRuntime() ? getVersion() : Promise.resolve("dev"));
 export const checkForUpdate = (automatic: boolean): Promise<UpdateInfo | null> =>
-  callOrReject("check_for_update", { automatic }, NO_UPD);
+  callOrReject("check_for_update", { automatic }, NO_APP);
 export const installUpdate = (onProgress: (progress: UpdateProgress) => void): Promise<void> =>
-  isTauriRuntime() ? invoke("install_update", { onProgress: new Channel<UpdateProgress>(onProgress) }) : Promise.reject(new Error(NO_UPD));
+  isTauriRuntime() ? invoke("install_update", { onProgress: new Channel<UpdateProgress>(onProgress) }) : Promise.reject(new Error(NO_APP));
 export type { ExploreResult, ExploreRole };
 export const exploreChampion = (champion: string, opponent: string | null, role: ExploreRole): Promise<ExploreResult> =>
   callOrReject("explore_champion", { champion, opponent, role }, "Fiche champion disponible dans l'application Scio");

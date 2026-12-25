@@ -17,6 +17,8 @@ const FILTERS: readonly Segment<ModeFilter>[] = [
   { id: "aram", label: "ARAM" },
 ];
 
+export const gamesIn = (matches: readonly MatchRecord[], aram: boolean): readonly MatchRecord[] => matches.filter((match) => isAram(match) === aram);
+
 const DAY_MS = 86_400_000;
 
 export function dayLabel(epochMs: number, now: Date): string {
@@ -61,12 +63,13 @@ export function MatchTip(props: { readonly match: MatchRecord }): JSX.Element {
   );
 }
 
-export function MatchRow(props: { readonly match: MatchRecord; readonly when: string; readonly onSelect: () => void }): JSX.Element {
+export function MatchRow(props: { readonly match: MatchRecord; readonly when: string; readonly shown?: boolean; readonly onSelect: () => void }): JSX.Element {
   return (
     <li>
       <button
-        type="button"
-        class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_88px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left hover:bg-panel"
+        type="button" aria-current={props.shown === true ? "true" : undefined}
+        class="scio-hover -mx-2 grid w-[calc(100%+16px)] grid-cols-[44px_minmax(0,1fr)_96px_72px_88px_16px] items-center gap-4 rounded-sm px-2 py-2 text-left"
+        classList={{ "bg-selected": props.shown === true }}
         onClick={() => { props.onSelect(); }}
       >
         <GameIcon src={championIconUrl(props.match.champion)} label={props.match.champion} size={44} round />
@@ -85,7 +88,7 @@ export function MatchRow(props: { readonly match: MatchRecord; readonly when: st
   );
 }
 
-export function MatchList(props: { readonly memory: Memory; readonly onPick: (matchId: number) => void }): JSX.Element {
+export function MatchList(props: { readonly memory: Memory; readonly onClose: () => void; readonly onPick: (matchId: number) => void }): JSX.Element {
   const [filter, setFilter] = createSignal<ModeFilter>("all");
   const [query, setQuery] = createSignal("");
   const shown = (): readonly MatchRecord[] => {
@@ -100,21 +103,27 @@ export function MatchList(props: { readonly memory: Memory; readonly onPick: (ma
 
   return (
     <section>
-      <div class="flex items-center gap-4">
+      <div class="flex h-12 items-center gap-4">
         <input
           ref={(el) => { queueMicrotask(() => { el.focus(); }); }}
-          class="h-9 min-w-0 flex-1 rounded-sm bg-panel px-3 placeholder:text-muted"
+          class="scio-field min-w-0 flex-1"
           placeholder={t("Chercher un champion")} aria-label={t("Chercher un champion")} value={query()}
           onInput={(event) => { setQuery(event.currentTarget.value); }}
-          onKeyDown={(event) => { if (event.key === "Escape") { setQuery(""); } }}
+          onKeyDown={(event) => { if (event.key !== "Escape") { return; } if (query() === "") { props.onClose(); } else { setQuery(""); } }}
         />
         <SegmentedControl ariaLabel={t("Mode")} segments={FILTERS} value={filter()} onChange={(next) => { setFilter(next); }} />
+        <button
+          type="button" aria-label={t("Fermer la liste")} title={t("Fermer la liste")} onClick={() => { props.onClose(); }}
+          class="grid size-12 shrink-0 place-items-center rounded-sm bg-panel text-muted hover:text-base-content"
+        >
+          <Icon name="close" size={20} />
+        </button>
       </div>
       <For each={groupByDay(shown())} fallback={<p class="mt-8 text-muted">{t("Aucune partie ne correspond.")}</p>}>
         {([label, matches]) => (
           <>
             <h2 class="mt-8 mb-2 text-lg font-semibold">{label}</h2>
-            <ul><For each={matches}>{(match) => <MatchRow match={match} when={hourOf(match.endedAtMs)} onSelect={() => { props.onPick(match.id); }} />}</For></ul>
+            <ul><For each={matches}>{(match) => <MatchRow match={match} when={hourOf(match.endedAtMs)} shown={props.memory.selected()?.record.id === match.id} onSelect={() => { props.onPick(match.id); }} />}</For></ul>
           </>
         )}
       </For>
