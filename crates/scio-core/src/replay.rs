@@ -382,9 +382,16 @@ impl LocalApiClient for ReplayLocalClient {
 }
 
 #[must_use]
+pub fn requested_replays_dir() -> Option<PathBuf> {
+    std::env::var_os("SCIO_REPLAY_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+#[must_use]
 pub fn default_replays_dir() -> Option<PathBuf> {
-    if let Some(custom) = std::env::var_os("SCIO_REPLAY_DIR").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(custom));
+    if let Some(custom) = requested_replays_dir() {
+        return Some(custom);
     }
     #[cfg(windows)]
     {

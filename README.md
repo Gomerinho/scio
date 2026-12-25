@@ -127,7 +127,13 @@ pnpm smoke:tauri
 ```
 
 ### Enregistrement & Rejeu de parties réelles
-Pendant chaque vraie partie (du Champ Select jusqu'à la fin de partie), Scio enregistre automatiquement en arrière-plan les réponses `GET` brutes du client LoL (LCU et Live Client Data API — sans écritures, sans en-têtes ni mot de passe du lockfile) dans `%LOCALAPPDATA%\dev.gomerinho.scio\replays\` sous forme de fichiers `.jsonl.gz` strictement locaux (les 20 dernières sessions sont conservées).
+L'enregistrement est désactivé par défaut. Pour l'activer sous Windows, choisissez un dossier dans l'invite de commandes (`cmd`), puis relancez Scio :
+
+```bat
+setx SCIO_REPLAY_DIR "%LOCALAPPDATA%\dev.gomerinho.scio\replays"
+```
+
+Pendant chaque vraie partie (du Champ Select jusqu'à la fin de partie), Scio enregistre alors dans ce dossier les réponses `GET` brutes du client LoL (LCU et Live Client Data API — sans écritures, sans en-têtes ni mot de passe du lockfile) sous forme de fichiers `.jsonl.gz` strictement locaux (les 20 dernières sessions sont conservées).
 
 Sous Linux, copiez un fichier dans `~/.local/share/dev.gomerinho.scio/replays/` (ou pointez `SCIO_REPLAY_DIR`) puis rejouez-le :
 
