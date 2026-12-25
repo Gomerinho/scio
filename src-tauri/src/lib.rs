@@ -57,6 +57,7 @@ use scio_core::meta::types::{
     AugmentSynergy, LaneRole, MetaBuildData, MetaQuery, MetaSource, RunePageRecommendation,
 };
 use scio_core::mock::{MockEngine, OverlayPreview, overlay_preview};
+use scio_core::replay::{clean_legacy_replays_once, requested_replays_dir};
 use scio_core::secrets::{
     SecretStatus, clear_api_key, load_secret_status, read_api_key, set_api_key,
 };
@@ -1785,6 +1786,15 @@ fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let sync_notify = Arc::clone(&controller.sync_notify);
     let _ = app.manage(controller);
     icon_protocol::install(app_handle, cache_dir.clone(), shared_http.clone());
+    if cfg!(windows) {
+        let legacy_replays = cache_dir.join("replays");
+        drop(tauri::async_runtime::spawn_blocking(move || {
+            let keep = requested_replays_dir().is_some();
+            if let Err(err) = clean_legacy_replays_once(&legacy_replays, keep) {
+                warn!(%err, "anciens enregistrements de parties non supprimés");
+            }
+        }));
+    }
     let minimized = std::env::args().any(|arg| arg == "--minimized");
     if minimized {
         schedule_working_set_trim(app_handle.clone());

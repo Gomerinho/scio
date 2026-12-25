@@ -18,7 +18,9 @@ use crate::http::{BoxFuture, HttpMethod, LocalApiClient, LocalRequest, LocalResp
 use crate::lcu::item_sets::now_epoch_ms;
 
 const APP_IDENTIFIER: &str = "dev.gomerinho.scio";
+const REPLAY_PREFIX: &str = "replay-";
 const REPLAY_EXTENSION: &str = ".jsonl.gz";
+const LEGACY_CLEANUP_MARKER: &str = "replays-cleaned";
 const MAX_REPLAY_FILES: usize = 20;
 const RECORDER_QUEUE_CAPACITY: usize = 256;
 const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -135,7 +137,7 @@ impl SessionWriter {
         let stamp = now_epoch_ms();
         let pid = std::process::id();
         let file_path = self.dir.join(format!(
-            "replay-{stamp:016}-{pid}-{seq:06}{REPLAY_EXTENSION}"
+            "{REPLAY_PREFIX}{stamp:016}-{pid}-{seq:06}{REPLAY_EXTENSION}"
         ));
         let Ok(file) = File::create(&file_path) else {
             return;
@@ -510,6 +512,26 @@ fn prune_old_replays(dir: &Path, max_files: usize) {
     }
 }
 
+pub fn clean_legacy_replays_once(dir: &Path, keep: bool) -> io::Result<()> {
+    let marker = dir.with_file_name(LEGACY_CLEANUP_MARKER);
+    if marker.try_exists()? {
+        return Ok(());
+    }
+    if !keep {
+        for file in list_replays_newest_first(dir)? {
+            let recorded = file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(REPLAY_PREFIX));
+            if recorded {
+                fs::remove_file(file)?;
+            }
+        }
+        let _ = fs::remove_dir(dir);
+    }
+    File::create(marker).map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -521,8 +543,9 @@ mod tests {
     use flate2::write::GzEncoder;
 
     use super::{
-        MAX_REPLAY_FILES, RecordedExchange, RecordingLocalClient, ReplayLocalClient, ReplayTape,
-        latest_replay_file, list_replays_newest_first, write_exchange_line,
+        LEGACY_CLEANUP_MARKER, MAX_REPLAY_FILES, RecordedExchange, RecordingLocalClient,
+        ReplayLocalClient, ReplayTape, clean_legacy_replays_once, latest_replay_file,
+        list_replays_newest_first, write_exchange_line,
     };
     use crate::connector::{LiveConnectorCoordinator, apply_live_snapshot};
     use crate::data::builtin::builtin_fallback_db;
@@ -558,6 +581,30 @@ mod tests {
                 json_body: Some(body),
             })
             .await?;
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_cleanup_runs_once_and_spares_other_files() -> Result<(), CoreError> {
+        let recorded = "replay-0001766700000000-42-000000.jsonl.gz";
+        let kept = "ma-partie.jsonl.gz";
+        for keep in [false, true] {
+            let root = tempfile::tempdir()?;
+            let dir = root.path().join("replays");
+            std::fs::create_dir(&dir)?;
+            std::fs::write(dir.join(recorded), "")?;
+            std::fs::write(dir.join(kept), "")?;
+            clean_legacy_replays_once(&dir, keep)?;
+            assert_eq!(dir.join(recorded).exists(), keep);
+            assert!(dir.join(kept).exists());
+
+            std::fs::write(dir.join(recorded), "")?;
+            clean_legacy_replays_once(&dir, false)?;
+            assert!(dir.join(recorded).exists());
+        }
+        let root = tempfile::tempdir()?;
+        clean_legacy_replays_once(&root.path().join("replays"), false)?;
+        assert!(root.path().join(LEGACY_CLEANUP_MARKER).exists());
         Ok(())
     }
 
