@@ -155,7 +155,7 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env release < ~/.tauri/scio.k
 
 - Les secrets sont des secrets de l'environnement GitHub `release`, limité aux tags `v*` : seules les releases signent ; PR et branches construisent sans signature.
 - Avec le secret, le job Windows produit `Scio_<version>_x64-setup.exe.sig` et le job `release` publie `latest.json` (version, notes, `pub_date`, URL et signature de l'installeur).
-- Sur une PR, l'installeur n'est construit que si elle touche au packaging.
+- Sur une PR ou un push sur `main`, l'installeur n'est construit que si le packaging change (sur `main`, les dépendances aussi, pour garder le cache des tags ; un simple bump de version ne compte pas).
 - Sans secret (PR, branches), l'installeur est construit sans artefacts de mise à jour ; un tag `v*` sans secret échoue volontairement.
 - Build local signé : `TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/scio.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/scio.key.password)" pnpm tauri:build`. Sans clé : `pnpm tauri:build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
 - Perdre la clé privée empêche toute mise à jour des installations existantes : sauvegardez-la hors du dépôt.

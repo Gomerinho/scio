@@ -173,19 +173,36 @@ jobs:
 
   packaging-changes:
     name: Packaging — Detect Changes
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       changed: ${{ steps.files.outputs.changed }}
     steps:
-      - name: Look for packaging files in the pull request
+      - name: Look for packaging changes
         id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          if [ -z "$PR" ]; then
+            # Sur main : changements hors bump de version, y compris les dépendances (cache Cargo relu par les tags).
+            CHANGES="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '
+              .files[]
+              | select(.filename | test("^(src-tauri/(tauri\\.conf\\.json|build\\.rs|icons/.*)|(.*/)?Cargo\\.(toml|lock)|package\\.json|\\.github/workflows/ci\\.yml)$"))
+              | .filename as $file
+              | (.patch // "+") | split("\n")[]
+              | select(test("^[+-]") and (test("^[+-]\\s*\"?version\"?\\s*[=:]") | not))
+              | $file')" || CHANGES="comparaison impossible"
+            if [ -n "$CHANGES" ]; then
+              sort -u <<< "$CHANGES"
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit
+          fi
           FILES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
           if grep -E '^(src-tauri/(tauri\.conf\.json|build\.rs|icons/.*)|Cargo\.toml|package\.json|\.github/workflows/ci\.yml)$' <<< "$FILES"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -194,7 +211,7 @@ jobs:
   windows-package:
     name: Windows — NSIS & Portable Packaging
     needs: packaging-changes
-    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'chore(release)')) && (github.event_name != 'pull_request' || needs.packaging-changes.outputs.changed == 'true') }}
+    if: ${{ !cancelled() && (github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, 'chore(release)')) && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || needs.packaging-changes.outputs.changed == 'true') }}
     runs-on: windows-latest
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     env:
