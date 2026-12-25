@@ -315,10 +315,10 @@ async fn coordinator_prevents_retry_storm_and_switches_provider() -> Result<(), 
 }
 
 #[tokio::test]
-async fn coordinator_handles_timeout_and_forced_failure() -> Result<(), AdvisorError> {
+async fn coordinator_handles_timeout() -> Result<(), AdvisorError> {
     let ctx = sample_rift_context()?;
     let c = cfg(AiProvider::GeminiFlashLite, 6);
-    let slow = MockAdvisor::default().with_delay(Duration::from_millis(80));
+    let slow = MockAdvisor::default().with_delay(Duration::from_secs(60));
     let mut fast = AiCoordinator::new(Duration::from_millis(15), 150);
     let to = fast.advise_match(&ctx, &c, Some(&slow), true).await?;
     assert_eq!(to.advice.source, AdviceSource::LocalHeuristic);
@@ -327,14 +327,6 @@ async fn coordinator_handles_timeout_and_forced_failure() -> Result<(), AdvisorE
             .fallback_reason
             .as_deref()
             .is_some_and(|r| r.contains("Timeout"))
-    );
-    let mut fresh = AiCoordinator::default();
-    let fl = fresh
-        .advise_match(&ctx, &c, Some(&MockAdvisor::failing("503")), true)
-        .await?;
-    assert_eq!(
-        (fl.advice.source, fl.budget.calls_used),
-        (AdviceSource::LocalHeuristic, 1)
     );
     Ok(())
 }

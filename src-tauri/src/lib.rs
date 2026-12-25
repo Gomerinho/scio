@@ -1935,7 +1935,6 @@ mod tests {
     };
     use scio_core::meta::MetaService;
     use scio_core::meta::types::{LaneRole, MetaQuery};
-    use scio_core::mock::MockEngine;
     use scio_core::state::{AppPhase, AppSnapshot, ChampSelectState, StateMachine};
     use tokio::sync::{Mutex as AsyncMutex, Notify};
 
@@ -2074,8 +2073,6 @@ mod tests {
             (live.is_mock, live.phase, mock.is_mock, mock.phase),
             (false, AppPhase::Idle, true, AppPhase::Idle)
         );
-        let _ = MockEngine::default()
-            .load_scenario(scio_core::state::MockScenarioId::ChampSelectRanked);
         Ok(())
     }
 

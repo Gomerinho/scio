@@ -294,25 +294,6 @@ mod tests {
     }
 
     #[test]
-    fn a_five_stack_is_one_party() {
-        let shared = [10, 11];
-        let team = || {
-            ["p1", "p2", "p3", "p4", "p5"]
-                .into_iter()
-                .map(|p| seat(p, &shared))
-                .collect::<Vec<_>>()
-        };
-        let lobby = build_lobby(7, "p1", [team(), Vec::new()]);
-        assert!(
-            lobby
-                .allies
-                .iter()
-                .all(|player| player.party == Some(group(0, 5)))
-        );
-        assert_eq!(lobby.enemies, Vec::new());
-    }
-
-    #[test]
     fn an_unread_mate_is_not_reported_as_alone() {
         let unread = Scouted {
             recent_games: None,

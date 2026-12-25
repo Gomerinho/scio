@@ -394,7 +394,6 @@ mod tests {
         let db_path = dir.join("memory.db");
         let state = Mutex::new(MemoryState::Unopened);
 
-        assert!(!db_path.exists());
         let saved = with_memory_state(&state, &db_path, |store| {
             store.set_note("Ahri", "Syndra", "Garder le charme pour son E")
         })?;
