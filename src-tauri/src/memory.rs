@@ -167,14 +167,14 @@ fn now_epoch_ms() -> i64 {
         .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_latest_debrief(
     controller: State<'_, AppController>,
 ) -> Result<Option<MatchDebrief>, String> {
     Ok(with_store(&controller, |store| store.latest_match())?.map(debrief))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_recent_matches(
     controller: State<'_, AppController>,
     limit: u32,
@@ -182,7 +182,7 @@ pub(crate) fn get_recent_matches(
     with_store(&controller, |store| store.recent_matches(limit))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_debrief(
     controller: State<'_, AppController>,
     match_id: i64,
@@ -190,7 +190,7 @@ pub(crate) fn get_debrief(
     Ok(with_store(&controller, |store| store.match_by_id(match_id))?.map(debrief))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_matchup_note(
     controller: State<'_, AppController>,
     champion: String,
@@ -199,7 +199,7 @@ pub(crate) fn get_matchup_note(
     with_store(&controller, |store| store.note(&champion, &opponent))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn list_noted_opponents(
     controller: State<'_, AppController>,
     champion: String,
@@ -219,7 +219,7 @@ pub(crate) fn save_matchup_note(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_personal_stats(
     controller: State<'_, AppController>,
 ) -> Result<PersonalStats, String> {
@@ -228,7 +228,7 @@ pub(crate) fn get_personal_stats(
 
 const REVIEW_MATCHES: u32 = 200;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_build_review(
     controller: State<'_, AppController>,
 ) -> Result<BuildReview, String> {
