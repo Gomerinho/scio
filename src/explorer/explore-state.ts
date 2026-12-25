@@ -55,5 +55,5 @@ export function useExplore(props: ChampionsPageProps): Explore {
     const req = request();
     return latest !== undefined && req !== null && latest.request.champion === req.champion && latest.request.role === req.role ? latest.data : undefined;
   };
-  return { failure: () => (result.error === undefined ? null : errorMessage(result.error)), shown, retry: () => { void refetch(); } };
+  return { failure: () => (result.loading || result.error === undefined ? null : errorMessage(result.error)), shown, retry: () => { void refetch(); } };
 }

@@ -61,6 +61,15 @@ struct OpGgSummary {
 #[derive(Debug, Deserialize)]
 struct OpGgPosition {
     name: String,
+    #[serde(default)]
+    stats: Option<OpGgAverageStats>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct OpGgTierData {
+    tier: Option<u8>,
+    rank: Option<u16>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -70,6 +79,7 @@ struct OpGgAverageStats {
     play: Option<u32>,
     tier: Option<u8>,
     rank: Option<u16>,
+    tier_data: Option<OpGgTierData>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -415,18 +425,21 @@ fn extract_ranking(summary: Option<&OpGgSummary>, query: &MetaQuery) -> Option<C
     let summary = summary?;
     let segment = query.role.opgg_segment();
     let positions = summary.positions.as_deref().unwrap_or_default();
-    if !positions.is_empty()
-        && !positions
+    let stats = if positions.is_empty() {
+        summary.average_stats.as_ref()?
+    } else {
+        positions
             .iter()
-            .any(|position| position.name.eq_ignore_ascii_case(segment))
-    {
-        return None;
-    }
-    let avg = summary.average_stats.as_ref()?;
+            .find(|position| position.name.eq_ignore_ascii_case(segment))?
+            .stats
+            .as_ref()?
+    };
+    let nested = stats.tier_data.as_ref();
     Some(ChampionRanking {
-        tier: avg.tier?,
-        rank: avg.rank?,
-        games: avg.play.unwrap_or(0),
+        tier: stats.tier.or_else(|| nested?.tier)?,
+        rank: stats.rank.or_else(|| nested?.rank)?,
+        games: stats.play.unwrap_or(0),
+        win_rate: stats.win_rate.filter(|wr| *wr > 0.0 && *wr <= 1.0),
     })
 }
 

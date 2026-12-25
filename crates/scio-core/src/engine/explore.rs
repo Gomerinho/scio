@@ -186,7 +186,9 @@ pub fn build_explore_sheet(input: &ExploreInputs<'_>) -> ExploreSheet {
     let ranking = input.base.ranking;
     ExploreSheet {
         measured: input.base.source != MetaSource::LocalPreset,
-        win_rate: input.base.baseline_win_rate,
+        win_rate: ranking
+            .and_then(|r| r.win_rate)
+            .unwrap_or(input.base.baseline_win_rate),
         games: ranking
             .map(|r| r.games)
             .or_else(|| input.matchups.map(|m| m.games))
@@ -293,6 +295,7 @@ mod tests {
                     tier: 1,
                     rank,
                     games,
+                    win_rate: None,
                 }),
                 ..MetaBuildData::default()
             };

@@ -258,12 +258,14 @@ pub struct AugmentSynergy {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChampionRanking {
     pub tier: u8,
     pub rank: u16,
     pub games: u32,
+    #[serde(default)]
+    pub win_rate: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

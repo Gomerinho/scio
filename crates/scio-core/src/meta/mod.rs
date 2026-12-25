@@ -533,7 +533,7 @@ mod tests {
                 .collect();
         assert_eq!(late, [3089]);
 
-        let pos_raw = r#"{"data":{"summary":{"average_stats":{"tier":1,"rank":1,"play":356068},"positions":[{"name":"MID"}]}}}"#;
+        let pos_raw = r#"{"data":{"summary":{"average_stats":{"tier":3,"rank":36,"play":296321,"win_rate":0.49},"positions":[{"name":"SUPPORT","stats":{"play":163627,"win_rate":0.48,"tier_data":{"tier":3,"rank":27}}},{"name":"MID","stats":{"play":108309,"win_rate":0.5,"tier_data":{"tier":2,"rank":18}}}]}}}"#;
         assert!(
             OpGgProvider::parse_response(pos_raw, &sample_query(LaneRole::Top, None))?
                 .ranking
@@ -542,8 +542,8 @@ mod tests {
         assert_eq!(
             OpGgProvider::parse_response(pos_raw, &sample_query(LaneRole::Mid, None))?
                 .ranking
-                .map(|r| r.tier),
-            Some(1)
+                .map(|r| (r.tier, r.rank, r.games, r.win_rate)),
+            Some((2, 18, 108_309, Some(0.5)))
         );
         let aram_raw = r#"{"data":{"summary":{"positions":null,"average_stats":{"tier":2,"rank":21,"play":119014}}}}"#;
         let rk = OpGgProvider::parse_response(aram_raw, &sample_query(LaneRole::AramMayhem, None))?
