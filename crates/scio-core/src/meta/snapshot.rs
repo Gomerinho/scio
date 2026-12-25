@@ -280,7 +280,7 @@ impl MetaSnapshot {
 #[derive(Debug, Default)]
 struct SnapshotState {
     loaded: Option<(Arc<MetaSnapshot>, Instant)>,
-    last_failure: Option<Instant>,
+    last_failure: Option<(String, Instant)>,
     refresh_started: Option<Instant>,
 }
 
@@ -338,16 +338,23 @@ impl SnapshotStore {
             }
             return Some(snap);
         }
-        if !self.start_refresh(patch, cache_ttl, health) {
-            return None;
+        let asked = Instant::now();
+        for _ in 0..2 {
+            if !self.start_refresh(patch, cache_ttl, health) {
+                return None;
+            }
+            while asked.elapsed() < FOREGROUND_WAIT
+                && self
+                    .refresh_started()
+                    .is_some_and(|at| at.elapsed() < FOREGROUND_WAIT)
+            {
+                tokio::time::sleep(IN_FLIGHT_POLL_INTERVAL).await;
+            }
+            if let Some((snap, _)) = self.memory(patch, cache_ttl, health) {
+                return Some(snap);
+            }
         }
-        while self
-            .refresh_started()
-            .is_some_and(|at| at.elapsed() < FOREGROUND_WAIT)
-        {
-            tokio::time::sleep(IN_FLIGHT_POLL_INTERVAL).await;
-        }
-        self.memory(patch, cache_ttl, health).map(|(snap, _)| snap)
+        None
     }
 
     async fn preload(&self, patch: &str, cache_ttl: Duration, health: &HealthLog) {
@@ -417,9 +424,9 @@ impl SnapshotStore {
             return true;
         }
         if !cache_ttl.is_zero()
-            && guard
-                .last_failure
-                .is_some_and(|at| at.elapsed() < SNAPSHOT_RETRY_COOLDOWN)
+            && guard.last_failure.as_ref().is_some_and(|(failed, at)| {
+                failed == patch && at.elapsed() < SNAPSHOT_RETRY_COOLDOWN
+            })
         {
             return false;
         }
@@ -430,15 +437,15 @@ impl SnapshotStore {
         drop(tokio::spawn(async move {
             let _running = running;
             if !store.fetch_remote(&patch, cache_ttl, &health).await {
-                store.record_failure();
+                store.record_failure(patch);
             }
         }));
         true
     }
 
-    fn record_failure(&self) {
+    fn record_failure(&self, patch: String) {
         if let Ok(mut guard) = self.state.lock() {
-            guard.last_failure = Some(Instant::now());
+            guard.last_failure = Some((patch, Instant::now()));
         }
     }
 
@@ -781,6 +788,33 @@ mod tests {
             (landed.map(|s| s.generated_at), http.call_count()),
             (Some(new.generated_at), 1)
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn refresh_for_the_old_patch_does_not_block_the_new_one() -> Result<(), CoreError> {
+        let now = unix_now_secs();
+        let mut new = sample_snapshot(now - 60);
+        new.patch = String::from("16.24.1");
+        for wait_for_refresh in [true, false] {
+            let dir = tempfile::tempdir()?;
+            let old = sample_snapshot(now - 30_000);
+            write_disk(dir.path(), &old, TTL * 2)?;
+            let http = remote(&new, FOREGROUND_WAIT / 5)?;
+            let store = SnapshotStore::new(dir.path(), Arc::<StubHttp>::clone(&http));
+            let health = HealthLog::default();
+            let stale = store.get_for_patch(PATCH, TTL, &health).await;
+            assert_eq!(stale.map(|s| s.generated_at), Some(old.generated_at));
+            if wait_for_refresh {
+                settle(&store).await;
+                let kept = store.get_for_patch(PATCH, TTL, &health).await;
+                assert_eq!(kept.map(|s| s.generated_at), Some(old.generated_at));
+                assert_eq!(http.call_count(), 1);
+            }
+            let served = store.get_for_patch(&new.patch, TTL, &health).await;
+            assert_eq!(served.map(|s| s.generated_at), Some(new.generated_at));
+            assert_eq!(http.call_count(), 2);
+        }
         Ok(())
     }
 }
