@@ -79,12 +79,14 @@ jobs:
 
       - name: Install Linux Tauri dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libxtst-dev
+          PACKAGES=(libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxtst-dev)
+          retry() {
+            for _ in 1 2 3; do sudo timeout -k 5 60 "$@" && return; done
+            return 1
+          }
+          retry apt-get update -qq
+          retry apt-get install -y -qq --download-only --no-install-recommends "${PACKAGES[@]}"
+          sudo apt-get install -y -qq --no-install-recommends "${PACKAGES[@]}"
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
@@ -194,6 +196,8 @@ jobs:
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          prefix-key: v1-rust
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
