@@ -84,7 +84,7 @@ export function LessonSection(props: { readonly debrief: MatchDebrief; readonly 
       <Show
         when={props.debrief.record.lesson}
         fallback={
-          <button type="button" class="font-semibold underline decoration-muted underline-offset-4 hover:decoration-base-content disabled:opacity-50" disabled={props.summarizing} onClick={() => { props.onSummarize(); }}>
+          <button type="button" class="scio-btn" disabled={props.summarizing} onClick={() => { props.onSummarize(); }}>
             {props.summarizing ? t("Synthèse en cours…") : t("Demander une synthèse à l'IA (1 appel)")}
           </button>
         }

@@ -6,14 +6,14 @@ export interface CanvasSize { readonly width: number; readonly height: number }
 export interface FrameSize { readonly width: number; readonly height: number; readonly parentWidth: number; readonly parentHeight: number }
 export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 export interface DragRequest { readonly widget: OverlayWidget; readonly origin: PointerOrigin; readonly rect: CanvasSize; readonly size: FrameSize | null }
-export interface HudZone extends Box { readonly id: string; readonly label: string; readonly hidden: string; readonly warning: string | null }
+export interface HudZone extends Box { readonly id: string; readonly label: string; readonly hidden: string; readonly object: string }
 
 export const HUD_ZONES: readonly HudZone[] = [
-  { id: "score", label: "Scores", hidden: ", cachés", x: 1046, y: 0, w: 234, h: 24, warning: "Il cache les scores et le chrono" },
-  { id: "feed", label: "Fil des kills", hidden: "", x: 1036, y: 84, w: 236, h: 110, warning: null },
-  { id: "chat", label: "Chat", hidden: ", caché", x: 8, y: 452, w: 372, h: 176, warning: "Il cache le chat" },
-  { id: "bar", label: "Sorts et objets", hidden: ", cachés", x: 432, y: 604, w: 416, h: 116, warning: "Il cache ta barre de sorts" },
-  { id: "mm", label: "Minimap", hidden: ", cachée", x: 1060, y: 498, w: 220, h: 222, warning: "Il cache la minimap" },
+  { id: "score", label: "Scores", hidden: ", cachés", x: 1046, y: 0, w: 234, h: 24, object: "les scores et le chrono" },
+  { id: "feed", label: "Fil des kills", hidden: ", caché", x: 1036, y: 84, w: 236, h: 110, object: "le fil des kills" },
+  { id: "chat", label: "Chat", hidden: ", caché", x: 8, y: 452, w: 372, h: 176, object: "le chat" },
+  { id: "bar", label: "Sorts et objets", hidden: ", cachés", x: 432, y: 604, w: 416, h: 116, object: "ta barre de sorts" },
+  { id: "mm", label: "Minimap", hidden: ", cachée", x: 1060, y: 498, w: 220, h: 222, object: "la minimap" },
 ];
 
 export const STUDIO_WIDGETS: Readonly<Record<"rift" | "aram", readonly OverlayWidget[]>> = {
@@ -34,8 +34,7 @@ export const widgetHint = (widget: OverlayWidget): string => t(HINTS[widget]);
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-export const coveredZones = (box: Box): readonly HudZone[] =>
-  HUD_ZONES.filter((zone) => zone.warning !== null && overlaps(box, zone));
+export const coveredZones = (box: Box): readonly HudZone[] => HUD_ZONES.filter((zone) => overlaps(box, zone));
 
 export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 

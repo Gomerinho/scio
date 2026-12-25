@@ -73,7 +73,7 @@ function SwapLine(props: { readonly swap: Swap }): JSX.Element {
 function PendingRow(props: { readonly row: PricedRow; readonly game: InGameState; readonly target: boolean; readonly onSelect: (itemId: number) => void }): JSX.Element {
   const size = (): number => (props.target ? 56 : 36);
   return (
-    <button type="button" class="grid w-full grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 rounded-sm py-1 text-left hover:bg-panel" aria-pressed={props.target} onClick={() => { props.onSelect(props.row.item.id); }}>
+    <button type="button" class="grid w-full grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 rounded-sm py-1 text-left scio-hover" aria-pressed={props.target} onClick={() => { props.onSelect(props.row.item.id); }}>
       <span class="grid place-items-center"><ItemIcon focusable={false} id={props.row.item.id} name={props.row.item.name} size={size()} radius={4} /></span>
       <span class="min-w-0">
         <span class="block truncate font-semibold">{props.row.item.name}</span>

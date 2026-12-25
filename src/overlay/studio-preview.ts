@@ -22,7 +22,7 @@ export interface StudioPreview {
   readonly placed: (widget: OverlayWidget) => WidgetLayout;
   readonly setSize: (widget: OverlayWidget, size: FrameSize) => void;
   readonly setBox: (widget: OverlayWidget, box: Box) => void;
-  readonly warningsFor: (widget: OverlayWidget) => readonly HudZone[];
+  readonly collision: (selected: OverlayWidget | null) => string;
   readonly hits: Accessor<ReadonlySet<string>>;
   readonly quietFor: (widget: OverlayWidget) => boolean;
   readonly fillFor: (widget: OverlayWidget) => number;
@@ -46,6 +46,12 @@ function modeNote(layout: StudioLayout, mode: StudioMode, names: readonly string
   return names.length === 0 ? "" : t("En combat, {names} : bordure masquée, texte grisé.").replace("{names}", joinNames(names));
 }
 
+function collisionText(widget: OverlayWidget, zones: readonly HudZone[]): string {
+  return t("« {widget} » cache {zones} : déplace-le.")
+    .replace("{widget}", formatWidgetLabel(widget))
+    .replace("{zones}", joinNames(zones.map((zone) => t(zone.object))));
+}
+
 export function createStudioPreview(layout: StudioLayout): StudioPreview {
   const [mode, setMode] = createSignal<StudioMode>("normal");
   const [sizes, setSizes] = createSignal<Partial<Record<OverlayWidget, FrameSize>>>({});
@@ -60,7 +66,7 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
   const placed = (widget: OverlayWidget): WidgetLayout => clampToFrame(layout.layoutFor(widget), sizes()[widget] ?? null);
   const warningsFor = (widget: OverlayWidget): readonly HudZone[] => {
     const box = boxes()[widget];
-    if (box === undefined || !shown().includes(widget)) {
+    if (box === undefined || game() === null || !shown().includes(widget)) {
       return [];
     }
     const at = placed(widget);
@@ -72,7 +78,14 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
   };
 
   const hits = createMemo<ReadonlySet<string>>(() => new Set(shown().flatMap((widget) => warningsFor(widget).map((zone) => zone.id))));
+  const collision = (selected: OverlayWidget | null): string => {
+    const covering = shown().filter((widget) => warningsFor(widget).length > 0);
+    const widget = covering.find((entry) => entry === selected) ?? covering[0];
+    return widget === undefined ? "" : collisionText(widget, warningsFor(widget));
+  };
+  const unavailable = (): boolean => data.state === "errored" || (data.state === "ready" && data.latest === null);
   const note = (): string => {
+    if (unavailable()) { return t("L'aperçu ne charge pas. Les positions restent réglables."); }
     const names = shown().filter((widget) => dimmed(widget)).map((widget) => formatWidgetLabel(widget));
     return modeNote(layout, mode(), names);
   };
@@ -87,7 +100,7 @@ export function createStudioPreview(layout: StudioLayout): StudioPreview {
     placed,
     setSize: (widget, size) => { setSizes((prev) => ({ ...prev, [widget]: size })); },
     setBox: (widget, box) => { setBoxes((prev) => ({ ...prev, [widget]: box })); },
-    warningsFor,
+    collision,
     hits,
     quietFor: dimmed,
     fillFor: (widget) => layout.view().opacity * layout.layoutFor(widget).opacity,

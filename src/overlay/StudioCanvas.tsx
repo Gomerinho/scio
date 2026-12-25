@@ -8,6 +8,7 @@ import { ScaledStage, STAGE_WIDTH } from "./OverlayLayoutChrome";
 import { type OverlayViewProps, WidgetContent } from "./WidgetContent";
 
 interface StudioCanvasProps {
+  readonly aram: boolean;
   readonly game: InGameState | null;
   readonly viewProps: OverlayViewProps;
   readonly widgets: readonly OverlayWidget[];
@@ -23,20 +24,36 @@ interface StudioCanvasProps {
   readonly onDrag: (req: DragRequest) => void;
 }
 
-function zoneStroke(zone: HudZone, hit: boolean): string {
-  if (hit) { return "currentColor"; }
-  return zone.warning === null ? "rgb(255 255 255 / 0.1)" : "rgb(255 255 255 / 0.13)";
+const GRID = [
+  ...Array.from({ length: 15 }, (_, idx) => `M${String((idx + 1) * 80)} 0V720`),
+  ...Array.from({ length: 8 }, (_, idx) => `M0 ${String((idx + 1) * 80)}H1280`),
+].join("");
+const SPELL_SLOTS = Array.from({ length: 6 }, (_, idx) => `M${String(470 + idx * 46)} 664h38v38h-38z`).join("");
+const LANES = { rift: "M1092 704V546H1250M1092 704H1250V546M1092 704 1250 546", aram: "M1092 704 1250 546" } as const;
+
+function ScreenGuides(props: { readonly aram: boolean }): JSX.Element {
+  return (
+    <g fill="none" stroke="white">
+      <path d={GRID} stroke-opacity="0.04" />
+      <circle cx="640" cy="360" r="16" stroke-opacity="0.3" stroke-width="2" />
+      <path d={SPELL_SLOTS} stroke="none" fill="white" fill-opacity="0.08" />
+      <path d={LANES[props.aram ? "aram" : "rift"]} stroke-opacity="0.2" stroke-width="6" />
+    </g>
+  );
 }
 
-function zoneFill(zone: HudZone, hit: boolean): string {
-  if (hit) { return "rgb(255 181 71 / 0.09)"; }
-  return zone.warning === null ? "none" : "rgb(255 255 255 / 0.025)";
+const beside = (zone: HudZone): boolean => zone.h < 40;
+
+function labelX(zone: HudZone, hit: boolean): number {
+  if (beside(zone)) { return zone.x - 10; }
+  return hit ? zone.x + zone.w - 12 : zone.x + 12;
 }
 
-function HudZones(props: { readonly hits: ReadonlySet<string>; readonly scale: Accessor<number> }): JSX.Element {
+function HudZones(props: { readonly aram: boolean; readonly hits: ReadonlySet<string>; readonly scale: Accessor<number> }): JSX.Element {
   const fontSize = (): number => Math.round(11 / props.scale());
   return (
     <svg class="pointer-events-none absolute inset-0" viewBox="0 0 1280 720" width="1280" height="720" aria-hidden="true">
+      <ScreenGuides aram={props.aram} />
       <For each={HUD_ZONES}>
         {(zone) => {
           const hit = (): boolean => props.hits.has(zone.id);
@@ -45,10 +62,10 @@ function HudZones(props: { readonly hits: ReadonlySet<string>; readonly scale: A
               <rect
                 x={zone.x} y={zone.y} width={zone.w} height={zone.h} rx="10"
                 vector-effect="non-scaling-stroke" stroke-width="1.2"
-                stroke={zoneStroke(zone, hit())} stroke-dasharray={zone.warning === null ? "5 5" : undefined} fill={zoneFill(zone, hit())}
+                stroke="currentColor" stroke-opacity={hit() ? 1 : 0.3} fill="currentColor" fill-opacity={hit() ? 0.12 : 0.06}
               />
               <text
-                x={zone.x + 12} y={zone.y + (zone.h < 40 ? Math.min(zone.h - 6, fontSize() + 2) : fontSize() + 10)}
+                x={labelX(zone, hit())} y={zone.y + fontSize() + (beside(zone) ? 0 : 10)} text-anchor={beside(zone) || hit() ? "end" : "start"}
                 font-size={String(fontSize())} fill="currentColor" class="font-semibold"
               >
                 {t(zone.label)}{hit() ? t(zone.hidden) : ""}
@@ -61,22 +78,28 @@ function HudZones(props: { readonly hits: ReadonlySet<string>; readonly scale: A
   );
 }
 
-function Selection(props: { readonly widget: OverlayWidget; readonly layout: WidgetLayout; readonly box: Box; readonly unit: (px: number) => string }): JSX.Element {
-  const nearRight = (): boolean => (props.layout.x / 100) * STAGE_WIDTH + props.box.x + props.box.w > STAGE_WIDTH - 100;
+function tagPlace(layout: WidgetLayout, box: Box, unit: (px: number) => string): JSX.CSSProperties {
+  if ((layout.x / 100) * STAGE_WIDTH + box.x + box.w / 2 > STAGE_WIDTH / 2) {
+    return { right: `calc(100% + ${unit(7)})`, ...(layout.y < 6 ? { top: "0" } : { top: "50%", transform: "translateY(-50%)" }) };
+  }
+  return layout.y < 6 ? { left: unit(-3), top: `calc(100% + ${unit(6)})` } : { left: unit(-3), bottom: `calc(100% + ${unit(6)})` };
+}
+
+function WidgetTag(props: { readonly widget: OverlayWidget; readonly layout: WidgetLayout; readonly box: Box; readonly selected: boolean; readonly unit: (px: number) => string }): JSX.Element {
   return (
     <div
       class="pointer-events-none absolute"
       style={{
         left: `${String(props.box.x)}px`, top: `${String(props.box.y)}px`, width: `${String(props.box.w)}px`, height: `${String(props.box.h)}px`,
-        "border-radius": props.unit(8), outline: `${props.unit(1.5)} solid rgb(255 255 255 / 0.85)`, "outline-offset": props.unit(3),
+        "border-radius": props.unit(4), outline: props.selected ? `${props.unit(1.5)} solid white` : undefined, "outline-offset": props.unit(3),
       }}
     >
       <span
-        class="absolute bg-base-content font-bold whitespace-nowrap text-base-100"
+        class="absolute font-semibold whitespace-nowrap"
+        classList={{ "bg-base-content text-base-100": props.selected, "text-base-content": !props.selected }}
         style={{
-          left: nearRight() ? undefined : props.unit(-3), right: nearRight() ? props.unit(-3) : undefined,
-          top: props.layout.y < 4 ? undefined : props.unit(-25), bottom: props.layout.y < 4 ? props.unit(-25) : undefined,
-          height: props.unit(19), "line-height": props.unit(19), padding: `0 ${props.unit(7)}`, "border-radius": props.unit(5), "font-size": props.unit(11),
+          ...tagPlace(props.layout, props.box, props.unit), "line-height": props.unit(17), "font-size": props.unit(11),
+          padding: `0 ${props.unit(props.selected ? 6 : 3)}`, "border-radius": props.unit(4),
         }}
       >
         {formatWidgetLabel(props.widget)}
@@ -89,6 +112,7 @@ function StudioFrame(props: {
   readonly widget: OverlayWidget;
   readonly layout: WidgetLayout;
   readonly selected: boolean;
+  readonly named: boolean;
   readonly draggable: boolean;
   readonly quiet: boolean;
   readonly fill: number;
@@ -124,7 +148,28 @@ function StudioFrame(props: {
       <div ref={(el) => { body = el; }} class="pointer-events-none" style={{ "--scio-fill": String(props.fill) }}>
         {props.children()}
       </div>
-      <Show when={props.selected}><Selection widget={props.widget} layout={props.layout} box={box()} unit={unit} /></Show>
+      <Show when={props.selected || props.named}><WidgetTag widget={props.widget} layout={props.layout} box={box()} selected={props.selected} unit={unit} /></Show>
+    </div>
+  );
+}
+
+function PreviewBody(props: { readonly widget: OverlayWidget; readonly game: InGameState | null; readonly viewProps: OverlayViewProps; readonly expanded: boolean }): JSX.Element {
+  return (
+    <Show when={props.game} fallback={<div class="h-8 rounded-sm border border-muted" />}>
+      <WidgetContent
+        widget={props.widget} game={props.game} viewProps={props.viewProps}
+        interactive={false} badges={false} expanded={props.expanded} onQuickAction={() => {}} onFlashCue={() => {}}
+      />
+    </Show>
+  );
+}
+
+export function WidgetPreview(props: { readonly widget: OverlayWidget; readonly game: InGameState | null; readonly viewProps: OverlayViewProps; readonly fill: number }): JSX.Element {
+  return (
+    <div class="flex justify-center rounded-sm bg-base-300 p-2" inert>
+      <div data-widget={props.widget} class="max-w-full" style={{ "--scio-fill": String(props.fill) }}>
+        <PreviewBody widget={props.widget} game={props.game} viewProps={props.viewProps} expanded={false} />
+      </div>
     </div>
   );
 }
@@ -148,21 +193,16 @@ export function StudioCanvas(props: StudioCanvasProps): JSX.Element {
             if (event.target instanceof Element && event.target.closest("[data-widget]") === null) { props.onSelect(null); }
           }}
         >
-          <HudZones hits={props.hits} scale={scale} />
+          <HudZones aram={props.aram} hits={props.hits} scale={scale} />
           <For each={props.widgets}>
             {(widget) => (
               <StudioFrame
-                widget={widget} layout={props.placed(widget)} selected={props.selected === widget} draggable={!props.expanded}
+                widget={widget} layout={props.placed(widget)} selected={props.selected === widget} named={!props.expanded} draggable={!props.expanded}
                 quiet={props.quietFor(widget)} fill={props.fillFor(widget)} scale={scale}
                 onSize={(size) => { props.onSize(widget, size); }} onBox={(next) => { props.onBox(widget, next); }}
                 onGrab={(origin, size) => { grab(widget, origin, size); }}
               >
-                {() => (
-                  <WidgetContent
-                    widget={widget} game={props.game} viewProps={props.viewProps}
-                    interactive={false} badges={false} expanded={props.expanded} onQuickAction={() => {}} onFlashCue={() => {}}
-                  />
-                )}
+                {() => <PreviewBody widget={widget} game={props.game} viewProps={props.viewProps} expanded={props.expanded} />}
               </StudioFrame>
             )}
           </For>

@@ -49,7 +49,7 @@ export function UpdateBanner(props: { readonly updater: Updater }): JSX.Element 
               </Show>
               <button
                 type="button"
-                class="btn ml-auto bg-base-300 hover:brightness-125"
+                class="scio-btn ml-auto"
                 disabled={props.updater.busy() || !props.updater.allowed()}
                 onClick={() => void props.updater.install()}
               >

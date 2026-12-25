@@ -4,7 +4,7 @@ import { t } from "../shared/i18n";
 import type { AiConfig, AiProvider, AppConfig, DataSyncStatus, SecretStatus } from "../shared/types";
 import type { Updater } from "../shared/store";
 import { AdvancedCard, MetaCard } from "./DataCard";
-import { FieldRow, Section, StackedField, ToggleRow } from "./ToggleRow";
+import { FieldRow, Range, Section, StackedField, ToggleRow } from "./ToggleRow";
 
 const DEFAULT_MODELS: Readonly<Record<AiProvider, string>> = {
   geminiFlashLite: "gemini-2.5-flash-lite", openAiCompatible: "llama-3.3-70b-versatile", jev: "jev-1", off: "",
@@ -40,9 +40,9 @@ function ApiKeyField(props: {
           )}
         </StackedField>
       </div>
-      <button type="button" class="btn h-9" disabled={draft().trim().length === 0} onClick={() => { props.onSaveApiKey(props.provider, draft()); setDraft(""); }}>{t("Enregistrer")}</button>
+      <button type="button" class="scio-btn" disabled={draft().trim().length === 0} onClick={() => { props.onSaveApiKey(props.provider, draft()); setDraft(""); }}>{t("Enregistrer")}</button>
       <Show when={info().configured}>
-        <button type="button" class="btn h-9 text-error" onClick={() => { props.onClearApiKey(props.provider); }}>{t("Effacer")}</button>
+        <button type="button" class="scio-btn text-error" onClick={() => { props.onClearApiKey(props.provider); }}>{t("Effacer")}</button>
       </Show>
     </div>
   );
@@ -103,10 +103,9 @@ function AiCard(props: {
             </Show>
             <StackedField label={t("Appels maximum par partie")} aside={calls() ?? props.ai.maxCallsPerGame}>
               {() => (
-                <input
-                  type="range" min="2" max="12" step="1" value={props.ai.maxCallsPerGame} class="scio-range"
-                  onInput={(event) => { setCalls(Number(event.currentTarget.value)); }}
-                  onChange={(event) => { setCalls(null); props.onChangeAi({ ...props.ai, maxCallsPerGame: Number(event.currentTarget.value) }); }}
+                <Range
+                  min={2} max={12} step={1} value={calls() ?? props.ai.maxCallsPerGame} onInput={(value) => { setCalls(value); }}
+                  onCommit={(maxCallsPerGame) => { setCalls(null); props.onChangeAi({ ...props.ai, maxCallsPerGame }); }}
                 />
               )}
             </StackedField>
@@ -157,7 +156,7 @@ export function SettingsView(props: {
           <>
             <FieldRow label={() => <>{t("Version")} {props.updater.currentVersion()}</>} sub={() => props.updater.message()}>
               {() => (
-                <button type="button" class="btn h-9" disabled={props.updater.busy() || !props.updater.allowed()} onClick={() => void props.updater.check()}>
+                <button type="button" class="scio-btn" disabled={props.updater.busy() || !props.updater.allowed()} onClick={() => void props.updater.check()}>
                   {props.updater.busy() ? t("Recherche…") : t("Rechercher")}
                 </button>
               )}

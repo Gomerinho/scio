@@ -9,9 +9,9 @@
   default: true;
   prefersdark: true;
   color-scheme: dark;
-  --color-base-100: #000000;
-  --color-base-200: #141414;
-  --color-base-300: #292929;
+  --color-base-100: #0f0f0f;
+  --color-base-200: #242424;
+  --color-base-300: #2b2b2b;
   --color-base-content: #ffffff;
   --color-primary: #ffffff;
   --color-primary-content: #000000;
@@ -19,7 +19,7 @@
   --color-secondary-content: #000000;
   --color-accent: #ffffff;
   --color-accent-content: #000000;
-  --color-neutral: #292929;
+  --color-neutral: #2b2b2b;
   --color-neutral-content: #a3a3a3;
   --color-info: #4d9bff;
   --color-info-content: #000000;
@@ -49,9 +49,14 @@
   --font-sans: "Host Grotesk", system-ui, sans-serif;
   --font-display: "Sporting Grotesque", "Host Grotesk", system-ui, sans-serif;
   --color-gold: #e9b949;
-  --color-panel: #141414;
-  --color-frame: rgb(255 255 255 / 0.12);
-  --color-line: rgb(255 255 255 / 0.07);
+  --spacing-rail: 88px;
+  --color-ground: #000000;
+  --color-panel: #1a1a1a;
+  --color-hover: rgb(255 255 255 / 0.06);
+  --color-selected: rgb(255 255 255 / 0.13);
+  --color-control: #8a8a8a;
+  --color-frame: rgb(255 255 255 / 0.16);
+  --color-line: rgb(255 255 255 / 0.1);
   --color-muted: #a3a3a3;
   --color-signal: #cbf15b;
   --color-signal-ink: #0b0d06;
@@ -132,6 +137,8 @@ html.overlay-window,
   --color-warning-content: #0a0b0d;
   --color-error-content: #0a0b0d;
   --color-panel: #111317;
+  --color-frame: rgb(255 255 255 / 0.12);
+  --color-line: rgb(255 255 255 / 0.07);
   --color-muted: #a3a9b4;
   --radius-selector: 0.375rem;
   --radius-field: 0.5rem;
@@ -203,27 +210,52 @@ html.overlay-window body {
     font-size: 10px;
   }
 
-  .scio-cta {
+  .scio-hover:hover:not(:disabled) {
+    background-image: linear-gradient(var(--color-hover), var(--color-hover));
+  }
+
+  .scio-cta,
+  .scio-btn {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
-    padding: 12px 24px;
+    justify-content: center;
+    gap: 8px;
     border-radius: 4px;
-    background-color: var(--color-signal);
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .scio-cta {
+    height: 40px;
+    padding: 0 20px;
+    background-color: var(--color-signal);
     color: var(--color-signal-ink);
+  }
+
+  .scio-btn {
+    height: 36px;
+    padding: 0 16px;
+    background-color: var(--color-base-300);
+  }
+
+  .scio-btn:hover:not(:disabled) {
+    background-image: linear-gradient(var(--color-hover), var(--color-hover));
   }
 
   .scio-cta:hover:not(:disabled) {
     filter: brightness(1.1);
   }
 
-  .scio-cta:disabled {
+  .scio-cta:disabled,
+  .scio-btn:disabled {
     opacity: 0.5;
   }
 
   .scio-field {
     height: 36px;
     padding: 0 12px;
+    border: 1px solid var(--color-line);
     border-radius: 4px;
     background-color: var(--color-panel);
   }
@@ -247,33 +279,47 @@ html.overlay-window body {
 
   .scio-toggle {
     position: relative;
+    display: block;
     flex-shrink: 0;
-    width: 28px;
-    height: 16px;
+    width: 36px;
+    height: 20px;
+    border: 1px solid var(--color-control);
     border-radius: 999px;
-    background-color: var(--color-base-300);
     appearance: none;
   }
 
   .scio-toggle::before {
     content: "";
     position: absolute;
-    top: 2px;
-    left: 2px;
+    top: 3px;
+    left: 3px;
     width: 12px;
     height: 12px;
     border-radius: 999px;
-    background-color: var(--color-base-content);
+    background-color: var(--color-control);
     transition: left 150ms;
   }
 
-  .scio-toggle:checked {
-    background-color: var(--color-base-content);
+  .scio-toggle:is(:checked, [data-on]) {
+    border-color: var(--color-signal);
+    background-color: var(--color-signal);
   }
 
-  .scio-toggle:checked::before {
-    left: 14px;
-    background-color: var(--color-base-100);
+  .scio-toggle:is(:checked, [data-on])::before {
+    top: 1px;
+    left: 17px;
+    width: 16px;
+    height: 16px;
+    background-color: var(--color-signal-ink);
+  }
+
+  .scio-toggle[data-waiting] {
+    border-color: var(--color-warning);
+    background-color: var(--color-warning);
+  }
+
+  .scio-toggle:disabled {
+    opacity: 0.4;
   }
 
   .scio-radio {
@@ -301,7 +347,11 @@ html.overlay-window body {
   .scio-range::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 999px;
-    background-color: var(--color-base-300);
+    background: linear-gradient(
+      90deg,
+      var(--color-base-content) calc(8px + (100% - 16px) * var(--scio-range)),
+      var(--color-base-300) 0
+    );
   }
 
   .scio-range::-webkit-slider-thumb {
@@ -319,7 +369,8 @@ html.overlay-window body {
     flex-shrink: 0;
     max-width: 100%;
     gap: 4px;
-    padding: 4px;
+    padding: 3px;
+    border: 1px solid var(--color-line);
     border-radius: 4px;
     background-color: var(--color-panel);
   }
@@ -340,18 +391,50 @@ html.overlay-window body {
   }
 
   .scio-seg > button:hover,
-  .scio-seg > button[aria-selected="true"] {
+  .scio-seg > button[aria-pressed="true"] {
     color: var(--color-base-content);
   }
 
-  .scio-seg > button[aria-selected="true"] {
-    background-color: var(--color-base-300);
+  .scio-seg > button[aria-pressed="true"] {
+    background-color: var(--color-selected);
+    font-weight: 600;
+  }
+
+  .scio-tabs {
+    display: flex;
+    align-self: stretch;
+    gap: 24px;
+    min-width: 0;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .scio-tabs > button {
+    position: relative;
+    min-height: 40px;
+    color: var(--color-muted);
+    transition: color 150ms;
+  }
+
+  .scio-tabs > button:hover,
+  .scio-tabs > button[aria-selected="true"] {
+    color: var(--color-base-content);
+  }
+
+  .scio-tabs > button[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
+    background-color: var(--color-signal);
+  }
+
+  .scio-tabs > button:focus-visible {
+    outline-offset: -2px;
   }
 
   .scio-overlay .scio-seg {
     gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--color-line);
     border-radius: 999px;
   }
 
@@ -362,11 +445,12 @@ html.overlay-window body {
     font-weight: 600;
   }
 
-  .scio-overlay .scio-seg > button[aria-selected="false"]:not(:hover) {
+  .scio-overlay .scio-seg > button[aria-pressed="false"]:not(:hover) {
     color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
 
-  .scio-overlay .scio-seg > button[aria-selected="true"] {
+  .scio-overlay .scio-seg > button[aria-pressed="true"] {
+    background-color: var(--color-base-300);
     @apply ring-1 ring-frame ring-inset;
   }
 
