@@ -26,7 +26,7 @@ function BuildRow(props: { readonly row: PoolRow; readonly onOpen: () => void })
   return (
     <li>
       <button
-        type="button" class="-mx-2 grid w-[calc(100%+16px)] grid-cols-[40px_112px_minmax(0,1fr)_auto_16px] items-center gap-4 rounded-sm px-2 py-1 text-left hover:bg-panel"
+        type="button" class="scio-hover -mx-2 grid w-[calc(100%+16px)] grid-cols-[40px_112px_minmax(0,1fr)_auto_16px] items-center gap-4 rounded-sm px-2 py-1 text-left"
         onClick={() => { props.onOpen(); }}
       >
         <GameIcon src={championIconUrl(props.row.champion)} label={props.row.champion} size={40} round />
@@ -68,7 +68,7 @@ export function PoolBuilds(props: {
           fallback={
             <span class="flex items-center gap-3 text-muted">
               {t("Ton pool est vide")}
-              <button type="button" class="btn h-9 bg-base-300 text-base-content hover:brightness-125" onClick={() => { props.onOpenPool(); }}>{t("Configurer mon pool")}</button>
+              <button type="button" class="scio-btn" onClick={() => { props.onOpenPool(); }}>{t("Configurer mon pool")}</button>
             </span>
           }
         >

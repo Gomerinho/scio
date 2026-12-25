@@ -74,7 +74,7 @@ export function PoolStep(props: {
             </button>
           </Match>
         </Switch>
-        <button type="button" class={importable() ? "btn h-11 bg-base-300 hover:brightness-125" : "scio-cta"} onClick={() => { props.onOpenPool(); }}>
+        <button type="button" class={importable() ? "scio-btn h-10" : "scio-cta"} onClick={() => { props.onOpenPool(); }}>
           {importable() ? t("Choisir moi-même") : t("Configurer mon pool")}
         </button>
       </div>

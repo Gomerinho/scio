@@ -70,7 +70,7 @@ export function PresetRows(props: { readonly store: ScioStore; readonly numbered
         state={customized(props.store.config().overlay) ? t("Personnalisé") : t("Par défaut")}
       >
         {() => (
-          <button type="button" class="btn h-9 bg-base-300 hover:brightness-125" onClick={() => { props.onOpenOverlay(); }}>{t("Disposer l'overlay")}</button>
+          <button type="button" class="scio-btn" onClick={() => { props.onOpenOverlay(); }}>{t("Disposer l'overlay")}</button>
         )}
       </SetupRow>
     </>

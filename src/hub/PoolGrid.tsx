@@ -20,7 +20,7 @@ export function PoolGrid(props: { readonly pool: ChampionPoolConfig; readonly on
         {(champion) => (
           <li>
             <button
-              type="button" class="-mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 py-1 text-left hover:bg-panel"
+              type="button" class="scio-hover -mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 py-1 text-left"
               onClick={() => { props.onOpenChampion(champion); }}
             >
               <GameIcon src={championIconUrl(champion)} label={champion} size={44} round />

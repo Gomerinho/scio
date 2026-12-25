@@ -22,7 +22,7 @@ export function PoolReady(props: { readonly store: ScioStore; readonly nav: HubN
           <h1 class="text-title">{t("Ton pool est prêt")}</h1>
           <span class="flex items-center gap-3 text-muted">
             <Show when={hidden() > 0}>{t("et")} {hidden()} {hidden() > 1 ? t("autres") : t("autre")}</Show>
-            <button type="button" class="btn h-9 bg-base-300 text-base-content hover:brightness-125" onClick={() => { props.nav.onOpenPool(); }}>{t("Modifier le pool")}</button>
+            <button type="button" class="scio-btn text-base-content" onClick={() => { props.nav.onOpenPool(); }}>{t("Modifier le pool")}</button>
           </span>
         </div>
         <PoolGrid pool={props.store.config().championPool} onOpenChampion={props.nav.onOpenChampion} />

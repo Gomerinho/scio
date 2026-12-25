@@ -22,8 +22,8 @@ export function OverlayPreview(props: { readonly store: ScioStore; readonly onOp
     <div class="relative">
       <div inert>
         <StudioCanvas
-          game={preview.game()} viewProps={viewProps()} widgets={preview.shown()} placed={preview.placed}
-          opacityFor={preview.opacityFor} fillFor={preview.fillFor} expanded={false} selected={null} hits={new Set()}
+          aram={layout.aram()} game={preview.game()} viewProps={viewProps()} widgets={preview.shown()} placed={preview.placed}
+          quietFor={preview.quietFor} fillFor={preview.fillFor} expanded={false} selected={null} hits={new Set()}
           onSelect={noop} onSize={preview.setSize} onBox={preview.setBox} onDrag={noop}
         />
       </div>

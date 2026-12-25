@@ -46,7 +46,7 @@ export function AramModifiersBar(props: { readonly mods: AramModifiersSnapshot }
     ["Boucliers", props.mods.shielding, false],
   ];
   return (
-    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-semibold" title="Équilibrage ARAM du champion">
+    <div class="flex flex-wrap gap-x-3 gap-y-1 text-[12px] font-semibold" title="Équilibrage ARAM du champion">
       <For each={items()}>
         {([label, value, lowerIsBetter]) => {
           const delta = Math.round((value - 1) * 100);
@@ -87,7 +87,7 @@ export function MayhemStatusBanner(props: {
   return (
     <div class="flex items-center gap-2">
       <div class="flex shrink-0 items-center gap-1" title="Augments acquises">
-        <For each={props.picked} fallback={<span class="text-[10px] text-muted">Aucune augment</span>}>
+        <For each={props.picked} fallback={<span class="text-[12px] text-muted">Aucune augment</span>}>
           {(aug) => <AugmentIcon augment={aug} size={22} />}
         </For>
       </div>
@@ -114,18 +114,23 @@ export function MayhemStatusBanner(props: {
             {props.aiLoading ? "IA…" : "IA"}
           </button>
         </Show>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-sm border px-1.5 text-[10px] font-semibold leading-5 tabular-nums disabled:opacity-40"
-          classList={{ "border-warning/70 bg-warning/15 text-warning": reroll(), "border-line text-base-content/80 hover:border-accent": !reroll() }}
-          aria-label={`Relance ${String(props.rerolls)}`}
-          title={`Relance ${String(props.rerolls)}`}
-          disabled={props.rerolls === 0}
-          onClick={() => { props.onReroll(); }}
+        <Show
+          when={import.meta.env.DEV}
+          fallback={<span class="inline-flex items-center gap-1 text-[10px] font-semibold tabular-nums" classList={{ "text-warning": reroll() }} title={`Relances restantes : ${String(props.rerolls)}`}><Icon name="reroll" size={10} />{props.rerolls}</span>}
         >
-          <Icon name="reroll" size={10} />
-          {props.rerolls}
-        </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-sm border px-1.5 text-[10px] font-semibold leading-5 tabular-nums disabled:opacity-40"
+            classList={{ "border-warning/70 bg-warning/15 text-warning": reroll(), "border-line text-base-content/80 hover:border-accent": !reroll() }}
+            aria-label={`Relance ${String(props.rerolls)}`}
+            title={`Relance ${String(props.rerolls)}`}
+            disabled={props.rerolls === 0}
+            onClick={() => { props.onReroll(); }}
+          >
+            <Icon name="reroll" size={10} />
+            {props.rerolls}
+          </button>
+        </Show>
       </div>
     </div>
   );
@@ -187,7 +192,7 @@ export function OfferedAugmentCard(props: {
       <Show when={props.expanded}>
         <p class="line-clamp-2 text-[10px] leading-snug text-muted">{reason()}</p>
         <button type="button" class="self-end rounded-sm px-1.5 text-[10px] font-semibold leading-5 text-base-content/70 hover:bg-base-content/10 hover:text-base-content" onClick={() => { props.onPick(); }}>
-          Choisir
+          Je l'ai pris
         </button>
       </Show>
     </div>
